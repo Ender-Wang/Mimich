@@ -1,6 +1,6 @@
 // Run after building: swift scripts/check-mac-plurals.swift
 import Foundation
-let resources = URL(fileURLWithPath: "build/DerivedData/Build/Products/Debug/ImmichGallery.app/Contents/Resources")
+let resources = URL(fileURLWithPath: "build/DerivedData/Build/Products/Debug/Mimmich.app/Contents/Resources")
 func localized(_ language: String, _ key: String, _ values: CVarArg...) -> String {
     let bundle = Bundle(url: resources.appendingPathComponent("\(language).lproj"))!
     let format = bundle.localizedString(forKey: key, value: nil, table: "Localizable")

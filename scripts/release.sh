@@ -23,8 +23,9 @@ if [[ -f .release.env ]]; then
 fi
 
 APP=ImmichGallery
+PROJECT=Mimmich
 OUT=build/release
-ARCHIVE=build/$APP.xcarchive
+ARCHIVE=build/$PROJECT.xcarchive
 PACKAGES=build/SourcePackages
 SPARKLE_BIN=$PACKAGES/artifacts/sparkle/Sparkle/bin
 REPO_URL=https://github.com/IGOLz/ImmichGallery
@@ -54,12 +55,12 @@ mkdir -p "$OUT"
 
 echo "→ Archiving with \"$IDENTITY\""
 xcodebuild archive -quiet \
-  -project $APP.xcodeproj -scheme $APP -configuration Release \
+  -project "$PROJECT.xcodeproj" -scheme "$PROJECT" -configuration Release \
   -archivePath "$ARCHIVE" -destination "generic/platform=macOS" -clonedSourcePackagesDirPath "$PACKAGES" \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$IDENTITY" DEVELOPMENT_TEAM="$TEAM_ID" \
   OTHER_CODE_SIGN_FLAGS="--timestamp"
 
-cp -R "$ARCHIVE/Products/Applications/$APP.app" "$OUT/"
+cp -R "$ARCHIVE/Products/Applications/$PROJECT.app" "$OUT/$APP.app"
 VERSION=$(defaults read "$PWD/$OUT/$APP.app/Contents/Info.plist" CFBundleShortVersionString)
 FEED_URL=$(defaults read "$PWD/$OUT/$APP.app/Contents/Info.plist" SUFeedURL)
 

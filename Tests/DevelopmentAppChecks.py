@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as directory:
                 assert module['watcher_running']() == expected, command
 
     for directory in ['ImmichGallery', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider', 'FileProviderShared', 'Shared', 'Config',
-                      'ImmichGallery.xcodeproj', 'build']:
+                      'Mimmich.xcodeproj', 'build']:
         (root / directory).mkdir()
     source = root / 'ImmichGallery/Example.swift'
     source.write_text('initial')
@@ -42,11 +42,11 @@ with tempfile.TemporaryDirectory() as directory:
 
     dev = root / 'Dev.app'
     product = root / 'Build.app'
-    for app in [dev, product]:
+    for app, executable in [(dev, 'ImmichGallery'), (product, 'Mimmich')]:
         (app / 'Contents').mkdir(parents=True)
         with (app / 'Contents/Info.plist').open('wb') as stream:
-            plistlib.dump({'CFBundleIdentifier': module['BUNDLE_ID'], 'CFBundleExecutable': 'ImmichGallery'}, stream)
-    output = f'11 {dev}/Contents/MacOS/ImmichGallery\n12 {product}/Contents/MacOS/ImmichGallery\n13 /Applications/ImmichGallery.app/Contents/MacOS/ImmichGallery\n14 /some/other/app\n'
+            plistlib.dump({'CFBundleIdentifier': module['BUNDLE_ID'], 'CFBundleExecutable': executable}, stream)
+    output = f'11 {dev}/Contents/MacOS/ImmichGallery\n12 {product}/Contents/MacOS/Mimmich\n13 /Applications/ImmichGallery.app/Contents/MacOS/ImmichGallery\n14 /some/other/app\n'
     with patch.dict(namespace, DESTINATION=dev, PRODUCT=product), patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, stdout=output)):
         assert module['development_pids']() == [11, 12], 'Production and unrelated processes must never be stopped'
 
@@ -56,7 +56,7 @@ import re
 
 
 def processed_info(configuration):
-    output = subprocess.run(['xcodebuild', '-project', str(repo / 'ImmichGallery.xcodeproj'), '-target', 'ImmichGallery',
+    output = subprocess.run(['xcodebuild', '-project', str(repo / 'Mimmich.xcodeproj'), '-target', 'Mimmich',
                              '-configuration', configuration, '-showBuildSettings'],
                             cwd=repo, capture_output=True, text=True, check=True).stdout
     settings = dict(re.findall(r'^\s+(\w+) = (.*)$', output, re.M))
@@ -85,7 +85,7 @@ print('Crosslink: Release registers immich-crosslink 0.2; Dev only immich-crossl
 # Finder access: each configuration's File Provider extension belongs to that configuration's app and App Group, so
 # Dev never hands credentials to, or shares a replica with, the public app (read from Xcode's settings, nothing built).
 def processed_provider(configuration):
-    output = subprocess.run(['xcodebuild', '-project', str(repo / 'ImmichGallery.xcodeproj'), '-target', 'ImmichGalleryFileProvider',
+    output = subprocess.run(['xcodebuild', '-project', str(repo / 'Mimmich.xcodeproj'), '-target', 'ImmichGalleryFileProvider',
                              '-configuration', configuration, '-showBuildSettings'],
                             cwd=repo, capture_output=True, text=True, check=True).stdout
     settings = dict(re.findall(r'^\s+(\w+) = (.*)$', output, re.M))
@@ -102,7 +102,7 @@ for configuration, app_id in [('Debug', 'dev.igol.ImmichGallery.Dev'), ('Release
     assert info.get('NSAppTransportSecurity') == processed_info(configuration).get('NSAppTransportSecurity'), \
         'the File Provider must reach the same plain-HTTP servers as the app'
     app_settings = dict(re.findall(r'^\s+(\w+) = (.*)$', subprocess.run(
-        ['xcodebuild', '-project', str(repo / 'ImmichGallery.xcodeproj'), '-target', 'ImmichGallery', '-configuration', configuration,
+        ['xcodebuild', '-project', str(repo / 'Mimmich.xcodeproj'), '-target', 'Mimmich', '-configuration', configuration,
          '-showBuildSettings'], cwd=repo, capture_output=True, text=True, check=True).stdout, re.M))
     assert app_settings['PRODUCT_BUNDLE_IDENTIFIER'] == app_id, 'IMMICH_APP_BUNDLE_ID must name the app'
 print('Finder access: Dev and Release File Providers belong to their own app and App Group, with the app\'s ATS')

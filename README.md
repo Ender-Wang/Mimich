@@ -239,21 +239,21 @@ Immich Gallery talks only to the servers you sign in to. There is no analytics, 
 You need Xcode 26 or later. The app builds with the macOS 26 SDK or later and runs on macOS 15 or later; macOS 26–only APIs are wrapped in `#available` checks in `ImmichGallery/Views/MacIntegration/OSCompatibility.swift`.
 
 ```sh
-git clone https://github.com/IGOLz/ImmichGallery.git
-cd ImmichGallery
-open ImmichGallery.xcodeproj         # then ⌘R
+git clone https://github.com/Ender-Wang/Mimmich.git
+cd Mimmich
+open Mimmich.xcodeproj         # Select Mimmich and My Mac, then press ⌘R.
 ```
 
 Or from the command line:
 
 ```sh
-xcodebuild -project ImmichGallery.xcodeproj -scheme ImmichGallery -configuration Release -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Release/ImmichGallery.app
+xcodebuild -project Mimmich.xcodeproj -scheme Mimmich -configuration Release -derivedDataPath build/DerivedData build
+open build/DerivedData/Build/Products/Release/Mimmich.app
 ```
 
 Debug builds are signed ad hoc ("Sign to Run Locally"), so macOS may ask for Keychain access again after each rebuild. To sign with your own identity, set a team in *Signing & Capabilities*. The project uses Xcode's folder-synced groups: any file you add under `ImmichGallery/` is picked up automatically.
 
-Debug builds are **Immich Gallery Dev**, with a separate identity, saved accounts, widget storage, and a blue DEV icon. To install and keep a local Dev app updated from this checkout, run `python3 scripts/dev-app.py` with a local Developer ID Application signing certificate. See [local development](docs/Development.md) for automatic updates and the demo account.
+Debug builds are **Mimmich Dev**, with a separate identity, saved accounts, and widget storage. To install and keep a local Dev app updated from this checkout, run `python3 scripts/dev-app.py` with a local Developer ID Application signing certificate. See [local development](docs/Development.md) for automatic updates and the demo account.
 
 <details>
 <summary><b>Project layout</b></summary>

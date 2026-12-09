@@ -16,7 +16,7 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / 'build/development'
 DERIVED = ROOT / 'build/DerivedData'
-PRODUCT = DERIVED / 'Build/Products/Debug/ImmichGallery.app'
+PRODUCT = DERIVED / 'Build/Products/Debug/Mimmich.app'
 DESTINATION = Path('/Applications/Immich Gallery Dev.app')
 BUNDLE_ID = 'dev.igol.ImmichGallery.Dev'
 WATCH_LOG = STATE / 'watch.log'
@@ -30,7 +30,7 @@ def run(*args, **kwargs):
 def fingerprint():
     digest = hashlib.sha256()
     for folder in ['ImmichGallery', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider', 'FileProviderShared', 'Shared', 'Config',
-                   'ImmichGallery.xcodeproj']:
+                   'Mimmich.xcodeproj']:
         for path in sorted((ROOT / folder).rglob('*')):
             if not path.is_file() or any(part in {'xcuserdata', 'project.xcworkspace'} for part in path.parts):
                 continue
@@ -83,9 +83,9 @@ def update(open_app=True, force=True):
         if not match:
             raise RuntimeError('A Developer ID Application signing identity is required for stable Dev Keychain access.')
         identity, team = match.groups()
-        print('Building Immich Gallery Dev…', flush=True)
+        print('Building Mimmich Dev…', flush=True)
         with (STATE / 'build.log').open('w') as log:
-            run('xcodebuild', '-project', ROOT / 'ImmichGallery.xcodeproj', '-scheme', 'ImmichGallery',
+            run('xcodebuild', '-project', ROOT / 'Mimmich.xcodeproj', '-scheme', 'Mimmich',
                 '-configuration', 'Debug', '-derivedDataPath', DERIVED, 'build',
                 'CODE_SIGN_IDENTITY=' + identity, 'DEVELOPMENT_TEAM=' + team,
                 cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)

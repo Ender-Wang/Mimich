@@ -53,7 +53,7 @@ At fit, a completed two-finger swipe that is mostly horizontal shows the previou
 The required Debug command was run without launching the app:
 
 ```
-xcodebuild -project ImmichGallery.xcodeproj -scheme ImmichGallery -configuration Debug -derivedDataPath build/DerivedData build
+xcodebuild -project Mimmich.xcodeproj -scheme Mimmich -configuration Debug -derivedDataPath build/DerivedData build
 ```
 
 Build succeeded with no warnings. Local logs and binaries remain ignored under build/.

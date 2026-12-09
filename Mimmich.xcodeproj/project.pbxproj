@@ -48,7 +48,7 @@
 		1A0000000000000000000020 /* ImmichGalleryWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ImmichGalleryWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A000000000000000000002E /* ImmichGalleryWidget-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "ImmichGalleryWidget-Info.plist"; sourceTree = "<group>"; };
 		1A000000000000000000002F /* ImmichGalleryWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ImmichGalleryWidget.entitlements; sourceTree = "<group>"; };
-		1A0000000000000000000001 /* ImmichGallery.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ImmichGallery.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A0000000000000000000001 /* Mimmich.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mimmich.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A0000000000000000000011 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		1A0000000000000000000012 /* ImmichGallery.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ImmichGallery.entitlements; sourceTree = "<group>"; };
 		1A0000000000000000000040 /* ImmichGalleryFileProvider.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ImmichGalleryFileProvider.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -145,7 +145,7 @@
 		1A0000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				1A0000000000000000000001 /* ImmichGallery.app */,
+				1A0000000000000000000001 /* Mimmich.app */,
 				1A0000000000000000000020 /* ImmichGalleryWidget.appex */,
 				1A0000000000000000000040 /* ImmichGalleryFileProvider.appex */,
 			);
@@ -168,9 +168,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		1A0000000000000000000006 /* ImmichGallery */ = {
+		1A0000000000000000000006 /* Mimmich */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 1A0000000000000000000007 /* Build configuration list for PBXNativeTarget "ImmichGallery" */;
+			buildConfigurationList = 1A0000000000000000000007 /* Build configuration list for PBXNativeTarget "Mimmich" */;
 			buildPhases = (
 				1A0000000000000000000008 /* Sources */,
 				1A0000000000000000000003 /* Frameworks */,
@@ -188,12 +188,12 @@
 				1A0000000000000000000022 /* Shared */,
 				1A0000000000000000000042 /* FileProviderShared */,
 			);
-			name = ImmichGallery;
+			name = Mimmich;
 			packageProductDependencies = (
 				1A0000000000000000000031 /* Sparkle */,
 			);
-			productName = ImmichGallery;
-			productReference = 1A0000000000000000000001 /* ImmichGallery.app */;
+			productName = Mimmich;
+			productReference = 1A0000000000000000000001 /* Mimmich.app */;
 			productType = "com.apple.product-type.application";
 		};
 		1A0000000000000000000023 /* ImmichGalleryWidget */ = {
@@ -263,7 +263,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 1A000000000000000000000B /* Build configuration list for PBXProject "ImmichGallery" */;
+			buildConfigurationList = 1A000000000000000000000B /* Build configuration list for PBXProject "Mimmich" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -281,7 +281,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				1A0000000000000000000006 /* ImmichGallery */,
+				1A0000000000000000000006 /* Mimmich */,
 				1A0000000000000000000023 /* ImmichGalleryWidget */,
 				1A0000000000000000000043 /* ImmichGalleryFileProvider */,
 			);
@@ -599,7 +599,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		1A0000000000000000000007 /* Build configuration list for PBXNativeTarget "ImmichGallery" */ = {
+		1A0000000000000000000007 /* Build configuration list for PBXNativeTarget "Mimmich" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				1A000000000000000000000E /* Debug */,
@@ -608,7 +608,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		1A000000000000000000000B /* Build configuration list for PBXProject "ImmichGallery" */ = {
+		1A000000000000000000000B /* Build configuration list for PBXProject "Mimmich" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				1A000000000000000000000C /* Debug */,
