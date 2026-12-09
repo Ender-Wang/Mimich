@@ -91,7 +91,7 @@ extension ImmichClient {
         var request = try request("assets/\(id)/video/playback")
         request.setValue("bytes=\(offset)-\(last)", forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        let progress = VideoRangeLimit(length: length)
+        let progress = TransferByteLimit(Int64(length))
         let temporary: URL
         let response: URLResponse
         do {
@@ -134,11 +134,11 @@ extension ImmichClient {
     }
 }
 
-private final class VideoRangeLimit: NSObject, URLSessionDownloadDelegate, Sendable {
+final class TransferByteLimit: NSObject, URLSessionDownloadDelegate, Sendable {
     private let maximumLength: Int64
     let exceeded = Mutex(false)
 
-    init(length: Int) { maximumLength = Int64(length) }
+    init(_ maximumLength: Int64) { self.maximumLength = maximumLength }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {

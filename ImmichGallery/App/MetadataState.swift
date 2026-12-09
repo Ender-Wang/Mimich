@@ -94,7 +94,9 @@ final class MetadataState {
             }
             let existing = try await loadEdits(id, session: session).edits
             guard existing != edits else { return true }
-            try await session.client.saveMetadataEdits(id, edits: edits)
+            try await session.services.invalidateOfflineForMutation {
+                try await session.client.saveMetadataEdits(id, edits: edits)
+            }
             // A successful edit can preserve the thumbhash. Bound the wait in that case.
             for _ in 0..<3 {
                 try await Task.sleep(for: .seconds(1))

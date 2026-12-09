@@ -20,6 +20,7 @@ final class AppModel {
     private(set) var entries: [AccountVault.Entry] = []
     private(set) var switching = false
     private(set) var currentAccountID: String?
+    private(set) var offlineLaunch: OfflineLaunch?
     var accountError: String?
 
     var services: AccountServices? {
@@ -27,6 +28,7 @@ final class AppModel {
     }
 
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
+    @ObservationIgnored private var offlineStores: [UUID: OfflinePhotoStore] = [:]
 
     init() { MacIntegrationRouter.shared.app = self }
 
@@ -40,6 +42,37 @@ final class AppModel {
         let task = Task { await restoreAccount() }
         restoreTask = task
         await task.value
+        restoreTask = nil
+    }
+
+    func retryOfflineValidation() async {
+        guard case .signedOut = phase, offlineLaunch != nil, !switching else { return }
+        phase = .launching
+        await restore()
+    }
+
+    private func offlineStore(_ entry: AccountVault.Entry?) -> OfflinePhotoStore? {
+        guard let id = entry?.offlineAuthorization else { return nil }
+        if let existing = offlineStores[id] { return existing }
+        let store = OfflinePhotoStore(authorization: id)
+        offlineStores[id] = store
+        return store
+    }
+
+    private func retireOffline(for entry: AccountVault.Entry) async {
+        guard let store = offlineStore(entry) else { return }
+        do { try AccountVault.revokeOfflineAuthorization(entry) }
+        catch { accountError = error.localizedDescription }
+        do { try await store.retire() }
+        catch { accountError = error.localizedDescription }
+        if let id = entry.offlineAuthorization { offlineStores.removeValue(forKey: id) }
+    }
+
+    private func readOfflineLaunch(for selected: AccountVault.Entry, from store: OfflinePhotoStore) async {
+        guard let snapshot = try? await store.snapshot(), snapshot.count > 0,
+              let page = try? await store.page(snapshot), !page.isEmpty,
+              !Task.isCancelled, currentAccountID == selected.id, case .launching = phase else { return }
+        offlineLaunch = OfflineLaunch(store: store, snapshot: snapshot, initialPage: page)
     }
 
     private func restoreAccount() async {
@@ -52,10 +85,23 @@ final class AppModel {
             }
             currentAccountID = selected?.id
             let client = try AccountVault.client(for: account)
+            // The cache and identity request run independently. The network result owns the decision to retain it.
+            let cacheTask = Task {
+                if let selected, let store = offlineStore(selected) { await readOfflineLaunch(for: selected, from: store) }
+            }
             let user: User?
-            do { user = try await client.currentUser() }
+            do {
+                let identity = try await client.currentUser()
+                if let selected, identity.id != selected.userID { throw ImmichError.unauthorized(nil) }
+                user = identity
+            }
             catch ImmichError.unauthorized {
+                cacheTask.cancel()
+                offlineLaunch = nil
+                currentAccountID = nil
+                phase = .signedOut
                 if let selected {
+                    await retireOffline(for: selected)
                     try LockedFolderTouchID.forget(server: selected.account.serverURL, userID: selected.userID)
                     try AccountVault.remove(selected.id)
                     try removeSavedCache(selected)
@@ -64,12 +110,26 @@ final class AppModel {
                 }
                 try refreshEntries()
                 UserDefaults.standard.set(true, forKey: "accountVaultMigrated")
-                phase = .signedOut
                 return
             } catch {
+                if Self.permitsOffline(error), selected?.offlineAuthorization != nil {
+                    await cacheTask.value
+                    accountError = error.localizedDescription
+                    phase = .signedOut
+                    return
+                }
+                cacheTask.cancel()
+                offlineLaunch = nil
+                if selected?.offlineAuthorization != nil {
+                    accountError = error.localizedDescription
+                    phase = .signedOut
+                    if let selected { await retireOffline(for: selected) }
+                    return
+                }
                 if client.proxy != nil { accountError = error.localizedDescription }
                 user = nil
             }
+            cacheTask.cancel()
             if let user {
                 try AccountVault.save(account: account, user: user)
                 try refreshEntries()
@@ -79,36 +139,65 @@ final class AppModel {
             let fallback = try JSONEncoder().encode(account.credential).base64EncodedString()
             start(client: client, user: user, cacheUserID: user?.id ?? selected?.userID ?? "offline-" + fallback)
         } catch {
+            offlineLaunch = nil
             accountError = error.localizedDescription
             phase = .signedOut
         }
     }
 
+    private static func permitsOffline(_ error: Error) -> Bool {
+        switch error {
+        case ImmichError.proxyConnection, ImmichError.serverUnreachable:
+            return true
+        case let error as URLError:
+            return [.notConnectedToInternet, .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+                    .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed].contains(error.code)
+        default:
+            return false
+        }
+    }
+
     func signIn(client: ImmichClient, credential: Credential) async throws {
-        guard !switching else { return }
+        guard !switching, restoreTask == nil else { return }
         switching = true
         defer { switching = false }
         let authed = client.with(credential: credential)
         let user = try await authed.currentUser()
         let account = AccountStore.Account(serverURL: authed.serverURL, apiURL: authed.apiURL, credential: credential)
         let id = account.apiURL.absoluteString + "|" + user.id
+        let previousEntry = entries.first { $0.id == id }
+        let replacingCredential = previousEntry.map { $0.account.credential != credential || $0.account.serverURL != account.serverURL } == true
         let key = ServerProxy.serverKey(account.serverURL)
         let proxyChanged = try AccountVault.proxyProfile(for: key) != authed.proxy.map(AccountVault.ProxyProfile.configured)
         let changedServer = entries.first { $0.id == id }.map { ServerProxy.serverKey($0.account.serverURL) != key } == true
         if proxyChanged || changedServer || authed.proxy != nil {
             try await FinderAccessModel.shared.updateProxyPolicy(account: account, userID: user.id, entries: entries, proxy: authed.proxy) {
                 try AccountVault.save(account: account, user: user, proxy: authed.proxy)
+                finishCredentialCutover(id: id, replacing: replacingCredential)
                 if proxyChanged { ImmichClient.invalidateAccountSessions(serverURL: account.serverURL) }
             }
         } else {
             try AccountVault.save(account: account, user: user)
+            finishCredentialCutover(id: id, replacing: replacingCredential)
         }
         try refreshEntries()
         currentAccountID = id
+        if let previousEntry, replacingCredential {
+            await retireOffline(for: previousEntry)
+            do { try removeSavedCache(previousEntry) }
+            catch { accountError = error.localizedDescription }
+        }
         let changedActiveRoute = proxyChanged && services.map {
             ServerProxy.serverKey($0.client.serverURL) == key
         } == true
         start(client: authed, user: user, cacheUserID: user.id, preservingCache: changedActiveRoute)
+    }
+
+    private func finishCredentialCutover(id: String, replacing: Bool) {
+        offlineLaunch = nil
+        guard replacing, currentAccountID == id, let services else { return }
+        endSession(services)
+        phase = .signedOut
     }
 
     func updateProxy(_ proxy: ServerProxy?, for entry: AccountVault.Entry) async throws {
@@ -144,6 +233,7 @@ final class AppModel {
         switching = true
         defer { switching = false }
         var userIDForFinder: String?
+        let retiringEntry = entries.first { $0.id == currentAccountID }
         do {
             // Persist removal first: a vault failure must leave the live login intact. The kept Locked Folder PIN
             // goes before the vault entry, so it can't outlive the account.
@@ -159,6 +249,7 @@ final class AppModel {
         endSession(services)
         phase = .signedOut
         currentAccountID = nil
+        if let retiringEntry { await retireOffline(for: retiringEntry) }
         // Finder access: remove the account's location and its server key while the login still works.
         if let userID = services.user?.id ?? userIDForFinder {
             await FinderAccessModel.shared.accountRemoved(apiURL: services.client.apiURL, userID: userID, client: services.client)
@@ -169,15 +260,19 @@ final class AppModel {
     }
 
     func switchAccount(_ entry: AccountVault.Entry) async throws {
-        guard !switching, currentAccountID != entry.id else { return }
+        guard !switching, restoreTask == nil, currentAccountID != entry.id else { return }
         switching = true
         defer { switching = false }
         let previous = services
         let account = entry.account
         let client = try AccountVault.client(for: account)
         let user = try await client.currentUser()
+        guard user.id == entry.userID else {
+            await retireOffline(for: entry)
+            throw ImmichError.unauthorized(nil)
+        }
         guard services === previous else { return }
-        try AccountVault.select(entry.id)
+        try AccountVault.save(account: account, user: user)
         try refreshEntries()
         currentAccountID = entry.id
         start(client: client, user: user, cacheUserID: user.id)
@@ -192,12 +287,14 @@ final class AppModel {
         // Finder access: the account's location and its server key go too.
         Task { await FinderAccessModel.shared.accountRemoved(apiURL: entry.account.apiURL, userID: entry.userID, client: cleanupClient) }
         if currentAccountID == entry.id {
+            offlineLaunch = nil
             let old = services
             if let old { endSession(old) }
             phase = .signedOut
             currentAccountID = nil
             if let old { try clearCache(old) }
         }
+        Task { await retireOffline(for: entry) }
         try removeSavedCache(entry)
     }
 
@@ -205,6 +302,7 @@ final class AppModel {
         services.bootstrapTask?.cancel()
         services.notificationTask?.cancel()
         services.upload.cancelAll()
+        services.offline?.cancel()
         for window in services.windows.allObjects { window.endSession() }
         if clearingCache { services.pipeline.removeAll() }
         MacIntegrationRouter.shared.pending.removeAll()
@@ -213,12 +311,16 @@ final class AppModel {
     }
 
     private func removeSavedCache(_ entry: AccountVault.Entry) throws {
+        if let authorization = entry.offlineAuthorization {
+            try ImmichClient.removeAccountCache(apiURL: entry.account.apiURL, userID: authorization.uuidString)
+        }
         try ImmichClient.removeAccountCache(apiURL: entry.account.apiURL, userID: entry.userID)
         let fallback = try JSONEncoder().encode(entry.account.credential).base64EncodedString()
         try ImmichClient.removeAccountCache(apiURL: entry.account.apiURL, userID: "offline-" + fallback)
     }
 
     private func clearCache(_ services: AccountServices) throws {
+        try ImmichClient.removeAccountCache(apiURL: services.client.apiURL, userID: services.transportCacheID)
         if let credential = services.client.credential {
             let fallback = try JSONEncoder().encode(credential).base64EncodedString()
             try ImmichClient.removeAccountCache(apiURL: services.client.apiURL, userID: "offline-" + fallback)
@@ -230,8 +332,13 @@ final class AppModel {
     }
 
     private func start(client: ImmichClient, user: User?, cacheUserID: String, preservingCache: Bool = false) {
-        let isolated = client.accountIsolated(userID: cacheUserID)
-        let services = AccountServices(client: isolated, user: user, cacheUserID: cacheUserID)
+        offlineLaunch = nil
+        accountError = nil
+        let entry = entries.first { $0.id == currentAccountID }
+        let transportCacheID = entry?.offlineAuthorization?.uuidString ?? cacheUserID
+        let isolated = client.accountIsolated(userID: transportCacheID)
+        let services = AccountServices(client: isolated, user: user, cacheUserID: cacheUserID,
+                                       transportCacheID: transportCacheID, offline: offlineStore(entry).map(OfflineLibrary.init))
         let legacyCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ImageCache", isDirectory: true)
         do {
@@ -296,12 +403,16 @@ final class AccountServices {
     }
 
     let cacheUserID: String
+    let transportCacheID: String
+    let offline: OfflineLibrary?
     @ObservationIgnored var onUserLoaded: (User) -> Void = { _ in }
     @ObservationIgnored var onUnauthorized: () -> Void = {}
     @ObservationIgnored let windows = NSHashTable<LibrarySession>.weakObjects()
 
-    init(client: ImmichClient, user: User?, cacheUserID: String) {
+    init(client: ImmichClient, user: User?, cacheUserID: String, transportCacheID: String? = nil, offline: OfflineLibrary? = nil) {
         self.cacheUserID = cacheUserID
+        self.transportCacheID = transportCacheID ?? cacheUserID
+        self.offline = offline
         self.client = client
         self.sharing = SharingModel(client: client)
         self.pipeline = ImagePipeline(client: client)
@@ -312,6 +423,11 @@ final class AccountServices {
         }
         self.upload.onError = { [weak self] in self?.handle($0) } // Upload
         self.user = user
+    }
+
+    func invalidateOfflineForMutation(_ operation: () async throws -> Void) async throws {
+        if let offline { try await offline.invalidateForMutation(operation) }
+        else { try await operation() }
     }
 
     @ObservationIgnored var bootstrapTask: Task<Void, Never>?
@@ -347,11 +463,10 @@ final class AccountServices {
         startNotifications()
         async let features = try? client.serverFeatures()
         async let version = try? client.serverVersion()
-        async let user = try? client.currentUser()
         self.features = await features ?? ServerFeatures()
         guard !Task.isCancelled else { return }
         self.version = await version
-        if let user = await user, !Task.isCancelled { self.user = user; onUserLoaded(user) }
+        if self.user == nil, let user = try? await client.currentUser(), !Task.isCancelled { self.user = user; onUserLoaded(user) }
         guard !Task.isCancelled else { return }
         Task { [weak self] in await self?.loadProfilePicture() }
         preferences = try? await client.accountPreferences()

@@ -46,6 +46,9 @@ enum AccountStore {
         try AccountVault.save(account: account, user: user)
         let selected = try AccountVault.selectedEntry()!
         precondition(selected.account.credential == account.credential)
+        precondition(selected.offlineAuthorization != nil)
+        try AccountVault.save(account: account, user: user)
+        precondition(try AccountVault.selectedEntry()?.offlineAuthorization == selected.offlineAuthorization)
         UserDefaults(suiteName: service)!.set(false, forKey: "accountVaultMigrated")
         let restored = try AccountVault.selectedEntry()?.account ?? AccountVault.legacyAccountForMigration
         precondition(restored?.credential == account.credential)
@@ -54,6 +57,15 @@ enum AccountStore {
         precondition(try AccountVault.loadEntries().count == 1)
         do { try AccountVault.select("missing"); preconditionFailure() } catch {}
         precondition(try AccountVault.selectedEntry()?.id == selected.id)
+        var replacement = account
+        replacement.credential = .apiKey("narrower-test-credential")
+        try AccountVault.save(account: replacement, user: user)
+        let rebound = try AccountVault.selectedEntry()!
+        precondition(rebound.id == selected.id && rebound.offlineAuthorization != selected.offlineAuthorization)
+        try AccountVault.revokeOfflineAuthorization(selected)
+        precondition(try AccountVault.selectedEntry()?.offlineAuthorization == rebound.offlineAuthorization)
+        try AccountVault.revokeOfflineAuthorization(rebound)
+        precondition(try AccountVault.selectedEntry()?.offlineAuthorization == nil)
         let corrupt = Data("invalid-json".utf8)
         precondition(SecItemUpdate(query as CFDictionary, [kSecValueData as String: corrupt] as CFDictionary) == errSecSuccess)
         do { try AccountVault.remove(selected.id); preconditionFailure() } catch {}

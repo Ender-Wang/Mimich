@@ -129,10 +129,15 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         Group {
-            switch app.phase {
-            case .launching: ProgressView().controlSize(.large)
-            case .signedOut: LoginView()
-            case .signedIn: ProgressView()
+            if let offline = app.offlineLaunch {
+                OfflinePhotosView(launch: offline)
+                    .id(offline.snapshot.directory)
+            } else {
+                switch app.phase {
+                case .launching: ProgressView().controlSize(.large)
+                case .signedOut: LoginView()
+                case .signedIn: ProgressView()
+                }
             }
         }
         .task { await app.restore() }

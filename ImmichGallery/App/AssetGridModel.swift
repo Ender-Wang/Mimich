@@ -954,7 +954,9 @@ final class AssetGridModel {
     func moveToLockedFolder(_ ids: [String]) async {
         guard canMutate(ids), source != .locked, let session else { return }
         do {
-            try await session.client.setVisibility(ids, "locked")
+            try await session.services.invalidateOfflineForMutation {
+                try await session.client.setVisibility(ids, "locked")
+            }
             session.exploreRemoveFromGrids(Set(ids))
             session.pipeline.evict(ids: ids)
             Task {
@@ -979,7 +981,9 @@ final class AssetGridModel {
     func setArchived(_ ids: [String], _ archived: Bool) async {
         guard canMutate(ids), source != .locked, let session else { return }
         do {
-            try await session.client.setVisibility(ids, archived ? "archive" : "timeline")
+            try await session.services.invalidateOfflineForMutation {
+                try await session.client.setVisibility(ids, archived ? "archive" : "timeline")
+            }
             if source == .archive || source.excludesArchived {
                 remove(ids)
             }
@@ -991,7 +995,9 @@ final class AssetGridModel {
         guard canDelete(ids), let session else { return }
         do {
             // Locked items are deleted permanently, as in Immich: trash doesn't show them.
-            try await session.client.delete(ids, force: permanently || source == .locked)
+            try await session.services.invalidateOfflineForMutation {
+                try await session.client.delete(ids, force: permanently || source == .locked)
+            }
             remove(ids)
             session.invalidateGrids(except: self)
             await session.reloadAlbums()

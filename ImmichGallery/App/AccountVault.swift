@@ -8,6 +8,7 @@ enum AccountVault {
         var email: String
         var userID: String
         var account: AccountStore.Account
+        var offlineAuthorization: UUID? = nil
     }
     private struct Contents: Codable {
         var entries: [Entry] = []
@@ -141,7 +142,16 @@ enum AccountVault {
     private static func save(account: AccountStore.Account, user: User, in previous: Contents) throws {
         var contents = previous
         let id = account.apiURL.absoluteString + "|" + user.id
-        let entry = Entry(id: id, name: user.name, email: user.email, userID: user.id, account: account)
+        let existing = contents.entries.first { $0.id == id }
+        let authorization: UUID
+        if let existing, existing.account.credential == account.credential, existing.account.serverURL == account.serverURL,
+           let bound = existing.offlineAuthorization {
+            authorization = bound
+        } else {
+            authorization = UUID()
+        }
+        let entry = Entry(id: id, name: user.name, email: user.email, userID: user.id, account: account,
+                          offlineAuthorization: authorization)
         contents.entries.removeAll { $0.id == id }
         contents.entries.append(entry)
         contents.selected = id
@@ -162,5 +172,13 @@ enum AccountVault {
         contents.entries.removeAll { $0.id == id }
         if contents.selected == id { contents.selected = nil }
         try write(contents, removing: true)
+    }
+
+    static func revokeOfflineAuthorization(_ entry: Entry) throws {
+        var contents = try read()
+        guard let authorization = entry.offlineAuthorization,
+              let index = contents.entries.firstIndex(where: { $0.id == entry.id && $0.offlineAuthorization == authorization }) else { return }
+        contents.entries[index].offlineAuthorization = nil
+        try write(contents)
     }
 }

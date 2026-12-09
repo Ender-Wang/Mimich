@@ -153,6 +153,7 @@ struct AssetResponse: Decodable, Sendable, Identifiable {
     let fileCreatedAt: String
     let localDateTime: String
     var createdAt: String? // When it was added to Immich.
+    var updatedAt: String?
     var isFavorite: Bool
     var isTrashed: Bool
     var visibility: String?

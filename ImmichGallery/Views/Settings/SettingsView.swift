@@ -29,6 +29,8 @@ struct SettingsView: View {
     @AppStorage(MimmichAppearance.key) private var appearance = MimmichAppearance.system
     @AppStorage("viewer.videoLoop") private var loopVideos = false
     @AppStorage("mimmich.autoplayVideo") private var autoplay = true
+    @AppStorage("mimmich.offline.photoQuality") private var offlineQuality = OfflinePhotoQuality.thumbnail
+    @AppStorage("mimmich.offline.playback") private var offlineVideos = false
     var section = "general"
 
     var body: some View {
@@ -91,6 +93,39 @@ struct SettingsView: View {
                         session.invalidateGrids()
                         cacheSize = 0
                     }
+                }
+                if let offline = session.offline, let user = session.user {
+                    Section {
+                        Picker("Photo Quality", selection: $offlineQuality) {
+                            ForEach(OfflinePhotoQuality.allCases) { Text($0.title).tag($0) }
+                        }
+                        Toggle("Save Video Playback", isOn: $offlineVideos)
+                        if let snapshot = offline.snapshot {
+                            LabeledContent("Saved Photos and Videos", value: snapshot.count.formatted())
+                            LabeledContent("Last Refreshed") { Text(snapshot.date, format: .dateTime.month().day().hour().minute()) }
+                        }
+                        if let progress = offline.progress {
+                            HStack {
+                                ProgressView().controlSize(.small)
+                                Text("Saving assets… \(progress)")
+                                Button("Cancel") { offline.cancel() }
+                            }
+                        } else {
+                            Button("Refresh Offline Photos") {
+                                offline.refresh(client: session.client, owner: user.id, quality: offlineQuality,
+                                                videos: offlineVideos, handle: session.handle)
+                            }
+                            if offline.snapshot != nil {
+                                Button("Remove Offline Photos", role: .destructive) { Task { await offline.clear() } }
+                            }
+                        }
+                        if let error = offline.error { Text(error).foregroundStyle(.red) }
+                    } header: {
+                        Text("Offline Photos")
+                    } footer: {
+                        Text("Saves recent months of your own timeline, up to 800 assets and 2 GB. Video playback is saved when available and within the storage limit.")
+                    }
+                    .task { await offline.load() }
                 }
             }
         }
