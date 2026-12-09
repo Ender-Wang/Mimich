@@ -164,18 +164,20 @@ struct MimmichDateRail: View {
 
     let sections: [GridSection]
     let current: String?
-    let jump: (String) -> Void
+    let jump: (Stop) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: String?
+    @State private var scrubbed: String?
+    @FocusState private var focus: String?
 
     var body: some View {
         GeometryReader { geometry in
             let all = stops
             let labels = visibleStops(all, height: geometry.size.height)
             let positions = Self.positions(labels.map(\.count), height: geometry.size.height)
-            let active = activeStop(in: labels)
+            let active = scrubbed ?? activeStop(in: labels)
             ForEach(Array(labels.enumerated()), id: \.element.id) { index, label in
-                Button { jump(label.section) } label: {
+                Button { jump(label) } label: {
                     Text(label.title)
                         .font(.caption.weight(label.id == active ? .semibold : .medium))
                         .lineLimit(1)
@@ -185,28 +187,43 @@ struct MimmichDateRail: View {
                             if label.id == active { Capsule().fill(.primary.opacity(0.14)) }
                         }
                         .adaptiveGlass(in: Capsule(), interactive: true)
+                        .scaleEffect(reduceMotion ? 1 : scale(for: index, in: labels, active: active), anchor: .trailing)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .focused($focus, equals: label.id)
                 .accessibilityAddTraits(label.id == active ? .isSelected : [])
                 .onHover { inside in
                     if inside { hovered = label.id }
                     else if hovered == label.id { hovered = nil }
                 }
-                .scaleEffect(scale(for: index, in: labels, active: active), anchor: .trailing)
+                .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("timeline-rail"))
+                    .onChanged { value in
+                        if let nearest = positions.indices.min(by: { abs(positions[$0] - value.location.y) < abs(positions[$1] - value.location.y) }) {
+                            scrubbed = labels[nearest].id
+                        }
+                    }
+                    .onEnded { _ in
+                        if let selected = labels.first(where: { $0.id == scrubbed }) { jump(selected) }
+                        scrubbed = nil
+                    })
                 .position(x: geometry.size.width / 2, y: positions[index])
             }
+            .onKeyPress(.upArrow) { shiftFocus(in: labels, by: -1) }
+            .onKeyPress(.downArrow) { shiftFocus(in: labels, by: 1) }
             .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: hovered)
             .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
         }
         .frame(width: 110)
+        .coordinateSpace(name: "timeline-rail")
         .padding(.trailing, 8)
         .padding(.vertical, 8)
-        .accessibilityLabel("Timeline dates")
+        .accessibilityLabel("Timeline date navigator")
+        .onExitCommand { scrubbed = nil; focus = nil }
     }
 
     private var stops: [Stop] {
-        let dated = sections.filter { $0.count > 0 && ImmichDate.parse(String($0.id.prefix(10))) != nil }
+        let dated = sections.filter { $0.count > 0 && ImmichDate.parse(String($0.id.prefix(10))) != nil }.sorted { $0.id > $1.id }
         guard let first = dated.first else { return [] }
         let recent = dated.prefix(2)
         var stops = [Stop(id: "latest", section: first.id, title: String(localized: "Latest"), count: 1)]
@@ -223,6 +240,13 @@ struct MimmichDateRail: View {
             stops.append(Stop(id: year.id, section: first, title: year.id, count: count))
         }
         return stops
+    }
+
+    private func shiftFocus(in labels: [Stop], by delta: Int) -> KeyPress.Result {
+        guard let current = labels.firstIndex(where: { $0.id == focus }) else { return .ignored }
+        let target = current + delta
+        if labels.indices.contains(target) { focus = labels[target].id }
+        return .handled
     }
 
     private func activeStop(in labels: [Stop]) -> String? {
@@ -252,7 +276,7 @@ struct MimmichDateRail: View {
     }
 
     private func scale(for index: Int, in labels: [Stop], active: String?) -> CGFloat {
-        let focus = hovered ?? active
+        let focus = scrubbed ?? hovered ?? active
         guard let focus, let center = labels.firstIndex(where: { $0.id == focus }) else { return 1 }
         switch abs(index - center) {
         case 0: return 1.15

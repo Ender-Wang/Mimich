@@ -4,6 +4,7 @@ struct MimmichLibraryView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @State private var preview: MimmichBrowsePreview?
+    @State private var workflows: [ImmichWorkflowSummary]?
 
     var body: some View {
         ScrollView {
@@ -61,16 +62,29 @@ struct MimmichLibraryView: View {
             .frame(maxWidth: .infinity)
         }
         .modifier(MimmichBrowsePresentation(preview: $preview))
+        .navigationDestination(for: WorkflowDirectoryRoute.self) { _ in ExploreWorkflowsView(workflows: workflows ?? []) }
+        .task(id: session.version?.description) {
+            guard let version = session.version, version.major >= 3 else { return }
+            do {
+                let available: [ImmichWorkflowSummary] = try await session.client.get("workflows")
+                if !Task.isCancelled { workflows = available }
+            } catch ImmichError.http(403, _), ImmichError.http(404, _) {
+                workflows = nil
+            } catch { if !Task.isCancelled { session.handle(error) } }
+        }
     }
 
     @ViewBuilder
     private var utilities: some View {
-        shortcut("Tags", symbol: "tag", item: .explore(.tags))
-        shortcut("Folders", symbol: "folder", item: .explore(.folders))
+        if session.exploreTagsEnabled { shortcut("Tags", symbol: "tag", item: .explore(.tags)) }
+        if session.services.explorePreferences?.folders?.enabled == true { shortcut("Folders", symbol: "folder", item: .explore(.folders)) }
         shortcut("Duplicates", symbol: "square.on.square", item: .duplicates)
         shortcut("Large Files", symbol: "externaldrive", item: .largeFiles)
         shortcut("Assign Location", symbol: "mappin", item: .geolocation)
-        shortcut("Locked Folder", symbol: "lock", item: .explore(.locked))
+        if workflows != nil {
+            utilityButton("Workflows", symbol: "arrow.triangle.branch") { navigation.open(WorkflowDirectoryRoute()) }
+        }
+        if session.client.exploreSupportsLockedFolder { shortcut("Locked Folder", symbol: "lock", item: .explore(.locked)) }
     }
 
     private func assetRow(_ source: GridSource, title: LocalizedStringResource, icon: String,
@@ -79,7 +93,11 @@ struct MimmichLibraryView: View {
     }
 
     private func shortcut(_ title: LocalizedStringResource, symbol: String, item: SidebarItem) -> some View {
-        Button { navigation.select(item) } label: {
+        utilityButton(title, symbol: symbol) { navigation.select(item) }
+    }
+
+    private func utilityButton(_ title: LocalizedStringResource, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Label { Text(title) } icon: { Image(systemName: symbol) }
                 .padding(.horizontal, 10)
                 .frame(minHeight: 28)

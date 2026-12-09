@@ -161,8 +161,10 @@ final class AssetGridModel {
     @ObservationIgnored var viewportAnchor: (asset: String?, section: String, item: Int)?
     var timelineMode = LibraryMode.all
     var timelineDate: Date?
+    private(set) var isTrashPreview = false
     struct TimelineJump: Equatable {
         let section: String
+        var latest = false
         private let ticket = UUID()
     }
     var timelineJump: TimelineJump?
@@ -173,6 +175,7 @@ final class AssetGridModel {
 
     convenience init(source: GridSource, session: LibrarySession, preview items: [AssetItem]) {
         self.init(source: source, session: session)
+        isTrashPreview = source == .trash
         sections = [GridSection(id: "preview", title: nil, count: items.count, assets: items)]
         state = .loaded
         rebuildIndex()
@@ -293,7 +296,7 @@ final class AssetGridModel {
     }
 
     func canDelete(_ ids: [String]) -> Bool {
-        guard !source.isPartner, !ids.isEmpty, let userID = session?.user?.id else { return false }
+        guard !isTrashPreview, !source.isPartner, !ids.isEmpty, let userID = session?.user?.id else { return false }
         return ids.allSatisfy { item($0)?.ownerId == userID }
     }
 

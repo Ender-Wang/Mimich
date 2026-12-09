@@ -29,6 +29,7 @@ struct ExploreMemory: Decodable, Identifiable, Sendable {
     let data: Details
     var assets: [AssetResponse]
     var seenAt: String?
+    var isSaved: Bool?
     var title: String {
         if type == "birthday" { return "\(data.personName ?? "Birthday") • \(data.year)" }
         let years = max(0, Calendar.current.component(.year, from: Date()) - data.year)

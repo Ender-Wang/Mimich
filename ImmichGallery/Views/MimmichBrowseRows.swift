@@ -4,6 +4,8 @@ struct MimmichBrowseRow<Cards: View>: View {
     let title: LocalizedStringResource
     let symbol: String
     let open: () -> Void
+    var returnTarget: String?
+    var measureViewport: ((CGRect) -> Void)?
     @ViewBuilder let cards: Cards
 
     var body: some View {
@@ -20,12 +22,18 @@ struct MimmichBrowseRow<Cards: View>: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
 
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 10) { cards }
-                    .padding(.bottom, 3)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 10) { cards }
+                        .padding(.bottom, 3)
+                }
+                .scrollIndicators(.automatic)
+                .accessibilityLabel(Text(title))
+                .onChange(of: returnTarget) { _, target in
+                    if let target { proxy.scrollTo(target, anchor: .center) }
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measureViewport?($0) }
             }
-            .scrollIndicators(.automatic)
-            .accessibilityLabel(Text(title))
         }
     }
 }
@@ -64,7 +72,30 @@ struct MimmichBrowseCard: View {
 struct MimmichBrowsePreview: Identifiable {
     let id = UUID()
     let model: AssetGridModel
-    let frames: [String: CGRect]
+    let anchors: MimmichBrowseAnchors
+}
+
+@MainActor @Observable
+final class MimmichBrowseAnchors {
+    var frames: [String: CGRect] = [:]
+    var viewport: CGRect = .null
+    var target: String?
+    var focusID: String?
+    var movingID: String?
+
+    var visibleFrames: [String: CGRect] {
+        frames.filter { _, frame in !frame.isEmpty && viewport.contains(CGPoint(x: frame.midX, y: frame.midY)) }
+    }
+
+    func prepareReturn(_ id: String) async {
+        guard visibleFrames[id] == nil else { return }
+        target = id
+        defer { target = nil }
+        for _ in 0..<10 {
+            guard visibleFrames[id] == nil, !Task.isCancelled else { return }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+    }
 }
 
 struct MimmichBrowsePresentation: ViewModifier {
@@ -78,7 +109,14 @@ struct MimmichBrowsePresentation: ViewModifier {
                 .allowsHitTesting(preview?.model.viewerID == nil)
             if let preview {
                 AssetGridHost(model: preview.model, title: Text(""), header: EmptyView(),
-                              externalTileFrames: preview.frames, previewClosed: { self.preview = nil })
+                              externalTileFrames: preview.anchors.visibleFrames,
+                              prepareExternalReturn: preview.anchors.prepareReturn,
+                              externalFlightDidChange: { preview.anchors.movingID = $0 },
+                              previewClosed: {
+                                  preview.anchors.movingID = nil
+                                  self.preview = nil
+                                  preview.anchors.focusID = preview.model.selection.first
+                              })
                     .id(preview.id)
                     .allowsHitTesting(preview.model.viewerID != nil)
             }
@@ -100,26 +138,32 @@ struct MimmichAssetBrowseRow: View {
     let open: () -> Void
     let showPreview: (MimmichBrowsePreview) -> Void
     @State private var items: [AssetItem] = []
-    @State private var frames: [String: CGRect] = [:]
+    @State private var anchors = MimmichBrowseAnchors()
+    @FocusState private var focusedID: String?
 
     var body: some View {
-        MimmichBrowseRow(title: title, symbol: symbol, open: open) {
+        MimmichBrowseRow(title: title, symbol: symbol, open: open, returnTarget: anchors.target, measureViewport: { anchors.viewport = $0 }) {
             ForEach(items.filter { !session.services.hiddenAssetIDs.contains($0.id) }) { asset in
                 Button {
                     let visible = items.filter { !session.services.hiddenAssetIDs.contains($0.id) }
                     let model = AssetGridModel(source: source, session: session, preview: visible)
                     model.open(asset.id)
-                    showPreview(MimmichBrowsePreview(model: model, frames: frames))
+                    anchors.focusID = nil
+                    showPreview(MimmichBrowsePreview(model: model, anchors: anchors))
                 } label: {
                     MimmichBrowseCard(assetID: asset.id, title: nil, icon: asset.isVideo ? "play.rectangle" : "photo")
+                        .opacity(anchors.movingID == asset.id ? 0 : 1)
                 }
                 .buttonStyle(.plain)
+                .id(asset.id)
+                .focused($focusedID, equals: asset.id)
                 .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[asset.id] = $0 }
-                .onDisappear { frames[asset.id] = nil }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.frames[asset.id] = $0 }
+                .onDisappear { anchors.frames[asset.id] = nil }
             }
         }
         .task(id: session.macGridRevision) { await load() }
+        .onChange(of: anchors.focusID) { _, id in if let id { focusedID = id } }
     }
 
     private func load() async {
@@ -145,7 +189,7 @@ struct MimmichAssetBrowseRow: View {
             guard !Task.isCancelled else { return }
             items = result.filter { !session.services.hiddenAssetIDs.contains($0.id) }
             let visible = Set(items.map(\.id))
-            frames = frames.filter { visible.contains($0.key) }
+            anchors.frames = anchors.frames.filter { visible.contains($0.key) }
         } catch {
             if !Task.isCancelled { session.handle(error) }
         }

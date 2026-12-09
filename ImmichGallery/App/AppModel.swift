@@ -197,6 +197,7 @@ final class AppModel {
         offlineLaunch = nil
         guard replacing, currentAccountID == id, let services else { return }
         endSession(services)
+        Task { await services.photon.retire() }
         phase = .signedOut
     }
 
@@ -249,6 +250,7 @@ final class AppModel {
         endSession(services)
         phase = .signedOut
         currentAccountID = nil
+        await services.photon.retire()
         if let retiringEntry { await retireOffline(for: retiringEntry) }
         // Finder access: remove the account's location and its server key while the login still works.
         if let userID = services.user?.id ?? userIDForFinder {
@@ -292,6 +294,7 @@ final class AppModel {
             if let old { endSession(old) }
             phase = .signedOut
             currentAccountID = nil
+            if let old { Task { await old.photon.retire() } }
             if let old { try clearCache(old) }
         }
         Task { await retireOffline(for: entry) }
@@ -405,6 +408,7 @@ final class AccountServices {
     let cacheUserID: String
     let transportCacheID: String
     let offline: OfflineLibrary?
+    let photon: PhotonPlaceLookup
     @ObservationIgnored var onUserLoaded: (User) -> Void = { _ in }
     @ObservationIgnored var onUnauthorized: () -> Void = {}
     @ObservationIgnored let windows = NSHashTable<LibrarySession>.weakObjects()
@@ -413,6 +417,7 @@ final class AccountServices {
         self.cacheUserID = cacheUserID
         self.transportCacheID = transportCacheID ?? cacheUserID
         self.offline = offline
+        self.photon = PhotonPlaceLookup(cacheFile: offline?.store.placeCacheFile)
         self.client = client
         self.sharing = SharingModel(client: client)
         self.pipeline = ImagePipeline(client: client)

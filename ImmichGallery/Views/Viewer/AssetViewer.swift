@@ -4,6 +4,7 @@ import SwiftUI
 /// Single-asset viewer shown in place of the grid (like double-clicking in Photos).
 struct AssetViewer: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation: PageNavigation?
     @Bindable var model: AssetGridModel
     let item: AssetItem
     @Binding var playLive: Bool
@@ -25,9 +26,13 @@ struct AssetViewer: View {
     @AppStorage("showInspector") private var showInfo = false
     @AppStorage("mimmich.autoplayVideo") private var autoplay = true
     @AppStorage(PhotoFaces.shownKey) private var faceNamesShown = false
+    @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
+    @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
+    @AppStorage(PhotonPlaceLookup.languageKey) private var photonLanguage = ""
     var isPresentation = false
     @FocusState private var isFocused: Bool
     @State private var isZoomed = false
+    @State private var resolvedPlace: (assetID: String, name: String)?
 
     var body: some View {
         media.anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
@@ -68,6 +73,9 @@ struct AssetViewer: View {
         .onDeleteCommand { delete(command: false) }
         .onExitCommand { dismissAsset() }
         .task(id: item.id) { await prefetchNeighbours() }
+        .task(id: PlaceRequest(assetID: item.id, endpoint: photonEndpoint, language: photonLanguage, automatic: photonAutomatic)) {
+            await resolvePlace()
+        }
     }
 
     /// As in Photos: ⌘⌫ deletes; ⌫ takes the photo out of an album, and deletes it elsewhere.
@@ -180,6 +188,10 @@ struct AssetViewer: View {
                         .accessibilityLabel(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
                     }
                     Menu {
+                        if model.isTrashPreview, let navigation {
+                            Button { navigation.select(.trash) } label: { Label("Open Trash", systemImage: "trash") }
+                            Divider()
+                        }
                         if item.livePhotoVideoID != nil {
                             Toggle(isOn: $playLive) { Label("Play Live Photo", systemImage: "livephoto") }
                         }
@@ -201,12 +213,12 @@ struct AssetViewer: View {
                 .adaptiveGlass(in: Capsule())
             }
             VStack(spacing: 3) {
-                if let city = item.city, !city.isEmpty {
-                    Label(city, systemImage: "mappin").font(.headline)
+                if let place = placeTitle {
+                    Label(place, systemImage: "mappin").font(.headline)
                 }
                 if let date = item.date {
                     Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
-                        .font(item.city == nil ? .headline : .caption)
+                        .font(placeTitle == nil ? .headline : .caption)
                 }
                 AssetsStackButton(item: item, model: model).id(item.id)
             }
@@ -215,6 +227,45 @@ struct AssetViewer: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 7)
+    }
+
+    private struct PlaceRequest: Equatable {
+        let assetID: String
+        let endpoint: String
+        let language: String
+        let automatic: Bool
+    }
+
+    private var placeTitle: String? {
+        let name = resolvedPlace?.assetID == item.id ? resolvedPlace?.name : item.city
+        return name.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private func resolvePlace() async {
+        let id = item.id
+        guard !isPresentation, model.source != .locked, model.source != .trash, !session.services.hiddenAssetIDs.contains(id) else { return }
+        var name = item.city
+        var latitude = item.latitude
+        var longitude = item.longitude
+        if name == nil || (photonAutomatic && (latitude == nil || longitude == nil)) {
+            if let asset = try? await session.client.asset(id), !Task.isCancelled, asset.visibility != "locked" {
+                name = asset.exifInfo?.city ?? name
+                latitude = asset.exifInfo?.latitude ?? latitude
+                longitude = asset.exifInfo?.longitude ?? longitude
+            }
+        }
+        if let latitude, let longitude, !Task.isCancelled {
+            let photon = session.services.photon
+            if let cached = try? await photon.cached(latitude: latitude, longitude: longitude, endpoint: photonEndpoint, language: photonLanguage) {
+                name = cached
+            } else if photonAutomatic, !photonEndpoint.isEmpty, !Task.isCancelled, !session.services.hiddenAssetIDs.contains(id),
+                      let replacement = try? await photon.lookup(latitude: latitude, longitude: longitude, endpoint: photonEndpoint,
+                                                                 language: photonLanguage, allowPublic: false) {
+                name = replacement
+            }
+        }
+        guard !Task.isCancelled, model.viewerID == id, !session.services.hiddenAssetIDs.contains(id) else { return }
+        resolvedPlace = name.map { (id, $0) }
     }
 
     private func zoomButton(_ title: LocalizedStringResource, symbol: String, zoom: PhotoZoomRequest.Zoom) -> some View {

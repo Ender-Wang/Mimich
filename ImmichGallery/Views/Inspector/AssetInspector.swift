@@ -10,6 +10,7 @@ struct AssetInspector: View {
     @State private var attempt = 0 // Retry
     @State private var peopleRevision = 0 // People
     @State private var detailsHeight: CGFloat = 120
+    @State private var recognizedText: RecognizedAssetText?
 
     var body: some View {
         Group {
@@ -57,6 +58,20 @@ struct AssetInspector: View {
             guard peopleRevision > 0, let assetID else { return }
             if let loaded = try? await session.client.asset(assetID), !Task.isCancelled {
                 state.loaded(loaded, for: assetID)
+            }
+        }
+        .task(id: OCRRequest(assetID: assetID, enabled: session.features.ocr)) {
+            recognizedText = nil
+            guard session.features.ocr, let assetID, session.lockedFolder == nil,
+                  !session.services.hiddenAssetIDs.contains(assetID) else { return }
+            do {
+                let lines = try await session.client.recognizedText(for: assetID)
+                guard !Task.isCancelled, !session.services.hiddenAssetIDs.contains(assetID) else { return }
+                recognizedText = .init(id: assetID, text: lines.joined(separator: "\n"))
+            } catch ImmichError.http(404, _), ImmichError.http(403, _) {
+                // The server or credential may support searching without exposing per-asset text.
+            } catch {
+                if !Task.isCancelled { session.handle(error) }
             }
         }
     }
@@ -138,6 +153,13 @@ struct AssetInspector: View {
                     FlowText(state.albums.map(\.albumName), symbol: "rectangle.stack")
                 }
             }
+
+            if let recognizedText, recognizedText.id == asset.id, !recognizedText.text.isEmpty,
+               !session.services.hiddenAssetIDs.contains(asset.id) {
+                section("Recognized Text") {
+                    Text(recognizedText.text).textSelection(.enabled)
+                }
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -174,6 +196,16 @@ struct AssetInspector: View {
         }
         .font(.callout)
     }
+}
+
+private struct OCRRequest: Equatable {
+    let assetID: String?
+    let enabled: Bool
+}
+
+private struct RecognizedAssetText {
+    let id: String
+    let text: String
 }
 
 private struct FlowText: View {

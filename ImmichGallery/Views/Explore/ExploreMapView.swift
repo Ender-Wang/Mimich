@@ -20,11 +20,10 @@ private final class ExploreMapWindowState {
     var markers: [ExploreMarker] = []
     var clusters: [ExploreMapCluster] = []
     var histogram: [TimeBucket] = []
-    var places: [AssetResponse] = []
+    var places: [ExploreMarker] = []
     var markerKey: String?
     var histogramKey: String?
     let filters = ExploreMapFilters()
-    let photon = PhotonPlaceLookup()
     var labels: [String: String] = [:]
 }
 
@@ -55,11 +54,6 @@ struct ExploreMapView: View {
         }
         .task(id: filterKey) { await loadMarkers() }
         .task(id: histogramKey) { await loadHistogram() }
-        .task {
-            if state.places.isEmpty, let items = try? await session.client.exploreCities(), !Task.isCancelled {
-                state.places = Array(items.filter { $0.visibility != "locked" }.prefix(20))
-            }
-        }
         .onDisappear { clusterTask?.cancel() }
         .onChange(of: session.services.hiddenAssetIDs) { _, hidden in
             state.markers.removeAll { hidden.contains($0.id) }
@@ -122,7 +116,7 @@ struct ExploreMapView: View {
         HStack {
             HStack(spacing: 4) {
                 mapButton("minus", title: "Zoom Out") { zoom(by: 1.65) }
-                mapButton("mappin.and.ellipse", title: "Assets in This Area") { open(bbox: visibleBounds) }
+                mapButton("mappin.and.ellipse", title: "Photos in This Area") { open(bbox: visibleBounds) }
                 mapButton("plus", title: "Zoom In") { zoom(by: 0.61) }
             }
             .padding(3)
@@ -137,11 +131,11 @@ struct ExploreMapView: View {
     private var placesRow: some View {
         MimmichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: { navigation.select(.explore(.places)) }) {
             ForEach(state.places.filter { !session.services.hiddenAssetIDs.contains($0.id) }) { place in
-                if let city = place.exifInfo?.city {
+                if let city = place.city {
                     Button {
                         navigation.open(GridRoute(source: .explore(.city(city)), title: city))
                     } label: {
-                        MimmichBrowseCard(assetID: place.id, title: city, subtitle: place.exifInfo?.country, icon: "mappin")
+                        MimmichBrowseCard(assetID: place.id, title: city, icon: "mappin")
                     }
                     .buttonStyle(.plain)
                 }
@@ -192,7 +186,13 @@ struct ExploreMapView: View {
             let loaded = try await session.client.exploreMarkers(favorites: filters.favorites, archived: filters.archived,
                 partners: filters.partners, after: filters.afterDay, before: filters.beforeDay)
             guard !Task.isCancelled, filterKey == key else { return }
+            let hidden = session.services.hiddenAssetIDs
+            let places = await Task.detached {
+                Self.placeHighlights(loaded, hiding: hidden)
+            }.value
+            guard !Task.isCancelled, filterKey == key else { return }
             state.markers = loaded.filter { !session.services.hiddenAssetIDs.contains($0.id) }
+            state.places = places.filter { !session.services.hiddenAssetIDs.contains($0.id) }
             state.markerKey = key
             error = nil
             if !state.didFitMarkers, let bounds = ExploreMapCluster.initialBounds(state.markers) {
@@ -207,6 +207,20 @@ struct ExploreMapView: View {
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }
+    }
+
+    nonisolated private static func placeHighlights(_ markers: [ExploreMarker], hiding hidden: Set<String>) -> [ExploreMarker] {
+        var places: [String: (representative: ExploreMarker, count: Int)] = [:]
+        for marker in markers {
+            if let city = marker.city, !city.isEmpty, !hidden.contains(marker.id) {
+                places[city, default: (marker, 0)].count += 1
+            }
+        }
+        let ranked = places.sorted { a, b in
+            if a.value.count != b.value.count { return a.value.count > b.value.count }
+            return a.key.localizedStandardCompare(b.key) == .orderedAscending
+        }
+        return ranked.prefix(20).map(\.value.representative)
     }
 
     private func loadHistogram() async {
@@ -245,7 +259,7 @@ struct ExploreMapView: View {
         if !userInitiated, state.labels[cluster.id] != nil { return }
         do {
             let endpoint = photonEndpoint, language = photonLanguage
-            let label = try await state.photon.lookup(latitude: cluster.lat, longitude: cluster.lon,
+            let label = try await session.services.photon.lookup(latitude: cluster.lat, longitude: cluster.lon,
                                                       endpoint: endpoint, language: language, allowPublic: userInitiated)
             if !Task.isCancelled, endpoint == photonEndpoint, language == photonLanguage,
                !cluster.assets.contains(where: session.services.hiddenAssetIDs.contains), let label {

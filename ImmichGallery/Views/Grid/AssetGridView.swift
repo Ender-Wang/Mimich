@@ -48,6 +48,8 @@ struct AssetGridHost<Header: View>: View {
     let header: Header
     var headerScrolls = false
     var externalTileFrames: [String: CGRect]?
+    var prepareExternalReturn: ((String) async -> Void)?
+    var externalFlightDidChange: ((String?) -> Void)?
     var previewClosed: (() -> Void)?
 
     @AppStorage("showInspector") private var showInspector = false
@@ -71,6 +73,7 @@ struct AssetGridHost<Header: View>: View {
     @State private var flight: ViewerFlight?
     @State private var flightFitted = false
     @State private var flightAnimation = UUID()
+    @State private var preparingReturn: Task<Void, Never>?
 
     private var overview: LibraryMode? {
         model.source == .library && model.timelineMode != .all ? model.timelineMode : nil
@@ -142,9 +145,18 @@ struct AssetGridHost<Header: View>: View {
         }
         .overlay(alignment: .trailing) {
             if model.viewerID == nil, model.showsSectionHeaders {
-                MimmichDateRail(sections: model.sections, current: model.visibleSectionID) {
-                    model.timelineJump = .init(section: $0)
+                MimmichDateRail(sections: model.sections, current: model.visibleSectionID) { stop in
+                    model.timelineJump = .init(section: stop.section, latest: stop.id == "latest")
                 }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if model.viewerID == nil, let overview, let title = overviewDateTitle(overview) {
+                SectionHeader(title: title)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.leading, 6)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
         .modifier(MimmichNavigationInset {
@@ -156,7 +168,7 @@ struct AssetGridHost<Header: View>: View {
         })
     }
 
-    var body: some View {
+    private var configuredStage: some View {
         stage
         .preference(key: MimmichBackdropSelections.self, value: backdropSelection)
         .preference(key: MimmichViewerRoutes.self, value: Set([viewerItem == nil ? nil : backdropRoute].compactMap { $0 }))
@@ -191,6 +203,10 @@ struct AssetGridHost<Header: View>: View {
             if externalTileFrames == nil { await model.loadIfNeeded() }
         }
         .gridViewOptionsReloader(model, enabled: externalTileFrames == nil)
+    }
+
+    var body: some View {
+        configuredStage
         .onChange(of: session.upload.revision) {
             if externalTileFrames == nil { Task { await model.reload() } } // Upload
         }
@@ -236,6 +252,8 @@ struct AssetGridHost<Header: View>: View {
         .onChange(of: model.viewerID) { _, id in
             playLive = false
             if id == nil {
+                preparingReturn?.cancel()
+                preparingReturn = nil
                 showInspector = false
                 presentedAssetID = nil
                 if flight == nil { previewClosed?() }
@@ -245,7 +263,8 @@ struct AssetGridHost<Header: View>: View {
                 self.flight = nil
             }
         }
-        .onDisappear { showInspector = false }
+        .onChange(of: flight?.assetID) { _, id in externalFlightDidChange?(id) }
+        .onDisappear { showInspector = false; preparingReturn?.cancel(); externalFlightDidChange?(nil) }
         .onChange(of: showInspector) { _, shown in
             guard inspectorShown != shown else { return }
             withAnimation(.smooth(duration: 0.3)) { inspectorShown = shown }
@@ -259,6 +278,20 @@ struct AssetGridHost<Header: View>: View {
             return AnyView(MimmichMemoriesRow(showHeading: false))
         }
         return headerScrolls ? AnyView(header) : nil
+    }
+
+    private func overviewDateTitle(_ mode: LibraryMode) -> String? {
+        let section = model.sections.first(where: { $0.id == model.visibleSectionID }) ?? model.sections.first
+        let date = model.timelineDate ?? section.flatMap { ImmichDate.parse(String($0.id.prefix(10))) }
+        switch mode {
+        case .all: return nil
+        case .years: return section.map { String($0.id.prefix(4)) }
+        case .months: return section?.title
+        case .days: return date.map(ImmichDate.day)
+        case .weeks:
+            guard let date, let end = Calendar.current.date(byAdding: .day, value: 6, to: date) else { return section?.title }
+            return (date..<end).formatted(Date.IntervalFormatStyle(timeZone: .gmt).month(.abbreviated).day())
+        }
     }
 
     private func changeMode(_ mode: LibraryMode, section: String? = nil, date: Date? = nil) {
@@ -294,6 +327,20 @@ struct AssetGridHost<Header: View>: View {
 
     private func closeInlineViewer() {
         guard let id = model.viewerID else { return }
+        if let prepareExternalReturn, !reduceMotion {
+            guard preparingReturn == nil else { return }
+            preparingReturn = Task {
+                await prepareExternalReturn(id)
+                preparingReturn = nil
+                guard !Task.isCancelled, model.viewerID == id else { return }
+                finishInlineReturn(id)
+            }
+        } else {
+            finishInlineReturn(id)
+        }
+    }
+
+    private func finishInlineReturn(_ id: String) {
         if var opening = flight, opening.assetID == id, !opening.returning {
             opening.returning = true
             flight = opening
@@ -734,7 +781,7 @@ struct AssetGridView: View {
             if model.viewerScrollTarget != nil {
                 scrollToViewerTarget(proxy)
             } else if let jump = model.timelineJump {
-                jumpToSection(jump.section, proxy: proxy)
+                jumpToSection(jump, proxy: proxy)
                 model.timelineJump = nil
             } else if let anchor = model.viewportAnchor {
                 proxy.scrollTo(CellKey(section: anchor.section, index: anchor.item, asset: anchor.asset), anchor: .topLeading)
@@ -742,7 +789,7 @@ struct AssetGridView: View {
         }
         .onChange(of: model.timelineJump) { _, jump in
             if let jump {
-                jumpToSection(jump.section, proxy: proxy)
+                jumpToSection(jump, proxy: proxy)
                 model.timelineJump = nil
             }
         }
@@ -820,12 +867,17 @@ struct AssetGridView: View {
         }
     }
 
-    private func jumpToSection(_ id: String, proxy: ScrollViewProxy) {
+    private func jumpToSection(_ jump: AssetGridModel.TimelineJump, proxy: ScrollViewProxy) {
+        let id = jump.section
         guard let index = model.sections.firstIndex(where: { $0.id == id }) else { return }
         let section = model.sections[index]
         guard model.shownCount(section) > 0 else { return }
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) {
-            proxy.scrollTo(CellKey(section: id, index: 0, asset: section.assets?.first?.id), anchor: .top)
+            if jump.latest, scrollHeader != nil, model.sections.first?.id == id {
+                proxy.scrollTo(GridTop.id, anchor: .top)
+            } else {
+                proxy.scrollTo(CellKey(section: id, index: 0, asset: section.assets?.first?.id), anchor: .top)
+            }
         }
     }
 
@@ -1209,7 +1261,7 @@ struct AssetActionsMenu: View {
         quickActions
         Divider()
         organizeActions
-        if model.source == .trash || model.canMutate(ids) {
+        if (model.source == .trash && !model.isTrashPreview) || model.canMutate(ids) {
             Divider()
             moveActions
         }

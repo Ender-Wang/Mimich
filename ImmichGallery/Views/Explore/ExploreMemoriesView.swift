@@ -10,13 +10,18 @@ struct ExploreMemoriesView: View {
     @State private var hasMore = false
     @State private var busy = false
     @State private var deleting: ExploreMemory?
+    @State private var savedOnly = false
+    @State private var showsSaved = false
+    @State private var token = UUID()
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 240, maximum: 340))]) {
                 ForEach(memories) { memory in
                     Button { openWindow(id: "explore-memory", value: memory.id) } label: {
                         VStack(alignment: .leading) {
-                            RemoteThumbnail(pipeline: session.pipeline, assetID: memory.assets.first?.id, size: .preview).aspectRatio(1.4, contentMode: .fit).clipShape(.rect(cornerRadius: 12))
+                            RemoteThumbnail(pipeline: session.pipeline, assetID: memory.assets.first {
+                                !session.services.hiddenAssetIDs.contains($0.id)
+                            }?.id, size: .preview).aspectRatio(1.4, contentMode: .fit).clipShape(.rect(cornerRadius: 12))
                             Text(memory.title).font(.headline)
                             Text("\(memory.assets.count) photos").foregroundStyle(.secondary)
                         }
@@ -28,13 +33,22 @@ struct ExploreMemoriesView: View {
             }.padding()
             if hasMore { Button("Load More") { Task { await load() } }.disabled(busy) }
         }
-        .pageToolbar("memories")
-        .task {
+        .modifier(MimmichNavigationInset {
+            if showsSaved {
+                Picker("Memories", selection: $savedOnly) {
+                    Label("All", systemImage: "sparkles").tag(false)
+                    Label("Saved", systemImage: "heart").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .frame(width: 160).padding(3).adaptiveGlass(in: Capsule())
+            }
+        })
+        .task(id: savedOnly) {
             do {
                 let preferences = try await session.client.explorePreferences()
                 guard preferences.memories?.enabled == true else { error = String(localized: "Memories are disabled in Immich Account Settings."); hasMore = false; return }
                 duration = max(1, preferences.memories?.duration ?? 5)
-                await load()
+                await load(replace: true)
             } catch { self.error = error.localizedDescription }
         }
         .confirmationDialog("Delete Memory?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
@@ -48,19 +62,27 @@ struct ExploreMemoriesView: View {
         } message: { Text("The photos in this memory are kept.") }
         .alert("Memories", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} } message: { Text(error ?? "") }
     }
-    private func load() async {
-        guard !busy else { return }
+    private func load(replace: Bool = false) async {
+        guard replace || !busy else { return }
+        let request = UUID()
+        let saved = savedOnly
+        token = request
         busy = true
-        defer { busy = false }
+        defer { if token == request { busy = false } }
         do {
-            let batch = try await session.client.exploreMemories(page: page)
-            memories.append(contentsOf: batch.map { memory in
+            let current = replace ? 1 : page
+            let batch = try await session.client.exploreMemories(page: current, savedOnly: saved)
+            guard !Task.isCancelled, token == request, saved == savedOnly else { return }
+            if batch.contains(where: { $0.isSaved != nil }) { showsSaved = true }
+            let visible = batch.map { memory in
                 var visible = memory
-                visible.assets.removeAll { $0.visibility == "locked" }
+                visible.assets.removeAll { $0.visibility == "locked" || session.services.hiddenAssetIDs.contains($0.id) }
                 return visible
-            }.filter { !$0.assets.isEmpty })
-            page += 1; hasMore = batch.count == 100
-        } catch { self.error = error.localizedDescription }
+            }.filter { !$0.assets.isEmpty }
+            if replace { memories = visible }
+            else { memories += visible }
+            page = current + 1; hasMore = batch.count == 100
+        } catch { if !Task.isCancelled, token == request { self.error = error.localizedDescription } }
     }
 }
 
@@ -75,6 +97,7 @@ struct ExploreMemoryPlayer: View {
     /// Which photo `image` is, so the slides cross-fade by photo.
     @State private var imageID: String?
     @State private var error: String?
+    @State private var saving = false
     private var asset: AssetResponse? { memory.assets.indices.contains(index) ? memory.assets[index] : nil }
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -88,6 +111,20 @@ struct ExploreMemoryPlayer: View {
                 HStack {
                     Text(memory.title)
                     Spacer()
+                    if let saved = memory.isSaved {
+                        Menu {
+                            Button {
+                                saving = true
+                                Task {
+                                    defer { saving = false }
+                                    do { memory.isSaved = try await session.client.setMemorySaved(memory.id, saved: !saved).isSaved }
+                                    catch { self.error = error.localizedDescription; session.handle(error) }
+                                }
+                            } label: { Label(saved ? "Remove from Saved" : "Save Memory", systemImage: saved ? "heart.slash" : "heart") }
+                        } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(saving)
+                        .accessibilityLabel("Memory Actions")
+                    }
                     Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                 }
                 Spacer()
