@@ -189,6 +189,7 @@ extension EnvironmentValues {
 extension FocusedValues {
     @Entry var searchActions: SearchActions?
     @Entry var librarySession: LibrarySession?
+    @Entry var pageNavigation: PageNavigation?
     @Entry var gridModel: AssetGridModel?
     /// Library's Years, Months and All Photos, while Library is shown.
     @Entry var libraryMode: Binding<LibraryMode>?
@@ -201,6 +202,7 @@ extension FocusedValues {
 struct AppCommands: Commands {
     let app: AppModel
     @FocusedValue(\.searchActions) private var searchActions
+    @FocusedValue(\.pageNavigation) private var pageNavigation
     @FocusedValue(\.gridModel) private var grid
     @FocusedValue(\.libraryMode) private var libraryMode
     @FocusedValue(\.faceNamesAvailable) private var faceNamesAvailable
@@ -223,6 +225,31 @@ struct AppCommands: Commands {
     }
 
     var body: some Commands {
+        CommandMenu("Go") {
+            Button("Back") { pageNavigation?.goBack() }
+                .keyboardShortcut(.leftArrow, modifiers: .command)
+                .disabled(pageNavigation?.canGoBack != true || grid?.viewerID != nil)
+            Button("Forward") { pageNavigation?.goForward() }
+                .keyboardShortcut(.rightArrow, modifiers: .command)
+                .disabled(pageNavigation?.canGoForward != true || grid?.viewerID != nil)
+            Divider()
+            ForEach(MimmichTab.allCases) { tab in
+                Button { pageNavigation?.select(tab.destination) } label: {
+                    Label { Text(tab.title) } icon: { Image(systemName: tab.symbol) }
+                }
+                .disabled(pageNavigation == nil)
+            }
+            Menu("Utilities") {
+                Button("Tags") { pageNavigation?.select(.explore(.tags)) }
+                Button("Folders") { pageNavigation?.select(.explore(.folders)) }
+                Button("Duplicates") { pageNavigation?.select(.duplicates) }
+                Button("Large Files") { pageNavigation?.select(.largeFiles) }
+                Button("Assign Location") { pageNavigation?.select(.geolocation) }
+                Button("Locked Folder") { pageNavigation?.select(.explore(.locked)) }
+            }
+            .disabled(pageNavigation == nil)
+        }
+
         CommandGroup(after: .appSettings) {
             if session != nil {
                 if app.entries.count > 1 { // Account: reachable while the sidebar is hidden.
@@ -277,6 +304,10 @@ struct AppCommands: Commands {
             libraryModeItem(.years, key: "1")
             libraryModeItem(.months, key: "2")
             libraryModeItem(.all, key: "3")
+            Button("Days") { libraryMode?.wrappedValue = .days }
+                .disabled(libraryMode == nil || grid?.viewerID != nil)
+            Button("Weeks") { libraryMode?.wrappedValue = .weeks }
+                .disabled(libraryMode == nil || grid?.viewerID != nil)
             Divider()
             // The grid's size, so not while a photo hides the grid; the photo has its own buttons.
             // With a photo open, the photo zooms, as in Photos; the grid behind it doesn't. Not with a video open.

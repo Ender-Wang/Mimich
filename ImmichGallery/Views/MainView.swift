@@ -66,6 +66,7 @@ struct MainView: View {
             }
         }
         .focusedSceneValue(\.librarySession, session)
+        .focusedSceneValue(\.pageNavigation, navigation)
         .focusedSceneValue(\.searchActions, SearchActions(
             find: { navigation.select(.search); search.focus() },
             filters: { navigation.select(.search); showSearchFilters = true }))

@@ -61,7 +61,6 @@ struct AssetGridHost<Header: View>: View {
     @State private var tagRequest: ExploreTagRequest?
     @State private var playLive = false
     @State private var utilities = AssetsUtilities()
-    @AppStorage("library.mode") private var libraryMode = LibraryMode.all
     /// The month Months opens at, after a year card.
     @State private var overviewStart: String?
     @State private var viewerFrames: ViewerFrames?
@@ -70,9 +69,8 @@ struct AssetGridHost<Header: View>: View {
     @State private var flightFitted = false
     @State private var flightAnimation = UUID()
 
-    /// Library's Years or Months instead of the grid.
     private var overview: LibraryMode? {
-        model.source == .library && libraryMode != .all ? libraryMode : nil
+        model.source == .library && model.timelineMode != .all ? model.timelineMode : nil
     }
 
     private var viewerItem: AssetItem? {
@@ -83,28 +81,24 @@ struct AssetGridHost<Header: View>: View {
         model.viewerID ?? (model.selection.count == 1 ? model.selection.first : nil)
     }
 
-    var body: some View {
+    private var stage: some View {
         ZStack {
             Group {
                 if let overview {
-                    LibraryOverviewView(model: model, mode: overview, startMonth: overviewStart, openYear: { year in
-                        overviewStart = year.months.first
-                        withAnimation(.smooth(duration: 0.35)) { libraryMode = .months }
-                    }, openPhoto: { id in
-                        model.selection = [id]
-                        model.viewerScrollTarget = id
-                        withAnimation(.smooth(duration: 0.35)) { libraryMode = .all }
-                    })
+                    LibraryOverviewView(model: model, mode: overview, startMonth: overviewStart,
+                                        openYear: { changeMode(.months, section: $0.months.first) },
+                                        openPeriod: { changeMode($0, section: $1, date: $2) },
+                                        openPhoto: model.open)
                 } else {
                     AssetGridView(model: model, onDelete: requestDelete, onTags: { ids, removing in
                         guard model.canMutate(ids) else { return }
                         tagRequest = ExploreTagRequest(ids: ids, removing: removing)
-                    }, onRemove: requestRemoval, scrollHeader: headerScrolls ? AnyView(header) : nil)
+                    }, onRemove: requestRemoval, scrollHeader: headerScrolls ? AnyView(header) : nil,
+                                  zoomBeyondGrid: model.source == .library ? { changeMode(.days) } : nil)
                 }
             }
-            // Switching between Years, Months and All Photos replaces the view with a transition, as in Photos.
             .id(overview ?? .all)
-            .transition(.blurReplace)
+            .transition(.identity)
             .opacity(model.viewerID == nil ? 1 : 0)
             .allowsHitTesting(model.viewerID == nil)
             .environment(\.movingViewerAsset, flight?.assetID)
@@ -133,6 +127,24 @@ struct AssetGridHost<Header: View>: View {
                 .onChange(of: frames, initial: true) { _, frames in updateViewerFrames(frames) }
             }
         }
+        .overlay(alignment: .trailing) {
+            if model.viewerID == nil, model.showsSectionHeaders {
+                MimmichDateRail(sections: model.sections, current: model.visibleSectionID) {
+                    model.timelineJump = .init(section: $0)
+                }
+            }
+        }
+        .modifier(MimmichNavigationInset {
+            if model.viewerID == nil, model.source != .locked {
+                MimmichTimelineControls(model: model, supportsDateAdded: GridArrangement.supportsDateAdded(session.version)) {
+                    changeMode($0)
+                }
+            }
+        })
+    }
+
+    var body: some View {
+        stage
         .modifier(MetadataHost(model: model)) // Metadata
         .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? (headerNamesPage ? Text(verbatim: "") : title))
         .navigationSubtitle(headerNamesPage && viewerItem == nil ? "" : subtitle)
@@ -171,7 +183,8 @@ struct AssetGridHost<Header: View>: View {
             if canShowFaces && faceNamesShown, let id = viewerItem?.id { await photoFaces.load(id, session: session) }
         }
         .modifier(PhotoFacesSheets(faces: photoFaces, assetID: canShowFaces ? viewerItem?.id : nil, showingList: $showingFaceList))
-        .focusedSceneValue(\.libraryMode, model.source == .library ? $libraryMode.animation(.smooth(duration: 0.35)) : nil)
+        .focusedSceneValue(\.libraryMode, model.source == .library
+            ? Binding(get: { model.timelineMode }, set: { changeMode($0) }) : nil)
         .selectAllTarget(model, enabled: overview == nil)
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
             Button(model.source == .trash || model.source == .locked ? "Delete Permanently" : "Delete", role: .destructive) {
@@ -218,6 +231,27 @@ struct AssetGridHost<Header: View>: View {
             withAnimation(.smooth(duration: 0.3)) { inspectorShown = shown }
         }
         .modifier(ViewerIntegration(model: model))
+    }
+
+    private func changeMode(_ mode: LibraryMode, section: String? = nil, date: Date? = nil) {
+        guard mode != model.timelineMode else { return }
+        let desiredSection = section ?? model.visibleSectionID ?? model.viewportAnchor?.section
+        let asset = model.viewportAnchor?.asset.flatMap(model.item)
+        let currentDate = model.timelineMode == .all ? asset.flatMap(model.groupingDate) : model.timelineDate
+        model.timelineDate = date ?? currentDate ?? desiredSection.flatMap { ImmichDate.parse(String($0.prefix(10))) }
+        overviewStart = desiredSection
+        if mode == .all {
+            if let target = model.timelineDate, let section = model.sections.first(where: { $0.id == desiredSection }),
+               let nearest = section.assets?.min(by: {
+                   abs((model.groupingDate(for: $0) ?? .distantFuture).timeIntervalSince(target)) <
+                   abs((model.groupingDate(for: $1) ?? .distantFuture).timeIntervalSince(target))
+               }) {
+                model.viewerScrollTarget = nearest.id
+            } else if let desiredSection {
+                model.timelineJump = .init(section: desiredSection)
+            }
+        }
+        model.timelineMode = mode
     }
 
     private func updateViewerFrames(_ frames: ViewerFrames) {
@@ -370,29 +404,10 @@ struct AssetGridHost<Header: View>: View {
                 }
             }
         } else {
-            // Two buttons rather than a ControlGroup, which share a capsule all the same: a ControlGroup came up empty
-            // on some pages, and on macOS 15 it was part of an endless toolbar layout loop on pushed pages (see
-            // GlobalToolbar in MainView.swift).
-            if model.source == .library {
-                // In the middle with Years, Months and All Photos, in Photos' order.
-                ToolbarItem(id: "libraryZoomOut", placement: .principal) { zoomOutButton.disabled(!grid) }
-                ToolbarItem(id: "libraryZoomIn", placement: .principal) { zoomInButton.disabled(!grid) }
-                ToolbarItem(id: "libraryMode", placement: .principal) {
-                    ToolbarModePicker(selection: $libraryMode.animation(.smooth(duration: 0.35)), options: LibraryMode.allCases) { $0.title }
-                }
-            } else {
-                if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+            if model.source == .locked {
                 ToolbarItem(id: "zoomOut") { zoomOutButton }
                 ToolbarItem(id: "zoomIn") { zoomInButton }
-            }
-            if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
-            ToolbarItem(id: "aspectRatio") { aspectRatioButton.disabled(!grid) }
-            if let page = model.source.gridPage {
-                ToolbarItem(id: "viewOptions") {
-                    GridViewOptions(page: page, dateAddedAvailable: GridArrangement.supportsDateAdded(session.version))
-                        .menuIndicator(.hidden)
-                        .disabled(!grid)
-                }
+                ToolbarItem(id: "aspectRatio") { aspectRatioButton }
             }
             if AssetsUtilitiesMenu.hasItems(for: model.source) {
                 ToolbarItem(id: "utilities") { AssetsUtilitiesMenu(model: model, utilities: utilities).disabled(!grid) }
@@ -464,6 +479,7 @@ struct AssetGridHost<Header: View>: View {
 
 struct AssetGridView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var model: AssetGridModel
     let onDelete: ([String]) -> Void
     let onTags: ([String], Bool) -> Void
@@ -471,6 +487,7 @@ struct AssetGridView: View {
     var onRemove: ([String]) -> Void = { _ in }
     /// Above the photos, scrolling with them.
     var scrollHeader: AnyView?
+    var zoomBeyondGrid: (() -> Void)?
     /// A quieter message for a page whose header already holds what there is, such as a folder of subfolders.
     @Environment(\.gridEmptyNote) private var emptyNote
 
@@ -629,6 +646,7 @@ struct AssetGridView: View {
             .padding(.bottom, 20)
             .scrollTargetLayout()
             .animation(.smooth(duration: 0.3), value: model.removals)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: GridColumns(width: gridWidth, size: shownSize).count)
         }
         .onScrollTargetVisibilityChange(idType: CellKey.self, threshold: 0.3) { keys in
             visibleCells.keys = keys
@@ -676,8 +694,17 @@ struct AssetGridView: View {
         .onAppear {
             if model.viewerScrollTarget != nil {
                 scrollToViewerTarget(proxy)
+            } else if let jump = model.timelineJump {
+                jumpToSection(jump.section, proxy: proxy)
+                model.timelineJump = nil
             } else if let anchor = model.viewportAnchor {
                 proxy.scrollTo(CellKey(section: anchor.section, index: anchor.item, asset: anchor.asset), anchor: .topLeading)
+            }
+        }
+        .onChange(of: model.timelineJump) { _, jump in
+            if let jump {
+                jumpToSection(jump.section, proxy: proxy)
+                model.timelineJump = nil
             }
         }
         .onChange(of: model.viewerScrollTarget) { scrollToViewerTarget(proxy) }
@@ -717,10 +744,12 @@ struct AssetGridView: View {
                     zoomBase = base
                     thumbnailSize = min(GridMetrics.steps.last!, max(GridMetrics.steps.first!, base * value.magnification))
                 }
-                .onEnded { _ in
+                .onEnded { value in
                     // As Photos does, the pinch settles on the nearest zoom level.
+                    let raw = (zoomBase ?? thumbnailSize) * value.magnification
                     zoomBase = nil
                     thumbnailSize = GridMetrics.nearest(thumbnailSize)
+                    if raw < GridMetrics.steps[0] * 0.78 { zoomBeyondGrid?() }
                 }
         )
         .focusable()
@@ -745,6 +774,15 @@ struct AssetGridView: View {
                 model.viewerScrollTarget = nil
                 return
             }
+        }
+    }
+
+    private func jumpToSection(_ id: String, proxy: ScrollViewProxy) {
+        guard let index = model.sections.firstIndex(where: { $0.id == id }) else { return }
+        let section = model.sections[index]
+        guard model.shownCount(section) > 0 else { return }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) {
+            proxy.scrollTo(CellKey(section: id, index: 0, asset: section.assets?.first?.id), anchor: .top)
         }
     }
 

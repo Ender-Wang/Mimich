@@ -1,0 +1,258 @@
+import SwiftUI
+
+private enum PhotosScope: String, CaseIterable, Identifiable {
+    case all, favorites, recentlyAdded, recentlyTaken
+
+    var id: Self { self }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .all: "All Items"
+        case .favorites: "Favorites"
+        case .recentlyAdded: "Recently Added"
+        case .recentlyTaken: "Recently Taken"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .all: "square.grid.2x2"
+        case .favorites: "heart"
+        case .recentlyAdded: "arrow.down.to.line"
+        case .recentlyTaken: "clock"
+        }
+    }
+}
+
+struct MimmichTimelineControls: View {
+    let model: AssetGridModel
+    let supportsDateAdded: Bool
+    let selectMode: (LibraryMode) -> Void
+    @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
+    @AppStorage(GridMetrics.aspectRatioKey) private var aspect = false
+    @AppStorage(GridPage.library.key("show")) private var show = GridShow.all
+    @AppStorage(GridPage.library.key("sortBy")) private var sortBy = GridSortBy.dateTaken
+    @AppStorage(GridPage.library.key("order")) private var order = GridOrder.newestFirst
+    @State private var scope = PhotosScope.all
+    @State private var showingOptions = false
+
+    var body: some View {
+        Group {
+            if #available(macOS 26, *) {
+                GlassEffectContainer(spacing: 12) { controls }
+            } else {
+                controls
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+    }
+
+    private var controls: some View {
+        ZStack {
+            HStack {
+                if model.source == .library { photosScope }
+                Spacer()
+                Button { showingOptions.toggle() } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .font(.system(size: 17, weight: .medium))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .adaptiveGlass(in: Circle(), interactive: true)
+                .accessibilityLabel("View Options")
+                .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
+            }
+            if model.source == .library {
+                HStack(spacing: 2) {
+                    ForEach(LibraryMode.allCases) { mode in
+                        Button { selectMode(mode) } label: {
+                            Label { Text(mode.title) } icon: { Image(systemName: mode.symbol) }
+                                .font(.callout)
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 28)
+                                .background {
+                                    if model.timelineMode == mode { Capsule().fill(.primary.opacity(0.12)) }
+                                }
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(model.timelineMode == mode ? .isSelected : [])
+                    }
+                }
+                .padding(3)
+                .adaptiveGlass(in: Capsule())
+            }
+        }
+    }
+
+    private var photosScope: some View {
+        Menu {
+            ForEach(PhotosScope.allCases) { choice in
+                Button {
+                    scope = choice
+                    show = choice == .favorites ? .favorites : .all
+                    sortBy = choice == .recentlyAdded ? .dateAdded : .dateTaken
+                    order = .newestFirst
+                } label: {
+                    Label { Text(choice.title) } icon: {
+                        Image(systemName: choice == activeScope ? "checkmark" : choice.symbol)
+                    }
+                }
+                .disabled(choice == .recentlyAdded && !supportsDateAdded)
+            }
+        } label: {
+            Label { Text(activeScope.title) } icon: { Image(systemName: activeScope.symbol) }
+                .padding(.horizontal, 10)
+                .frame(minHeight: 28)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .adaptiveGlass(in: Capsule())
+    }
+
+    private var activeScope: PhotosScope {
+        if show == .favorites { return .favorites }
+        if sortBy == .dateAdded && supportsDateAdded { return .recentlyAdded }
+        return scope == .recentlyTaken ? .recentlyTaken : .all
+    }
+
+    private var viewOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("View Options").font(.headline)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Thumbnail Size").font(.callout.weight(.medium))
+                Slider(value: Binding(get: {
+                    Double(GridMetrics.steps.firstIndex(of: GridMetrics.nearest(thumbnailSize)) ?? 4)
+                }, set: { thumbnailSize = GridMetrics.steps[Int($0)] }),
+                       in: 0...Double(GridMetrics.steps.count - 1), step: 1) {
+                    Text("Thumbnail Size")
+                } minimumValueLabel: {
+                    Image(systemName: "minus.magnifyingglass")
+                } maximumValueLabel: {
+                    Image(systemName: "plus.magnifyingglass")
+                }
+                .labelsHidden()
+            }
+            Picker("Crop", selection: $aspect) {
+                Label("Square", systemImage: "square").tag(false)
+                Label("Natural Aspect", systemImage: "rectangle.ratio.3.to.2").tag(true)
+            }
+            .pickerStyle(.segmented)
+            if let page = model.source.gridPage {
+                GridViewOptions(page: page, dateAddedAvailable: supportsDateAdded)
+            }
+        }
+        .frame(width: 244)
+        .padding(14)
+    }
+}
+
+struct MimmichDateRail: View {
+    struct Stop: Identifiable {
+        let id: String
+        let section: String
+        let title: String
+        let count: Int
+    }
+
+    let sections: [GridSection]
+    let current: String?
+    let jump: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered: String?
+
+    var body: some View {
+        GeometryReader { geometry in
+            let all = stops
+            let labels = visibleStops(all, height: geometry.size.height)
+            let positions = Self.positions(labels.map(\.count), height: geometry.size.height)
+            let active = activeStop(in: labels)
+            ForEach(Array(labels.enumerated()), id: \.element.id) { index, label in
+                Button { jump(label.section) } label: {
+                    Text(label.title)
+                        .font(.caption.weight(label.id == active ? .semibold : .medium))
+                        .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .frame(minWidth: 42, minHeight: 28)
+                        .background {
+                            if label.id == active { Capsule().fill(.primary.opacity(0.14)) }
+                        }
+                        .adaptiveGlass(in: Capsule(), interactive: true)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(label.id == active ? .isSelected : [])
+                .onHover { inside in
+                    if inside { hovered = label.id }
+                    else if hovered == label.id { hovered = nil }
+                }
+                .scaleEffect(scale(for: index, in: labels, active: active), anchor: .trailing)
+                .position(x: geometry.size.width / 2, y: positions[index])
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: hovered)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
+        }
+        .frame(width: 110)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .accessibilityLabel("Timeline dates")
+    }
+
+    private var stops: [Stop] {
+        let dated = sections.filter { $0.count > 0 && ImmichDate.parse(String($0.id.prefix(10))) != nil }
+        guard let first = dated.first else { return [] }
+        let recent = dated.prefix(2)
+        var stops = [Stop(id: "latest", section: first.id, title: String(localized: "Latest"), count: 1)]
+        stops += recent.map { section in
+            let month = ImmichDate.parse(String(section.id.prefix(10)))
+            let title = month?.formatted(Date.FormatStyle(timeZone: TimeZone(secondsFromGMT: 0)!).month(.abbreviated).year())
+                ?? section.title ?? section.id
+            return Stop(id: section.id, section: section.id, title: title, count: section.count)
+        }
+        let later = Array(dated.dropFirst(recent.count))
+        for year in LibraryOverviewArrangement.years(later.map { ($0.id, $0.count) }) {
+            guard let first = year.months.first else { continue }
+            let count = later.lazy.filter { $0.id.hasPrefix(year.id) }.reduce(0) { $0 + $1.count }
+            stops.append(Stop(id: year.id, section: first, title: year.id, count: count))
+        }
+        return stops
+    }
+
+    private func activeStop(in labels: [Stop]) -> String? {
+        guard let current else { return labels.first?.id }
+        return labels.first { $0.id != "latest" && $0.section == current }?.id
+            ?? labels.first { $0.id.count == 4 && current.hasPrefix($0.id) }?.id
+    }
+
+    private func visibleStops(_ all: [Stop], height: CGFloat) -> [Stop] {
+        let limit = max(2, Int(height / 31))
+        guard all.count > limit else { return all }
+        let focus = activeStop(in: all).flatMap { id in all.firstIndex { $0.id == id } } ?? 0
+        let start = min(max(1, focus - (limit - 1) / 2), all.count - limit + 1)
+        return [all[0]] + Array(all[start..<(start + limit - 1)])
+    }
+
+    private static func positions(_ weights: [Int], height: CGFloat) -> [CGFloat] {
+        guard weights.count > 1 else { return weights.isEmpty ? [] : [16] }
+        let gaps = Array(weights.dropFirst()).map { CGFloat(max($0, 1)) }
+        let available = max(0, height - 32)
+        let minimum = min(30, available / CGFloat(gaps.count))
+        let extra = available - minimum * CGFloat(gaps.count)
+        let sum = gaps.reduce(0, +)
+        var output: [CGFloat] = [16]
+        for gap in gaps { output.append(output.last! + minimum + extra * gap / sum) }
+        return output
+    }
+
+    private func scale(for index: Int, in labels: [Stop], active: String?) -> CGFloat {
+        let focus = hovered ?? active
+        guard let focus, let center = labels.firstIndex(where: { $0.id == focus }) else { return 1 }
+        switch abs(index - center) {
+        case 0: return 1.15
+        case 1: return 1.05
+        default: return 1
+        }
+    }
+}

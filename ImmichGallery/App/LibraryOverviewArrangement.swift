@@ -1,14 +1,26 @@
 import Foundation
 
-/// Library's Years, Months and All Photos, as in Photos.
+/// Date detail from individual assets through year covers.
 enum LibraryMode: String, CaseIterable, Identifiable {
-    case years, months, all
+    case all, days, weeks, months, years
     var id: Self { self }
     var title: LocalizedStringResource {
         switch self {
         case .years: "Years"
         case .months: "Months"
-        case .all: "All Photos"
+        case .all: "All"
+        case .days: "Days"
+        case .weeks: "Weeks"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .all: "square.grid.2x2"
+        case .days: "calendar.day.timeline.left"
+        case .weeks: "7.circle"
+        case .months: "calendar"
+        case .years: "calendar.circle"
         }
     }
 }
@@ -32,6 +44,36 @@ enum LibraryOverviewArrangement {
     struct Pick: Equatable {
         let id: String
         let day: Int?
+    }
+
+    struct Period: Identifiable, Equatable {
+        let id: Date
+        var photos: [Photo]
+    }
+
+    static func periodStart(_ date: Date, mode: LibraryMode) -> Date {
+        if mode == .weeks {
+            var localWeek = calendar
+            localWeek.firstWeekday = Calendar.autoupdatingCurrent.firstWeekday
+            return localWeek.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
+        }
+        return calendar.startOfDay(for: date)
+    }
+
+    static func periods(_ photos: [Photo], mode: LibraryMode) -> [Period] {
+        var periods: [Period] = []
+        var positions: [Date: Int] = [:]
+        for photo in photos {
+            guard let date = photo.date else { continue }
+            let start = periodStart(date, mode: mode)
+            if let index = positions[start] {
+                periods[index].photos.append(photo)
+            } else {
+                positions[start] = periods.count
+                periods.append(Period(id: start, photos: [photo]))
+            }
+        }
+        return periods
     }
 
     static func years(_ months: [(id: String, count: Int)]) -> [Year] {

@@ -100,6 +100,7 @@ struct TimeBucketAssets: Decodable, Sendable {
     let ratio: [Double?]
     let duration: [MediaDuration?]
     let fileCreatedAt: [String]
+    var createdAt: [String?]?
     let livePhotoVideoId: [String?]
     var visibility: [String]?
     var ownerId: [String]?

@@ -74,6 +74,7 @@ struct AssetItem: Identifiable, Hashable, Sendable {
     let ratio: Double
     let durationMS: Int?
     let date: Date?
+    var addedDate: Date?
     let livePhotoVideoID: String?
     let stackCount: Int?
     var fileSizeInBytes: Int64? = nil
@@ -93,6 +94,7 @@ struct AssetItem: Identifiable, Hashable, Sendable {
         if let w = r.width, let h = r.height, h > 0 { ratio = Double(w) / Double(h) } else { ratio = 1 }
         durationMS = r.duration?.milliseconds
         date = ImmichDate.parse(r.localDateTime)
+        addedDate = r.createdAt.flatMap(ImmichDate.parse)
         livePhotoVideoID = r.livePhotoVideoId
         stackCount = r.stack?.assetCount
         fileSizeInBytes = r.exifInfo?.fileSizeInByte
@@ -111,6 +113,7 @@ struct AssetItem: Identifiable, Hashable, Sendable {
             item.latitude = c.latitude.flatMap { $0.indices.contains(i) ? $0[i] : nil }
             item.longitude = c.longitude.flatMap { $0.indices.contains(i) ? $0[i] : nil }
             item.city = c.city.flatMap { $0.indices.contains(i) ? $0[i] : nil }
+            item.addedDate = c.createdAt.flatMap { $0.indices.contains(i) ? $0[i] : nil }.flatMap(ImmichDate.parse)
             return item
         }
     }
@@ -154,6 +157,17 @@ final class AssetGridModel {
     var viewerScrollTarget: String? // Viewer
     var viewerDirection = 1
     @ObservationIgnored var viewportAnchor: (asset: String?, section: String, item: Int)?
+    var timelineMode = LibraryMode.all
+    var timelineDate: Date?
+    struct TimelineJump: Equatable {
+        let section: String
+        private let ticket = UUID()
+    }
+    var timelineJump: TimelineJump?
+
+    func groupingDate(for item: AssetItem) -> Date? {
+        arrangement?.sortBy == .dateAdded ? item.addedDate : item.date
+    }
     func viewerLoadSection(_ section: Int) async {
         guard sections.indices.contains(section), sections[section].assets == nil else { return }
         await loadSection(id: sections[section].id).value
@@ -666,9 +680,14 @@ final class AssetGridModel {
     private(set) var removals = 0
     /// The months of the photos in view, for the window's subtitle as in Photos.
     private(set) var visibleMonths: String?
+    private(set) var visibleSectionID: String?
 
     func showing(sections ids: some Sequence<String>) {
-        let months = showsSectionHeaders ? ImmichDate.monthRange(ids) : nil
+        let keys = Set(ids)
+        if let first = sections.first(where: { keys.contains($0.id) }) {
+            visibleSectionID = first.id
+        }
+        let months = showsSectionHeaders ? ImmichDate.monthRange(keys) : nil
         if months != visibleMonths { visibleMonths = months }
     }
 
