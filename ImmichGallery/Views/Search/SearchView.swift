@@ -4,7 +4,7 @@ struct SearchView: View {
     @Environment(LibrarySession.self) private var session
     let text: String
     var chooseText: (String) -> Void = { _ in }
-    @State private var query = SearchQuery()
+    @Binding var query: SearchQuery
     @State private var draft = SearchQuery()
     @Binding var showFilters: Bool
     @State private var ratingsEnabled = false

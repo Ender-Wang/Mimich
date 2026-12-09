@@ -7,6 +7,7 @@ import SwiftUI
 @main struct CrosslinkPageNavigationChecks {
     @MainActor static func main() async {
         ownPagesKeepLinkCurrent()
+        restoresWindowHistory()
         userMovesMakeLinkStale()
         await personOpensInOneGo()
         await personLinkGoesStale()
@@ -31,12 +32,13 @@ import SwiftUI
         let ticket: CrosslinkNavigation.Ticket = window.lastTicket
         check(window.selection == .explore(.places), "place: Places chosen \(String(describing: window.selection))")
         check(window.navigation.path(for: .explore(.places)).count == 1, "place: grid pushed at once, no wait")
-        check(window.navigation.path(for: .library).isEmpty, "place: other pages start from their start")
+        check(window.navigation.path(for: .library).count == 1, "place: other destinations keep their paths")
         check(window.navigation.links.isCurrent(ticket), "place: own page and push keep the link current")
-        // The new stack writes back the path it was given; the old page's stack its own, emptied, path.
+        // The incoming stack echoes its path; an outgoing stack cannot erase its saved path.
         window.navigation.setPath(window.navigation.path(for: .explore(.places)), for: .explore(.places))
         window.navigation.setPath(NavigationPath(), for: .library)
         check(window.navigation.links.isCurrent(ticket), "place: stacks echoing paths keep the link current")
+        check(window.navigation.path(for: .library).count == 1, "place: outgoing stack cannot reset the saved path")
 
         // The same page shown again: back to its start, then the push.
         window.show(.place(.init(city: "Paris", country: "France")))
@@ -52,6 +54,22 @@ import SwiftUI
         window.userSelects(.people)
         window.navigation.linkOpen(GridRoute(source: .library, title: "late"), ticket: stale)
         check(window.navigation.path(for: .people).isEmpty, "stale link: no push")
+    }
+
+    @MainActor static func restoresWindowHistory() {
+        let window = FakeWindow()
+        let navigation = window.navigation
+        window.userSelects(.albums)
+        navigation.open(GridRoute(source: .favorites, title: "Album items"))
+        navigation.goBack()
+        check(navigation.item == .albums && navigation.path(for: .albums).isEmpty, "back pops the active detail")
+        navigation.goForward()
+        check(navigation.path(for: .albums).count == 1, "forward restores the popped detail")
+        window.userSelects(.people)
+        navigation.goBack()
+        check(navigation.item == .albums && navigation.path(for: .albums).count == 1, "back restores the destination path")
+        navigation.goForward()
+        check(navigation.item == .people, "forward restores the destination")
     }
 
     @MainActor static func userMovesMakeLinkStale() {

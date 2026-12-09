@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SidebarItem: Hashable {
-    case library, favorites, videos, people, albums, archive, trash
+    case library, discovery, favorites, videos, people, albums, archive, trash
     case album(String)
     case search
     case sharedLinks // Sharing
@@ -18,9 +18,10 @@ struct MainView: View {
     @State private var toolbarCompact = false
     @State private var navigation: PageNavigation
     @State private var submittedSearch = ""
+    @State private var searchQuery = SearchQuery()
     @State private var showSearchFilters = false
-    @State private var editingSidebar = false
-    @State private var columnVisibility = NavigationSplitViewVisibility.automatic
+    @State private var tabDestinations: [MimmichTab: SidebarItem] = [:]
+    @State private var movingBack = false
     @Environment(\.openWindow) private var openWindow
     private var selection: SidebarItem? { navigation.selection }
 
@@ -34,25 +35,29 @@ struct MainView: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(selection: Binding(get: { selection }, set: navigation.select), editing: $editingSidebar)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
-        } detail: {
+        ZStack {
             WindowDestinationView(item: navigation.item, search: search,
-                                  submittedSearch: $submittedSearch, showSearchFilters: $showSearchFilters)
+                                  submittedSearch: $submittedSearch, searchQuery: $searchQuery,
+                                  showSearchFilters: $showSearchFilters)
                 .pageNavigation(navigation, item: navigation.item)
-                .id(selection)
+                .id(navigation.item)
+                .transition(pageTransition)
                 .modifier(AccountPasswordBanner())
-                .modifier(GlobalToolbar(session: session, level: .detailStack))
-                .onGeometryChange(for: Bool.self) { $0.size.width < 980 } action: { toolbarCompact = $0 }
         }
-        // On the split view, not the detail column: toolbar items of pages opened from a page only see the
-        // environment from here up.
+        .clipped()
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.36), value: navigation.item)
+        .modifier(MimmichNavigationInset {
+            MimmichNavigationBar(navigation: navigation, search: search, choose: chooseTab,
+                                 back: { movingBack = true; navigation.goBack() },
+                                 forward: { movingBack = false; navigation.goForward() })
+        })
+        .toolbar(removing: .title)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 980 } action: { toolbarCompact = $0 }
         .environment(search)
         .environment(\.toolbarCompact, toolbarCompact)
+        .environment(\.showsToolbarSearch, false)
         .environment(navigation)
         .modifier(UploadDropModifier(queue: session.upload)) // Upload
-        .modifier(GlobalToolbar(session: session, level: .splitView))
         .modifier(AlbumPresentation()) // Albums
         .onChange(of: session.albumActions.navigationAlbumID) { _, id in
             if let id {
@@ -60,8 +65,6 @@ struct MainView: View {
                 session.albumActions.navigationAlbumID = nil
             }
         }
-        .focusedSceneValue(\.sidebarActions, SidebarActions(editing: $editingSidebar))
-        .onChange(of: editingSidebar) { _, editing in if editing { columnVisibility = .all } }
         .focusedSceneValue(\.librarySession, session)
         .focusedSceneValue(\.searchActions, SearchActions(
             find: { navigation.select(.search); search.focus() },
@@ -84,7 +87,8 @@ struct MainView: View {
             navigation.select(.search)
         }
         .onChange(of: selection, initial: true) { _, newValue in
-            if newValue != .search { search.text = ""; submittedSearch = ""; showSearchFilters = false }
+            if let newValue { tabDestinations[MimmichTab(item: newValue)] = newValue }
+            if newValue != .search { showSearchFilters = false }
         }
         .onChange(of: session.sharing.receivedPartners.map(\.id)) { _, ids in
             if case .partner(let id) = selection, !ids.contains(id) { navigation.select(.partners) }
@@ -95,6 +99,18 @@ struct MainView: View {
         .transaction { transaction in
             if reduceMotion { transaction.animation = nil; transaction.disablesAnimations = true }
         }
+    }
+
+    private var pageTransition: AnyTransition {
+        if reduceMotion { return .identity }
+        return .asymmetric(insertion: .move(edge: movingBack ? .leading : .trailing),
+                           removal: .move(edge: movingBack ? .trailing : .leading))
+    }
+
+    private func chooseTab(_ tab: MimmichTab) {
+        movingBack = tab.order < MimmichTab(item: navigation.item).order
+        navigation.select(tabDestinations[tab] ?? tab.destination)
+        if tab == .search { search.focus() }
     }
 
     // Crosslink: shows what a link from another app names. `PageNavigation` owns the link's tasks.
@@ -117,12 +133,15 @@ private struct WindowDestinationView: View {
     let item: SidebarItem
     let search: SearchFieldModel
     @Binding var submittedSearch: String
+    @Binding var searchQuery: SearchQuery
     @Binding var showSearchFilters: Bool
 
     var body: some View {
         switch item {
         case .library:
-            AssetGridContainer(source: .library, title: Text("Library"))
+            AssetGridContainer(source: .library, title: Text("Photos"))
+        case .discovery:
+            MimmichLibraryView()
         case .favorites:
             AssetGridContainer(source: .favorites, title: Text("Favorites"))
         case .videos:
@@ -145,32 +164,8 @@ private struct WindowDestinationView: View {
         case .geolocation: AssetGridContainer(source: .geolocation, title: Text("Assign Location"))
         case .explore(let page): ExploreView(page: page) // Explore
         case .search:
-            SearchView(text: submittedSearch, chooseText: { search.text = $0; submittedSearch = $0 }, showFilters: $showSearchFilters)
+            SearchView(text: submittedSearch, chooseText: { search.text = $0; submittedSearch = $0 },
+                       query: $searchQuery, showFilters: $showSearchFilters)
         }
-    }
-}
-
-/// The Import item. macOS 26 attaches it to the split view, so it stays visible on pushed
-/// pages too. On macOS 15 that combination with a pushed page's own toolbar loops forever
-/// (100% CPU, frozen window), so there it belongs to the detail stack: shown on the main
-/// pages, hidden on pushed ones (Back brings it back; File > Import… covers it). Account and
-/// notifications live at the bottom of the sidebar instead.
-private struct GlobalToolbar: ViewModifier {
-    enum Level { case splitView, detailStack }
-    let session: LibrarySession
-    let level: Level
-
-    func body(content: Content) -> some View {
-        if attached {
-            content
-                // The window's customizable toolbar: every page adds its items to it.
-                .toolbar(id: "library") { UploadToolbar(queue: session.upload) } // Upload
-        } else {
-            content
-        }
-    }
-
-    private var attached: Bool {
-        if #available(macOS 26, *) { level == .splitView } else { level == .detailStack }
     }
 }

@@ -31,7 +31,7 @@ private struct AccountNotificationBellLabel: View {
 }
 
 /// Reloads when opened and every minute while the app is active, so there is no Refresh button.
-private struct AccountNotificationsPopover: View {
+struct AccountNotificationsPopover: View {
     let session: AccountServices
     let operation: AccountOperation
     private var notifications: [AccountNotification] { session.notifications }

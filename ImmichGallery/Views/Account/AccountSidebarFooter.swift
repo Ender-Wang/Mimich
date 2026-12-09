@@ -19,12 +19,15 @@ struct AccountSidebarFooter<Controls: View>: View {
 
 struct AccountMenu: View {
     let services: AccountServices
+    var compact = false
     @Environment(AppModel.self) private var app
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     @AppStorage(AccountSettingsTabs.selectionKey) private var settingsTab = "general"
     @State private var error: String?
     @State private var adding = false
+    @State private var showingNotifications = false
+    @State private var notificationOperation = AccountOperation()
 
     var body: some View {
         Menu {
@@ -33,7 +36,10 @@ struct AccountMenu: View {
                 if let storage = storageText(user) { Text(storage) }
                 Divider()
             }
-            Button("Account Settings…") { settingsTab = "account"; openSettings() }
+            if compact, services.notificationsAvailable {
+                Button("Notifications", systemImage: "bell") { showingNotifications = true }
+            }
+            Button("Settings…", systemImage: "gearshape") { settingsTab = "account"; openSettings() }
             if services.user?.isAdmin == true {
                 Button("Administration…") { openWindow(id: "admin") } // Admin
             }
@@ -57,13 +63,22 @@ struct AccountMenu: View {
             Divider()
             Button("Sign Out", role: .destructive) { Task { await app.signOut() } }.disabled(app.switching)
         } label: {
-            AccountMenuLabel(services: services)
+            if compact {
+                AccountAvatar(services: services, size: 28)
+                    .frame(width: 36, height: 36)
+            } else {
+                AccountMenuLabel(services: services)
+            }
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
+        .accessibilityLabel("Account")
         .help("Account")
+        .popover(isPresented: $showingNotifications) {
+            AccountNotificationsPopover(session: services, operation: notificationOperation)
+        }
         .sheet(isPresented: $adding) {
             VStack {
                 LoginView()

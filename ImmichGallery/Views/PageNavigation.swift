@@ -2,8 +2,11 @@ import SwiftUI
 
 /// The active destination and detail paths for one library window.
 @MainActor @Observable final class PageNavigation {
-    /// One path for each sidebar item, so switching items starts at the item's page.
+    /// Each destination keeps its stack when another destination is active.
     private var paths: [SidebarItem: NavigationPath] = [:]
+    private var previous: [SidebarItem] = []
+    private var following: [SidebarItem] = []
+    private var forwardPaths: [SidebarItem: [NavigationPath]] = [:]
     private(set) var selection: SidebarItem?
     var item: SidebarItem { selection ?? .library }
     /// Crosslink: what a link is still doing in this window (fetching a person, loading a grid as far as a photo).
@@ -16,33 +19,75 @@ import SwiftUI
 
     func path(for item: SidebarItem) -> NavigationPath { paths[item] ?? NavigationPath() }
 
+    var canGoBack: Bool { !path(for: item).isEmpty || !previous.isEmpty }
+    var canGoForward: Bool { !(forwardPaths[item]?.isEmpty ?? true) || !following.isEmpty }
+
     /// The stack's own changes: the user pushing or going back on the page shown.
     func setPath(_ path: NavigationPath, for item: SidebarItem) {
-        if item == self.item, path != self.path(for: item) { links.invalidate() }
-        paths[item] = path
-    }
-
-    /// Another page chosen: every page starts again from its start.
-    func reset() {
+        let old = self.path(for: item)
+        guard item == self.item, path != old else { return }
         links.invalidate()
-        paths = [:]
+        if path.count < old.count {
+            forwardPaths[item, default: []].append(old)
+        } else {
+            forwardPaths[item] = nil
+            following.removeAll()
+        }
+        paths[item] = path
     }
 
     func open<Value: Hashable>(_ value: Value) {
         links.invalidate()
+        forwardPaths[item] = nil
+        following.removeAll()
         push(value)
     }
 
     func select(_ selection: SidebarItem?) {
         guard self.selection != selection else { return }
-        self.selection = selection
-        reset()
+        links.invalidate()
+        changeSelection(to: selection)
     }
 
     /// Crosslink: a link shows a page from its start, staying current.
     func linkShow(_ item: SidebarItem) {
-        selection = item
-        paths = [:]
+        changeSelection(to: item)
+        paths[item] = nil
+        forwardPaths[item] = nil
+    }
+
+    func goBack() {
+        guard canGoBack else { return }
+        links.invalidate()
+        var path = path(for: item)
+        if !path.isEmpty {
+            forwardPaths[item, default: []].append(path)
+            path.removeLast()
+            paths[item] = path
+        } else if let destination = previous.popLast() {
+            following.append(item)
+            selection = destination
+        }
+    }
+
+    func goForward() {
+        guard canGoForward else { return }
+        links.invalidate()
+        if let path = forwardPaths[item]?.popLast() {
+            paths[item] = path
+        } else if let destination = following.popLast() {
+            previous.append(item)
+            selection = destination
+        }
+    }
+
+    private func changeSelection(to selection: SidebarItem?) {
+        if item != (selection ?? .library) {
+            previous.append(item)
+            if previous.count > 64 { previous.removeFirst() }
+            following.removeAll()
+        }
+        self.selection = selection
     }
 
     /// Crosslink: a link pushes onto the page it shows, at once, if it is still current.

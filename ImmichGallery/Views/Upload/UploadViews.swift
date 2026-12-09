@@ -4,64 +4,19 @@ import UniformTypeIdentifiers
 struct UploadCommands: Commands {
     let app: AppModel
     @FocusedValue(\.librarySession) private var session
+    @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(before: .importExport) {
             Button("Import…") { session?.upload.chooseFiles() }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(session == nil)
+            Button("Import Progress…") { openWindow(id: "import-progress") }
+                .disabled(session == nil)
         }
     }
 }
 
-struct UploadToolbar: CustomizableToolbarContent {
-    let queue: UploadQueue
-    var body: some CustomizableToolbarContent {
-        // Not there by default, as in Photos: File > Import… and dropping files import, and the button can be added.
-        ToolbarItem(id: "import", showsByDefault: false) { UploadToolbarButton(queue: queue) }
-    }
-}
-
-private struct UploadToolbarButton: View {
-    let queue: UploadQueue
-    // On macOS 15 a toolbar item is rebuilt whenever its root view reads changing data, and
-    // a popover bound straight to an @Observable property rebuilds it on every update
-    // (infinite layout loop, then a crash). So the popover uses local state mirrored to the
-    // model, and the changing progress is read only by the label view.
-    @State private var showing = false
-
-    var body: some View {
-        Button { showing.toggle() } label: { UploadToolbarLabel(queue: queue) }
-            .help("Import photos and videos")
-            .popover(isPresented: $showing) { UploadProgressView(queue: queue) }
-            .background { UploadPopoverSync(queue: queue, showing: $showing) }
-    }
-}
-
-private struct UploadToolbarLabel: View {
-    let queue: UploadQueue
-    var body: some View {
-        if queue.isRunning {
-            ProgressView(value: Double(queue.completed), total: Double(max(1, queue.items.count)))
-                .progressViewStyle(.circular).controlSize(.small)
-                .accessibilityLabel("Importing \(queue.completed) of \(queue.items.count)")
-        } else {
-            Label("Import", systemImage: "arrow.up.to.line")
-        }
-    }
-}
-
-/// Mirrors `queue.showingProgress` (set by the queue on errors) and the popover state.
-private struct UploadPopoverSync: View {
-    let queue: UploadQueue
-    @Binding var showing: Bool
-    var body: some View {
-        Color.clear
-            .onChange(of: queue.showingProgress, initial: true) { _, value in if showing != value { showing = value } }
-            .onChange(of: showing) { _, value in if queue.showingProgress != value { queue.showingProgress = value } }
-    }
-}
-
-private struct UploadProgressView: View {
+struct UploadProgressView: View {
     @Bindable var queue: UploadQueue
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

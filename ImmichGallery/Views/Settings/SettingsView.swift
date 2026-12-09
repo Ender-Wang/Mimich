@@ -5,9 +5,17 @@ struct SettingsView: View {
     @State private var cacheSize: Int64 = 0
     @AppStorage(WheelScroll.multiplierKey) private var wheelMultiplier = WheelScroll.defaultMultiplier
     @AppStorage(HDRPhotos.enabledKey) private var showHDR = true
+    @AppStorage(MimmichTabStyle.key) private var tabStyle = MimmichTabStyle.iconAndText
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                Picker("Tab Style", selection: $tabStyle) {
+                    ForEach(MimmichTabStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+            }
             if let session = app.services {
                 Section {
                     Slider(value: $wheelMultiplier, in: 1...8, step: 0.5) {

@@ -18,7 +18,7 @@ struct ImmichGalleryApp: App {
         WindowGroup("Immich Gallery", id: "main", for: MacWindowRoute.self) { route in
             MacWindowRoot(app: app, route: route.wrappedValue, photoOpened: { route.wrappedValue?.photoID = nil })
                 .environment(app)
-                .frame(minWidth: 760, minHeight: 480)
+                .frame(minWidth: 780, minHeight: 500)
         }
         .defaultSize(width: 1280, height: 820)
         .windowToolbarStyle(.unified)
@@ -29,6 +29,9 @@ struct ImmichGalleryApp: App {
             CrosslinkReceiver.accountChanged() // Crosslink: links of the account before are dropped
             openPendingIntents(); openWidgetLinks(); openCrosslinks()
         }
+        .onChange(of: app.services?.upload.showingProgress) { _, showing in
+            if showing == true { openWindow(id: "import-progress") }
+        }
         .commands { AppCommands(app: app); AdminCommands(app: app); UploadCommands(app: app); ViewerCommands(); MacIntegrationCommands(); UpdateCommands(updater: .shared) }
 
         AdminScene(app: app) // Admin
@@ -36,6 +39,16 @@ struct ImmichGalleryApp: App {
         ExploreMemoryScene(app: app) // Explore
 
         WidgetPhotoScene(app: app) // Widget
+
+        Window("Import Progress", id: "import-progress") {
+            if let queue = app.services?.upload {
+                UploadProgressView(queue: queue)
+                    .onDisappear { queue.showingProgress = false }
+            } else {
+                ContentUnavailableView("Sign In to Import", systemImage: "square.and.arrow.up")
+            }
+        }
+        .defaultSize(width: 420, height: 400)
 
         Settings {
             AccountSettingsTabs() // Account
@@ -168,10 +181,6 @@ struct SearchActions {
     var filters: () -> Void
 }
 
-struct SidebarActions {
-    var editing: Binding<Bool>
-}
-
 extension EnvironmentValues {
     /// Replaces a grid's empty-page message with a quieter note (a folder that holds only subfolders).
     @Entry var gridEmptyNote: LocalizedStringKey?
@@ -179,7 +188,6 @@ extension EnvironmentValues {
 
 extension FocusedValues {
     @Entry var searchActions: SearchActions?
-    @Entry var sidebarActions: SidebarActions?
     @Entry var librarySession: LibrarySession?
     @Entry var gridModel: AssetGridModel?
     /// Library's Years, Months and All Photos, while Library is shown.
@@ -193,7 +201,6 @@ extension FocusedValues {
 struct AppCommands: Commands {
     let app: AppModel
     @FocusedValue(\.searchActions) private var searchActions
-    @FocusedValue(\.sidebarActions) private var sidebarActions
     @FocusedValue(\.gridModel) private var grid
     @FocusedValue(\.libraryMode) private var libraryMode
     @FocusedValue(\.faceNamesAvailable) private var faceNamesAvailable
@@ -264,11 +271,6 @@ struct AppCommands: Commands {
             Button("Deselect All") { grid?.selection = [] }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(overviewShown || (grid.map { $0.selection.isEmpty || $0.viewerID != nil } ?? true))
-        }
-
-        CommandGroup(after: .sidebar) {
-            Toggle("Edit Sidebar", isOn: sidebarActions?.editing ?? .constant(false))
-                .disabled(sidebarActions == nil)
         }
 
         CommandGroup(before: .sidebar) {

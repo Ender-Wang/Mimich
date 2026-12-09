@@ -26,10 +26,12 @@ import SwiftUI
 /// while laying out the toolbar. Each page ends its toolbar with it (see `pageToolbar`), so it stays at the trailing
 /// edge, where every page puts it.
 struct SearchToolbarItem: CustomizableToolbarContent {
+    @Environment(\.showsToolbarSearch) private var showsSearch
     var body: some CustomizableToolbarContent {
-        // Its own capsule, apart from the buttons before it.
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
-        ToolbarItem(id: "search") { SearchToolbarField() }
+        if showsSearch {
+            if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+            ToolbarItem(id: "search") { SearchToolbarField() }
+        }
     }
 }
 
@@ -50,7 +52,7 @@ private struct SearchToolbarField: View {
     }
 }
 
-private struct NativeSearchField: NSViewRepresentable {
+struct NativeSearchField: NSViewRepresentable {
     let model: SearchFieldModel
     let prompt: String
 
@@ -70,8 +72,9 @@ private struct NativeSearchField: NSViewRepresentable {
         if field.placeholderString != prompt { field.placeholderString = prompt }
         if model.pendingFocus {
             DispatchQueue.main.async {
+                guard model.pendingFocus, let window = field.window else { return }
                 model.pendingFocus = false
-                field.window?.makeFirstResponder(field)
+                window.makeFirstResponder(field)
             }
         }
     }
@@ -115,6 +118,7 @@ extension View {
 }
 
 extension EnvironmentValues {
+    @Entry var showsToolbarSearch = true
     /// The window is too narrow for the full toolbar: as Photos does, segmented controls become pop-up menus and the
     /// search field a button, before items move to the overflow menu.
     @Entry var toolbarCompact = false
