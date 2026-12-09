@@ -34,6 +34,7 @@ struct AssetViewer: View {
     @FocusState private var isFocused: Bool
     @State private var isZoomed = false
     @State private var resolvedPlace: (assetID: String, name: String)?
+    @State private var stackID: String?
 
     var body: some View {
         media.anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
@@ -73,6 +74,9 @@ struct AssetViewer: View {
         // ⌫ is the key of the Edit menu's Delete, which takes it before the viewer sees it.
         .onDeleteCommand { delete(command: false) }
         .onExitCommand { dismissAsset() }
+        .sheet(isPresented: Binding(get: { stackID != nil }, set: { if !$0 { stackID = nil } })) {
+            if let stackID { AssetsStackBrowser(stackID: stackID, model: model) }
+        }
         .task(id: item.id) { await prefetchNeighbours() }
         .task(id: PlaceRequest(assetID: item.id, endpoint: photonEndpoint, language: photonLanguage, automatic: photonAutomatic)) {
             await resolvePlace()
@@ -167,7 +171,39 @@ struct AssetViewer: View {
                     .padding(3).adaptiveGlass(in: Capsule())
                 }
                 Spacer()
-                HStack(spacing: 8) {
+                if model.isTrashPreview, let navigation {
+                    Button { navigation.select(.trash) } label: {
+                        Label("Open Trash", systemImage: "trash")
+                            .padding(.horizontal, 10).frame(minHeight: 30)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain).adaptiveGlass(in: Capsule(), interactive: true)
+                } else {
+                    viewerActions
+                }
+            }
+            .padding(.leading, sharesWindowControls ? 64 : 0)
+            if let date = item.date {
+                VStack(spacing: 3) {
+                    let place = model.isTrashPreview ? nil : placeTitle
+                    if let place { Label(place, systemImage: "mappin").font(.headline) }
+                    Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
+                        .font(place == nil ? .headline : .caption)
+                }
+                .lineLimit(1)
+                .frame(idealWidth: 180, maxWidth: 240)
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .adaptiveGlass(in: Capsule())
+                .allowsHitTesting(false)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 7)
+        .traceMimmichFrame("viewerControls")
+    }
+
+    private var viewerActions: some View {
+        HStack(spacing: 8) {
                     Button { showInfo.toggle() } label: {
                         Image(systemName: "info.circle").frame(width: 28, height: 28)
                     }
@@ -177,9 +213,13 @@ struct AssetViewer: View {
                         AssetInspector(assetID: item.id, fitsPopover: true)
                             .frame(width: 340)
                     }
-                    if model.source != .locked {
+                    if model.source != .locked, model.source != .trash {
                         SharingMenu(assetIDs: [item.id], allowPublicLinks: model.canMutate([item.id]))
+                            .labelStyle(.iconOnly)
+                            .menuStyle(.borderlessButton)
                             .menuIndicator(.hidden)
+                            .fixedSize()
+                            .frame(width: 28, height: 28)
                     }
                     if model.canMutate([item.id]) {
                         Button { Task { await model.toggleFavorite([item.id]) } } label: {
@@ -189,9 +229,10 @@ struct AssetViewer: View {
                         .accessibilityLabel(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
                     }
                     Menu {
-                        if model.isTrashPreview, let navigation {
-                            Button { navigation.select(.trash) } label: { Label("Open Trash", systemImage: "trash") }
-                            Divider()
+                        if let stackCount = item.stackCount {
+                            Button { openStack() } label: {
+                                Label("Browse Stack (\(stackCount))", systemImage: "square.stack.3d.up")
+                            }
                         }
                         if item.livePhotoVideoID != nil {
                             Toggle(isOn: $playLive) { Label("Play Live Photo", systemImage: "livephoto") }
@@ -200,7 +241,7 @@ struct AssetViewer: View {
                             Toggle(isOn: $faceNamesShown) { Label("Face Names", systemImage: "person.crop.rectangle") }
                             Button(action: manageFaces) { Label("Manage Faces", systemImage: "person.2") }
                         }
-                        if item.livePhotoVideoID != nil || manageFaces != nil { Divider() }
+                        if item.stackCount != nil || item.livePhotoVideoID != nil || manageFaces != nil { Divider() }
                         AssetActionsMenu(model: model, asset: item, ids: [item.id], onDelete: onDelete, onTags: onTags)
                     } label: {
                         Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
@@ -208,27 +249,25 @@ struct AssetViewer: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .adaptiveGlass(in: Capsule())
-            }
-            .padding(.leading, sharesWindowControls ? 64 : 0)
-            VStack(spacing: 3) {
-                if let place = placeTitle {
-                    Label(place, systemImage: "mappin").font(.headline)
-                }
-                if let date = item.date {
-                    Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
-                        .font(placeTitle == nil ? .headline : .caption)
-                }
-                AssetsStackButton(item: item, model: model).id(item.id)
-            }
-            .lineLimit(1)
-            .frame(maxWidth: 240)
+                    .frame(width: 28, height: 28)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .adaptiveGlass(in: Capsule())
+    }
+
+    private func openStack() {
+        let id = item.id
+        Task {
+            do {
+                let stack = try await session.client.asset(id).stack
+                guard model.viewerID == id else { return }
+                stackID = stack?.id
+            } catch {
+                session.handle(error)
+                model.lastError = error.localizedDescription
+            }
+        }
     }
 
     private struct PlaceRequest: Equatable {
