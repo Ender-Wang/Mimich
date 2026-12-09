@@ -92,11 +92,12 @@ harness += r'''
     lazy var onZoom: (ZoomRequest) -> Void = { [unowned self] in self.zooms.append($0) }
     lazy var onDelete: ([String]) -> Void = { [unowned self] in self.deleted.append($0) }
     lazy var onRemove: ([String]) -> Void = { [unowned self] in self.removed.append($0) }
+    var closeAction: (() -> Void)?
     init(_ state: ViewerState) { viewer = state; model = state.model }
     func step(_ delta: Int) { viewer?.step(delta) }
 '''
 viewer_source = (repo / 'ImmichGallery/Views/Viewer/AssetViewer.swift').read_text()
-harness += method('handleKey', viewer_source) + '\n' + method('delete', viewer_source)
+harness += '\n'.join(method(name, viewer_source) for name in ['handleKey', 'delete', 'dismissAsset'])
 harness += r'''
 }
 @main struct Check {
@@ -119,6 +120,12 @@ harness += r'''
         assert(keys.handleKey(KeyPress(key: .return, characters: ".")) == .ignored)
         assert(keyboardState.model.viewerID == "a", "Editing photo details must not navigate or close the viewer")
         NSApp.keyWindow = nil
+        keys.isPresentation = false
+        var returned = false
+        keys.closeAction = { returned = true }
+        assert(keys.handleKey(KeyPress(key: .escape)) == .handled && returned, "Inline dismissal uses the transition owner")
+        keys.closeAction = nil
+        keys.isPresentation = true
 
         // Photos' keys on the open photo: ⌥Space plays a Live Photo without closing, Z zooms, ⌫/⌘⌫ delete or remove.
         keyboardState.slideshow = false

@@ -41,6 +41,7 @@ extension AssetGridContainer where Header == EmptyView {
 
 struct AssetGridHost<Header: View>: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var model: AssetGridModel
     let title: Text
     let header: Header
@@ -63,6 +64,11 @@ struct AssetGridHost<Header: View>: View {
     @AppStorage("library.mode") private var libraryMode = LibraryMode.all
     /// The month Months opens at, after a year card.
     @State private var overviewStart: String?
+    @State private var viewerFrames: ViewerFrames?
+    @State private var presentedAssetID: String?
+    @State private var flight: ViewerFlight?
+    @State private var flightFitted = false
+    @State private var flightAnimation = UUID()
 
     /// Library's Years or Months instead of the grid.
     private var overview: LibraryMode? {
@@ -101,17 +107,32 @@ struct AssetGridHost<Header: View>: View {
             .transition(.blurReplace)
             .opacity(model.viewerID == nil ? 1 : 0)
             .allowsHitTesting(model.viewerID == nil)
+            .environment(\.movingViewerAsset, flight?.assetID)
             if let item = viewerItem {
                 AssetViewer(model: model, item: item, playLive: $playLive, onDelete: requestDelete, onTags: { ids, removing in
                     guard model.canMutate(ids) else { return }
                     tagRequest = ExploreTagRequest(ids: ids, removing: removing)
                 }, onRemove: requestRemoval, zoomRequest: photoZoom, onZoom: zoomPhoto,
-                            faces: faceNamesShown ? photoFaces.boxes(for: item.id) : [])
-                    .id("\(item.id)-\(session.metadata.imageRevision)") // Metadata
-                    .transition(.opacity)
+                            faces: faceNamesShown ? photoFaces.boxes(for: item.id) : [],
+                            closeAction: closeInlineViewer)
+                    .opacity(presentedAssetID == nil || flight?.returning == false ? 0 : 1)
+                    .transition(.identity)
             }
         }
-        .animation(.easeOut(duration: 0.18), value: model.viewerID)
+        .overlayPreferenceValue(ViewerFrameAnchors.self) { anchors in
+            GeometryReader { proxy in
+                let id = model.viewerID
+                let frames = ViewerFrames(assetID: id,
+                                          tile: id.flatMap { anchors[$0] }.map { proxy[$0] },
+                                          stage: anchors[ViewerFrameAnchors.stageKey].map { proxy[$0] })
+                ZStack {
+                    Color.clear
+                    if let flight { ViewerFlightImage(flight: flight, fitted: flightFitted) }
+                }
+                .allowsHitTesting(false)
+                .onChange(of: frames, initial: true) { _, frames in updateViewerFrames(frames) }
+            }
+        }
         .modifier(MetadataHost(model: model)) // Metadata
         .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? (headerNamesPage ? Text(verbatim: "") : title))
         .navigationSubtitle(headerNamesPage && viewerItem == nil ? "" : subtitle)
@@ -135,7 +156,7 @@ struct AssetGridHost<Header: View>: View {
         .sharingPresentation() // Sharing
         .modifier(AssetsGridUtilities(model: model, utilities: utilities))
         .gridHeader(header, shown: !headerScrolls)
-        .inspector(isPresented: Binding(get: { inspectorShown }, set: { showInspector = $0 })) {
+        .inspector(isPresented: Binding(get: { inspectorShown && viewerItem == nil }, set: { showInspector = $0 })) {
             AssetInspector(assetID: inspectedID)
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
         }
@@ -182,7 +203,14 @@ struct AssetGridHost<Header: View>: View {
         }
         .onChange(of: model.viewerID) { _, id in
             playLive = false
-            if id == nil { showInspector = false }
+            if id == nil {
+                showInspector = false
+                presentedAssetID = nil
+            }
+            if let flight, id != flight.assetID, !(id == nil && flight.returning) {
+                flightAnimation = UUID()
+                self.flight = nil
+            }
         }
         .onDisappear { showInspector = false }
         .onChange(of: showInspector) { _, shown in
@@ -190,6 +218,58 @@ struct AssetGridHost<Header: View>: View {
             withAnimation(.smooth(duration: 0.3)) { inspectorShown = shown }
         }
         .modifier(ViewerIntegration(model: model))
+    }
+
+    private func updateViewerFrames(_ frames: ViewerFrames) {
+        viewerFrames = frames
+        guard let id = frames.assetID, let stage = frames.stage, stage.width > 0, stage.height > 0 else { return }
+        let opening = presentedAssetID == nil
+        presentedAssetID = id
+        if opening, let flight = makeFlight(id: id, frames: frames, returning: false) {
+            beginFlight(flight)
+        }
+    }
+
+    private func closeInlineViewer() {
+        guard let id = model.viewerID else { return }
+        if var opening = flight, opening.assetID == id, !opening.returning {
+            opening.returning = true
+            flight = opening
+            animateFlight(fitted: false)
+        } else if let viewerFrames, let returning = makeFlight(id: id, frames: viewerFrames, returning: true) {
+            beginFlight(returning)
+        }
+        model.viewerID = nil
+    }
+
+    private func makeFlight(id: String, frames: ViewerFrames, returning: Bool) -> ViewerFlight? {
+        guard !reduceMotion, frames.assetID == id, model.item(id) != nil, let tile = frames.tile,
+              let stage = frames.stage, tile.width > 0, tile.height > 0, tile.intersects(stage),
+              let image = session.pipeline.cachedThumbnail(id, size: .preview) ?? session.pipeline.cachedThumbnail(id, size: .thumbnail) else {
+            return nil
+        }
+        return ViewerFlight(assetID: id, image: image, tile: tile, stage: stage, returning: returning)
+    }
+
+    private func beginFlight(_ next: ViewerFlight) {
+        flightFitted = next.returning
+        flight = next
+        Task { @MainActor in
+            await Task.yield()
+            guard flight?.id == next.id, flight?.returning == next.returning else { return }
+            animateFlight(fitted: !next.returning)
+        }
+    }
+
+    private func animateFlight(fitted: Bool) {
+        let animationID = UUID()
+        flightAnimation = animationID
+        withAnimation(.smooth(duration: fitted ? 0.30 : 0.24)) {
+            flightFitted = fitted
+        } completion: {
+            guard flightAnimation == animationID else { return }
+            flight = nil
+        }
     }
 
     /// The page's header shows its name while it is in view, so the toolbar leaves it out until it scrolls away.
@@ -261,14 +341,13 @@ struct AssetGridHost<Header: View>: View {
     @ToolbarContentBuilder
     private var toolbar: some CustomizableToolbarContent {
         let ids = model.viewerID.map { [$0] } ?? Array(model.selection)
-        let items = ids.compactMap(model.item)
         // Years and Months show the library, not photos to act on. Their items stay, disabled, rather than come and
         // go: the toolbar keeps its layout, and the Years, Months and All Photos control stays under the pointer.
         let grid = overview == nil
 
         if model.viewerID != nil {
             ToolbarItem(id: "back", placement: .navigation) {
-                Button { model.viewerID = nil } label: { Label("Back", systemImage: "chevron.backward") }
+                Button(action: closeInlineViewer) { Label("Back", systemImage: "chevron.backward") }
                     .help("Back to grid")
             }
             if viewerItem?.isVideo == false {
@@ -321,18 +400,6 @@ struct AssetGridHost<Header: View>: View {
         }
         if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
 
-        ToolbarItem(id: "info") {
-            Button { showInspector.toggle() } label: { Label("Info", systemImage: "info.circle") }
-                .help("Show Info (⌘I)")
-        }
-        if model.source != .locked {
-            // The selection's: dimmed with nothing selected, as in Photos. Sharing an album is in its Album menu.
-            ToolbarItem(id: "share") { // Sharing
-                SharingMenu(assetIDs: ids, allowPublicLinks: model.canMutate(ids))
-                    .menuIndicator(.hidden)
-                    .disabled(!grid)
-            }
-        }
         if model.source == .trash {
             ToolbarItem(id: "restore") {
                 Button { Task { await model.restore(ids) } } label: { Label("Restore", systemImage: "arrow.uturn.backward") }
@@ -340,14 +407,6 @@ struct AssetGridHost<Header: View>: View {
                     .help("Restore")
             }
         } else if !model.source.isPartner {
-            ToolbarItem(id: "favorite") {
-                let allFavorite = !items.isEmpty && items.allSatisfy(\.isFavorite)
-                Button { Task { await model.toggleFavorite(ids) } } label: {
-                    Label("Favorite", systemImage: allFavorite ? "heart.fill" : "heart")
-                }
-                .disabled(!grid || !model.canMutate(ids))
-                .help(allFavorite ? "Unfavorite" : "Favorite")
-            }
             ToolbarItem(id: "rotate") { rotateButton(ids).disabled(!grid) }
         }
         if model.source == .geolocation {
@@ -426,6 +485,7 @@ struct AssetGridView: View {
     @State private var shownFit = UserDefaults.standard.bool(forKey: GridMetrics.aspectRatioKey)
     @State private var visibleCells = VisibleCells()
     @State private var emptyHeaderHeight: CGFloat = 0
+    @FocusState private var gridFocused: Bool
 
     var body: some View {
         Group {
@@ -573,6 +633,9 @@ struct AssetGridView: View {
         .onScrollTargetVisibilityChange(idType: CellKey.self, threshold: 0.3) { keys in
             visibleCells.keys = keys
             model.showing(sections: keys.map(\.section))
+            if model.viewerID == nil, let key = visibleCells.first(in: model.sections) {
+                model.viewportAnchor = (key.asset, key.section, key.index)
+            }
         }
         // Zooming keeps the first photo in view where it was, and animates the photos to their new places, as
         // Photos does; a pinch follows the fingers, then settles on the nearest zoom level.
@@ -610,8 +673,22 @@ struct AssetGridView: View {
                 .background(.bar)
             }
         }
-        .onAppear { scrollToViewerTarget(proxy) }
+        .onAppear {
+            if model.viewerScrollTarget != nil {
+                scrollToViewerTarget(proxy)
+            } else if let anchor = model.viewportAnchor {
+                proxy.scrollTo(CellKey(section: anchor.section, index: anchor.item, asset: anchor.asset), anchor: .topLeading)
+            }
+        }
         .onChange(of: model.viewerScrollTarget) { scrollToViewerTarget(proxy) }
+        .onChange(of: model.viewerID) { old, current in
+            guard current == nil, let old else { return }
+            if let position = model.position(of: old),
+               !visibleCells.keys.contains(where: { $0.asset == old }) {
+                proxy.scrollTo(CellKey(section: position.section, index: position.item, asset: old), anchor: .center)
+            }
+            gridFocused = true
+        }
         .onChange(of: model.keyboardScrollTarget) { _, id in
             // Only as far as needed to show it, as Finder and Photos scroll with the arrow keys.
             guard let id, let position = model.position(of: id) else { return }
@@ -647,6 +724,7 @@ struct AssetGridView: View {
                 }
         )
         .focusable()
+        .focused($gridFocused)
         .focusEffectDisabled()
         .onKeyPress(action: handleKey)
         // ⌫ is the key of the Edit menu's Delete, which takes it before the grid sees it.
@@ -676,7 +754,11 @@ struct AssetGridView: View {
             asset: asset,
             isSelected: asset.map { model.selection.contains($0.id) } ?? false,
             size: thumbnailRequestSize,
-            fit: shownFit
+            fit: shownFit,
+            toggleFavorite: asset.flatMap { item in
+                guard model.canMutate([item.id]) else { return nil }
+                return { Task { await model.toggleFavorite([item.id]) } }
+            }
         )
         return gridCell {
             Group {
@@ -875,17 +957,20 @@ struct SectionHeader: View {
 
 struct ThumbnailCell: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.movingViewerAsset) private var movingAsset
     let asset: AssetItem?
     let isSelected: Bool
     let size: ImmichClient.ThumbnailSize
     /// The whole photo in its own shape, inside its square, instead of the square filled.
     var fit = false
+    var toggleFavorite: (() -> Void)?
 
     @State private var image: CGImage?
     @State private var placeholder: CGImage?
     @State private var imageID: String?
     @State private var failed = false
     @State private var isVisible = false
+    @State private var hovering = false
 
     /// One structure for both shapes, so switching between them animates: the photo's frame and crop change shape.
     var body: some View {
@@ -895,9 +980,14 @@ struct ThumbnailCell: View {
                 // As Photos' Aspect Ratio grid: the photo fitted inside its square, with room around it.
                 picture(corner: fit ? 6 : 0)
                     .aspectRatio(fit ? max(0.2, min(5, asset?.ratio ?? 1)) : 1, contentMode: .fit)
+                    .anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
+                        asset.map { [$0.id: anchor] } ?? [:]
+                    }
+                    .opacity(movingAsset != nil && movingAsset == asset?.id ? 0 : 1)
                     .padding(fit ? 5 : 0)
             }
             .contentShape(Rectangle())
+            .onHover { hovering = $0 }
             .onScrollVisibilityChange(threshold: 0.01) { isVisible = $0 }
             .task(id: TaskKey(id: asset?.id, size: size, revision: session.metadata.imageRevision, visible: isVisible)) { await load() }
     }
@@ -917,7 +1007,10 @@ struct ThumbnailCell: View {
                         .foregroundStyle(.tertiary)
                 }
             }
-            .overlay(alignment: .bottom) { badges }
+            .overlay(alignment: .topLeading) { favoriteBadge }
+            .overlay(alignment: .topTrailing) { stackBadge }
+            .overlay(alignment: .bottomLeading) { liveBadge }
+            .overlay(alignment: .bottomTrailing) { videoBadge }
             .clipShape(.rect(cornerRadius: corner))
             .overlay {
                 if isSelected {
@@ -959,30 +1052,64 @@ struct ThumbnailCell: View {
     }
 
     @ViewBuilder
-    private var badges: some View {
-        if let asset, asset.isFavorite || asset.isVideo || asset.livePhotoVideoID != nil || asset.stackCount != nil {
-            HStack(spacing: 4) {
-                if asset.isFavorite { Image(systemName: "heart.fill") }
-                Spacer(minLength: 0)
-                if let count = asset.stackCount {
-                    Label("\(count)", systemImage: "square.stack.3d.up.fill").labelStyle(.titleAndIcon)
+    private var favoriteBadge: some View {
+        if let asset, asset.isFavorite || (hovering && toggleFavorite != nil) {
+            if let toggleFavorite {
+                Button(action: toggleFavorite) {
+                    badgeIcon(asset.isFavorite ? "heart.fill" : "heart")
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
-                if asset.livePhotoVideoID != nil { Image(systemName: "livephoto") }
-                if asset.isVideo {
-                    Text(asset.durationMS.map(Duration.formatMilliseconds) ?? "")
-                        .monospacedDigit()
-                    Image(systemName: "video.fill")
-                }
-            }
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.6), radius: 2)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 5)
-            .background(alignment: .bottom) {
-                LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
+                .buttonStyle(.plain)
+                .accessibilityLabel(asset.isFavorite ? "Remove from Favorites" : "Add to Favorites")
+                .padding(2)
+            } else {
+                badgeIcon("heart.fill").padding(8).allowsHitTesting(false)
             }
         }
+    }
+
+    @ViewBuilder private var stackBadge: some View {
+        if let count = asset?.stackCount {
+            HStack(spacing: 4) {
+                Text(count.formatted()).monospacedDigit()
+                badgeIcon("square.stack.3d.up.fill")
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.8), radius: 2)
+            .padding(8)
+            .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private var liveBadge: some View {
+        if asset?.livePhotoVideoID != nil {
+            badgeIcon("livephoto").padding(8).allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private var videoBadge: some View {
+        if let asset, asset.isVideo {
+            HStack(spacing: 4) {
+                badgeIcon("play.fill")
+                if let duration = asset.durationMS {
+                    Text(Duration.formatMilliseconds(duration)).monospacedDigit()
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.8), radius: 2)
+            .padding(8)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func badgeIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.8), radius: 2)
     }
 }
 

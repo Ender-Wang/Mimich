@@ -152,6 +152,8 @@ final class AssetGridModel {
     }
     var viewerID: String?
     var viewerScrollTarget: String? // Viewer
+    var viewerDirection = 1
+    @ObservationIgnored var viewportAnchor: (asset: String?, section: String, item: Int)?
     func viewerLoadSection(_ section: Int) async {
         guard sections.indices.contains(section), sections[section].assets == nil else { return }
         await loadSection(id: sections[section].id).value
@@ -843,6 +845,24 @@ final class AssetGridModel {
         if pos.item > 0 { ids.append(assets[pos.item - 1].id) }
         if pos.item + 1 < assets.count { ids.append(assets[pos.item + 1].id) }
         return ids.filter { item($0)?.isVideo == false }
+    }
+
+    /// A bounded window around the displayed item, including adjacent loaded sections.
+    func filmstrip(around id: String, radius: Int = 12) -> [AssetItem] {
+        guard let position = index[id], let current = sections[position.section].assets else { return [] }
+        var before = Array(current[max(0, position.item - radius)..<position.item])
+        var after = Array(current[(position.item + 1)..<min(current.count, position.item + radius + 1)])
+        var section = position.section - 1
+        while section >= 0, before.count < radius, let assets = sections[section].assets {
+            before.insert(contentsOf: assets.suffix(radius - before.count), at: 0)
+            section -= 1
+        }
+        section = position.section + 1
+        while section < sections.count, after.count < radius, let assets = sections[section].assets {
+            after.append(contentsOf: assets.prefix(radius - after.count))
+            section += 1
+        }
+        return before + [current[position.item]] + after
     }
 
     /// The selection's neighbours when one item is selected, else none.

@@ -17,15 +17,25 @@ struct AssetViewer: View {
     var onZoom: (PhotoZoomRequest.Zoom) -> Void = { _ in }
     /// The face boxes to draw, while the page shows face names.
     var faces: [PeopleFace] = []
+    var closeAction: (() -> Void)?
 
     @Environment(\.viewerContext) private var viewer
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("showInspector") private var showInfo = false
     var isPresentation = false
     @FocusState private var isFocused: Bool
     @State private var isZoomed = false
 
     var body: some View {
-        media
-        .safeAreaInset(edge: .top) { if !isPresentation { AssetsStackButton(item: item, model: model).id(item.id) } }
+        media.anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
+            isPresentation ? [:] : [ViewerFrameAnchors.stageKey: anchor]
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !isPresentation { header }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !isPresentation { filmstrip }
+        }
         .deferredContextMenu {
             if let viewer {
                 if !item.isVideo {
@@ -49,10 +59,11 @@ struct AssetViewer: View {
         .focused($isFocused)
         .focusEffectDisabled()
         .onAppear { isFocused = true }
+        .onChange(of: item.id) { isZoomed = false }
         .onKeyPress(action: handleKey)
         // ⌫ is the key of the Edit menu's Delete, which takes it before the viewer sees it.
         .onDeleteCommand { delete(command: false) }
-        .onExitCommand { if isPresentation { viewer?.close() } else { model.viewerID = nil } }
+        .onExitCommand { dismissAsset() }
         .task(id: item.id) { await prefetchNeighbours() }
     }
 
@@ -65,11 +76,44 @@ struct AssetViewer: View {
         ZStack {
             if !isPresentation { Color(nsColor: .windowBackgroundColor).ignoresSafeArea() }
 
+            mediaItem
+                .id("\(item.id)-\(session.metadata.imageRevision)")
+                .transition(mediaTransition)
+
+            if !isPresentation {
+                HStack {
+                    navButton("chevron.left", delta: -1)
+                    Spacer()
+                    navButton("chevron.right", delta: 1)
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+        .clipped()
+        .animation(reduceMotion || isPresentation ? nil : .easeInOut(duration: 0.26), value: item.id)
+        .background(ViewerSwipeNavigation(
+            isEnabled: !item.isVideo && !isZoomed && (isPresentation || viewer?.window == nil),
+            isCurrent: { [model, id = item.id] in model.viewerID == id },
+            onNavigate: { delta in
+                if isPresentation { viewer?.stepWithoutWrapping(delta) } else { step(delta) }
+            }))
+    }
+
+    private var mediaTransition: AnyTransition {
+        if reduceMotion || isPresentation { return .identity }
+        let forward = model.viewerDirection >= 0
+        return .asymmetric(insertion: .move(edge: forward ? .trailing : .leading),
+                           removal: .move(edge: forward ? .leading : .trailing))
+    }
+
+    @ViewBuilder private var mediaItem: some View {
+        ZStack {
             if viewer?.window != nil && !isPresentation {
                 Color(nsColor: .windowBackgroundColor)
             } else if item.isVideo {
                 AssetVideoPlayer(client: session.client, assetID: item.id,
                                 playing: viewer?.slideshow != true || viewer?.paused != true,
+                                posterPipeline: session.pipeline, posterRatio: item.ratio,
                                 onFinished: videoFinished,
                                 onProgress: { viewer?.videoStalledElapsed = 0 },
                                 onFailed: { if viewer?.slideshow == true && viewer?.paused != true { viewer?.step(1) } })
@@ -89,22 +133,113 @@ struct AssetViewer: View {
                         .allowsHitTesting(false)
                 }
             }
+        }
+    }
 
-            if !isPresentation {
-                HStack {
-                    navButton("chevron.left", delta: -1)
-                    Spacer()
-                    navButton("chevron.right", delta: 1)
+    private var header: some View {
+        ZStack {
+            HStack {
+                Button(action: dismissAsset) {
+                    Label("Back", systemImage: "chevron.left")
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 30)
+                        .contentShape(Capsule())
                 }
-                .padding(.horizontal, 16)
+                .buttonStyle(.plain)
+                .adaptiveGlass(in: Capsule(), interactive: true)
+                Spacer()
+                HStack(spacing: 8) {
+                    Button { showInfo.toggle() } label: {
+                        Image(systemName: "info.circle").frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Info")
+                    .popover(isPresented: $showInfo, arrowEdge: .top) {
+                        AssetInspector(assetID: item.id)
+                            .frame(width: 340, height: 420)
+                    }
+                    if model.source != .locked {
+                        SharingMenu(assetIDs: [item.id], allowPublicLinks: model.canMutate([item.id]))
+                            .menuIndicator(.hidden)
+                    }
+                    if model.canMutate([item.id]) {
+                        Button { Task { await model.toggleFavorite([item.id]) } } label: {
+                            Image(systemName: item.isFavorite ? "heart.fill" : "heart").frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
+                    }
+                    Menu {
+                        AssetActionsMenu(model: model, asset: item, ids: [item.id], onDelete: onDelete, onTags: onTags)
+                    } label: {
+                        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .adaptiveGlass(in: Capsule())
+            }
+            VStack(spacing: 3) {
+                if let city = item.city, !city.isEmpty {
+                    Label(city, systemImage: "mappin").font(.headline)
+                }
+                if let date = item.date {
+                    Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
+                        .font(item.city == nil ? .headline : .caption)
+                }
+                AssetsStackButton(item: item, model: model).id(item.id)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: 360)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 7)
+    }
+
+    private var filmstrip: some View {
+        let items = model.filmstrip(around: item.id)
+        return GeometryReader { geometry in
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 6) {
+                        ForEach(items) { asset in
+                            Button {
+                                let current = items.firstIndex { $0.id == item.id } ?? 0
+                                let next = items.firstIndex { $0.id == asset.id } ?? current
+                                model.viewerDirection = next < current ? -1 : 1
+                                if asset.id != item.id { model.open(asset.id) }
+                            } label: {
+                                RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id)
+                                    .frame(width: 56, height: 42)
+                                    .clipShape(.rect(cornerRadius: 4))
+                                    .overlay {
+                                        if asset.id == item.id {
+                                            RoundedRectangle(cornerRadius: 4).strokeBorder(.primary, lineWidth: 2)
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
+                            .accessibilityAddTraits(asset.id == item.id ? .isSelected : [])
+                            .id(asset.id)
+                        }
+                    }
+                    .padding(.horizontal, max(0, (geometry.size.width - 56) / 2))
+                }
+                .scrollIndicators(.hidden)
+                .onChange(of: item.id, initial: true) { old, current in
+                    withAnimation(reduceMotion || old == current ? nil : .smooth(duration: 0.26)) {
+                        proxy.scrollTo(current, anchor: .center)
+                    }
+                }
             }
         }
-        .background(ViewerSwipeNavigation(
-            isEnabled: !item.isVideo && !isZoomed && (isPresentation || viewer?.window == nil),
-            isCurrent: { [model, id = item.id] in model.viewerID == id },
-            onNavigate: { delta in
-                if isPresentation { viewer?.stepWithoutWrapping(delta) } else { step(delta) }
-            }))
+        .frame(height: 48)
+        .padding(.vertical, 4)
+        .accessibilityLabel("Filmstrip")
     }
 
     private var videoFinished: (@MainActor @Sendable () -> Void)? {
@@ -127,9 +262,9 @@ struct AssetViewer: View {
     private func step(_ delta: Int) {
         if isPresentation { viewer?.step(delta); return }
         Task {
-            if let next = await model.neighbor(of: item.id, delta: delta) {
-                model.viewerID = next.id
-                model.selection = [next.id]
+            if let next = await model.neighbor(of: item.id, delta: delta), model.viewerID == item.id {
+                model.viewerDirection = delta
+                model.open(next.id)
             }
         }
     }
@@ -160,7 +295,7 @@ struct AssetViewer: View {
         switch press.key {
         case .leftArrow: step(-1)
         case .rightArrow: step(1)
-        case .space where !item.isVideo, .escape, .return: model.viewerID = nil
+        case .space where !item.isVideo, .escape, .return: dismissAsset()
         case .delete, .deleteForward:
             guard press.modifiers.isDisjoint(with: [.shift, .option, .control]) else { return .ignored }
             delete(command: press.modifiers.contains(.command))
@@ -174,6 +309,12 @@ struct AssetViewer: View {
             }
         }
         return .handled
+    }
+
+    private func dismissAsset() {
+        if isPresentation { viewer?.close() }
+        else if let closeAction { closeAction() }
+        else { model.viewerID = nil }
     }
 }
 
@@ -344,20 +485,34 @@ struct AssetVideoPlayer: View {
     let assetID: String
     var showsControls = true
     var playing = true
+    var posterPipeline: ImagePipeline?
+    var posterRatio = 1.0
     var onFinished: (@MainActor @Sendable () -> Void)?
     var onProgress: (@MainActor @Sendable () -> Void)?
     var onFailed: (@MainActor @Sendable () -> Void)?
     @State private var error: String?
+    @State private var displayReady = false
 
     var body: some View {
         if let error {
             Label(error, systemImage: "exclamationmark.triangle").padding()
         } else {
-            VideoPlayerView(client: client, assetID: assetID, showsControls: showsControls, playing: playing,
-                            onFinished: onFinished, onProgress: onProgress, onFailed: { failure in
-                if client.proxy != nil { error = failure?.localizedDescription ?? String(localized: "Couldn’t stream this video through the proxy.") }
-                onFailed?()
-            })
+            ZStack {
+                if !displayReady, let posterPipeline {
+                    Color.clear
+                        .overlay {
+                            RemoteThumbnail(pipeline: posterPipeline, assetID: assetID, size: .preview)
+                                .aspectRatio(max(0.2, min(5, posterRatio)), contentMode: .fit)
+                        }
+                        .accessibilityHidden(true)
+                }
+                VideoPlayerView(client: client, assetID: assetID, showsControls: showsControls, playing: playing,
+                                onFinished: onFinished, onProgress: onProgress, onFailed: { failure in
+                    if client.proxy != nil { error = failure?.localizedDescription ?? String(localized: "Couldn’t stream this video through the proxy.") }
+                    onFailed?()
+                }, onDisplayReady: { displayReady = true })
+                .opacity(posterPipeline == nil || displayReady ? 1 : 0)
+            }
         }
     }
 }
@@ -371,6 +526,7 @@ struct VideoPlayerView: NSViewRepresentable {
     var onFinished: (@MainActor @Sendable () -> Void)?
     var onProgress: (@MainActor @Sendable () -> Void)?
     var onFailed: (@MainActor @Sendable (Error?) -> Void)?
+    var onDisplayReady: (@MainActor @Sendable () -> Void)?
     @AppStorage("viewer.videoLoop") private var loop = false
     @AppStorage("viewer.videoSpeed") private var speed = 1.0
 
@@ -400,7 +556,9 @@ struct VideoPlayerView: NSViewRepresentable {
         player.volume = UserDefaults.standard.object(forKey: "viewer.videoVolume") as? Float ?? 1
         view.player = player
         context.coordinator.onFailed = onFailed
+        context.coordinator.onDisplayReady = onDisplayReady
         context.coordinator.observe(player, item: item)
+        context.coordinator.observeDisplay(view, player: player, item: item)
         updateNSView(view, context: context)
         return view
     }
@@ -410,6 +568,7 @@ struct VideoPlayerView: NSViewRepresentable {
         coordinator.onFinished = onFinished
         coordinator.onProgress = onProgress
         coordinator.onFailed = onFailed
+        coordinator.onDisplayReady = onDisplayReady
         coordinator.loop = loop && showsControls
         if coordinator.playing != playing || coordinator.speed != speed {
             coordinator.playing = playing
@@ -430,6 +589,7 @@ struct VideoPlayerView: NSViewRepresentable {
         var onFinished: (@MainActor @Sendable () -> Void)?
         var onProgress: (@MainActor @Sendable () -> Void)?
         var onFailed: (@MainActor @Sendable (Error?) -> Void)?
+        var onDisplayReady: (@MainActor @Sendable () -> Void)?
         var loader: ProxyVideoResourceLoader?
         private weak var player: AVPlayer?
         private var progressToken: Any?
@@ -439,6 +599,17 @@ struct VideoPlayerView: NSViewRepresentable {
         var speed = 0.0
         private var token: NSObjectProtocol?
         private var observations: [NSKeyValueObservation] = []
+        private var displayObservation: NSKeyValueObservation?
+
+        func observeDisplay(_ view: AVPlayerView, player: AVPlayer, item: AVPlayerItem) {
+            displayObservation = view.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self, weak player, weak item] view, _ in
+                Task { @MainActor [weak self, weak view, weak player, weak item] in
+                    guard let self, let view, let player, let item, self.player === player,
+                          view.player === player, player.currentItem === item, view.isReadyForDisplay else { return }
+                    self.onDisplayReady?()
+                }
+            }
+        }
 
         func observe(_ player: AVPlayer, item: AVPlayerItem) {
             self.player = player
@@ -472,6 +643,7 @@ struct VideoPlayerView: NSViewRepresentable {
         }
 
         func stop() {
+            displayObservation = nil
             loader?.stop()
             loader = nil
             if let token { NotificationCenter.default.removeObserver(token) }
