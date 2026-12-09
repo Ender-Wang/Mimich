@@ -42,6 +42,7 @@ extension AssetGridContainer where Header == EmptyView {
 struct AssetGridHost<Header: View>: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mimmichBackdropRoute) private var backdropRoute
     @Bindable var model: AssetGridModel
     let title: Text
     let header: Header
@@ -83,6 +84,12 @@ struct AssetGridHost<Header: View>: View {
         model.viewerID ?? (model.selection.count == 1 ? model.selection.first : nil)
     }
 
+    private var backdropSelection: [MimmichBackdropSelection] {
+        guard let backdropRoute, model.source != .locked, model.source != .trash,
+              model.viewerID == nil, model.selection.count == 1, let id = model.selection.first else { return [] }
+        return [MimmichBackdropSelection(route: backdropRoute, assetID: id)]
+    }
+
     private var stage: some View {
         ZStack {
             Group {
@@ -112,7 +119,7 @@ struct AssetGridHost<Header: View>: View {
                     tagRequest = ExploreTagRequest(ids: ids, removing: removing)
                 }, onRemove: requestRemoval, zoomRequest: photoZoom, onZoom: zoomPhoto,
                             faces: faceNamesShown ? photoFaces.boxes(for: item.id) : [],
-                            closeAction: closeInlineViewer)
+                            closeAction: closeInlineViewer, manageFaces: canShowFaces ? { showingFaceList = true } : nil)
                     .opacity(presentedAssetID == nil || flight?.returning == false ? 0 : 1)
                     .transition(.identity)
             }
@@ -151,6 +158,8 @@ struct AssetGridHost<Header: View>: View {
 
     var body: some View {
         stage
+        .preference(key: MimmichBackdropSelections.self, value: backdropSelection)
+        .preference(key: MimmichViewerRoutes.self, value: Set([viewerItem == nil ? nil : backdropRoute].compactMap { $0 }))
         .modifier(MetadataHost(model: model)) // Metadata
         .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? (headerNamesPage ? Text(verbatim: "") : title))
         .navigationSubtitle(headerNamesPage && viewerItem == nil ? "" : subtitle)
@@ -173,7 +182,7 @@ struct AssetGridHost<Header: View>: View {
         }
         .sharingPresentation() // Sharing
         .modifier(AssetsGridUtilities(model: model, utilities: utilities))
-        .gridHeader(header, shown: !headerScrolls)
+        .gridHeader(header, shown: !headerScrolls && viewerItem == nil)
         .inspector(isPresented: Binding(get: { inspectorShown && viewerItem == nil }, set: { showInspector = $0 })) {
             AssetInspector(assetID: inspectedID)
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
@@ -399,31 +408,7 @@ struct AssetGridHost<Header: View>: View {
         // go: the toolbar keeps its layout, and the Years, Months and All Photos control stays under the pointer.
         let grid = overview == nil
 
-        if model.viewerID != nil {
-            ToolbarItem(id: "back", placement: .navigation) {
-                Button(action: closeInlineViewer) { Label("Back", systemImage: "chevron.backward") }
-                    .help("Back to grid")
-            }
-            if viewerItem?.isVideo == false {
-                if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
-                ToolbarItem(id: "photoZoomOut") {
-                    Button { zoomPhoto(.zoomOut) } label: { Label("Zoom Out", systemImage: "minus") }
-                }
-                ToolbarItem(id: "photoZoomIn") {
-                    Button { zoomPhoto(.zoomIn) } label: { Label("Zoom In", systemImage: "plus") }
-                }
-                if canShowFaces {
-                    if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
-                    PeopleFaceToolbarItems(showingList: $showingFaceList)
-                }
-            }
-            if viewerItem?.livePhotoVideoID != nil {
-                ToolbarItem(id: "live") {
-                    Toggle(isOn: $playLive) { Label("Live", systemImage: "livephoto") }
-                        .help("Play Live Photo")
-                }
-            }
-        } else {
+        if model.viewerID == nil {
             if model.source == .locked {
                 ToolbarItem(id: "zoomOut") { zoomOutButton }
                 ToolbarItem(id: "zoomIn") { zoomInButton }
@@ -500,6 +485,9 @@ struct AssetGridHost<Header: View>: View {
 struct AssetGridView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.mimmichBackdropRoute) private var backdropRoute
+    @Environment(\.mimmichSearchFieldExpanded) private var searchFieldExpanded
     @Bindable var model: AssetGridModel
     let onDelete: ([String]) -> Void
     let onTags: ([String], Bool) -> Void
@@ -638,6 +626,13 @@ struct AssetGridView: View {
         thumbnailSize * 2 > 320 ? .preview : .thumbnail
     }
 
+    private var canDockNavigation: Bool {
+        guard model.viewerID == nil else { return false }
+        if model.source == .library { return true }
+        if case .filteredSearch = model.source { return backdropRoute == .search && !searchFieldExpanded }
+        return false
+    }
+
     private var grid: some View {
         ScrollViewReader { proxy in
         ScrollView {
@@ -655,6 +650,12 @@ struct AssetGridView: View {
                         // IDs must be unique across sections: they all live in one lazy container.
                         ForEach((0..<model.shownCount(section)).map { CellKey(section: section.id, index: $0, asset: section.assets?[$0].id) }, id: \.self) { key in
                             cell(s, key.index)
+                                .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
+                                    guard showsGridWash, key.index == model.shownCount(section) - 1,
+                                          let asset = model.asset(s, key.index), !session.services.hiddenAssetIDs.contains(asset.id),
+                                          let hash = asset.thumbhash else { return [:] }
+                                    return [section.id: .init(hash: hash, bounds: anchor)]
+                                }
                         }
                     } header: {
                         if model.showsSectionHeaders, model.shownCount(section) > 0, let title = section.title {
@@ -663,11 +664,29 @@ struct AssetGridView: View {
                     }
                 }
             }
+            .backgroundPreferenceValue(MimmichGridWashAnchors.self) { anchors in
+                GeometryReader { proxy in
+                    ForEach(Array(anchors.keys), id: \.self) { key in
+                        if let wash = anchors[key] {
+                            let tile = proxy[wash.bounds]
+                            let width = proxy.size.width - tile.maxX - 2
+                            if width >= tile.width * 0.5 {
+                                MimmichGridWash(hash: wash.hash, opacity: shownFit ? 0.28 : 0.22)
+                                    .frame(width: width, height: tile.height)
+                                    .offset(x: tile.maxX + 2, y: tile.minY)
+                            }
+                        }
+                    }
+                }
+                .allowsHitTesting(false)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: showsGridWash)
+            }
             .padding(.bottom, 20)
             .scrollTargetLayout()
             .animation(.smooth(duration: 0.3), value: model.removals)
             .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: GridColumns(width: gridWidth, size: shownSize).count)
         }
+        .trackMimmichNavigationScroll(canDockNavigation)
         .onScrollTargetVisibilityChange(idType: CellKey.self, threshold: 0.3) { keys in
             visibleCells.keys = keys
             model.showing(sections: keys.map(\.section))
@@ -780,6 +799,10 @@ struct AssetGridView: View {
         .onDeleteCommand { delete(Array(model.selection), command: false) }
     }
 
+    private var showsGridWash: Bool {
+        !reduceTransparency && model.selection.isEmpty && model.viewerID == nil && model.source != .locked && model.source != .trash
+    }
+
     /// As in Photos: ⌘⌫ deletes; ⌫ takes the photos out of an album, and deletes them elsewhere.
     private func delete(_ ids: [String], command: Bool) {
         guard !ids.isEmpty else { return }
@@ -850,7 +873,6 @@ struct AssetGridView: View {
     @ViewBuilder
     private func contextMenu(for asset: AssetItem) -> some View {
         let ids = model.selection.contains(asset.id) ? Array(model.selection) : [asset.id]
-        Button("Open") { model.open(asset.id) }
         AssetActionsMenu(model: model, asset: asset, ids: ids, onDelete: onDelete, onTags: onTags)
     }
 
@@ -1174,7 +1196,9 @@ struct ThumbnailCell: View {
 /// Shared by the grid and the opened photo; callers choose the target IDs.
 struct AssetActionsMenu: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.viewerContext) private var viewer
     @AppStorage("showInspector") private var showInspector = false
+    @AppStorage(CrosslinkSettings.webLinksKey) private var webLinks = true
     let model: AssetGridModel
     let asset: AssetItem
     let ids: [String]
@@ -1182,46 +1206,94 @@ struct AssetActionsMenu: View {
     let onTags: ([String], Bool) -> Void
 
     var body: some View {
-        Button("Info") {
-            model.selection = [asset.id]
-            showInspector = true
-        }
-        if model.source != .locked {
-            ViewerContextMenu(model: model, asset: asset)
-            if model.source != .trash { WidgetChosenMenuItem(ids: ids) } // Widget
-            if model.source != .trash, ids.count <= 1 { CrosslinkMenuItems(item: .asset(asset.id, model.source.crosslinkContext)) } // Crosslink
-        }
+        quickActions
         Divider()
-        if model.source == .locked {
-            // Like Immich: no albums, sharing, tags or archive for locked items.
-            Button(asset.isFavorite ? "Unfavorite" : "Favorite") { Task { await model.setFavorite(ids, !asset.isFavorite) } }
-            AssetsContextMenu(model: model, ids: [asset.id] + ids.filter { $0 != asset.id })
-            MetadataMenuItems(ids: ids, canEditImage: !asset.isVideo && asset.livePhotoVideoID == nil).disabled(session.metadata.busy) // Metadata
-            AssetsExportMenu(ids: ids)
+        organizeActions
+        if model.source == .trash || model.canMutate(ids) {
             Divider()
-            Button("Remove from Locked Folder") { Task { await model.removeFromLockedFolder(ids) } }
-            Button("Delete Permanently…", role: .destructive) { onDelete(ids) }
-        } else if !model.canMutate(ids), model.source != .trash {
-            SharingMenuItems(assetIDs: ids, allowPublicLinks: false)
-            AssetsExportMenu(ids: ids)
-        } else if model.source == .trash {
-            Button("Restore") { Task { await model.restore(ids) } }.disabled(!model.canDelete(ids))
-            Button("Delete Permanently…", role: .destructive) { onDelete(ids) }.disabled(!model.canDelete(ids))
-        } else {
-            AlbumSelectionMenu(session: session, model: model, ids: ids) // Albums
-            Button(asset.isFavorite ? "Unfavorite" : "Favorite") { Task { await model.setFavorite(ids, !asset.isFavorite) } }
-            SharingMenu(assetIDs: ids) // Sharing
-            AssetsContextMenu(model: model, ids: [asset.id] + ids.filter { $0 != asset.id })
-            MetadataMenuItems(ids: ids, canEditImage: !asset.isVideo && asset.livePhotoVideoID == nil).disabled(session.metadata.busy) // Metadata
-            ExploreAssetActions(ids: ids, model: model, onTags: { onTags(ids, $0) }) // Explore
-            AssetsExportMenu(ids: ids)
-            Divider()
-            if model.source == .archive {
-                Button("Unarchive") { Task { await model.setArchived(ids, false) } }
-            } else {
-                Button(String(localized: "Archive Selected Photos")) { Task { await model.setArchived(ids, true) } }
+            moveActions
+        }
+    }
+
+    private var link: Crosslink.Item { .asset(asset.id, model.source.crosslinkContext) }
+
+    @ViewBuilder private var quickActions: some View {
+        Button {
+            if model.viewerID == nil { model.selection = [asset.id] }
+            showInspector = true
+        } label: { Label("Info", systemImage: "info.circle") }
+        if model.canMutate(ids), model.source != .trash {
+            Button { Task { await model.setFavorite(ids, !asset.isFavorite) } } label: {
+                Label(asset.isFavorite ? "Unfavorite" : "Favorite", systemImage: asset.isFavorite ? "heart.slash" : "heart")
             }
-            Button("Delete…", role: .destructive) { onDelete(ids) }
+        }
+        if ids.count == 1, let viewer {
+            Menu {
+                if !asset.isVideo {
+                    Button("Copy Image") { viewer.copy(assetID: asset.id) }
+                    Button("Copy Original Image") { viewer.copy(assetID: asset.id, original: true) }
+                }
+                Button("Copy as File") { viewer.copy(assetID: asset.id, asFile: true) }
+                if webLinks, model.source != .locked, model.source != .trash {
+                    Button("Copy Immich Link") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Crosslink.webAddress(link, server: session.client.serverURL.absoluteString), forType: .string)
+                    }
+                }
+            } label: { Label("Copy", systemImage: "document.on.document") }
+        }
+        if model.source != .locked, model.source != .trash {
+            SharingMenu(assetIDs: ids, allowPublicLinks: model.canMutate(ids))
+        }
+    }
+
+    @ViewBuilder private var organizeActions: some View {
+        if model.viewerID == nil, ids.count == 1 {
+            Button { model.open(asset.id) } label: { Label("Open", systemImage: "arrow.up.left.and.arrow.down.right") }
+        }
+        if model.source != .locked, model.source != .trash, ids.count == 1 {
+            Menu {
+                ViewerContextMenu(model: model, asset: asset)
+                CrosslinkMenuItems(item: link, includeCopy: false)
+            } label: { Label("Show In", systemImage: "arrow.up.right.square") }
+        }
+        if model.source != .trash {
+            if model.canMutate(ids) {
+                if model.source != .locked {
+                    AlbumSelectionMenu(session: session, model: model, ids: ids)
+                    ExploreTagsMenu(onTags: { onTags(ids, $0) })
+                }
+                Menu {
+                    MetadataMenuItems(ids: ids, canEditImage: !asset.isVideo && asset.livePhotoVideoID == nil)
+                    AssetsContextMenu(model: model, ids: [asset.id] + ids.filter { $0 != asset.id })
+                } label: { Label("Edit", systemImage: "slider.horizontal.3") }
+                .disabled(session.metadata.busy)
+            }
+            Button {
+                MacQuickLook.shared.toggle(ids, session: session, onError: { model.lastError = $0 })
+            } label: { Label("Quick Look", systemImage: "eye") }
+            AssetsExportMenu(ids: ids)
+        }
+    }
+
+    @ViewBuilder private var moveActions: some View {
+        if model.source == .locked {
+            Button { Task { await model.removeFromLockedFolder(ids) } } label: { Label("Remove from Locked Folder", systemImage: "lock.open") }
+            Button(role: .destructive) { onDelete(ids) } label: { Label("Delete Permanently…", systemImage: "trash") }
+        } else if model.source == .trash {
+            Button { Task { await model.restore(ids) } } label: { Label("Restore", systemImage: "arrow.uturn.backward") }
+                .disabled(!model.canDelete(ids))
+            Button(role: .destructive) { onDelete(ids) } label: { Label("Delete Permanently…", systemImage: "trash") }
+                .disabled(!model.canDelete(ids))
+        } else {
+            let archived = model.source == .archive
+            Button { Task { await model.setArchived(ids, !archived) } } label: {
+                Label(archived ? "Unarchive" : "Archive", systemImage: "archivebox")
+            }
+            Button { Task { await model.moveToLockedFolder(ids) } } label: { Label("Move to Locked Folder", systemImage: "lock") }
+            Button(role: .destructive) { onDelete(ids) } label: {
+                Label(session.features.trash ? "Move to Trash…" : "Delete Permanently…", systemImage: "trash")
+            }
         }
     }
 }

@@ -25,6 +25,8 @@ private enum PhotosScope: String, CaseIterable, Identifiable {
 }
 
 struct MimmichTimelineControls: View {
+    @Environment(\.mimmichNavigationScroll) private var navigationScroll
+    @Environment(\.mimmichBackdropRoute) private var route
     let model: AssetGridModel
     let supportsDateAdded: Bool
     let selectMode: (LibraryMode) -> Void
@@ -46,6 +48,8 @@ struct MimmichTimelineControls: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
+        .onChange(of: showingOptions) { _, showing in navigationScroll?.hold(showing, for: route) }
+        .onDisappear { if showingOptions { navigationScroll?.hold(false, for: route) } }
     }
 
     private var controls: some View {
@@ -83,6 +87,7 @@ struct MimmichTimelineControls: View {
                 }
                 .padding(3)
                 .adaptiveGlass(in: Capsule())
+                .dockMimmichSecondaryBar()
             }
         }
     }

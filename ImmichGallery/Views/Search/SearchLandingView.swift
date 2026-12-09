@@ -11,11 +11,11 @@ struct SearchLandingView<Controls: View>: View {
     var peopleRow: AnyView?
     var recentAssets: AnyView?
     var openPlaces: (() -> Void)?
+    var canDockControls = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                controls.frame(maxWidth: .infinity)
                 if !recent.isEmpty { history }
                 if let peopleRow { peopleRow }
                 if !places.isEmpty { placesRow }
@@ -25,6 +25,12 @@ struct SearchLandingView<Controls: View>: View {
             .frame(maxWidth: 1120, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
         }
+        .trackMimmichNavigationScroll(canDockControls)
+        .modifier(MimmichNavigationInset {
+            controls.frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+                .dockMimmichSecondaryBar(canDockControls)
+        })
     }
 
     private var history: some View {

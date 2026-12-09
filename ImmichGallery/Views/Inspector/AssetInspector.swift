@@ -4,10 +4,12 @@ import SwiftUI
 struct AssetInspector: View {
     @Environment(LibrarySession.self) private var session
     let assetID: String?
+    var fitsPopover = false
 
     @State private var state = AssetInspectorState()
     @State private var attempt = 0 // Retry
     @State private var peopleRevision = 0 // People
+    @State private var detailsHeight: CGFloat = 120
 
     var body: some View {
         Group {
@@ -29,7 +31,12 @@ struct AssetInspector: View {
                     // of a spinner flashing at every step through the photos. Its editing controls go: they would
                     // write to the photo no longer selected.
                     let editable = state.canEdit(assetID)
-                    ScrollView { details(asset, editable: editable) }
+                    ScrollView {
+                        details(asset, editable: editable)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                                if fitsPopover { detailsHeight = $0 }
+                            }
+                    }
                     .opacity(editable ? 1 : 0.5)
                     .allowsHitTesting(editable)
                     .accessibilityHidden(!editable)
@@ -39,6 +46,7 @@ struct AssetInspector: View {
                 }
             }
         }
+        .frame(height: fitsPopover ? min(540, max(100, detailsHeight)) : nil)
         .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { _ in peopleRevision += 1 }
         .task(id: "\(assetID ?? "")-\(session.metadata.revision)-\(attempt)") { // Metadata: reload after edits.
             await AssetInspectorState.load(assetID, asset: { try await session.client.asset($0) },

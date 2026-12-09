@@ -40,6 +40,12 @@ enum ImmichError: Error { case http(Int, String) }
     let client = MetadataTestClient()
     let pipeline = MetadataTestPipeline()
     let user: User? = User(id: "me", email: "", name: "")
+    var services: LibrarySession { self }
+    var offlineInvalidations = 0
+    func invalidateOfflineForMutation(_ work: () async throws -> Void) async throws {
+        offlineInvalidations += 1
+        try await work()
+    }
     var invalidations = 0
     func invalidateGrids() { invalidations += 1 }
     var locatedIDs: [String] = []
@@ -89,6 +95,7 @@ enum ImmichError: Error { case http(Int, String) }
         let started = Date()
         let edited = await state.saveEdits("own", edits: [rotation], session: session)
         assert(edited && session.client.editWrites == 1 && state.imageRevision == 1)
+        assert(session.offlineInvalidations == 1)
         assert(Date().timeIntervalSince(started) < 5 && !state.busy)
         assert(state.error?.contains("processing") != true)
         assert(session.pipeline.clears == 1 && session.pipeline.evicted == ["own"] && state.gridRevision == 2)

@@ -153,6 +153,7 @@ struct CrosslinkMenuItems: View {
     @AppStorage(CrosslinkSettings.webLinksKey) private var webLinks = true
     @AppStorage(CrosslinkSettings.hiddenKey) private var hidden = ""
     let item: Crosslink.Item
+    var includeCopy = true
 
     var body: some View {
         let server = session.client.serverURL.absoluteString
@@ -160,9 +161,11 @@ struct CrosslinkMenuItems: View {
             Button("Open in Immich") {
                 if let url = URL(string: Crosslink.webAddress(item, server: server)) { NSWorkspace.shared.open(url) }
             }
-            Button("Copy Immich Link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(Crosslink.webAddress(item, server: server), forType: .string)
+            if includeCopy {
+                Button("Copy Immich Link") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(Crosslink.webAddress(item, server: server), forType: .string)
+                }
             }
         }
         if enabled {

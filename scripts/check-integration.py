@@ -20,6 +20,7 @@ cases = {
     'admin-refresh': models + ['ImmichGallery/API/Models+Admin.swift', 'ImmichGallery/API/ImmichClient+Admin.swift', app('AdminModel'), 'scripts/check-admin-refresh.swift'],
     'paging-and-services': api + [app(s) for s in ['AppModel', 'AssetGridModel', 'GridArrangement', 'LibraryOverviewArrangement', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel', 'OfflinePhotoStore', 'OfflineLibrary']] + [support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'scripts/check-search-paging.swift'],
     'offline-photos': [app('OfflinePhotoStore'), 'Tests/OfflinePhotoStoreChecks.swift'],
+    'navigation-scroll': ['ImmichGallery/Views/NavigationScrollState.swift', 'Tests/NavigationScrollChecks.swift'],
     'sharing': api + [app('SharingModel'), 'scripts/checks/SharingModelCheck.swift'],
     'upload': api + [app('UploadQueue'), 'scripts/verify-upload.swift'],
     'map-annotation': api + [support('ImagePipeline'), app('ExploreClustering'), 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Explore/ExploreMapAnnotation.swift', 'Tests/MapAnnotationChecks.swift'],

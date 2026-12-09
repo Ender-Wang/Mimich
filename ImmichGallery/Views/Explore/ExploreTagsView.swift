@@ -65,21 +65,18 @@ struct ExploreTagsView: View {
     }
 }
 
-struct ExploreAssetActions: View {
+struct ExploreTagsMenu: View {
     @Environment(LibrarySession.self) private var session
-    let ids: [String]
-    let model: AssetGridModel
     let onTags: (Bool) -> Void
 
     var body: some View {
-        Menu("Tags") {
+        Menu {
             if !session.exploreTagsEnabled {
                 Text("Enable Tags in Immich Account Settings")
             } else {
                 Button("Add Tag…") { onTags(false) }
                 Button("Remove Tag…") { onTags(true) }
             }
-        }
-        Button("Move to Locked Folder") { Task { await model.moveToLockedFolder(ids) } }
+        } label: { Label("Tags", systemImage: "tag") }
     }
 }

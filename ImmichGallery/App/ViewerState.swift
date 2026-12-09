@@ -158,8 +158,8 @@ final class ViewerState: NSObject, NSWindowDelegate {
     }
     func windowDidExitFullScreen(_ notification: Notification) { close() }
 
-    func copy(original: Bool = false, asFile: Bool = false) {
-        guard let id = currentID, !Self.copying else { return }
+    func copy(assetID: String? = nil, original: Bool = false, asFile: Bool = false) {
+        guard let id = assetID ?? currentID, !Self.copying else { return }
         Self.copying = true
         Self.pruneClipboard()
         Task {

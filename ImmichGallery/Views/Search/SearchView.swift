@@ -3,6 +3,9 @@ import SwiftUI
 struct SearchView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
+    @Environment(\.mimmichNavigationScroll) private var navigationScroll
+    @Environment(\.mimmichBackdropRoute) private var route
+    @Environment(SearchFieldModel.self) private var searchField
     let text: String
     var chooseText: (String) -> Void = { _ in }
     @Binding var query: SearchQuery
@@ -28,7 +31,8 @@ struct SearchView: View {
                     controls: searchScopeControls, select: selectQuery, clearHistory: history.clear,
                     peopleRow: session.features.facialRecognition ? AnyView(peopleRow) : nil,
                     recentAssets: AnyView(recentAssets),
-                    openPlaces: { navigation.select(.explore(.map)) })
+                    openPlaces: { navigation.select(.explore(.map)) },
+                    canDockControls: !searchField.expanded && preview == nil)
                 .pageToolbar("searchLanding")
             } else {
                 AssetGridContainer(source: .filteredSearch(query), title: Text("Search")) {
@@ -40,6 +44,9 @@ struct SearchView: View {
         .navigationTitle("Search")
         .navigationSubtitle(query.text)
         .onChange(of: showFilters) { _, showing in if showing { draft = query } }
+        .onChange(of: filterCategory != nil || showFilters) { _, showing in navigationScroll?.hold(showing, for: route) }
+        .onChange(of: searchField.expanded) { _, expanded in if expanded { navigationScroll?.reveal() } }
+        .onDisappear { navigationScroll?.hold(false, for: route) }
         .sheet(isPresented: $showFilters) {
             SearchFiltersView(query: $draft, ratingsEnabled: ratingsEnabled) {
                 query = draft; showFilters = false
@@ -112,8 +119,7 @@ struct SearchView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .background(.regularMaterial, in: Circle())
-        .overlay { Circle().strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false) }
+        .adaptiveGlass(in: Circle(), interactive: true)
         .accessibilityLabel(Text(filter.title))
         .accessibilityAddTraits(filter.isActive(query) ? .isSelected : [])
         .help(Text(filter.title))
@@ -186,13 +192,15 @@ struct SearchView: View {
     private var searchControls: some View {
         VStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    searchScopeControls
-                        Spacer(minLength: 8)
+                ZStack(alignment: .trailing) {
+                    searchScopeControls.frame(maxWidth: .infinity)
+                        .dockMimmichSecondaryBar(!searchField.expanded)
                     resultOptions
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    searchScopeControls
+                .frame(minWidth: 560)
+                VStack(spacing: 10) {
+                    searchScopeControls.frame(maxWidth: .infinity)
+                        .dockMimmichSecondaryBar(!searchField.expanded)
                     HStack { Spacer(); resultOptions }
                 }
             }

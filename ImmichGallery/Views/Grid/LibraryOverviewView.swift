@@ -22,6 +22,7 @@ struct LibraryOverviewView: View {
                 case .all: EmptyView()
                 }
             }
+            .trackMimmichNavigationScroll(model.viewerID == nil)
             .onAppear {
                 pendingDate = model.timelineDate
                 if let start = startMonth ?? model.visibleSectionID {

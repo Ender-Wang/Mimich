@@ -8,7 +8,7 @@ struct AlbumSelectionMenu: View {
     var menuBarShortcuts = false
 
     var body: some View {
-        Menu("Add to Album") {
+        Menu {
             Button("New Album with Selection…") { session.albumActions.newAlbum(ids: ids, model: model) }
             Divider()
             ForEach(session.albums.filter { $0.canEdit(session.user?.id) }) { album in
@@ -18,7 +18,7 @@ struct AlbumSelectionMenu: View {
                     }
                 }
             }
-        }
+        } label: { Label("Add to Album", systemImage: "rectangle.stack.badge.plus") }
         .disabled(ids.isEmpty || model?.source == .trash)
         if let id = model?.source.albumID {
             Button("Remove from Album") {

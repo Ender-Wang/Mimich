@@ -22,6 +22,9 @@ struct MainView: View {
     @State private var showSearchFilters = false
     @State private var tabDestinations: [MimmichTab: SidebarItem] = [:]
     @State private var movingBack = false
+    @State private var backdropSelections: [MimmichBackdropSelection] = []
+    @State private var viewerRoutes: Set<SidebarItem> = []
+    @State private var navigationScroll = MimmichNavigationScroll()
     @Environment(\.openWindow) private var openWindow
     private var selection: SidebarItem? { navigation.selection }
 
@@ -40,17 +43,26 @@ struct MainView: View {
                                   submittedSearch: $submittedSearch, searchQuery: $searchQuery,
                                   showSearchFilters: $showSearchFilters)
                 .pageNavigation(navigation, item: navigation.item)
+                .environment(\.mimmichBackdropRoute, navigation.item)
                 .id(navigation.item)
                 .transition(pageTransition)
                 .modifier(AccountPasswordBanner())
         }
-        .clipped()
+        .clipShape(MimmichPageSlideClip())
+        .background {
+            MimmichBackdrop(selection: backdropSelections.last { $0.route == navigation.item })
+        }
+        .onPreferenceChange(MimmichBackdropSelections.self) { backdropSelections = $0 }
+        .onPreferenceChange(MimmichViewerRoutes.self) { viewerRoutes = $0 }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.36), value: navigation.item)
         .modifier(MimmichNavigationInset {
             MimmichNavigationBar(navigation: navigation, search: search, choose: chooseTab,
                                  back: { movingBack = true; navigation.goBack() },
-                                 forward: { movingBack = false; navigation.goForward() })
+                                 forward: { movingBack = false; navigation.goForward() },
+                                 viewerPresented: viewerRoutes.contains(navigation.item))
         })
+        .environment(\.mimmichNavigationScroll, navigationScroll)
+        .environment(\.mimmichSearchFieldExpanded, selection == .search && search.expanded)
         .toolbar(removing: .title)
         .onGeometryChange(for: Bool.self) { $0.size.width < 980 } action: { toolbarCompact = $0 }
         .environment(search)
@@ -68,8 +80,8 @@ struct MainView: View {
         .focusedSceneValue(\.librarySession, session)
         .focusedSceneValue(\.pageNavigation, navigation)
         .focusedSceneValue(\.searchActions, SearchActions(
-            find: { navigation.select(.search); search.focus() },
-            filters: { navigation.select(.search); showSearchFilters = true }))
+            find: { navigationScroll.reveal(); navigation.select(.search); search.focus() },
+            filters: { navigationScroll.reveal(); navigation.select(.search); showSearchFilters = true }))
         .onReceive(NotificationCenter.default.publisher(for: .viewerShowLibrary, object: session)) { _ in navigation.select(.library) }
         .onReceive(NotificationCenter.default.publisher(for: .crosslinkShow, object: session)) { note in // Crosslink
             if let item = note.userInfo?["item"] as? Crosslink.Item { showCrosslink(item) }
@@ -88,9 +100,13 @@ struct MainView: View {
             navigation.select(.search)
         }
         .onChange(of: selection, initial: true) { _, newValue in
-            if let newValue { tabDestinations[MimmichTab(item: newValue)] = newValue }
+            if let newValue {
+                navigationScroll.changeRoute(newValue)
+                tabDestinations[MimmichTab(item: newValue)] = newValue
+            }
             if newValue != .search { showSearchFilters = false }
         }
+        .onChange(of: navigation.path(for: navigation.item).count) { navigationScroll.reveal() }
         .onChange(of: session.sharing.receivedPartners.map(\.id)) { _, ids in
             if case .partner(let id) = selection, !ids.contains(id) { navigation.select(.partners) }
         }

@@ -18,11 +18,13 @@ struct AssetViewer: View {
     /// The face boxes to draw, while the page shows face names.
     var faces: [PeopleFace] = []
     var closeAction: (() -> Void)?
+    var manageFaces: (() -> Void)?
 
     @Environment(\.viewerContext) private var viewer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("showInspector") private var showInfo = false
     @AppStorage("mimmich.autoplayVideo") private var autoplay = true
+    @AppStorage(PhotoFaces.shownKey) private var faceNamesShown = false
     var isPresentation = false
     @FocusState private var isFocused: Bool
     @State private var isZoomed = false
@@ -38,7 +40,7 @@ struct AssetViewer: View {
             if !isPresentation { filmstrip }
         }
         .deferredContextMenu {
-            if let viewer {
+            if isPresentation, let viewer {
                 if !item.isVideo {
                     Button("Copy Image") { viewer.copy() }
                     Button("Copy Original Image") { viewer.copy(original: true) }
@@ -148,6 +150,13 @@ struct AssetViewer: View {
                 }
                 .buttonStyle(.plain)
                 .adaptiveGlass(in: Capsule(), interactive: true)
+                if !item.isVideo {
+                    HStack(spacing: 2) {
+                        zoomButton("Zoom Out", symbol: "minus", zoom: .zoomOut)
+                        zoomButton("Zoom In", symbol: "plus", zoom: .zoomIn)
+                    }
+                    .padding(3).adaptiveGlass(in: Capsule())
+                }
                 Spacer()
                 HStack(spacing: 8) {
                     Button { showInfo.toggle() } label: {
@@ -156,8 +165,8 @@ struct AssetViewer: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Info")
                     .popover(isPresented: $showInfo, arrowEdge: .top) {
-                        AssetInspector(assetID: item.id)
-                            .frame(width: 340, height: 420)
+                        AssetInspector(assetID: item.id, fitsPopover: true)
+                            .frame(width: 340)
                     }
                     if model.source != .locked {
                         SharingMenu(assetIDs: [item.id], allowPublicLinks: model.canMutate([item.id]))
@@ -171,6 +180,14 @@ struct AssetViewer: View {
                         .accessibilityLabel(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
                     }
                     Menu {
+                        if item.livePhotoVideoID != nil {
+                            Toggle(isOn: $playLive) { Label("Play Live Photo", systemImage: "livephoto") }
+                        }
+                        if let manageFaces {
+                            Toggle(isOn: $faceNamesShown) { Label("Face Names", systemImage: "person.crop.rectangle") }
+                            Button(action: manageFaces) { Label("Manage Faces", systemImage: "person.2") }
+                        }
+                        if item.livePhotoVideoID != nil || manageFaces != nil { Divider() }
                         AssetActionsMenu(model: model, asset: item, ids: [item.id], onDelete: onDelete, onTags: onTags)
                     } label: {
                         Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
@@ -194,10 +211,19 @@ struct AssetViewer: View {
                 AssetsStackButton(item: item, model: model).id(item.id)
             }
             .lineLimit(1)
-            .frame(maxWidth: 360)
+            .frame(maxWidth: 240)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 7)
+    }
+
+    private func zoomButton(_ title: LocalizedStringResource, symbol: String, zoom: PhotoZoomRequest.Zoom) -> some View {
+        Button { onZoom(zoom) } label: {
+            Image(systemName: symbol).frame(width: 28, height: 28).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .help(Text(title))
     }
 
     private var filmstrip: some View {
@@ -215,10 +241,9 @@ struct AssetViewer: View {
                             } label: {
                                 RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id)
                                     .frame(width: 56, height: 42)
-                                    .clipShape(.rect(cornerRadius: 4))
                                     .overlay {
                                         if asset.id == item.id {
-                                            RoundedRectangle(cornerRadius: 4).strokeBorder(.primary, lineWidth: 2)
+                                            Rectangle().strokeBorder(.primary, lineWidth: 2)
                                         }
                                     }
                             }

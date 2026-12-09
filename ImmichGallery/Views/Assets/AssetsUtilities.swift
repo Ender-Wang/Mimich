@@ -104,10 +104,10 @@ struct AssetsExportMenu: View {
     @Environment(LibrarySession.self) private var session
     let ids: [String]
     var body: some View {
-        Menu("Export") {
+        Menu {
             Button("Export Unmodified Original…") { Exporter.exportOriginals(ids, session: session) }
             Button("Download as ZIP…") { AssetsDownloader.start(ids: ids, session: session) }
-        }
+        } label: { Label("Export", systemImage: "square.and.arrow.down") }
     }
 }
 

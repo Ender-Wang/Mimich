@@ -22,6 +22,7 @@ struct MacWindowRoot: View {
             } else { RootView() }
         }
         .preferredColorScheme(appearance.scheme)
+        .containerBackground(.regularMaterial, for: .window)
         .modifier(AccountChrome())
         .background(MacWindowConfiguration(asTab: route?.asTab ?? false))
     }

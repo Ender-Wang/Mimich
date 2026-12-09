@@ -81,15 +81,18 @@ struct MimmichNavigationInset<Bar: View>: ViewModifier {
 struct MimmichNavigationBar: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mimmichNavigationScroll) private var scroll
     @AppStorage(MimmichTabStyle.key) private var style = MimmichTabStyle.iconAndText
     let navigation: PageNavigation
     let search: SearchFieldModel
     let choose: (MimmichTab) -> Void
     let back: () -> Void
     let forward: () -> Void
+    var viewerPresented = false
 
     private var activeTab: MimmichTab { MimmichTab(item: navigation.item) }
     private var expanded: Bool { activeTab == .search && search.expanded }
+    private var docked: Bool { !expanded && scroll?.docked(for: navigation.item) == true }
 
     var body: some View {
         Group {
@@ -101,6 +104,12 @@ struct MimmichNavigationBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 7)
+        .opacity(viewerPresented ? 0 : 1)
+        .allowsHitTesting(!viewerPresented)
+        .accessibilityHidden(viewerPresented)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.19), value: viewerPresented)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { scroll?.resize($0) }
+        .clipped()
         .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: expanded)
     }
 
@@ -122,6 +131,10 @@ struct MimmichNavigationBar: View {
             .padding(4)
             .adaptiveGlass(in: Capsule())
             .frame(maxWidth: .infinity)
+            .offset(y: docked ? -(scroll?.primaryHeight ?? 61) : 0)
+            .allowsHitTesting(!docked)
+            .accessibilityHidden(docked)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: docked)
 
             AccountMenu(services: session.services, compact: true)
                 .adaptiveGlass(in: Circle())

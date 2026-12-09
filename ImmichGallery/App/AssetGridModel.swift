@@ -429,6 +429,7 @@ final class AssetGridModel {
                 guard generation == loadGeneration,
                       let i = sections.firstIndex(where: { $0.id == id }) else { return }
                 var assets = items.filter { self.source != .geolocation || (session.user?.id != nil && $0.ownerId == session.user?.id) }
+                if !includingLocked { assets.removeAll { session.services.hiddenAssetIDs.contains($0.id) } }
                 // Another window may have assigned a location after this request began.
                 for i in assets.indices {
                     if let location = assignedLocations[assets[i].id] {
@@ -544,7 +545,10 @@ final class AssetGridModel {
         }
         // Search without a visibility also finds Live Photos' hidden video parts.
         let keepsLocked = source == .locked
-        let visibleItems = result.items.filter { (keepsLocked || $0.visibility != "locked") && !(searchesTimeline && $0.visibility == "hidden") }
+        let visibleItems = result.items.filter {
+            (keepsLocked || ($0.visibility != "locked" && !session.services.hiddenAssetIDs.contains($0.id)))
+                && !(searchesTimeline && $0.visibility == "hidden")
+        }
         append(visibleItems.map(AssetItem.init))
         // Any fully filtered page must advance, since it has no cells to trigger pagination.
         if visibleItems.isEmpty, nextPage != nil {
@@ -555,6 +559,8 @@ final class AssetGridModel {
     /// Appends paged results. Search keeps the requested order in one section;
     /// other paged sources are grouped by month like the timeline.
     private func append(_ items: [AssetItem]) {
+        let hidden = session?.services.hiddenAssetIDs ?? []
+        let items = source == .locked || hidden.isEmpty ? items : items.filter { !hidden.contains($0.id) }
         guard !items.isEmpty else { return }
         if !showsSectionHeaders {
             if sections.isEmpty { sections = [GridSection(id: "results", title: nil, count: 0, assets: [])] }
