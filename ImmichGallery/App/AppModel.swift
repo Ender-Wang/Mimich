@@ -605,6 +605,33 @@ final class LibrarySession {
         return model
     }
 
+    func prepareSearch(_ query: SearchQuery) async -> AssetGridModel? {
+        let source = GridSource.filteredSearch(query)
+        if let existing = gridModels[source] {
+            await existing.loadIfNeeded()
+            return Task.isCancelled ? nil : existing
+        }
+        let previous = gridModels.first { key, _ in
+            if case .filteredSearch = key { return true }
+            return false
+        }?.value
+        let candidate = AssetGridModel(source: source, session: self, reusing: previous)
+        await withTaskCancellationHandler {
+            await candidate.loadIfNeeded()
+        } onCancel: {
+            Task { @MainActor in candidate.cancelLoading() }
+        }
+        guard !Task.isCancelled else { return nil }
+        gridModels = gridModels.filter { key, model in
+            switch key {
+            case .search, .filteredSearch: model.cancelLoading(); return false
+            default: return true
+            }
+        }
+        gridModels[source] = candidate
+        return candidate
+    }
+
     func invalidateAlbumGrid(_ id: String) {
         FinderAccessModel.shared.signalSoon() // Finder access
         for window in services.windows.allObjects {

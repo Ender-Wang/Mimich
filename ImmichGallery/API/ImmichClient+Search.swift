@@ -1,6 +1,10 @@
 import Foundation
 
 extension ImmichClient {
+    func searchPeople(named name: String) async throws -> [Person] {
+        try await get("search/person", query: ["name": name, "withHidden": "false"])
+    }
+
     func advancedSearch(_ query: SearchQuery, smartEnabled: Bool, page: SearchPage, progress: (@MainActor @Sendable (Int) -> Void)? = nil) async throws -> SearchResponse.Assets {
         if query.mode == .fullPath {
             let response: SearchResponse = try await send("POST", "search/metadata", body: PathSearchRequest(query, page: page))

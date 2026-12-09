@@ -76,53 +76,71 @@ struct SearchFiltersView: View {
     @State private var hasMorePeople = true
     @State private var loadingPeople = false
     @State private var peopleError: String?
+    @State private var namedPeople: [Person] = []
+    @State private var peopleSearching = false
+    @State private var suggestion: SearchSuggestion?
+
+    private var personQuery: String { peopleName.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
                 HStack {
-                    Button("Clear") {
-                        if let category { category.clear(&query) }
-                        else { for filter in SearchFilterCategory.allCases { filter.clear(&query) } }
+                    if suggestion != nil {
+                        Button { suggestion = nil } label: { Label("Back", systemImage: "chevron.left") }
+                    } else {
+                        Button("Clear") {
+                            if let category { category.clear(&query) }
+                            else { for filter in SearchFilterCategory.allCases { filter.clear(&query) } }
+                        }
                     }
                     Spacer()
                     Button("Done", action: apply).keyboardShortcut(.defaultAction).disabled(!query.validDates)
                 }
-                Text(category?.title ?? "Search Filters").font(.headline)
+                Text(suggestion?.title ?? category?.title ?? "Search Filters").font(.headline)
             }
             .padding()
+            if let suggestion {
+                SearchSuggestionPicker(option: suggestion, value: Binding(get: { query[keyPath: suggestion.keyPath] }, set: {
+                    query[keyPath: suggestion.keyPath] = $0
+                }), filters: query) {
+                    self.suggestion = nil
+                }
+                .id(suggestion)
+            } else {
             Form {
                 if includes(.people), session.features.facialRecognition {
                     Section("People") {
-                        TextField("Filter loaded people by name", text: $peopleName)
-                        ScrollView(.horizontal) {
-                            LazyHStack {
-                                ForEach(people.filter { peopleName.isEmpty || $0.name.localizedCaseInsensitiveContains(peopleName) }) { person in
-                                    SearchPersonButton(person: person, selected: query.personIDs.contains(person.id)) {
+                        TextField("Find People", text: $peopleName)
+                        LazyVStack(spacing: 3) {
+                            ForEach(personQuery.isEmpty ? people : namedPeople) { person in
+                                SearchPersonButton(person: person, selected: query.personIDs.contains(person.id)) {
+                                    if query.personIDs.insert(person.id).inserted {
                                         query.personNames[person.id] = person.name.isEmpty ? "Unnamed Person" : person.name
-                                        if !query.personIDs.insert(person.id).inserted { query.personIDs.remove(person.id) }
+                                    } else {
+                                        query.personIDs.remove(person.id)
+                                        query.personNames.removeValue(forKey: person.id)
                                     }
                                 }
-                                if hasMorePeople {
-                                    Button("Load More") { Task { await loadPeople() } }.disabled(loadingPeople)
-                                }
-                            }.padding(.vertical, 4)
-                        }.frame(height: 90)
+                            }
+                            if personQuery.isEmpty, hasMorePeople {
+                                Button("Load More") { Task { await loadPeople() } }.disabled(loadingPeople)
+                            } else if !personQuery.isEmpty, namedPeople.isEmpty, !peopleSearching {
+                                Text("No Matching People").foregroundStyle(.secondary).padding(6)
+                            }
+                        }
+                        if peopleSearching { ProgressView().controlSize(.small) }
                         if let peopleError { Text(peopleError).foregroundStyle(.secondary) }
                     }
                 }
                 if includes(.location) {
                     Section("Location") {
-                        SearchSuggestionField(title: "Country", type: "country", value: $query.country, filters: query)
-                        SearchSuggestionField(title: "State or Province", type: "state", value: $query.state, filters: query)
-                        SearchSuggestionField(title: "City", type: "city", value: $query.city, filters: query)
+                        choices([.country, .province, .city])
                     }
                 }
                 if includes(.camera) {
                     Section("Camera") {
-                        SearchSuggestionField(title: "Make", type: "camera-make", value: $query.make, filters: query)
-                        SearchSuggestionField(title: "Model", type: "camera-model", value: $query.model, filters: query)
-                        SearchSuggestionField(title: "Lens Model", type: "camera-lens-model", value: $query.lensModel, filters: query)
+                        choices([.make, .model, .lens])
                     }
                 }
                 if includes(.dates) {
@@ -149,6 +167,7 @@ struct SearchFiltersView: View {
                         Label("Photos", systemImage: "photo").tag("IMAGE")
                         Label("Videos", systemImage: "play.rectangle").tag("VIDEO")
                     }
+                    .pickerStyle(.inline).labelsHidden()
                 }
                 if includes(.display) {
                     Section("Display Options") {
@@ -165,13 +184,37 @@ struct SearchFiltersView: View {
                 }
             }
             .formStyle(.grouped)
+            }
         }
-        .frame(width: category == nil ? 520 : 360, height: category == nil ? 600 : category == .media ? 128 : 244)
+        .frame(width: category == nil ? 520 : 342, height: category == nil ? 600 : pickerHeight)
         .task { if includes(.people), session.features.facialRecognition { await loadPeople() } }
+        .task(id: personQuery) { await searchNamedPeople(personQuery) }
         .onChange(of: query.country) { query.state = ""; query.city = "" }
         .onChange(of: query.state) { query.city = "" }
         .onChange(of: query.make) { query.model = ""; query.lensModel = "" }
         .onChange(of: query.model) { query.lensModel = "" }
+    }
+
+    private var pickerHeight: CGFloat {
+        if suggestion != nil || category == .people { return 332 }
+        if category == .media { return 166 }
+        return 232
+    }
+
+    private func choices(_ options: [SearchSuggestion]) -> some View {
+        ForEach(options) { option in
+            Button { suggestion = option } label: {
+                HStack {
+                    Label { Text(option.title) } icon: { Image(systemName: option.symbol) }
+                    Spacer()
+                    let value = query[keyPath: option.keyPath]
+                    if !value.isEmpty { Text(value).lineLimit(1).foregroundStyle(.secondary) }
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(minHeight: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private func includes(_ value: SearchFilterCategory) -> Bool { category == nil || category == value }
@@ -189,57 +232,132 @@ struct SearchFiltersView: View {
         loadingPeople = true
         defer { loadingPeople = false }
         do {
-            let result = try await session.client.people(page: page)
+            let result = try await session.client.people(page: page, size: 100)
             let known = Set(people.map(\.id))
-            people += result.people.filter { !known.contains($0.id) }
-            hasMorePeople = result.hasNextPage ?? (result.people.count == 500)
+            people += result.people.filter { !known.contains($0.id) && !$0.isHidden }
+            hasMorePeople = result.hasNextPage ?? (result.people.count == 100)
             page += 1; peopleError = nil
         } catch { session.handle(error); peopleError = error.localizedDescription }
     }
+
+    private func searchNamedPeople(_ name: String) async {
+        guard includes(.people), session.features.facialRecognition else { return }
+        namedPeople = []
+        peopleError = nil
+        peopleSearching = !name.isEmpty
+        guard !name.isEmpty else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+            let response = try await session.client.searchPeople(named: name)
+            try Task.checkCancellation()
+            namedPeople = Array(response.filter { !$0.isHidden }.prefix(250))
+        } catch ImmichError.http(404, _) {
+            guard !Task.isCancelled else { return }
+            namedPeople = people.filter { $0.name.localizedCaseInsensitiveContains(name) }
+        } catch {
+            guard !Task.isCancelled else { return }
+            session.handle(error)
+            peopleError = error.localizedDescription
+        }
+        peopleSearching = false
+    }
 }
 
-private struct SearchSuggestionField: View {
-    @Environment(LibrarySession.self) private var session
-    let title: String
-    let type: String
-    @Binding var value: String
-    let filters: SearchQuery
-    @State private var suggestions: [String] = []
-    @State private var unavailable = false
-    @State private var errorMessage: String?
+private enum SearchSuggestion: String, Identifiable {
+    case country, province = "state", city, make = "camera-make", model = "camera-model", lens = "camera-lens-model"
 
-    private var dependencies: [String] {
-        [type, type == "state" || type == "city" ? filters.country : "", type == "city" ? filters.state : "",
-         type == "camera-model" || type == "camera-lens-model" ? filters.make : "",
-         type == "camera-lens-model" ? filters.model : ""]
+    var id: Self { self }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .country: "Country"
+        case .province: "State or Province"
+        case .city: "City"
+        case .make: "Make"
+        case .model: "Model"
+        case .lens: "Lens Model"
+        }
     }
 
+    var symbol: String {
+        switch self {
+        case .country: "globe.europe.africa"
+        case .province: "map"
+        case .city: "building.2"
+        case .make: "camera"
+        case .model: "camera.aperture"
+        case .lens: "camera.macro"
+        }
+    }
+
+    var keyPath: WritableKeyPath<SearchQuery, String> {
+        switch self {
+        case .country: \.country
+        case .province: \.state
+        case .city: \.city
+        case .make: \.make
+        case .model: \.model
+        case .lens: \.lensModel
+        }
+    }
+}
+
+private struct SearchSuggestionPicker: View {
+    @Environment(LibrarySession.self) private var session
+    let option: SearchSuggestion
+    @Binding var value: String
+    let filters: SearchQuery
+    let close: () -> Void
+    @State private var text = ""
+    @State private var suggestions: [String] = []
+    @State private var errorMessage: String?
+    @FocusState private var focused: Bool
+
+    private var term: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     var body: some View {
-        HStack {
-            TextField(title, text: $value)
-            if !unavailable {
-                Menu {
-                    Button("Any") { value = "" }
-                    ForEach(suggestions, id: \.self) { suggestion in
-                        Button(suggestion) { value = suggestion }
+        VStack(spacing: 8) {
+            TextField("Find or enter a value", text: $text).textFieldStyle(.roundedBorder).focused($focused)
+                .onSubmit { if !term.isEmpty { select(term) } }
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    choice("Any", value: "")
+                    if !term.isEmpty, !suggestions.contains(where: { $0.localizedCaseInsensitiveCompare(term) == .orderedSame }) {
+                        choice(String(localized: "Use \(term)"), value: term)
+                    }
+                    ForEach(suggestions.filter { term.isEmpty || $0.localizedCaseInsensitiveContains(term) }, id: \.self) { result in
+                        choice(result, value: result)
                     }
                     if let errorMessage { Text(errorMessage) }
-                } label: { Image(systemName: "chevron.down") }
-                .menuStyle(.borderlessButton).modifier(SuggestionMenuIndicator()).fixedSize().accessibilityLabel("\(title) suggestions")
+                }
             }
         }
-        .task(id: dependencies) {
-            suggestions = []
+        .padding(.horizontal, 16).padding(.bottom, 12)
+        .task {
+            focused = true
             do {
-                try await Task.sleep(for: .milliseconds(250))
-                let result = try await session.client.searchSuggestions(type, filters: filters)
+                let result = try await session.client.searchSuggestions(option.rawValue, filters: filters)
                 try Task.checkCancellation()
-                suggestions = result; errorMessage = nil
+                suggestions = result
             }
-            catch ImmichError.http(404, _) { unavailable = true }
+            catch ImmichError.http(404, _) {}
             catch { if !error.isCancellation { session.handle(error); errorMessage = error.localizedDescription } }
         }
     }
+
+    private func choice(_ name: String, value: String) -> some View {
+        Button { select(value) } label: {
+            HStack {
+                Text(name)
+                Spacer()
+                if self.value == value { Image(systemName: "checkmark") }
+            }
+            .padding(.horizontal, 7).frame(minHeight: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(self.value == value ? .isSelected : [])
+    }
+
+    private func select(_ next: String) { value = next; close() }
 }
 
 private struct SearchDateFilter: View {
@@ -263,23 +381,19 @@ private struct SearchPersonButton: View {
     @State private var image: CGImage?
     var body: some View {
         Button(action: action) {
-            VStack {
+            HStack(spacing: 10) {
                 Circle().fill(.quaternary).overlay {
                     if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
-                }.clipShape(Circle()).frame(width: 48, height: 48)
-                    .overlay { Circle().stroke(selected ? Color.accentColor : .clear, lineWidth: 3) }
-                Text(person.name.isEmpty ? "Unnamed Person" : person.name).lineLimit(1).font(.caption)
-            }.frame(width: 85)
+                    else { Image(systemName: "person.fill").foregroundStyle(.secondary) }
+                }.clipShape(Circle()).frame(width: 34, height: 34)
+                Text(person.name.isEmpty ? "Unnamed Person" : person.name).lineLimit(1)
+                Spacer()
+                if selected { Image(systemName: "checkmark") }
+            }
+            .padding(4).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .task(id: person.id) { image = await session.pipeline.personThumbnail(person.id) }
-    }
-}
-
-/// macOS 15 adds its own indicator next to the chevron label, showing two chevrons.
-private struct SuggestionMenuIndicator: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *) { content } else { content.menuIndicator(.hidden) }
     }
 }

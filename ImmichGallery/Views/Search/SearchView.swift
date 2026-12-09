@@ -16,6 +16,8 @@ struct SearchView: View {
     @State private var explore: [SearchExploreGroup] = []
     @State private var filterCategory: SearchFilterCategory?
     @State private var preview: MimmichBrowsePreview?
+    @State private var displayedResults: AssetGridModel?
+    @State private var loadingQuery = false
 
     private var supportsPathSearch: Bool {
         guard let version = session.version else { return false }
@@ -24,7 +26,10 @@ struct SearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if query.text.isEmpty && query.chips.isEmpty {
+            if let displayedResults {
+                AssetGridHost(model: displayedResults, title: Text("Search"), header: searchControls)
+                    .id(displayedResults.source)
+            } else {
                 SearchLandingView(
                     pipeline: session.pipeline, query: query,
                     recent: history.entries, places: Array(explore.flatMap(\.items).filter { $0.data.visibility != "locked" }.prefix(12)),
@@ -34,10 +39,6 @@ struct SearchView: View {
                     openPlaces: { navigation.select(.explore(.map)) },
                     canDockControls: !searchField.expanded && preview == nil)
                 .pageToolbar("searchLanding")
-            } else {
-                AssetGridContainer(source: .filteredSearch(query), title: Text("Search")) {
-                    searchControls
-                }
             }
         }
         .modifier(MimmichBrowsePresentation(preview: $preview))
@@ -63,6 +64,18 @@ struct SearchView: View {
             ratingsEnabled = await preferences?.ratings?.enabled ?? false
             // Explore is places in v3.3.5; only expose fields we can search accurately.
             explore = await suggestions?.filter { $0.fieldName == "exifInfo.city" } ?? []
+        }
+        .task(id: query) {
+            if query.text.isEmpty, query.chips.isEmpty {
+                displayedResults = nil
+                loadingQuery = false
+                return
+            }
+            loadingQuery = true
+            if let result = await session.prepareSearch(query), !Task.isCancelled {
+                displayedResults = result
+                loadingQuery = false
+            }
         }
         .onChange(of: text) { _, value in query.text = value }
         .onChange(of: query) { _, value in history.remember(value) }
@@ -162,6 +175,7 @@ struct SearchView: View {
 
     private var resultOptions: some View {
         HStack(spacing: 12) {
+            if loadingQuery { ProgressView().controlSize(.mini).accessibilityLabel("Searching") }
             Menu {
                 Picker("Sort Results", selection: $query.sort) {
                     ForEach(SearchSort.allCases) { sort in

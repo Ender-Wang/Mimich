@@ -195,7 +195,6 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let firstPage = body["page"] as? Int == 1
         let data = Data((firstPage ? #"{"assets":{"items":[{"id":"asset-a","ownerId":"owner","type":"IMAGE","originalFileName":"a.jpg","fileCreatedAt":"2025-01-01T00:00:00Z","localDateTime":"2025-01-01T00:00:00Z","isFavorite":false,"isTrashed":false}],"nextPage":"2"}}"# : #"{"message":"Simulated page failure"}"#).utf8)
         let response = HTTPURLResponse(url: request.url!, statusCode: firstPage ? 200 : 500, httpVersion: nil, headerFields: nil)!
-        client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         var responseData = data
         if Self.completeSearch.withLock({ $0 }) {
             var object = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
@@ -208,6 +207,12 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             assets["items"] = items; object["assets"] = assets
             responseData = try! JSONSerialization.data(withJSONObject: object)
         }
+        if body["originalFileName"] as? String == "delayed-search" {
+            delayedData = responseData
+            Self.delayed.withLock { $0 = self }
+            return
+        }
+        client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client!.urlProtocol(self, didLoad: responseData)
         client!.urlProtocolDidFinishLoading(self)
     }
@@ -289,6 +294,17 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         await oldest.reload()
         assert(PagingProtocol.requests.withLock { $0 } == requestCount + 1, "Refresh must bypass the reused results")
         PagingProtocol.completeSearch.withLock { $0 = false }
+        let previousQuery = sortedQuery
+        var nextQuery = SearchQuery()
+        nextQuery.mode = .fileName
+        nextQuery.text = "delayed-search"
+        let pendingSearch = Task { await session.prepareSearch(nextQuery) }
+        for _ in 0..<100 where PagingProtocol.delayed.withLock({ $0 == nil }) { try await Task.sleep(for: .milliseconds(10)) }
+        let pendingResponse = PagingProtocol.delayed.withLock { let current = $0; $0 = nil; return current }!
+        assert(session.gridModel(for: .filteredSearch(previousQuery)) === oldest && oldest.totalCount == 1)
+        pendingResponse.finishDelayed()
+        let publishedSearch = await pendingSearch.value
+        assert(publishedSearch?.totalCount == 1 && session.gridModel(for: .filteredSearch(nextQuery)) === publishedSearch)
         let foreignServices = AccountServices(client: client, user: User(id: "other", email: "", name: ""), cacheUserID: "foreign")
         let foreignWindow = LibrarySession(services: foreignServices)
         let foreignGrid = foreignWindow.gridModel(for: .search("cat"))
