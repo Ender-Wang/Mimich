@@ -15,7 +15,7 @@ struct ImmichGalleryApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Immich Gallery", id: "main", for: MacWindowRoute.self) { route in
+        WindowGroup("Mimmich", id: "main", for: MacWindowRoute.self) { route in
             MacWindowRoot(app: app, route: route.wrappedValue, photoOpened: { route.wrappedValue?.photoID = nil })
                 .environment(app)
                 .frame(minWidth: 780, minHeight: 500)

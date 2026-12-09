@@ -41,7 +41,7 @@ struct LoginView: View {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
                     .frame(width: 96, height: 96)
-                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Immich Gallery")
+                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Mimmich")
                     .font(.largeTitle.weight(.semibold))
                 Text(subtitle)
                     .foregroundStyle(.secondary)

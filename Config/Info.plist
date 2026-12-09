@@ -59,12 +59,12 @@
 	<key>SUFeedURL</key>
 	<string>$(SPARKLE_FEED_URL)</string>
 	<key>SUPublicEDKey</key>
-	<string>scKrtpmMLiB4fMerYd81b/TZ8Q5WJVEz1OPG627zYzA=</string>
+	<string>$(SPARKLE_PUBLIC_ED_KEY)</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUEnableInstallerLauncherService</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Immich Gallery connects to your Immich server, which may be on your local network.</string>
+	<string>Mimmich connects to your Immich server, which may be on your local network.</string>
 </dict>
 </plist>

@@ -91,7 +91,7 @@ def update(open_app=True, force=True):
                 cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
         info = bundle_info(PRODUCT)
         assert info['CFBundleIdentifier'] == BUNDLE_ID
-        assert info['CFBundleDisplayName'] == 'Immich Gallery Dev'
+        assert info['CFBundleDisplayName'] == 'Mimmich Dev'
         assert info['CFBundleURLTypes'][0]['CFBundleURLSchemes'] == ['immichgallery-dev']
         # Crosslink: Dev takes only its own scheme and announces no draft other apps follow.
         schemes = [scheme for entry in info['CFBundleURLTypes'] for scheme in entry['CFBundleURLSchemes']]
