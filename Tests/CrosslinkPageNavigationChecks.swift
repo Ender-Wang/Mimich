@@ -180,10 +180,10 @@ import SwiftUI
 
 struct FakePerson: Hashable { let id: String }
 
-/// A library window as MainView wires it: its selection drives `selectionChanged`.
+/// A library window using the same destination owner as MainView.
 @MainActor final class FakeWindow {
     let navigation = PageNavigation()
-    private(set) var selection: SidebarItem? = .library
+    var selection: SidebarItem? { navigation.selection }
     var personGate: Gate?
     var personFails = false
     var reveals: [String] = []
@@ -191,17 +191,11 @@ struct FakePerson: Hashable { let id: String }
     private(set) var lastTicket: CrosslinkNavigation.Ticket!
 
     func userSelects(_ item: SidebarItem?) {
-        selection = item
-        navigation.selectionChanged(to: item)
+        navigation.select(item)
     }
 
     func show(_ item: Crosslink.Item) {
         lastTicket = navigation.showCrosslink(item, in: CrosslinkWindow<FakePerson>(
-            select: { [unowned self] item in
-                // MainView: the selection changes, then its onChange tells the navigation.
-                selection = item
-                navigation.selectionChanged(to: item)
-            },
             person: { [unowned self] id in
                 await personGate?.wait()
                 if personFails { throw URLError(.badServerResponse) }

@@ -14,18 +14,19 @@ enum SidebarItem: Hashable {
 struct MainView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var selection: SidebarItem? = .library
     @State private var search = SearchFieldModel()
     @State private var toolbarCompact = false
-    @State private var navigation = PageNavigation()
+    @State private var navigation: PageNavigation
     @State private var submittedSearch = ""
     @State private var showSearchFilters = false
     @State private var editingSidebar = false
     @State private var columnVisibility = NavigationSplitViewVisibility.automatic
     @Environment(\.openWindow) private var openWindow
+    private var selection: SidebarItem? { navigation.selection }
 
     init(initialAlbumID: String? = nil, initialSearch: String? = nil) {
-        _selection = State(initialValue: initialAlbumID.map(SidebarItem.album) ?? (initialSearch == nil ? .library : .search))
+        let destination = initialAlbumID.map(SidebarItem.album) ?? (initialSearch == nil ? .library : .search)
+        _navigation = State(initialValue: PageNavigation(selection: destination))
         let search = SearchFieldModel()
         search.text = initialSearch ?? ""
         _search = State(initialValue: search)
@@ -34,11 +35,12 @@ struct MainView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(selection: $selection, editing: $editingSidebar)
+            SidebarView(selection: Binding(get: { selection }, set: navigation.select), editing: $editingSidebar)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
         } detail: {
-            detail
-                .pageNavigation(navigation, item: selection ?? .library)
+            WindowDestinationView(item: navigation.item, search: search,
+                                  submittedSearch: $submittedSearch, showSearchFilters: $showSearchFilters)
+                .pageNavigation(navigation, item: navigation.item)
                 .id(selection)
                 .modifier(AccountPasswordBanner())
                 .modifier(GlobalToolbar(session: session, level: .detailStack))
@@ -54,7 +56,7 @@ struct MainView: View {
         .modifier(AlbumPresentation()) // Albums
         .onChange(of: session.albumActions.navigationAlbumID) { _, id in
             if let id {
-                selection = .album(id)
+                navigation.select(.album(id))
                 session.albumActions.navigationAlbumID = nil
             }
         }
@@ -62,9 +64,9 @@ struct MainView: View {
         .onChange(of: editingSidebar) { _, editing in if editing { columnVisibility = .all } }
         .focusedSceneValue(\.librarySession, session)
         .focusedSceneValue(\.searchActions, SearchActions(
-            find: { selection = .search; search.focus() },
-            filters: { selection = .search; showSearchFilters = true }))
-        .onReceive(NotificationCenter.default.publisher(for: .viewerShowLibrary, object: session)) { _ in selection = .library }
+            find: { navigation.select(.search); search.focus() },
+            filters: { navigation.select(.search); showSearchFilters = true }))
+        .onReceive(NotificationCenter.default.publisher(for: .viewerShowLibrary, object: session)) { _ in navigation.select(.library) }
         .onReceive(NotificationCenter.default.publisher(for: .crosslinkShow, object: session)) { note in // Crosslink
             if let item = note.userInfo?["item"] as? Crosslink.Item { showCrosslink(item) }
         }
@@ -79,14 +81,13 @@ struct MainView: View {
                 return
             }
             submittedSearch = query
-            selection = .search
+            navigation.select(.search)
         }
         .onChange(of: selection, initial: true) { _, newValue in
-            navigation.selectionChanged(to: newValue)
             if newValue != .search { search.text = ""; submittedSearch = ""; showSearchFilters = false }
         }
         .onChange(of: session.sharing.receivedPartners.map(\.id)) { _, ids in
-            if case .partner(let id) = selection, !ids.contains(id) { selection = .partners }
+            if case .partner(let id) = selection, !ids.contains(id) { navigation.select(.partners) }
         }
         .onChange(of: search.text) { _, text in
             if text.isEmpty, selection == .search { submittedSearch = "" }
@@ -101,7 +102,6 @@ struct MainView: View {
         let session = session
         let client = session.client
         navigation.showCrosslink(item, in: CrosslinkWindow(
-            select: { selection = $0 },
             person: { try await client.person($0) },
             reveal: { [openWindow, navigation] id, source, ticket in
                 session.crosslinkReveal(id, in: source, ticket: ticket, navigation: navigation.links,
@@ -109,10 +109,18 @@ struct MainView: View {
             },
             cannotShow: { CrosslinkReceiver.cannotShow($0, session: session) }))
     }
+}
 
-    @ViewBuilder
-    private var detail: some View {
-        switch selection ?? .library {
+private struct WindowDestinationView: View {
+    @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
+    let item: SidebarItem
+    let search: SearchFieldModel
+    @Binding var submittedSearch: String
+    @Binding var showSearchFilters: Bool
+
+    var body: some View {
+        switch item {
         case .library:
             AssetGridContainer(source: .library, title: Text("Library"))
         case .favorites:
@@ -128,7 +136,7 @@ struct MainView: View {
         case .albums:
             AlbumsView()
         case .album(let id):
-            AlbumDetailView(id: id, onClose: { selection = .albums }) // Albums
+            AlbumDetailView(id: id, onClose: { navigation.select(.albums) }) // Albums
         case .sharedLinks: SharedLinksView() // Sharing
         case .partners: PartnersView() // Sharing
         case .partner(let id): AssetGridContainer(source: .partner(id), title: Text(session.sharing.receivedPartners.first { $0.id == id }?.name ?? "Partner Library")) // Sharing

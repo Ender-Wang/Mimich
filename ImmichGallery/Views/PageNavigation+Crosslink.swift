@@ -6,8 +6,6 @@ import SwiftUI
 
 /// What a window gives a link besides its pages.
 @MainActor struct CrosslinkWindow<Person: Hashable> {
-    /// Makes the window show a sidebar item (its selection), after the link set the item's start.
-    var select: (SidebarItem) -> Void
     /// Fetches a person a link names.
     var person: (String) async throws -> Person
     /// Shows an asset in the grid it was seen in, or alone (`CrosslinkNavigation.reveal`), while the link is current.
@@ -22,10 +20,6 @@ extension PageNavigation {
     @discardableResult
     func showCrosslink<Person: Hashable>(_ item: Crosslink.Item, in window: CrosslinkWindow<Person>) -> CrosslinkNavigation.Ticket {
         let ticket = links.begin()
-        let show = { (page: SidebarItem) in
-            self.linkShow(page)
-            window.select(page)
-        }
         switch item {
         case .page(let page):
             let target: SidebarItem = switch page {
@@ -36,32 +30,32 @@ extension PageNavigation {
             case .favorites: .favorites
             case .archive: .archive
             }
-            show(target)
-        case .album(let id): show(.album(id))
-        case .person(let id): openPerson(id, ticket: ticket, in: window, show: show)
+            linkShow(target)
+        case .album(let id): linkShow(.album(id))
+        case .person(let id): openPerson(id, ticket: ticket, in: window)
         case .place(let place):
-            show(.explore(.places))
+            linkShow(.explore(.places))
             linkOpen(CrosslinkDestination.place(place).route, ticket: ticket)
         case .asset(let id, let context):
             switch context {
             case .album(let album)?:
-                show(.album(album))
+                linkShow(.album(album))
                 window.reveal(id, .album(album), ticket)
             case .person(let person)?:
-                openPerson(person, ticket: ticket, in: window, show: show) { window.reveal(id, .person(person), ticket) }
+                openPerson(person, ticket: ticket, in: window) { window.reveal(id, .person(person), ticket) }
             case .favorites?:
-                show(.favorites)
+                linkShow(.favorites)
                 window.reveal(id, .favorites, ticket)
             case .archive?:
-                show(.archive)
+                linkShow(.archive)
                 window.reveal(id, .archive, ticket)
             case .search(let place)?:
                 let destination = CrosslinkDestination.place(place)
-                show(.explore(.places))
+                linkShow(.explore(.places))
                 linkOpen(destination.route, ticket: ticket)
                 window.reveal(id, destination.source, ticket)
             case nil:
-                show(.library)
+                linkShow(.library)
                 window.reveal(id, .library, ticket)
             }
         }
@@ -71,11 +65,11 @@ extension PageNavigation {
     /// Opens a person on People once fetched, if the link is still current then: no fixed wait, the page and the
     /// person are set in one go, so the page's new stack starts with the person.
     private func openPerson<Person: Hashable>(_ id: String, ticket: CrosslinkNavigation.Ticket, in window: CrosslinkWindow<Person>,
-                                              show: @escaping (SidebarItem) -> Void, then: @escaping () -> Void = {}) {
+                                              then: @escaping () -> Void = {}) {
         let links = links
         links.run(ticket) {
             await links.fetchThenShow(ticket, fetch: { try await window.person(id) }, show: { person in
-                show(.people)
+                self.linkShow(.people)
                 self.linkOpen(person, ticket: ticket)
                 then()
             }, failed: window.cannotShow)

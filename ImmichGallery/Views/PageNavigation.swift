@@ -1,14 +1,18 @@
 import SwiftUI
 
-/// What the detail column has opened from its page: an album, a person, a country, a grid of photos. Opening and
-/// going back switch the page in place, as in Finder and Photos, rather than sliding it in from the side.
+/// The active destination and detail paths for one library window.
 @MainActor @Observable final class PageNavigation {
     /// One path for each sidebar item, so switching items starts at the item's page.
     private var paths: [SidebarItem: NavigationPath] = [:]
-    var item: SidebarItem = .library
+    private(set) var selection: SidebarItem?
+    var item: SidebarItem { selection ?? .library }
     /// Crosslink: what a link is still doing in this window (fetching a person, loading a grid as far as a photo).
     /// The user moving (choosing a page, pushing, going back) makes it stale; the link's own pages do not.
     @ObservationIgnored let links = CrosslinkNavigation()
+
+    init(selection: SidebarItem? = .library) {
+        self.selection = selection
+    }
 
     func path(for item: SidebarItem) -> NavigationPath { paths[item] ?? NavigationPath() }
 
@@ -29,17 +33,15 @@ import SwiftUI
         push(value)
     }
 
-    /// The window's selection changed. Another page starts from its start, every page with it, and makes a link
-    /// stale, unless the link chose the page itself (`linkShow`): then its pages pushed meanwhile stay.
-    func selectionChanged(to selection: SidebarItem?) {
-        guard selection == nil || selection != item else { return }
-        item = selection ?? .library
+    func select(_ selection: SidebarItem?) {
+        guard self.selection != selection else { return }
+        self.selection = selection
         reset()
     }
 
     /// Crosslink: a link shows a page from its start, staying current.
     func linkShow(_ item: SidebarItem) {
-        self.item = item
+        selection = item
         paths = [:]
     }
 
