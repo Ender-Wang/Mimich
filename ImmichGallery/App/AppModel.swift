@@ -461,6 +461,7 @@ final class AccountServices {
 
     func bootstrap() async {
         startNotifications()
+        async let offlineMembership: Void = offline?.revalidateMembership(client: client, handle: handle) ?? ()
         async let features = try? client.serverFeatures()
         async let version = try? client.serverVersion()
         self.features = await features ?? ServerFeatures()
@@ -473,6 +474,7 @@ final class AccountServices {
         await reloadAlbums()
         await sharing.reload() // Sharing
         await loadExploreTags()
+        await offlineMembership
     }
 
     /// Preference reads and saves run one after another, so the server ends with the last change and reopening

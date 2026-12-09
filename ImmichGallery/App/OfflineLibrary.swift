@@ -35,6 +35,37 @@ final class OfflineLibrary {
         snapshot = try? await store.snapshot()
     }
 
+    func revalidateMembership(client: ImmichClient, handle: @MainActor @Sendable (Error) -> Void) async {
+        guard let existing = try? await store.snapshot(),
+              let coverage = try? await store.coveredBuckets(in: existing), !coverage.isEmpty else { return }
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.networkServiceType = .background
+        let source = client.isolatedClient(config)
+        defer { source.invalidateSession() }
+        do {
+            let query = TimelineQuery(withPartners: false)
+            let latest = try await source.timeBuckets(query)
+            try Task.checkCancellation()
+            let counts = Dictionary(latest.map { ($0.timeBucket, $0.count) }, uniquingKeysWith: { first, _ in first })
+            for (bucket, expected) in coverage {
+                guard counts[bucket] == expected.count,
+                      try await source.timeBucket(bucket, query).id == expected else {
+                    try Task.checkCancellation()
+                    try await store.reject(existing)
+                    await load()
+                    return
+                }
+                try Task.checkCancellation()
+            }
+        } catch ImmichError.http(403, _), ImmichError.http(404, _) {
+            if !Task.isCancelled { try? await store.reject(existing); await load() }
+        } catch {
+            if !Task.isCancelled { handle(error) }
+        }
+    }
+
     func refresh(client: ImmichClient, owner: String, quality: OfflinePhotoQuality, videos: Bool, handle: @escaping (Error) -> Void) {
         guard refresh == nil else { return }
         let token = UUID()
@@ -119,16 +150,30 @@ private enum OfflineRefresh {
                     guard eligible(before, owner: owner), let revision = before.updatedAt else { throw RefreshError.incomplete }
                     let video = before.type == .video
                     var row = OfflinePhoto(id: id, date: ImmichDate.parse(before.localDateTime), isVideo: video, isFavorite: before.isFavorite)
-                    row.imageName = try await retain(source.thumbnailRequest(id, size: quality == .preview ? .preview : .thumbnail),
-                                                     client: source, store: store, candidate: candidate, video: false, remaining: &remaining)
-                    if videos && video {
-                        row.playbackName = try await retain(source.request("assets/\(id)/video/playback"), client: source, store: store,
-                                                            candidate: candidate, video: true, remaining: &remaining)
-                    }
+                    row.assetRevision = revision
+                    row.imageName = try await retain(source.thumbnailRequest(id, size: .thumbnail), client: source, store: store,
+                                                     candidate: candidate, rendition: .thumbnail, remaining: &remaining)
                     let after = try await source.asset(id)
                     guard eligible(after, owner: owner), after.updatedAt == revision else { throw RefreshError.incomplete }
                     rows.append(row)
                     await progress(rows.count)
+                }
+            }
+            if quality == .preview || videos {
+                for index in rows.indices {
+                    try Task.checkCancellation()
+                    guard remaining > 0 else { break }
+                    let row = rows[index]
+                    let rendition: Rendition = row.isVideo ? .playback : .preview
+                    guard row.isVideo ? videos : quality == .preview else { continue }
+                    let before = try await source.asset(row.id)
+                    guard eligible(before, owner: owner), before.updatedAt == row.assetRevision else { throw RefreshError.incomplete }
+                    let request = row.isVideo ? try source.request("assets/\(row.id)/video/playback") : source.thumbnailRequest(row.id, size: .preview)
+                    let file = try await retain(request, client: source, store: store, candidate: candidate, rendition: rendition, remaining: &remaining)
+                    let after = try await source.asset(row.id)
+                    guard eligible(after, owner: owner), after.updatedAt == row.assetRevision else { throw RefreshError.incomplete }
+                    if row.isVideo { rows[index].playbackName = file }
+                    else { rows[index].previewName = file }
                 }
             }
             for (bucket, ids) in coverage {
@@ -136,7 +181,7 @@ private enum OfflineRefresh {
             }
             guard !rows.isEmpty || buckets.isEmpty else { throw RefreshError.bucketTooLarge }
             try Task.checkCancellation()
-            return try await store.publish(rows, in: candidate)
+            return try await store.publish(rows, in: candidate, buckets: coverage)
         } catch {
             switch error {
             case ImmichError.http(403, _), ImmichError.http(404, _), ImmichError.unauthorized, RefreshError.incomplete:
@@ -152,8 +197,11 @@ private enum OfflineRefresh {
         asset.ownerId == owner && asset.visibility == "timeline" && !asset.isTrashed
     }
 
+    private enum Rendition { case thumbnail, preview, playback }
+
     private static func retain(_ input: URLRequest, client: ImmichClient, store: OfflinePhotoStore,
-                               candidate: OfflinePhotoStore.Draft, video: Bool, remaining: inout Int64) async throws -> String? {
+                               candidate: OfflinePhotoStore.Draft, rendition: Rendition, remaining: inout Int64) async throws -> String? {
+        let video = rendition == .playback
         let limit = min(remaining, video ? 512 << 20 : 16 << 20)
         guard limit > 0 else { throw RefreshError.storageLimit }
         try await store.requireDiskHeadroom(in: candidate, transferLimit: limit)
@@ -165,7 +213,7 @@ private enum OfflineRefresh {
         do { (file, response) = try await client.download(for: request, delegate: budget) }
         catch {
             if budget.exceeded.withLock({ $0 }) {
-                if video { return nil }
+                if rendition != .thumbnail { return nil }
                 throw RefreshError.storageLimit
             }
             throw error
@@ -173,7 +221,7 @@ private enum OfflineRefresh {
         defer { try? FileManager.default.removeItem(at: file) }
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         if http.statusCode == 401 { throw ImmichError.unauthorized(nil) }
-        if video && [404, 415].contains(http.statusCode) { return nil }
+        if rendition != .thumbnail && [404, 415].contains(http.statusCode) { return nil }
         guard http.statusCode == 200 else { throw ImmichError.http(http.statusCode, nil) }
         let size = Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
         guard size > 0, size <= limit, response.expectedContentLength < 0 || response.expectedContentLength == size else {

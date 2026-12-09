@@ -5,14 +5,23 @@ import SwiftUI
 struct OfflinePhotosView: View {
     @Environment(AppModel.self) private var app
     let launch: OfflineLaunch
-    @State private var additional: [OfflinePhoto] = []
+    @State private var scope = OfflinePhotoStore.Scope.photos
+    @State private var photos: [OfflinePhoto]
     @State private var loadingPage = false
+    @State private var hasMore: Bool
+    @State private var pagingTicket = UUID()
     @State private var selected: OfflinePhoto?
+
+    init(launch: OfflineLaunch) {
+        self.launch = launch
+        _photos = State(initialValue: launch.initialPage)
+        _hasMore = State(initialValue: launch.initialPage.count < launch.snapshot.count)
+    }
 
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 5)], spacing: 5) {
-                ForEach(launch.initialPage + additional) { photo in
+                ForEach(photos) { photo in
                     Button { selected = photo } label: {
                         OfflineArtwork(url: launch.snapshot.file(photo.imageName), maxPixelSize: 300, fills: true)
                             .frame(height: 130)
@@ -28,17 +37,25 @@ struct OfflinePhotosView: View {
                 }
             }
             .padding(15)
-            let count = launch.initialPage.count + additional.count
-            if count < launch.snapshot.count {
+            if hasMore {
                 Button("Show More") {
                     loadingPage = true
+                    let requested = scope
+                    let start = photos.count
+                    let ticket = pagingTicket
                     Task {
-                        additional += (try? await launch.store.page(launch.snapshot, from: count)) ?? []
+                        let page = (try? await launch.store.page(launch.snapshot, in: requested, from: start)) ?? []
+                        guard scope == requested, pagingTicket == ticket else { return }
+                        photos += page
+                        hasMore = page.count == OfflinePhotoStore.pageSize && photos.count < launch.snapshot.count
                         loadingPage = false
                     }
                 }
                 .disabled(loadingPage)
                 .padding(.bottom)
+            }
+            if photos.isEmpty && !loadingPage {
+                ContentUnavailableView("No Saved Items in This View", systemImage: "wifi.slash")
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -49,6 +66,11 @@ struct OfflinePhotosView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Picker("Offline View", selection: $scope) {
+                    ForEach(OfflinePhotoStore.Scope.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 205)
+                Spacer()
                 if case .launching = app.phase {
                     ProgressView("Connecting…").controlSize(.small)
                 } else {
@@ -58,12 +80,28 @@ struct OfflinePhotosView: View {
             .padding(12)
             .background(.bar)
         }
+        .task(id: scope) {
+            let requested = scope
+            pagingTicket = UUID()
+            if requested == .photos {
+                photos = launch.initialPage
+                hasMore = photos.count < launch.snapshot.count
+                loadingPage = false
+            } else {
+                loadingPage = true
+                let page = (try? await launch.store.page(launch.snapshot, in: requested)) ?? []
+                guard !Task.isCancelled, scope == requested else { return }
+                photos = page
+                hasMore = page.count == OfflinePhotoStore.pageSize && photos.count < launch.snapshot.count
+                loadingPage = false
+            }
+        }
         .sheet(item: $selected) { photo in
             VStack(spacing: 10) {
                 if let video = launch.snapshot.file(photo.playbackName) {
                     OfflinePlayback(file: video)
                 } else {
-                    OfflineArtwork(url: launch.snapshot.file(photo.imageName), maxPixelSize: 1600, fills: false)
+                    OfflineArtwork(url: launch.snapshot.file(photo.previewName ?? photo.imageName), maxPixelSize: 1600, fills: false)
                     if photo.isVideo { Text("Playback wasn’t saved for this video.").foregroundStyle(.secondary) }
                 }
                 Button("Done") { selected = nil }.keyboardShortcut(.cancelAction)

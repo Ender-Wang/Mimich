@@ -101,7 +101,9 @@ struct SettingsView: View {
                         }
                         Toggle("Save Video Playback", isOn: $offlineVideos)
                         if let snapshot = offline.snapshot {
-                            LabeledContent("Saved Photos and Videos", value: snapshot.count.formatted())
+                            LabeledContent("Thumbnails", value: snapshot.count.formatted())
+                            if snapshot.previewCount > 0 { LabeledContent("Photo Previews", value: snapshot.previewCount.formatted()) }
+                            if snapshot.playbackCount > 0 { LabeledContent("Playable Videos", value: snapshot.playbackCount.formatted()) }
                             LabeledContent("Last Refreshed") { Text(snapshot.date, format: .dateTime.month().day().hour().minute()) }
                         }
                         if let progress = offline.progress {

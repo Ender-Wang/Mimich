@@ -11,19 +11,22 @@ enum AccountVault {
     struct Entry { let id: String; let account: AccountStore.Account; let userID: String; var name = ""; var email = ""; var offlineAuthorization: UUID? }
     static var legacyAccountForMigration: AccountStore.Account? { nil }
     @MainActor static var restoreReads = 0
-    @MainActor static func loadEntries() throws -> [Entry] { restoreReads += 1; return [] }
+    @MainActor static var testEntry: Entry?
+    @MainActor static var testClient: ImmichClient?
+    @MainActor static func loadEntries() throws -> [Entry] { restoreReads += 1; return testEntry.map { [$0] } ?? [] }
     enum ProxyProfile: Equatable { case configured(ServerProxy), invalid }
     static func proxyProfile(for key: String) throws -> ProxyProfile? { nil }
     static func proxy(for key: String) throws -> ServerProxy? { nil }
-    static func selectedEntry() throws -> Entry? { nil }
+    @MainActor static func selectedEntry() throws -> Entry? { testEntry }
     static func remove(_ id: String) throws { fatalError("No credential access") }
     static func revokeOfflineAuthorization(_ entry: Entry) throws { fatalError("No credential access") }
     static func select(_ id: String) throws { fatalError("No credential access") }
     static func save(account: AccountStore.Account, user: User) throws { fatalError("No credential access") }
     static func save(account: AccountStore.Account, user: User, proxy: ServerProxy?) throws { fatalError("No credential access") }
     static func saveProxy(_ proxy: ServerProxy?, for serverURL: URL) throws { fatalError("No credential access") }
-    static func client(for account: AccountStore.Account, proxy: ServerProxy? = nil) throws -> ImmichClient {
-        fatalError("No credential access")
+    @MainActor static func client(for account: AccountStore.Account, proxy: ServerProxy? = nil) throws -> ImmichClient {
+        guard let testClient else { fatalError("No credential access") }
+        return testClient
     }
 }
 @MainActor final class MacIntegrationRouter {
@@ -48,6 +51,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     static let completeSearch = Mutex(false)
     static let filteredLibrary = Mutex(false)
     static let delayPage = Mutex(false)
+    static let holdIdentity = Mutex(false)
     static let delayed = Mutex<PagingProtocol?>(nil)
     private var delayedData: Data?
     // Assign Location: months that fail, months requested, and one month held until released.
@@ -66,6 +70,10 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        if request.url!.path.hasSuffix("users/me"), Self.holdIdentity.withLock({ $0 }) {
+            Self.delayed.withLock { $0 = self }
+            return
+        }
         if request.httpMethod == "GET", request.url!.path.contains("timeline/bucket") {
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
             assert(query.contains { $0.name == "withCoordinates" && $0.value == "true" }, "Assign Location needs coordinates")
@@ -235,6 +243,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let client = ImmichClient(serverURL: url, apiURL: url, credential: nil, session: URLSession(configuration: config))
         defer { client.session.invalidateAndCancel() }
         let user = User(id: "owner", email: "", name: "")
+        try await checkOfflineFirstPaint(client: client)
         let services = AccountServices(client: client, user: user, cacheUserID: "test")
         let passwordUser = User(id: "password-test", email: "", name: "", shouldChangePassword: true, isAdmin: false)
         for credential: Credential? in [.accessToken("test"), .apiKey("test"), nil] {
@@ -422,6 +431,33 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         assert(!FileManager.default.fileExists(atPath: lockedRoot.path))
         try await checkKeyboardNavigation(session)
         print("Offline paging, concurrent restore, shared services, local presentation, ownership, locked visibility and location scan checks passed")
+    }
+
+    @MainActor private static func checkOfflineFirstPaint(client: ImmichClient) async throws {
+        let authorization = UUID()
+        let store = OfflinePhotoStore(authorization: authorization)
+        let candidate = try await store.begin()
+        let photo = OfflinePhoto(id: "cached", date: nil, isVideo: false, isFavorite: true)
+        _ = try await store.publish([photo], in: candidate, buckets: ["2026-12-01": [photo.id]])
+        let account = AccountStore.Account(serverURL: client.serverURL, apiURL: client.apiURL, credential: .apiKey("fixture"))
+        AccountVault.testEntry = .init(id: "fixture", account: account, userID: "owner", offlineAuthorization: authorization)
+        AccountVault.testClient = client
+        PagingProtocol.holdIdentity.withLock { $0 = true }
+        let app = AppModel()
+        let restore = Task { await app.restore() }
+        for _ in 0..<100 where PagingProtocol.delayed.withLock({ $0 == nil }) || app.offlineLaunch == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        assert(app.offlineLaunch?.initialPage.map(\.id) == ["cached"] && app.services == nil)
+        let identity = PagingProtocol.delayed.withLock { let result = $0; $0 = nil; return result }!
+        identity.client?.urlProtocol(identity, didFailWithError: URLError(.notConnectedToInternet))
+        await restore.value
+        guard case .signedOut = app.phase else { fatalError("A failed transport must leave the launch phase") }
+        assert(app.offlineLaunch?.initialPage.first?.id == "cached" && app.services == nil)
+        AccountVault.testEntry = nil
+        AccountVault.testClient = nil
+        PagingProtocol.holdIdentity.withLock { $0 = false }
+        try await store.retire()
     }
 
     /// Assign Location: a month that fails isn't counted as checked, and only failed months are retried.

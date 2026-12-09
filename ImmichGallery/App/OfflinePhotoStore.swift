@@ -7,7 +7,9 @@ struct OfflinePhoto: Codable, Identifiable, Sendable {
     let isVideo: Bool
     let isFavorite: Bool
     var imageName: String?
+    var previewName: String?
     var playbackName: String?
+    var assetRevision: String?
 }
 
 actor OfflinePhotoStore {
@@ -15,10 +17,33 @@ actor OfflinePhotoStore {
     static let limit = 800
     static let byteBudget: Int64 = 2 << 30
 
+    enum Scope: String, CaseIterable, Identifiable {
+        case photos, videos, favorites
+        var id: Self { self }
+
+        var title: LocalizedStringResource {
+            switch self {
+            case .photos: "Photos"
+            case .videos: "Videos"
+            case .favorites: "Favorites"
+            }
+        }
+
+        var predicate: String {
+            switch self {
+            case .photos: ""
+            case .videos: "WHERE json_extract(CAST(payload AS TEXT), '$.isVideo')"
+            case .favorites: "WHERE json_extract(CAST(payload AS TEXT), '$.isFavorite')"
+            }
+        }
+    }
+
     struct Snapshot: Sendable {
         let directory: URL
         let date: Date
         let count: Int
+        let previewCount: Int
+        let playbackCount: Int
 
         func file(_ name: String?) -> URL? {
             guard let name, name == URL(filePath: name).lastPathComponent,
@@ -37,6 +62,7 @@ actor OfflinePhotoStore {
     private var mutations = Set<UUID>()
     private var retired = false
     private var draft: Draft?
+    nonisolated var placeCacheFile: URL { root.appending(path: "places-v1.json") }
 
     init(authorization: UUID, base: URL = URL.applicationSupportDirectory) {
         root = base.appending(path: "Mimmich/Offline/\(authorization.uuidString)", directoryHint: .isDirectory)
@@ -48,17 +74,27 @@ actor OfflinePhotoStore {
         return try database(at: directory, readOnly: true) { db in
             guard let info = try read(db, "SELECT payload FROM snapshot LIMIT 1").first else { return nil }
             let metadata = try JSONDecoder().decode(Index.self, from: info)
-            return Snapshot(directory: directory, date: metadata.date, count: metadata.count)
+            guard metadata.count == 0 || metadata.buckets?.isEmpty == false else { return nil }
+            return Snapshot(directory: directory, date: metadata.date, count: metadata.count,
+                            previewCount: metadata.previewCount ?? 0, playbackCount: metadata.playbackCount ?? 0)
         }
     }
 
-    func page(_ snapshot: Snapshot, from offset: Int = 0) throws -> [OfflinePhoto] {
-        guard !writesBlocked, try self.snapshot()?.directory == snapshot.directory else { return [] }
+    func page(_ snapshot: Snapshot, in scope: Scope = .photos, from offset: Int = 0) throws -> [OfflinePhoto] {
+        guard !writesBlocked, isCurrent(snapshot) else { return [] }
         let start = max(0, min(offset, Self.limit))
         return try database(at: snapshot.directory, readOnly: true) { db in
             let decoder = JSONDecoder()
-            return try read(db, "SELECT payload FROM photos WHERE position > \(start) ORDER BY position LIMIT \(Self.pageSize)")
+            return try read(db, "SELECT payload FROM photos \(scope.predicate) ORDER BY position LIMIT \(Self.pageSize) OFFSET \(start)")
                 .map { try decoder.decode(OfflinePhoto.self, from: $0) }
+        }
+    }
+
+    func coveredBuckets(in snapshot: Snapshot) throws -> [String: [String]]? {
+        guard !writesBlocked, isCurrent(snapshot) else { return nil }
+        return try database(at: snapshot.directory, readOnly: true) { db in
+            guard let metadata = try read(db, "SELECT payload FROM snapshot LIMIT 1").first else { return nil }
+            return try JSONDecoder().decode(Index.self, from: metadata).buckets
         }
     }
 
@@ -90,16 +126,22 @@ actor OfflinePhotoStore {
         return key
     }
 
-    func publish(_ rows: [OfflinePhoto], in candidate: Draft) throws -> Snapshot {
+    func publish(_ rows: [OfflinePhoto], in candidate: Draft, buckets: [String: [String]]) throws -> Snapshot {
         try check(candidate)
-        guard rows.count <= Self.limit, Set(rows.map(\.id)).count == rows.count else { throw StoreError.invalidSnapshot }
+        let ids = Set(rows.map(\.id))
+        let coveredIDs = buckets.values.flatMap { $0 }
+        guard rows.count <= Self.limit, ids.count == rows.count, coveredIDs.count == rows.count,
+              Set(coveredIDs) == ids else { throw StoreError.invalidSnapshot }
         let oldID = try? String(contentsOf: pointer, encoding: .utf8)
         let date = Date()
+        let previewCount = rows.count(where: { $0.previewName != nil })
+        let playbackCount = rows.count(where: { $0.playbackName != nil })
         try database(at: candidate.directory, readOnly: false) { db in
             try execute(db, "BEGIN IMMEDIATE")
             try execute(db, "CREATE TABLE snapshot(payload BLOB NOT NULL); CREATE TABLE photos(position INTEGER PRIMARY KEY, payload BLOB NOT NULL)")
             let encoder = JSONEncoder()
-            try insert(db, "INSERT INTO snapshot VALUES (?)", rows: [encoder.encode(Index(date: date, count: rows.count))])
+            let index = Index(date: date, count: rows.count, previewCount: previewCount, playbackCount: playbackCount, buckets: buckets)
+            try insert(db, "INSERT INTO snapshot VALUES (?)", rows: [encoder.encode(index)])
             try insert(db, "INSERT INTO photos VALUES (NULL, ?)", rows: rows.map { try encoder.encode($0) })
             try execute(db, "COMMIT")
         }
@@ -108,7 +150,7 @@ actor OfflinePhotoStore {
         if let oldID, UUID(uuidString: oldID) != nil, oldID != candidate.directory.lastPathComponent {
             try? FileManager.default.removeItem(at: root.appending(path: oldID))
         }
-        return Snapshot(directory: candidate.directory, date: date, count: rows.count)
+        return Snapshot(directory: candidate.directory, date: date, count: rows.count, previewCount: previewCount, playbackCount: playbackCount)
     }
 
     func discard(_ candidate: Draft) {
@@ -119,6 +161,11 @@ actor OfflinePhotoStore {
 
     func reject(_ candidate: Draft) throws {
         guard draft?.directory == candidate.directory else { return }
+        try clear()
+    }
+
+    func reject(_ snapshot: Snapshot) throws {
+        guard isCurrent(snapshot) else { return }
         try clear()
     }
 
@@ -147,9 +194,16 @@ actor OfflinePhotoStore {
 
     private var pointer: URL { root.appending(path: "current") }
 
+    private func isCurrent(_ snapshot: Snapshot) -> Bool {
+        (try? String(contentsOf: pointer, encoding: .utf8)) == snapshot.directory.lastPathComponent
+    }
+
     private struct Index: Codable {
         let date: Date
         let count: Int
+        let previewCount: Int?
+        let playbackCount: Int?
+        let buckets: [String: [String]]?
     }
 
     private enum StoreError: LocalizedError {
