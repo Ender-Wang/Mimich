@@ -550,6 +550,7 @@ final class AccountServices {
 @MainActor @Observable
 final class LibrarySession {
     let services: AccountServices
+    var albumViewportID: Album.ID?
     /// Set for the session that shows an unlocked Locked Folder inside a window.
     let lockedFolder: LockedFolderMedia?
     @ObservationIgnored var lockFolder: () -> Void = {}
