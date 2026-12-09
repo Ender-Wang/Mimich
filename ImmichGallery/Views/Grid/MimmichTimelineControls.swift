@@ -27,8 +27,12 @@ private enum PhotosScope: String, CaseIterable, Identifiable {
 struct MimmichTimelineControls: View {
     @Environment(\.mimmichNavigationScroll) private var navigationScroll
     @Environment(\.mimmichBackdropRoute) private var route
+    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     let model: AssetGridModel
     let supportsDateAdded: Bool
+    let utilities: AssetsUtilities
+    let onDelete: ([String]) -> Void
+    let onTags: ([String], Bool) -> Void
     let selectMode: (LibraryMode) -> Void
     @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage(GridMetrics.aspectRatioKey) private var aspect = false
@@ -37,6 +41,10 @@ struct MimmichTimelineControls: View {
     @AppStorage(GridPage.library.key("order")) private var order = GridOrder.newestFirst
     @State private var scope = PhotosScope.all
     @State private var showingOptions = false
+
+    private var nativeDocked: Bool {
+        usesNativeToolbar && model.source == .library && navigationScroll?.docked(for: route) == true
+    }
 
     var body: some View {
         Group {
@@ -48,48 +56,80 @@ struct MimmichTimelineControls: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
+        .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
+        .toolbar(id: "dockedTimelineOptions") {
+            if nativeDocked {
+                mimmichPrincipalItem(id: "windowTimelineGrouping") { groupingControls }
+            }
+        }
         .onChange(of: showingOptions) { _, showing in navigationScroll?.hold(showing, for: route) }
         .onDisappear { if showingOptions { navigationScroll?.hold(false, for: route) } }
     }
 
     private var controls: some View {
         ZStack {
-            HStack {
-                if model.source == .library { photosScope }
-                Spacer()
-                Button { showingOptions.toggle() } label: {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .font(.system(size: 17, weight: .medium))
-                        .frame(width: 32, height: 32)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .adaptiveGlass(in: Circle(), interactive: true)
-                .accessibilityLabel("View Options")
-                .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
-            }
             if model.source == .library {
-                HStack(spacing: 2) {
-                    ForEach(LibraryMode.allCases) { mode in
-                        Button { selectMode(mode) } label: {
-                            Label { Text(mode.title) } icon: { Image(systemName: mode.symbol) }
-                                .font(.callout)
-                                .padding(.horizontal, 10)
-                                .frame(minHeight: 28)
-                                .background {
-                                    if model.timelineMode == mode { Capsule().fill(.primary.opacity(0.12)) }
-                                }
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(model.timelineMode == mode ? .isSelected : [])
-                    }
-                }
-                .padding(3)
-                .adaptiveGlass(in: Capsule())
-                .dockMimmichSecondaryBar()
+                groupingControls
+                    .opacity(nativeDocked ? 0 : 1)
+                    .allowsHitTesting(!nativeDocked)
+                    .accessibilityHidden(nativeDocked)
+                    .dockMimmichSecondaryBar(!usesNativeToolbar)
             }
         }
+        .frame(maxWidth: .infinity, minHeight: MimmichChromeMetrics.secondaryRowHeight - 8)
+        .overlay(alignment: .leading) {
+            if model.source == .library { photosScope }
+        }
+        .overlay(alignment: .trailing) {
+            trailingControl.popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
+        }
+    }
+
+    private var groupingControls: some View {
+        HStack(spacing: 2) {
+            ForEach(LibraryMode.allCases) { mode in
+                Button { selectMode(mode) } label: {
+                    Label { Text(mode.title) } icon: { Image(systemName: mode.symbol) }
+                        .font(.callout)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 28)
+                        .background {
+                            if model.timelineMode == mode { Capsule().fill(.primary.opacity(0.12)) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(model.timelineMode == mode ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .adaptiveGlass(in: Capsule())
+    }
+
+    @ViewBuilder private var trailingControl: some View {
+        if (model.source == .library || model.source == .videos),
+           (model.source != .library || model.timelineMode == .all || model.timelineMode == .days),
+           let first = model.selectedItems.first {
+            Menu {
+                AssetActionsMenu(model: model, asset: first, ids: model.selection.sorted(),
+                                 onDelete: onDelete, onTags: onTags, includesQuickActions: false)
+                Divider()
+                Button { showingOptions = true } label: { Label("View Options", systemImage: "line.3.horizontal.decrease") }
+            } label: { controlIcon("ellipsis") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .adaptiveGlass(in: Circle(), interactive: true).accessibilityLabel("More Actions")
+        } else {
+            Button { showingOptions.toggle() } label: { controlIcon("line.3.horizontal.decrease") }
+                .buttonStyle(.plain)
+                .adaptiveGlass(in: Circle(), interactive: true).accessibilityLabel("View Options")
+        }
+    }
+
+    private func controlIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 17, weight: .medium))
+            .frame(width: 32, height: 32)
+            .contentShape(Circle())
     }
 
     private var photosScope: some View {
@@ -114,6 +154,7 @@ struct MimmichTimelineControls: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+        .frame(minHeight: 32)
         .adaptiveGlass(in: Capsule())
     }
 
@@ -147,6 +188,10 @@ struct MimmichTimelineControls: View {
             .pickerStyle(.segmented)
             if let page = model.source.gridPage {
                 GridViewOptions(page: page, dateAddedAvailable: supportsDateAdded)
+            }
+            if model.source == .library || model.source == .videos, AssetsUtilitiesMenu.hasItems(for: model.source) {
+                Divider()
+                AssetsUtilitiesMenu(model: model, utilities: utilities)
             }
         }
         .frame(width: 244)
@@ -215,6 +260,7 @@ struct MimmichDateRail: View {
             .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
         }
         .frame(width: 110)
+        .traceMimmichFrame("dateRail")
         .coordinateSpace(name: "timeline-rail")
         .padding(.trailing, 8)
         .padding(.vertical, 8)

@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Single-asset viewer shown in place of the grid (like double-clicking in Photos).
 struct AssetViewer: View {
+    @Environment(\.mimmichSharesWindowControls) private var sharesWindowControls
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
     @Bindable var model: AssetGridModel
@@ -212,6 +213,7 @@ struct AssetViewer: View {
                 .padding(.vertical, 3)
                 .adaptiveGlass(in: Capsule())
             }
+            .padding(.leading, sharesWindowControls ? 64 : 0)
             VStack(spacing: 3) {
                 if let place = placeTitle {
                     Label(place, systemImage: "mappin").font(.headline)

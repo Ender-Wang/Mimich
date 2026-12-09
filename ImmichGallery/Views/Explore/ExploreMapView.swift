@@ -30,6 +30,7 @@ private final class ExploreMapWindowState {
 struct ExploreMapView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
+    @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @AppStorage("mimmich.map.heatmap") private var heatmap = true
     @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
     @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
@@ -91,7 +92,13 @@ struct ExploreMapView: View {
             state.region = $0.region
             recluster()
         }
-        .overlay(alignment: .top) { mapControls.padding(12) }
+        .overlay(alignment: .top) {
+            mapControls
+                .padding(.horizontal, 16)
+                .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
+                .traceMimmichFrame("mapControls")
+                .padding(.top, primaryChromeHeight)
+        }
         .overlay(alignment: .bottom) {
             ExploreMapTimeline(buckets: state.histogram, after: filters.afterDay, before: filters.beforeDay) { first, last in
                 if let first, let last {

@@ -10,6 +10,7 @@ struct LibraryOverviewView: View {
     let openYear: (LibraryOverviewArrangement.Year) -> Void
     let openPeriod: (LibraryMode, String, Date?) -> Void
     let openPhoto: (String) -> Void
+    let topContentMargin: CGFloat
     @State private var pendingDate: Date?
 
     var body: some View {
@@ -22,6 +23,8 @@ struct LibraryOverviewView: View {
                 case .all: EmptyView()
                 }
             }
+            .contentMargins(.top, topContentMargin, for: .scrollContent)
+            .traceMimmichFrame("timelineViewport")
             .trackMimmichNavigationScroll(model.viewerID == nil)
             .onAppear {
                 pendingDate = model.timelineDate

@@ -21,6 +21,7 @@ struct ImmichGalleryApp: App {
                 .frame(minWidth: 780, minHeight: 500)
         }
         .defaultSize(width: 1280, height: 820)
+        .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
         .onChange(of: MacIntegrationRouter.shared.pending, initial: true) { openPendingIntents() }
         .onChange(of: MacIntegrationRouter.shared.widgetLinks, initial: true) { openWidgetLinks() } // Widget

@@ -5,6 +5,7 @@ struct SearchView: View {
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.mimmichNavigationScroll) private var navigationScroll
     @Environment(\.mimmichBackdropRoute) private var route
+    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @Environment(SearchFieldModel.self) private var searchField
     let text: String
     var chooseText: (String) -> Void = { _ in }
@@ -18,6 +19,10 @@ struct SearchView: View {
     @State private var preview: MimmichBrowsePreview?
     @State private var displayedResults: AssetGridModel?
     @State private var loadingQuery = false
+
+    private var nativeDocked: Bool {
+        usesNativeToolbar && !searchField.expanded && preview == nil && navigationScroll?.docked(for: route) == true
+    }
 
     private var supportsPathSearch: Bool {
         guard let version = session.version else { return false }
@@ -33,17 +38,21 @@ struct SearchView: View {
                 SearchLandingView(
                     pipeline: session.pipeline, query: query,
                     recent: history.entries, places: Array(explore.flatMap(\.items).filter { $0.data.visibility != "locked" }.prefix(12)),
-                    controls: searchScopeControls, select: selectQuery, clearHistory: history.clear,
+                    controls: searchControlRow(), select: selectQuery, clearHistory: history.clear,
                     peopleRow: session.features.facialRecognition ? AnyView(peopleRow) : nil,
                     recentAssets: AnyView(recentAssets),
                     openPlaces: { navigation.select(.explore(.map)) },
                     canDockControls: !searchField.expanded && preview == nil)
-                .pageToolbar("searchLanding")
             }
         }
         .modifier(MimmichBrowsePresentation(preview: $preview))
         .navigationTitle("Search")
         .navigationSubtitle(query.text)
+        .toolbar(id: "dockedSearchOptions") {
+            if nativeDocked {
+                mimmichPrincipalItem(id: "windowSearchFilters") { searchScopeControls }
+            }
+        }
         .onChange(of: showFilters) { _, showing in if showing { draft = query } }
         .onChange(of: filterCategory != nil || showFilters) { _, showing in navigationScroll?.hold(showing, for: route) }
         .onChange(of: searchField.expanded) { _, expanded in if expanded { navigationScroll?.reveal() } }
@@ -94,24 +103,45 @@ struct SearchView: View {
                     filterButton(filter)
                 }
             }
-            Menu {
-                Picker("Search Mode", selection: $query.mode) {
-                    ForEach(SearchMode.allCases.filter {
-                        ($0 != .context || session.features.smartSearch) && ($0 != .ocr || session.features.ocr)
-                        && ($0 != .fullPath || supportsPathSearch)
-                    }) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Label("Search Mode", systemImage: "ellipsis").labelStyle(.iconOnly)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(String(localized: query.mode.title))
         }
+    }
+
+    private var searchModeControl: some View {
+        Menu {
+            Picker("Search Mode", selection: $query.mode) {
+                ForEach(SearchMode.allCases.filter {
+                    ($0 != .context || session.features.smartSearch) && ($0 != .ocr || session.features.ocr)
+                    && ($0 != .fullPath || supportsPathSearch)
+                }) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 32, height: 32)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .adaptiveGlass(in: Circle(), interactive: true)
+        .accessibilityLabel("Search Mode")
+        .help(String(localized: query.mode.title))
+    }
+
+    private func searchControlRow(showsResultOptions: Bool = false) -> some View {
+        ZStack {
+            if !nativeDocked {
+                searchScopeControls.dockMimmichSecondaryBar(!usesNativeToolbar && !searchField.expanded && preview == nil)
+            }
+            HStack {
+                searchModeControl
+                Spacer()
+                if showsResultOptions { resultOptions }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
     }
 
     private func filterButton(_ filter: SearchFilterCategory) -> some View {
@@ -205,20 +235,7 @@ struct SearchView: View {
 
     private var searchControls: some View {
         VStack(spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                ZStack(alignment: .trailing) {
-                    searchScopeControls.frame(maxWidth: .infinity)
-                        .dockMimmichSecondaryBar(!searchField.expanded)
-                    resultOptions
-                }
-                .frame(minWidth: 560)
-                VStack(spacing: 10) {
-                    searchScopeControls.frame(maxWidth: .infinity)
-                        .dockMimmichSecondaryBar(!searchField.expanded)
-                    HStack { Spacer(); resultOptions }
-                }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 10)
+            searchControlRow(showsResultOptions: true)
             if !query.chips.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {

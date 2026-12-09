@@ -28,8 +28,6 @@ struct SearchLandingView<Controls: View>: View {
         .trackMimmichNavigationScroll(canDockControls)
         .modifier(MimmichNavigationInset {
             controls.frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-                .dockMimmichSecondaryBar(canDockControls)
         })
     }
 

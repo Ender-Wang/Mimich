@@ -6,10 +6,8 @@ extension View {
     func gridHeader<Header: View>(_ header: Header, shown: Bool = true) -> some View {
         if Header.self == EmptyView.self || !shown {
             self
-        } else if #available(macOS 26, *) {
-            safeAreaBar(edge: .top, spacing: 0) { header }
         } else {
-            safeAreaInset(edge: .top, spacing: 0) { header.background(.bar) }
+            modifier(MimmichNavigationInset { header })
         }
     }
 }

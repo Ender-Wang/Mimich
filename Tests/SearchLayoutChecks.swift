@@ -1,5 +1,5 @@
 // Offline, hidden-window layout regression. No app, credentials or server access.
-// swiftc -parse-as-library ImmichGallery/Views/Grid/GridHeaderLayout.swift Tests/SearchLayoutChecks.swift -o build/check-search-layout && build/check-search-layout
+// The search-layout case in scripts/check-integration.py lists the source files for this fixture.
 import AppKit
 import SwiftUI
 
@@ -8,6 +8,78 @@ import SwiftUI
     var inspector = false
     var headerFrame: CGRect = .zero
     var firstCellFrame: CGRect = .zero
+}
+
+@MainActor private final class ChromeFrames {
+    var primary = CGRect.zero
+    var secondary = CGRect.zero
+}
+
+private struct WindowChromeProbe: View {
+    let frames: ChromeFrames
+    let sharesNativeTitlebar: Bool
+
+    var body: some View {
+        MimmichWindowSurface(sharesNativeTitlebar: sharesNativeTitlebar) { controlsTop in
+            Color.clear
+                .modifier(MimmichNavigationInset {
+                    Color.gray.frame(height: MimmichChromeMetrics.secondaryRowHeight)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.secondary = $0 }
+                })
+                .padding(.top, controlsTop + MimmichChromeMetrics.primaryRowHeight)
+        } controls: {
+            Color.white.frame(height: MimmichChromeMetrics.primaryRowHeight)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.primary = $0 }
+        }
+    }
+}
+
+@MainActor @Observable private final class TimelineFrames {
+    var jump = false
+    var viewport = CGRect.zero
+    var date = CGRect.zero
+    var tile = CGRect.zero
+}
+
+private struct TimelineChromeProbe: View {
+    let frames: TimelineFrames
+
+    var body: some View {
+        MimmichWindowSurface(sharesNativeTitlebar: true) { chromeTop in
+            NavigationStack { timeline(controlsTop: chromeTop + MimmichChromeMetrics.primaryRowHeight) }
+        } controls: {
+            Color.clear.frame(height: MimmichChromeMetrics.primaryRowHeight)
+        }
+    }
+
+    private func timeline(controlsTop: CGFloat) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible())], spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    Section {
+                        ForEach(0..<24) { row in
+                            Color.blue.frame(height: 68)
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                    if row == 2 { frames.tile = $0 }
+                                }
+                                .id(row)
+                        }
+                    } header: {
+                        Color.orange.frame(height: 30)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.date = $0 }
+                    }
+                }
+            }
+            .contentMargins(.top, controlsTop + MimmichChromeMetrics.secondaryRowHeight, for: .scrollContent)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.viewport = $0 }
+            .onChange(of: frames.jump) { _, jump in
+                if jump { proxy.scrollTo(4, anchor: .top) }
+            }
+        }
+        .modifier(MimmichNavigationInset(overlayTop: controlsTop) {
+            Color.clear.frame(height: MimmichChromeMetrics.secondaryRowHeight)
+        })
+    }
 }
 
 private struct SearchLayoutProbe: View {
@@ -63,6 +135,9 @@ private struct SearchLayoutProbe: View {
 
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        checkPrincipalPlacement()
+        checkWindowChrome()
+        checkTimelineViewport()
         for oldLayout in [true, false] {
             let state = LayoutState()
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
@@ -92,5 +167,66 @@ private struct SearchLayoutProbe: View {
             window.orderOut(nil)
         }
         print("Search layout checks passed: old overlap reproduced; fixed first row, changing header heights and inspector")
+    }
+
+    @MainActor private static func checkWindowChrome() {
+        let frames = ChromeFrames()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 600),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.toolbarStyle = .unified
+        let toolbar = NSToolbar(identifier: "WindowChromeProbe")
+        for shared in [true, false] {
+            let host = NSHostingView(rootView: WindowChromeProbe(frames: frames, sharesNativeTitlebar: shared))
+            window.contentView = host
+            for showsToolbar in [false, true, false] {
+                window.toolbar = showsToolbar ? toolbar : nil
+                settle(host)
+                let titlebarHeight = window.frame.height - window.contentLayoutRect.maxY
+                let expectedY = shared && titlebarHeight <= MimmichChromeMetrics.titlebarHeight
+                    ? 0 : max(MimmichChromeMetrics.titlebarHeight, titlebarHeight)
+                precondition(abs(frames.primary.minY - expectedY) < 1,
+                             "The primary row must stay anchored when the window toolbar changes")
+                precondition(abs(frames.secondary.minY - frames.primary.maxY) < 1,
+                             "The secondary row must stay immediately below the primary row")
+            }
+        }
+        window.orderOut(nil)
+        print("Window chrome checks passed: primary and secondary rows stay aligned with and without a native toolbar")
+    }
+
+    @MainActor private static func checkTimelineViewport() {
+        let frames = TimelineFrames()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 600),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.toolbarStyle = .unifiedCompact
+        let host = NSHostingView(rootView: TimelineChromeProbe(frames: frames))
+        window.contentView = host
+        settle(host)
+        let chromeBottom = MimmichChromeMetrics.primaryRowHeight + MimmichChromeMetrics.secondaryRowHeight
+        precondition(abs(frames.viewport.minY) < 1 && abs(frames.viewport.height - host.bounds.height) < 1,
+                     "The timeline viewport must fill the window")
+        precondition(abs(frames.date.minY - chromeBottom) < 1 && frames.tile.minY > chromeBottom,
+                     "The initial timeline content must start below the control rows")
+        frames.jump = true
+        settle(host)
+        precondition(frames.tile.maxY > 0 && frames.tile.minY < MimmichChromeMetrics.titlebarHeight,
+                     "A scrolled tile must reach the window's titlebar region")
+        precondition(abs(frames.date.minY - chromeBottom) < 1,
+                     "The date chip must stay pinned below the control rows")
+        window.orderOut(nil)
+        print("Timeline viewport checks passed: scrolled tiles extend behind the chrome and the date stays pinned")
+    }
+
+    private static func checkPrincipalPlacement() {
+        for window: CGFloat in [780, 1024, 1264] {
+            for collapsed: CGFloat in [311, 407] {
+                let slot = MimmichPrimaryPlacement.nativeSlotWidth(windowWidth: window, collapsed: collapsed)
+                let compact = MimmichPrimaryPlacement(nativeWindowWidth: window, collapsed: collapsed, searching: false)
+                let expanded = MimmichPrimaryPlacement(nativeWindowWidth: window, collapsed: collapsed, searching: true)
+                precondition(expanded.leading == compact.leading && expanded.searchWidth >= 120)
+                precondition(expanded.leading + expanded.width <= slot)
+            }
+        }
+        print("Principal placement checks passed: Search expands with the other tabs anchored")
     }
 }

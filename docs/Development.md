@@ -36,4 +36,12 @@ Use only one source watcher per installed Dev app. Re-run the install command if
 
 Run `python3 Tests/DevelopmentAppChecks.py` for offline source-watcher, process-isolation and Dev/Release File Provider identity checks, plus the normal integration and localization checks.
 
+Debug builds record layout frames, tab changes, Search expansion, navigation docking, and viewer presentation in the macOS unified log. Watch the trace while reproducing a layout issue:
+
+```sh
+log stream --style compact --predicate 'subsystem == "dev.igol.Mimmich" AND category == "Layout" AND process == "Mimmich"'
+```
+
+Frame coordinates are reported in points relative to the SwiftUI window content. The trace contains control names and state flags. It excludes asset identifiers, account details, and search text.
+
 Finder access (see [FileProvider.md](FileProvider.md)) in Dev appears as its own Finder location and creates an “Immich Gallery Dev Finder” API key on the server it is turned on for. Don't turn it on for the public demo: its write operations are off limits. Build copies of the app under `build/` register their extensions with macOS too; delete side builds when done and check `pluginkit -m -A -v -i dev.igol.ImmichGallery.Dev.FileProvider` lists only `/Applications`. The installed Debug bundle and embedded widget are checked before each replacement; the installer refuses a destination with a different bundle identifier.

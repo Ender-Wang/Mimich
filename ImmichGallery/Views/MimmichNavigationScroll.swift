@@ -3,7 +3,6 @@ import SwiftUI
 @MainActor @Observable
 final class MimmichNavigationScroll {
     private var state = NavigationScrollState()
-    private(set) var primaryHeight: CGFloat = 61
     private(set) var route: SidebarItem?
     private var held = false
 
@@ -15,15 +14,15 @@ final class MimmichNavigationScroll {
         reveal()
     }
 
-    func resize(_ height: CGFloat) { primaryHeight = height }
-
     func hold(_ value: Bool, for route: SidebarItem?) {
         if route == self.route { held = value }
     }
 
     func scroll(from previous: CGFloat, to current: CGFloat, phase: ScrollPhase, route: SidebarItem?) {
         guard route == self.route, !held, phase == .interacting || phase == .decelerating else { return }
+        let wasDocked = state.docked
         state.scroll(from: previous, to: current, userDriven: true)
+        if state.docked != wasDocked { MimmichLayoutLog.event("navigation docked=\(state.docked) scrollY=\(Int(current))") }
     }
 
     func gestureEnded(for route: SidebarItem?) {
@@ -70,14 +69,12 @@ private struct MimmichSecondaryDock: ViewModifier {
     @Environment(\.mimmichNavigationScroll) private var scroll
     @Environment(\.mimmichBackdropRoute) private var route
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var height: CGFloat = 38
     let enabled: Bool
 
     func body(content: Content) -> some View {
         let docked = enabled && scroll?.docked(for: route) == true
-        let offset = ((scroll?.primaryHeight ?? 61) + height) / 2
+        let offset = (MimmichChromeMetrics.primaryRowHeight + MimmichChromeMetrics.secondaryRowHeight) / 2
         content
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .offset(y: docked ? -offset : 0)
             .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: docked)
     }

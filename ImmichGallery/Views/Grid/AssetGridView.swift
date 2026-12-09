@@ -2,6 +2,8 @@ import SwiftUI
 
 enum GridMetrics {
     static let defaultSize = 150.0
+    static let tileInset: CGFloat = 16
+    static let tileSpacing: CGFloat = 4
     /// Square photos (false) or the Aspect Ratio grid (true), as Photos' toggle.
     static let aspectRatioKey = "gridAspectRatio"
     static let steps: [Double] = [56, 72, 96, 120, 150, 190, 240, 320, 420]
@@ -43,6 +45,8 @@ struct AssetGridHost<Header: View>: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichBackdropRoute) private var backdropRoute
+    @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimmichTimelineChromeTop) private var timelineChromeTop
     @Bindable var model: AssetGridModel
     let title: Text
     let header: Header
@@ -87,6 +91,21 @@ struct AssetGridHost<Header: View>: View {
         model.viewerID ?? (model.selection.count == 1 ? model.selection.first : nil)
     }
 
+    private var hasSearchHeader: Bool {
+        if case .filteredSearch = model.source { return true }
+        return false
+    }
+
+    private var usesInlineToolbar: Bool {
+        model.source == .library || model.source == .videos || hasSearchHeader || externalTileFrames != nil
+    }
+
+    private var timelineControlsTop: CGFloat? { timelineChromeTop.map { $0 + primaryChromeHeight } }
+
+    private var timelineContentMargin: CGFloat {
+        timelineControlsTop.map { $0 + MimmichChromeMetrics.secondaryRowHeight } ?? 0
+    }
+
     private var backdropSelection: [MimmichBackdropSelection] {
         guard let backdropRoute, model.source != .locked, model.source != .trash,
               model.viewerID == nil, model.selection.count == 1, let id = model.selection.first else { return [] }
@@ -102,13 +121,14 @@ struct AssetGridHost<Header: View>: View {
                     LibraryOverviewView(model: model, mode: overview, startMonth: overviewStart,
                                         openYear: { changeMode(.months, section: $0.months.first) },
                                         openPeriod: { changeMode($0, section: $1, date: $2) },
-                                        openPhoto: model.open)
+                                        openPhoto: model.open, topContentMargin: timelineContentMargin)
                 } else {
                     AssetGridView(model: model, onDelete: requestDelete, onTags: { ids, removing in
                         guard model.canMutate(ids) else { return }
                         tagRequest = ExploreTagRequest(ids: ids, removing: removing)
                     }, onRemove: requestRemoval, scrollHeader: scrollingHeader,
-                                  zoomBeyondGrid: model.source == .library ? { changeMode(.days) } : nil)
+                                  zoomBeyondGrid: model.source == .library ? { changeMode(.days) } : nil,
+                                  topContentMargin: timelineContentMargin)
                 }
             }
             .id(overview ?? .all)
@@ -124,6 +144,8 @@ struct AssetGridHost<Header: View>: View {
                             faces: faceNamesShown ? photoFaces.boxes(for: item.id) : [],
                             closeAction: closeInlineViewer, manageFaces: canShowFaces ? { showingFaceList = true } : nil)
                     .opacity(presentedAssetID == nil || flight?.returning == false ? 0 : 1)
+                    .padding(.top, timelineChromeTop ?? -primaryChromeHeight)
+                    .traceMimmichFrame("viewer")
                     .transition(.identity)
             }
         }
@@ -148,6 +170,7 @@ struct AssetGridHost<Header: View>: View {
                 MimmichDateRail(sections: model.sections, current: model.visibleSectionID) { stop in
                     model.timelineJump = .init(section: stop.section, latest: stop.id == "latest")
                 }
+                .padding(.top, timelineContentMargin)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -155,29 +178,40 @@ struct AssetGridHost<Header: View>: View {
                 SectionHeader(title: title)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(.leading, 6)
+                    .padding(.top, timelineContentMargin)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
         }
-        .modifier(MimmichNavigationInset {
-            if model.viewerID == nil, model.source != .locked {
-                MimmichTimelineControls(model: model, supportsDateAdded: GridArrangement.supportsDateAdded(session.version)) {
-                    changeMode($0)
-                }
+        .modifier(MimmichNavigationInset(overlayTop: timelineControlsTop) {
+            if model.viewerID == nil, model.source != .locked, !hasSearchHeader, externalTileFrames == nil {
+                MimmichTimelineControls(model: model, supportsDateAdded: GridArrangement.supportsDateAdded(session.version),
+                                       utilities: utilities, onDelete: requestDelete, onTags: { ids, removing in
+                    guard model.canMutate(ids) else { return }
+                    tagRequest = ExploreTagRequest(ids: ids, removing: removing)
+                }, selectMode: { changeMode($0) })
             }
         })
     }
 
+    @ViewBuilder private var stageWithWindowToolbar: some View {
+        if usesInlineToolbar {
+            stage
+        } else {
+            stage
+                .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? (headerNamesPage ? Text(verbatim: "") : title))
+                .navigationSubtitle(headerNamesPage && viewerItem == nil ? "" : subtitle)
+                .toolbar(id: "assetGrid") { toolbar }
+        }
+    }
+
     private var configuredStage: some View {
-        stage
+        stageWithWindowToolbar
         .preference(key: MimmichBackdropSelections.self, value: backdropSelection)
         .preference(key: MimmichViewerRoutes.self, value: Set([viewerItem == nil ? nil : backdropRoute].compactMap { $0 }))
         .modifier(MetadataHost(model: model)) // Metadata
-        .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? (headerNamesPage ? Text(verbatim: "") : title))
-        .navigationSubtitle(headerNamesPage && viewerItem == nil ? "" : subtitle)
         // An open photo has its own Back, to the photos; the page's Back returns with them.
         .navigationBarBackButtonHidden(model.viewerID != nil)
-        .toolbar(id: "assetGrid") { toolbar }
         .sheet(item: $tagRequest) { request in
             ExploreTagPicker(tags: session.exploreTags, removing: request.removing) { tag in
                 do {
@@ -250,6 +284,7 @@ struct AssetGridHost<Header: View>: View {
             Text(model.lastError ?? "")
         }
         .onChange(of: model.viewerID) { _, id in
+            MimmichLayoutLog.event("viewer presented=\(id != nil)")
             playLive = false
             if id == nil {
                 preparingReturn?.cancel()
@@ -543,6 +578,7 @@ struct AssetGridView: View {
     /// Above the photos, scrolling with them.
     var scrollHeader: AnyView?
     var zoomBeyondGrid: (() -> Void)?
+    var topContentMargin: CGFloat = 0
     /// A quieter message for a page whose header already holds what there is, such as a folder of subfolders.
     @Environment(\.gridEmptyNote) private var emptyNote
 
@@ -575,7 +611,7 @@ struct AssetGridView: View {
                         }
                     }
                 } else {
-                    emptyContent
+                    emptyContent.padding(.top, topContentMargin)
                 }
             } else {
                 grid
@@ -688,8 +724,8 @@ struct AssetGridView: View {
                     .id(GridTop.id)
             }
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: shownSize, maximum: shownSize * 1.8), spacing: 2)],
-                spacing: 2,
+                columns: [GridItem(.adaptive(minimum: shownSize, maximum: shownSize * 1.8), spacing: GridMetrics.tileSpacing)],
+                spacing: GridMetrics.tileSpacing,
                 pinnedViews: model.showsSectionHeaders ? [.sectionHeaders] : []
             ) {
                 ForEach(Array(model.sections.enumerated()), id: \.element.id) { s, section in
@@ -706,7 +742,7 @@ struct AssetGridView: View {
                         }
                     } header: {
                         if model.showsSectionHeaders, model.shownCount(section) > 0, let title = section.title {
-                            SectionHeader(title: title)
+                            SectionHeader(title: title, horizontalInset: 0)
                         }
                     }
                 }
@@ -716,11 +752,11 @@ struct AssetGridView: View {
                     ForEach(Array(anchors.keys), id: \.self) { key in
                         if let wash = anchors[key] {
                             let tile = proxy[wash.bounds]
-                            let width = proxy.size.width - tile.maxX - 2
+                            let width = proxy.size.width - tile.maxX - GridMetrics.tileSpacing
                             if width >= tile.width * 0.5 {
                                 MimmichGridWash(hash: wash.hash, opacity: shownFit ? 0.28 : 0.22)
                                     .frame(width: width, height: tile.height)
-                                    .offset(x: tile.maxX + 2, y: tile.minY)
+                                    .offset(x: tile.maxX + GridMetrics.tileSpacing, y: tile.minY)
                             }
                         }
                     }
@@ -728,11 +764,14 @@ struct AssetGridView: View {
                 .allowsHitTesting(false)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: showsGridWash)
             }
+            .padding(.horizontal, GridMetrics.tileInset)
             .padding(.bottom, 20)
             .scrollTargetLayout()
             .animation(.smooth(duration: 0.3), value: model.removals)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: GridColumns(width: gridWidth, size: shownSize).count)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: gridColumns.count)
         }
+        .contentMargins(.top, topContentMargin, for: .scrollContent)
+        .traceMimmichFrame("timelineViewport")
         .trackMimmichNavigationScroll(canDockNavigation)
         .onScrollTargetVisibilityChange(idType: CellKey.self, threshold: 0.3) { keys in
             visibleCells.keys = keys
@@ -756,10 +795,10 @@ struct AssetGridView: View {
         // The grid's columns, for moving up and down a row: an adaptive grid fits as many minimum-width items
         // as the width holds. Its rows in view, for moving a page.
         .onGeometryChange(for: CGSize.self) { $0.size } action: { gridWidth = $0.width; gridHeight = $0.height }
-        .onChange(of: GridColumns(width: gridWidth, size: shownSize), initial: true) { _, columns in
+        .onChange(of: gridColumns, initial: true) { _, columns in
             model.columns = columns.count
         }
-        .onChange(of: GridColumns(width: gridWidth, size: shownSize).page(height: gridHeight), initial: true) { _, page in
+        .onChange(of: gridColumns.page(height: gridHeight), initial: true) { _, page in
             model.page = page
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -844,6 +883,10 @@ struct AssetGridView: View {
         .onKeyPress(action: handleKey)
         // ⌫ is the key of the Edit menu's Delete, which takes it before the grid sees it.
         .onDeleteCommand { delete(Array(model.selection), command: false) }
+    }
+
+    private var gridColumns: GridColumns {
+        GridColumns(width: max(0, gridWidth - GridMetrics.tileInset * 2), size: shownSize, spacing: GridMetrics.tileSpacing)
     }
 
     private var showsGridWash: Bool {
@@ -1063,6 +1106,7 @@ struct SectionHeader: View {
     var disclosure: Disclosure?
     /// Albums and Places: how many items the group holds.
     var count: Int?
+    var horizontalInset: CGFloat = 10
 
     var body: some View {
         HStack {
@@ -1082,7 +1126,7 @@ struct SectionHeader: View {
                 .adaptiveGlass(in: .capsule)
             Spacer()
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, horizontalInset)
         .padding(.vertical, 8)
     }
 }
@@ -1256,10 +1300,13 @@ struct AssetActionsMenu: View {
     let ids: [String]
     let onDelete: ([String]) -> Void
     let onTags: ([String], Bool) -> Void
+    var includesQuickActions = true
 
     var body: some View {
-        quickActions
-        Divider()
+        if includesQuickActions {
+            quickActions
+            Divider()
+        }
         organizeActions
         if (model.source == .trash && !model.isTrashPreview) || model.canMutate(ids) {
             Divider()
@@ -1300,7 +1347,7 @@ struct AssetActionsMenu: View {
     }
 
     @ViewBuilder private var organizeActions: some View {
-        if model.viewerID == nil, ids.count == 1 {
+        if includesQuickActions, model.viewerID == nil, ids.count == 1 {
             Button { model.open(asset.id) } label: { Label("Open", systemImage: "arrow.up.left.and.arrow.down.right") }
         }
         if model.source != .locked, model.source != .trash, ids.count == 1 {
