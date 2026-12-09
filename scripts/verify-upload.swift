@@ -121,6 +121,7 @@ import AppKit
         try await settle(queue)
         try require(queue.items.count == 1 && queue.duplicates == 1 && queue.completed == 1)
         try require(queue.items.first?.response?.isTrashed == true && refreshes == 1)
+        try require(queue.items.first?.placement == .added)
         try require(UploadFixtureProtocol.albumRequests == 1)
         queue.enqueue([file], albumID: "fixture-album")
         try await settle(queue)
@@ -144,6 +145,21 @@ import AppKit
         try await settle(denied)
         try require(denied.failed == 1 && denied.completed == 1 && unauthorized == 2)
         denied.clear()
+
+        let retryClient = ImmichClient(serverURL: server, apiURL: server.appendingPathComponent("api"),
+                                       credential: .apiKey("fixture-placement-retry"), session: session)
+        let retry = UploadQueue(client: retryClient)
+        var retryRefreshes = 0
+        retry.onFinished = { retryRefreshes += 1 }
+        let previousUploads = UploadFixtureProtocol.uploadRequests
+        retry.enqueue([file], albumID: "retry-album")
+        try await settle(retry)
+        try require(retry.items.first?.placementFailed == true && retry.items.first?.response?.id == "own-fixture")
+        try require(UploadFixtureProtocol.uploadRequests == previousUploads + 1 && retryRefreshes == 1)
+        retry.retryFailed()
+        try await settle(retry)
+        try require(retry.items.first?.placement == .alreadyPresent && retry.imported == 1)
+        try require(UploadFixtureProtocol.uploadRequests == previousUploads + 1 && UploadFixtureProtocol.retryRequests == 2)
         // The upload session must preserve URLProtocol while replacing the shared 30-second timeout.
         let result = try await client.uploadFile(file, checksum: UploadMultipart.checksum(file), legacy: false) { _, _ in }
         try require(result.status == "created" && UploadFixtureProtocol.uploadTimeout == 3600)
@@ -169,8 +185,12 @@ import AppKit
 private final class UploadFixtureProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     private static var albums = 0
+    private static var retries = 0
+    private static var uploads = 0
     private static var timeout: TimeInterval = 0
     static var albumRequests: Int { lock.withLock { albums } }
+    static var retryRequests: Int { lock.withLock { retries } }
+    static var uploadRequests: Int { lock.withLock { uploads } }
     static var uploadTimeout: TimeInterval { lock.withLock { timeout } }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -184,14 +204,20 @@ private final class UploadFixtureProtocol: URLProtocol, @unchecked Sendable {
         case "/api/assets/bulk-upload-check":
             if request.value(forHTTPHeaderField: "x-api-key") == "fixture-denied" {
                 code = 401; body = #"{"message":"Fixture expired session"}"#
+            } else if request.value(forHTTPHeaderField: "x-api-key") == "fixture-placement-retry" {
+                body = #"{"results":[{"id":"fixture","action":"accept"}]}"#
             } else {
                 body = #"{"results":[{"id":"fixture","action":"reject","assetId":"own-fixture","isTrashed":true}]}"#
             }
         case "/api/albums/fixture-album/assets":
             Self.lock.withLock { Self.albums += 1 }
             body = #"[{"id":"own-fixture","success":true}]"#
+        case "/api/albums/retry-album/assets":
+            let attempt = Self.lock.withLock { Self.retries += 1; return Self.retries }
+            body = attempt == 1 ? #"[{"id":"own-fixture","success":false,"errorMessage":"Placement interrupted"}]"#
+                : #"[{"id":"own-fixture","success":false,"error":"duplicate"}]"#
         case "/api/assets":
-            Self.lock.withLock { Self.timeout = request.timeoutInterval }
+            Self.lock.withLock { Self.uploads += 1; Self.timeout = request.timeoutInterval }
             body = #"{"id":"own-fixture","status":"created"}"#
         default: fatalError("Unexpected fixture request: \(path)")
         }

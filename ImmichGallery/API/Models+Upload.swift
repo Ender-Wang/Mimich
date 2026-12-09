@@ -30,3 +30,7 @@ struct UploadAlbumResult: Decodable, Sendable {
     let error: String?
     let errorMessage: String?
 }
+
+enum AlbumPlacement: Equatable, Sendable {
+    case added, alreadyPresent
+}

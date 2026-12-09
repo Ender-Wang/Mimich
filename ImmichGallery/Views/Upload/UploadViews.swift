@@ -18,13 +18,22 @@ struct UploadCommands: Commands {
 
 struct UploadProgressView: View {
     @Bindable var queue: UploadQueue
+    let albums: [Album]
+    @State private var destination: String?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Import").font(.headline)
                 Spacer()
-                Button("Import…") { queue.chooseFiles() }.disabled(queue.discovering)
+                Button("Choose Files…") { queue.chooseFiles(albumID: destination) }
+                    .disabled(queue.discovering)
             }
+            Picker("Destination", selection: $destination) {
+                Text("Photos").tag(nil as String?)
+                ForEach(albums) { album in Text(album.albumName).tag(Optional(album.id)) }
+            }
+            .disabled(queue.discovering)
             if queue.discovering { ProgressView("Scanning files…") }
             if let error = queue.lastError { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             if queue.unreadableCount > 0 { Text("\(queue.unreadableCount) items could not be read").foregroundStyle(.orange) }
@@ -39,8 +48,22 @@ struct UploadProgressView: View {
                         ForEach(queue.items) { item in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(item.url.lastPathComponent).lineLimit(1).help(item.url.path)
-                                Text(item.state.title).font(.caption).foregroundStyle(.secondary)
-                                if item.response?.isTrashed == true { Text("(in Recently Deleted)").font(.caption).foregroundStyle(.secondary) }
+                                HStack {
+                                    Text(uploadStatus(item)).fontWeight(.medium)
+                                    if let albumID = item.albumID, let name = albums.first(where: { $0.id == albumID })?.albumName {
+                                        Label(name, systemImage: "rectangle.stack")
+                                    }
+                                }
+                                .font(.caption).foregroundStyle(.secondary)
+                                if item.response?.isTrashed == true { Text("In Recently Deleted").font(.caption).foregroundStyle(.secondary) }
+                                if let placement = item.placement {
+                                    Text(placement == .added ? "Added to Album" : "Already in Album")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                } else if item.placementFailed {
+                                    Text("Couldn’t Add to Album").font(.caption).foregroundStyle(.red)
+                                } else if item.state == .adding {
+                                    Text("Adding to Album…").font(.caption).foregroundStyle(.secondary)
+                                }
                                 if item.state == .uploading {
                                     ProgressView(value: Double(item.sent), total: Double(max(1, item.total)))
                                     Text("\(ByteCountFormatter.string(fromByteCount: item.sent, countStyle: .file)) of \(ByteCountFormatter.string(fromByteCount: item.total, countStyle: .file))")
@@ -63,7 +86,17 @@ struct UploadProgressView: View {
             }
         }
         .padding(16)
-        .frame(width: 380)
+        .frame(minWidth: 380, idealWidth: 420, minHeight: 220, idealHeight: 380, alignment: .topLeading)
+        .onChange(of: albums.map(\.id)) { _, ids in
+            if let destination, !ids.contains(destination) { self.destination = nil }
+        }
+    }
+
+    private func uploadStatus(_ item: UploadQueue.Item) -> String {
+        if let receipt = item.response {
+            return receipt.status == "duplicate" ? String(localized: "Already in Immich") : String(localized: "Imported")
+        }
+        return item.state.title
     }
 }
 

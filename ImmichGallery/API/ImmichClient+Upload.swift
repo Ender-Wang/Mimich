@@ -12,12 +12,14 @@ extension ImmichClient {
         return try await send("POST", "assets/bulk-upload-check", body: Body(assets: [Item(id: name, checksum: checksum)]))
     }
 
-    func addUploadToAlbum(_ assetID: String, albumID: String) async throws {
+    @discardableResult
+    func addUploadToAlbum(_ assetID: String, albumID: String) async throws -> AlbumPlacement {
         struct Body: Encodable { let ids: [String] }
         let results: [UploadAlbumResult] = try await send("PUT", "albums/\(albumID)/assets", body: Body(ids: [assetID]))
-        guard let result = results.first, result.success || result.error == "duplicate" else {
-            throw ImmichError.http(400, results.first?.errorMessage ?? String(localized: "Could not add the imported item to the album."))
-        }
+        let result = results.first { $0.id == assetID }
+        if result?.error == "duplicate" { return .alreadyPresent }
+        if result?.success == true { return .added }
+        throw ImmichError.http(400, result?.errorMessage ?? String(localized: "Could not add the imported item to the album."))
     }
 
     /// `name` and the dates override the file's own (the File Provider uploads a system copy of the dropped file).

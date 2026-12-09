@@ -41,9 +41,10 @@ struct ImmichGalleryApp: App {
         WidgetPhotoScene(app: app) // Widget
 
         Window("Import Progress", id: "import-progress") {
-            if let queue = app.services?.upload {
-                UploadProgressView(queue: queue)
-                    .onDisappear { queue.showingProgress = false }
+            if let services = app.services {
+                UploadProgressView(queue: services.upload, albums: services.albums.filter { $0.canEdit(services.user?.id) })
+                    .id(services.cacheUserID)
+                    .onDisappear { services.upload.showingProgress = false }
             } else {
                 ContentUnavailableView("Sign In to Import", systemImage: "square.and.arrow.up")
             }

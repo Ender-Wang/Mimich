@@ -14,7 +14,7 @@ final class UploadQueue {
                 case .uploading: String(localized: "Uploading")
                 case .adding: String(localized: "Adding to album")
                 case .done: String(localized: "Imported")
-                case .duplicate: String(localized: "Duplicate")
+                case .duplicate: String(localized: "Already in Immich")
                 case .failed: String(localized: "Failed")
                 case .cancelled: String(localized: "Cancelled")
                 }
@@ -28,6 +28,8 @@ final class UploadQueue {
         var total: Int64 = 0
         var error: String?
         var response: UploadResponse?
+        var placement: AlbumPlacement?
+        var placementFailed: Bool { albumID != nil && response != nil && placement == nil && state == .failed }
         var finished: Bool { [.done, .duplicate, .failed, .cancelled].contains(state) }
     }
 
@@ -243,13 +245,16 @@ final class UploadQueue {
                             self.items[index].total = total
                         }
                     }
+                    if items[index].response?.status == "created" { needsRefresh = true }
                 }
             }
             try Task.checkCancellation()
             guard let response = items[index].response else { throw URLError(.cannotParseResponse) }
-            if let albumID = items[index].albumID {
+            if let albumID = items[index].albumID, items[index].placement == nil {
                 transition(index, to: .adding)
-                try await client.addUploadToAlbum(response.id, albumID: albumID)
+                let placement = try await client.addUploadToAlbum(response.id, albumID: albumID)
+                items[index].placement = placement
+                if placement == .added { needsRefresh = true }
             }
             try Task.checkCancellation()
             transition(index, to: response.status == "duplicate" ? .duplicate : .done)
