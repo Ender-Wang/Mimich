@@ -586,6 +586,7 @@ extension ImmichClient {
     /// Metadata search (used for filename search and media-type collections).
     func metadataSearch(
         type: AssetType? = nil, fileName: String? = nil, visibility: String? = nil, isFavorite: Bool? = nil,
+        isTrashed: Bool? = nil,
         personIds: [String]? = nil, tagIds: [String]? = nil, order: String = "desc", withExif: Bool? = nil, page: SearchPage, size: Int = 250
     ) async throws -> SearchResponse.Assets {
         struct Body: Encodable {
@@ -593,6 +594,7 @@ extension ImmichClient {
             var originalFileName: String?
             var visibility: String?
             var isFavorite: Bool?
+            var isTrashed: Bool?
             var personIds: [String]?
             var tagIds: [String]?
             var page: Int?
@@ -602,7 +604,7 @@ extension ImmichClient {
             var withExif: Bool?
             var withStacked = true
         }
-        let body = Body(type: type?.rawValue, originalFileName: fileName, visibility: visibility, isFavorite: isFavorite,
+        let body = Body(type: type?.rawValue, originalFileName: fileName, visibility: visibility, isFavorite: isFavorite, isTrashed: isTrashed,
                         personIds: personIds, tagIds: tagIds, page: page.page, cursor: page.cursor, size: size, order: order, withExif: withExif)
         let response: SearchResponse = try await send("POST", "search/metadata", body: body)
         return response.assets

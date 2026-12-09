@@ -93,8 +93,8 @@ struct GridViewOptionsReloader: ViewModifier {
 
 extension View {
     @ViewBuilder
-    func gridViewOptionsReloader(_ model: AssetGridModel) -> some View {
-        if let page = model.source.gridPage {
+    func gridViewOptionsReloader(_ model: AssetGridModel, enabled: Bool = true) -> some View {
+        if enabled, let page = model.source.gridPage {
             modifier(GridViewOptionsReloader(page: page, model: model))
         } else {
             self

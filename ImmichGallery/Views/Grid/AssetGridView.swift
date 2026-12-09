@@ -46,6 +46,8 @@ struct AssetGridHost<Header: View>: View {
     let title: Text
     let header: Header
     var headerScrolls = false
+    var externalTileFrames: [String: CGRect]?
+    var previewClosed: (() -> Void)?
 
     @AppStorage("showInspector") private var showInspector = false
     /// Follows `showInspector`, which menu commands also change, so the panel slides in and out as Photos' Info does.
@@ -84,7 +86,9 @@ struct AssetGridHost<Header: View>: View {
     private var stage: some View {
         ZStack {
             Group {
-                if let overview {
+                if externalTileFrames != nil {
+                    Color.clear
+                } else if let overview {
                     LibraryOverviewView(model: model, mode: overview, startMonth: overviewStart,
                                         openYear: { changeMode(.months, section: $0.months.first) },
                                         openPeriod: { changeMode($0, section: $1, date: $2) },
@@ -93,7 +97,7 @@ struct AssetGridHost<Header: View>: View {
                     AssetGridView(model: model, onDelete: requestDelete, onTags: { ids, removing in
                         guard model.canMutate(ids) else { return }
                         tagRequest = ExploreTagRequest(ids: ids, removing: removing)
-                    }, onRemove: requestRemoval, scrollHeader: headerScrolls ? AnyView(header) : nil,
+                    }, onRemove: requestRemoval, scrollHeader: scrollingHeader,
                                   zoomBeyondGrid: model.source == .library ? { changeMode(.days) } : nil)
                 }
             }
@@ -116,8 +120,10 @@ struct AssetGridHost<Header: View>: View {
         .overlayPreferenceValue(ViewerFrameAnchors.self) { anchors in
             GeometryReader { proxy in
                 let id = model.viewerID
+                let origin = proxy.frame(in: .global).origin
+                let externalTile = id.flatMap { externalTileFrames?[$0] }?.offsetBy(dx: -origin.x, dy: -origin.y)
                 let frames = ViewerFrames(assetID: id,
-                                          tile: id.flatMap { anchors[$0] }.map { proxy[$0] },
+                                          tile: externalTile ?? id.flatMap { anchors[$0] }.map { proxy[$0] },
                                           stage: anchors[ViewerFrameAnchors.stageKey].map { proxy[$0] })
                 ZStack {
                     Color.clear
@@ -172,9 +178,13 @@ struct AssetGridHost<Header: View>: View {
             AssetInspector(assetID: inspectedID)
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
         }
-        .task(id: session.macGridRevision) { await model.loadIfNeeded() }
-        .gridViewOptionsReloader(model)
-        .onChange(of: session.upload.revision) { Task { await model.reload() } } // Upload
+        .task(id: session.macGridRevision) {
+            if externalTileFrames == nil { await model.loadIfNeeded() }
+        }
+        .gridViewOptionsReloader(model, enabled: externalTileFrames == nil)
+        .onChange(of: session.upload.revision) {
+            if externalTileFrames == nil { Task { await model.reload() } } // Upload
+        }
         .focusedSceneValue(\.gridModel, model)
         .focusedSceneValue(\.faceNamesAvailable, canShowFaces ? true : nil)
         .focusedSceneValue(\.photoZoom, viewerItem?.isVideo == false ? PhotoZoomAction(zoom: zoomPhoto) : nil)
@@ -219,6 +229,7 @@ struct AssetGridHost<Header: View>: View {
             if id == nil {
                 showInspector = false
                 presentedAssetID = nil
+                if flight == nil { previewClosed?() }
             }
             if let flight, id != flight.assetID, !(id == nil && flight.returning) {
                 flightAnimation = UUID()
@@ -231,6 +242,14 @@ struct AssetGridHost<Header: View>: View {
             withAnimation(.smooth(duration: 0.3)) { inspectorShown = shown }
         }
         .modifier(ViewerIntegration(model: model))
+    }
+
+    private var scrollingHeader: AnyView? {
+        if model.source == .library, model.arrangement?.show != .favorites,
+           model.arrangement?.sortBy != .dateAdded {
+            return AnyView(MimmichMemoriesRow(showHeading: false))
+        }
+        return headerScrolls ? AnyView(header) : nil
     }
 
     private func changeMode(_ mode: LibraryMode, section: String? = nil, date: Date? = nil) {
@@ -303,6 +322,7 @@ struct AssetGridHost<Header: View>: View {
         } completion: {
             guard flightAnimation == animationID else { return }
             flight = nil
+            if model.viewerID == nil { previewClosed?() }
         }
     }
 

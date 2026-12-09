@@ -4,7 +4,7 @@ import Observation
 
 /// What a grid shows.
 enum GridSource: Hashable {
-    case library, favorites, videos, archive, trash
+    case library, favorites, videos, archive, trash, recentlyTaken, recentlyAdded
     case locked // Explore: only shown in an unlocked Locked Folder session
     case largeFiles, geolocation // Assets
     case album(String)
@@ -19,7 +19,7 @@ enum GridSource: Hashable {
 
     var excludesArchived: Bool {
         switch self {
-        case .library, .videos, .geolocation, .largeFiles, .person, .explore(.city), .explore(.folder): true
+        case .library, .videos, .recentlyTaken, .recentlyAdded, .geolocation, .largeFiles, .person, .explore(.city), .explore(.folder): true
         case .explore(.map(let query)): !query.archived
         default: false
         }
@@ -28,6 +28,8 @@ enum GridSource: Hashable {
     var timelineQuery: TimelineQuery? {
         switch self {
         case .library: TimelineQuery(withPartners: true)
+        case .recentlyTaken: TimelineQuery(withPartners: true)
+        case .recentlyAdded: TimelineQuery(withPartners: true, orderBy: "createdAt")
         case .geolocation: TimelineQuery(withPartners: false, withCoordinates: true)
         case .favorites: TimelineQuery(visibility: nil, isFavorite: true)
         case .archive: TimelineQuery(visibility: "archive")
@@ -166,7 +168,14 @@ final class AssetGridModel {
     var timelineJump: TimelineJump?
 
     func groupingDate(for item: AssetItem) -> Date? {
-        arrangement?.sortBy == .dateAdded ? item.addedDate : item.date
+        source == .recentlyAdded || arrangement?.sortBy == .dateAdded ? item.addedDate : item.date
+    }
+
+    convenience init(source: GridSource, session: LibrarySession, preview items: [AssetItem]) {
+        self.init(source: source, session: session)
+        sections = [GridSection(id: "preview", title: nil, count: items.count, assets: items)]
+        state = .loaded
+        rebuildIndex()
     }
     func viewerLoadSection(_ section: Int) async {
         guard sections.indices.contains(section), sections[section].assets == nil else { return }
@@ -255,7 +264,8 @@ final class AssetGridModel {
 
     /// The ID prefix ("2026-11") of the section that holds an asset, following the view options.
     func sectionMonth(of asset: AssetResponse) -> Substring? {
-        (arrangement ?? GridArrangement()).month(localDateTime: asset.localDateTime, createdAt: asset.createdAt, dateAdded: dateAdded)
+        let fallback = GridArrangement(sortBy: source == .recentlyAdded ? .dateAdded : .dateTaken)
+        return (arrangement ?? fallback).month(localDateTime: asset.localDateTime, createdAt: asset.createdAt, dateAdded: dateAdded)
     }
 
     /// A timeline page showing photos or videos only, through the search API.

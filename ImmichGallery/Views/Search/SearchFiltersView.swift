@@ -1,10 +1,74 @@
 import SwiftUI
 
+enum SearchFilterCategory: String, CaseIterable, Identifiable {
+    case people, location, dates, media, camera, display
+
+    var id: Self { self }
+    var title: LocalizedStringResource {
+        switch self {
+        case .people: "People"
+        case .location: "Location"
+        case .dates: "Date Range"
+        case .media: "Media Type"
+        case .camera: "Camera"
+        case .display: "Display Options"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .people: "person.2"
+        case .location: "mappin"
+        case .dates: "calendar"
+        case .media: "photo.on.rectangle"
+        case .camera: "camera"
+        case .display: "slider.horizontal.3"
+        }
+    }
+
+    func isActive(_ query: SearchQuery) -> Bool {
+        switch self {
+        case .people: !query.personIDs.isEmpty
+        case .location: !query.country.isEmpty || !query.state.isEmpty || !query.city.isEmpty
+        case .dates: query.takenAfter != nil || query.takenBefore != nil
+        case .media: !query.mediaType.isEmpty
+        case .camera: !query.make.isEmpty || !query.model.isEmpty || !query.lensModel.isEmpty
+        case .display: query.notInAlbum || query.archived || query.favorites || query.rating != nil
+        }
+    }
+
+    func clear(_ query: inout SearchQuery) {
+        switch self {
+        case .people:
+            query.personIDs = []
+            query.personNames = [:]
+        case .location:
+            query.country = ""
+            query.state = ""
+            query.city = ""
+        case .dates:
+            query.takenAfter = nil
+            query.takenBefore = nil
+        case .media:
+            query.mediaType = ""
+        case .camera:
+            query.make = ""
+            query.model = ""
+            query.lensModel = ""
+        case .display:
+            query.notInAlbum = false
+            query.archived = false
+            query.favorites = false
+            query.rating = nil
+        }
+    }
+}
+
 struct SearchFiltersView: View {
     @Environment(LibrarySession.self) private var session
-    @Environment(\.dismiss) private var dismiss
     @Binding var query: SearchQuery
     let ratingsEnabled: Bool
+    var category: SearchFilterCategory?
     let apply: () -> Void
     @State private var peopleName = ""
     @State private var people: [Person] = []
@@ -15,16 +79,20 @@ struct SearchFiltersView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Search Filters").font(.title2.bold())
-                Spacer()
-                Button("Reset") {
-                    let text = query.text; let mode = query.mode; let sort = query.sort
-                    query = SearchQuery(); query.text = text; query.mode = mode; query.sort = sort
+            ZStack {
+                HStack {
+                    Button("Clear") {
+                        if let category { category.clear(&query) }
+                        else { for filter in SearchFilterCategory.allCases { filter.clear(&query) } }
+                    }
+                    Spacer()
+                    Button("Done", action: apply).keyboardShortcut(.defaultAction).disabled(!query.validDates)
                 }
-            }.padding()
+                Text(category?.title ?? "Search Filters").font(.headline)
+            }
+            .padding()
             Form {
-                if session.features.facialRecognition {
+                if includes(.people), session.features.facialRecognition {
                     Section("People") {
                         TextField("Filter loaded people by name", text: $peopleName)
                         ScrollView(.horizontal) {
@@ -43,49 +111,77 @@ struct SearchFiltersView: View {
                         if let peopleError { Text(peopleError).foregroundStyle(.secondary) }
                     }
                 }
-                Section("Location") {
-                    SearchSuggestionField(title: "Country", type: "country", value: $query.country, filters: query)
-                    SearchSuggestionField(title: "State", type: "state", value: $query.state, filters: query)
-                    SearchSuggestionField(title: "City", type: "city", value: $query.city, filters: query)
-                }
-                Section("Camera") {
-                    SearchSuggestionField(title: "Make", type: "camera-make", value: $query.make, filters: query)
-                    SearchSuggestionField(title: "Model", type: "camera-model", value: $query.model, filters: query)
-                    SearchSuggestionField(title: "Lens", type: "camera-lens-model", value: $query.lensModel, filters: query)
-                }
-                Section("Date Taken") {
-                    SearchDateFilter(title: "After", date: $query.takenAfter)
-                    SearchDateFilter(title: "Before", date: $query.takenBefore)
-                    if !query.validDates { Text("The start date must precede the end date.").foregroundStyle(.red) }
-                }
-                Section("Display") {
-                    Picker("Media Type", selection: $query.mediaType) {
-                        Text("All").tag(""); Text("Photos").tag("IMAGE"); Text("Videos").tag("VIDEO")
+                if includes(.location) {
+                    Section("Location") {
+                        SearchSuggestionField(title: "Country", type: "country", value: $query.country, filters: query)
+                        SearchSuggestionField(title: "State or Province", type: "state", value: $query.state, filters: query)
+                        SearchSuggestionField(title: "City", type: "city", value: $query.city, filters: query)
                     }
-                    Toggle("Not in an album", isOn: $query.notInAlbum)
-                    Toggle("Archived", isOn: $query.archived)
-                    Toggle("Favorites", isOn: $query.favorites)
-                    if ratingsEnabled {
-                        Picker("Rating", selection: $query.rating) {
-                            Text("Any").tag(nil as Int?)
-                            ForEach(1...5, id: \.self) { Text("\($0) stars").tag(Optional($0)) }
+                }
+                if includes(.camera) {
+                    Section("Camera") {
+                        SearchSuggestionField(title: "Make", type: "camera-make", value: $query.make, filters: query)
+                        SearchSuggestionField(title: "Model", type: "camera-model", value: $query.model, filters: query)
+                        SearchSuggestionField(title: "Lens Model", type: "camera-lens-model", value: $query.lensModel, filters: query)
+                    }
+                }
+                if includes(.dates) {
+                    Section("Date Taken") {
+                        Menu("Date Range") {
+                            datePreset("Last Week", component: .day, value: -7)
+                            datePreset("Last Month", component: .month, value: -1)
+                            datePreset("Last 3 Months", component: .month, value: -3)
+                            datePreset("Last 6 Months", component: .month, value: -6)
+                            datePreset("Last Year", component: .year, value: -1)
+                            Button("Custom Range") {
+                                if query.takenAfter == nil { query.takenAfter = Date() }
+                                if query.takenBefore == nil { query.takenBefore = Date() }
+                            }
+                        }
+                        SearchDateFilter(title: "After", date: $query.takenAfter)
+                        SearchDateFilter(title: "Before", date: $query.takenBefore)
+                        if !query.validDates { Text("The start date must precede the end date.").foregroundStyle(.red) }
+                    }
+                }
+                if includes(.media) {
+                    Picker("Media Type", selection: $query.mediaType) {
+                        Label("All Media", systemImage: "rectangle.stack").tag("")
+                        Label("Photos", systemImage: "photo").tag("IMAGE")
+                        Label("Videos", systemImage: "play.rectangle").tag("VIDEO")
+                    }
+                }
+                if includes(.display) {
+                    Section("Display Options") {
+                        Toggle("Not in Album", isOn: $query.notInAlbum)
+                        Toggle("Favorites", isOn: $query.favorites)
+                        Toggle("Archive", isOn: $query.archived)
+                        if ratingsEnabled {
+                            Picker("Rating", selection: $query.rating) {
+                                Text("Any").tag(nil as Int?)
+                                ForEach(1...5, id: \.self) { Text("\($0) stars").tag(Optional($0)) }
+                            }
                         }
                     }
                 }
             }
             .formStyle(.grouped)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Search", action: apply).keyboardShortcut(.defaultAction).disabled(!query.validDates)
-            }.padding()
         }
-        .frame(width: 560, height: 680)
-        .task { if session.features.facialRecognition { await loadPeople() } }
+        .frame(width: category == nil ? 520 : 360, height: category == nil ? 600 : category == .media ? 128 : 244)
+        .task { if includes(.people), session.features.facialRecognition { await loadPeople() } }
         .onChange(of: query.country) { query.state = ""; query.city = "" }
         .onChange(of: query.state) { query.city = "" }
         .onChange(of: query.make) { query.model = ""; query.lensModel = "" }
         .onChange(of: query.model) { query.lensModel = "" }
+    }
+
+    private func includes(_ value: SearchFilterCategory) -> Bool { category == nil || category == value }
+
+    private func datePreset(_ title: LocalizedStringKey, component: Calendar.Component, value: Int) -> some View {
+        Button(title) {
+            let now = Date()
+            query.takenAfter = Calendar.current.date(byAdding: component, value: value, to: now)
+            query.takenBefore = now
+        }
     }
 
     private func loadPeople() async {

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SearchView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
     let text: String
     var chooseText: (String) -> Void = { _ in }
     @Binding var query: SearchQuery
@@ -10,6 +11,13 @@ struct SearchView: View {
     @State private var ratingsEnabled = false
     @State private var history = SearchHistory()
     @State private var explore: [SearchExploreGroup] = []
+    @State private var filterCategory: SearchFilterCategory?
+    @State private var preview: MimmichBrowsePreview?
+
+    private var supportsPathSearch: Bool {
+        guard let version = session.version else { return false }
+        return version.major > 3 || (version.major == 3 && version.minor >= 4)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,7 +25,10 @@ struct SearchView: View {
                 SearchLandingView(
                     pipeline: session.pipeline, query: query,
                     recent: history.entries, places: Array(explore.flatMap(\.items).filter { $0.data.visibility != "locked" }.prefix(12)),
-                    controls: searchScopeControls, select: selectQuery, clearHistory: history.clear)
+                    controls: searchScopeControls, select: selectQuery, clearHistory: history.clear,
+                    peopleRow: session.features.facialRecognition ? AnyView(peopleRow) : nil,
+                    recentAssets: AnyView(recentAssets),
+                    openPlaces: { navigation.select(.explore(.map)) })
                 .pageToolbar("searchLanding")
             } else {
                 AssetGridContainer(source: .filteredSearch(query), title: Text("Search")) {
@@ -25,6 +36,7 @@ struct SearchView: View {
                 }
             }
         }
+        .modifier(MimmichBrowsePresentation(preview: $preview))
         .navigationTitle("Search")
         .navigationSubtitle(query.text)
         .onChange(of: showFilters) { _, showing in if showing { draft = query } }
@@ -35,7 +47,7 @@ struct SearchView: View {
         }
         .task {
             query.text = text
-            query.clampMode(smartEnabled: session.features.smartSearch, ocrEnabled: session.features.ocr)
+            query.clampMode(smartEnabled: session.features.smartSearch, ocrEnabled: session.features.ocr, pathEnabled: supportsPathSearch)
             if showFilters { draft = query }
             history.load(session: session)
             history.remember(query)
@@ -51,22 +63,93 @@ struct SearchView: View {
 
     private func selectQuery(_ value: SearchQuery) {
         query = value
-        query.clampMode(smartEnabled: session.features.smartSearch, ocrEnabled: session.features.ocr)
+        query.clampMode(smartEnabled: session.features.smartSearch, ocrEnabled: session.features.ocr, pathEnabled: supportsPathSearch)
         chooseText(query.text)
     }
 
     private var searchScopeControls: some View {
-        HStack(spacing: 10) {
-            Text("Search by").foregroundStyle(.secondary)
-            Picker("Search mode", selection: $query.mode) {
-                ForEach(SearchMode.allCases.filter { ($0 != .context || session.features.smartSearch) && ($0 != .ocr || session.features.ocr) }) { mode in
-                    Text(String(localized: mode.title)).tag(mode)
+        HStack(spacing: 8) {
+            ForEach(SearchFilterCategory.allCases) { filter in
+                if filter != .people || session.features.facialRecognition {
+                    filterButton(filter)
                 }
             }
-            .labelsHidden().frame(width: 170)
-            .accessibilityLabel("Search mode")
-            Button { draft = query; showFilters = true } label: {
-                Label("Filters", systemImage: "line.3.horizontal.decrease")
+            Menu {
+                Picker("Search Mode", selection: $query.mode) {
+                    ForEach(SearchMode.allCases.filter {
+                        ($0 != .context || session.features.smartSearch) && ($0 != .ocr || session.features.ocr)
+                        && ($0 != .fullPath || supportsPathSearch)
+                    }) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Label("Search Mode", systemImage: "ellipsis").labelStyle(.iconOnly)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(String(localized: query.mode.title))
+        }
+    }
+
+    private func filterButton(_ filter: SearchFilterCategory) -> some View {
+        Button {
+            if filterCategory == filter { applyFilter(filter) }
+            else {
+                if let active = filterCategory { applyFilter(active) }
+                draft = query
+                filterCategory = filter
+            }
+        } label: {
+            Image(systemName: filter.symbol)
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: 32, height: 32)
+                .background {
+                    if filter.isActive(query) { Circle().fill(.primary.opacity(0.14)) }
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .background(.regularMaterial, in: Circle())
+        .overlay { Circle().strokeBorder(.primary.opacity(0.12)).allowsHitTesting(false) }
+        .accessibilityLabel(Text(filter.title))
+        .accessibilityAddTraits(filter.isActive(query) ? .isSelected : [])
+        .help(Text(filter.title))
+        .popover(isPresented: Binding(get: { filterCategory == filter }, set: { showing in
+            if !showing { applyFilter(filter) }
+        }), arrowEdge: .top) {
+            SearchFiltersView(query: $draft, ratingsEnabled: ratingsEnabled, category: filter) {
+                applyFilter(filter)
+            }
+        }
+    }
+
+    private func applyFilter(_ filter: SearchFilterCategory) {
+        guard filterCategory == filter else { return }
+        if draft.validDates { query = draft }
+        filterCategory = nil
+    }
+
+    private var peopleRow: some View {
+        MimmichPeopleBrowseRow { person in
+            var next = query
+            next.personIDs.insert(person.id)
+            next.personNames[person.id] = person.name
+            selectQuery(next)
+        }
+    }
+
+    private var recentAssets: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            MimmichAssetBrowseRow(source: .recentlyTaken, title: "Recently Taken", symbol: "clock", open: {
+                navigation.open(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
+            }, showPreview: { preview = $0 })
+            if GridArrangement.supportsDateAdded(session.version) {
+                MimmichAssetBrowseRow(source: .recentlyAdded, title: "Recently Added", symbol: "arrow.down.to.line", open: {
+                    navigation.open(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
+                }, showPreview: { preview = $0 })
             }
         }
     }
@@ -105,7 +188,7 @@ struct SearchView: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     searchScopeControls
-                    Spacer(minLength: 16)
+                        Spacer(minLength: 8)
                     resultOptions
                 }
                 VStack(alignment: .leading, spacing: 10) {
@@ -126,11 +209,11 @@ struct SearchView: View {
                             .buttonStyle(.plain).padding(6).background(.quaternary, in: Capsule())
                         }
                         Button("Clear Filters") {
-                            let text = query.text; let mode = query.mode; let sort = query.sort
-                            var cleared = SearchQuery(); cleared.text = text; cleared.mode = mode; cleared.sort = sort
-                            query = cleared
+                            for filter in SearchFilterCategory.allCases { filter.clear(&query) }
                         }
-                    }.padding(.horizontal, 16).padding(.bottom, 8)
+                    }
+                    .containerRelativeFrame(.horizontal) { length, _ in max(length, 420) }
+                    .padding(.bottom, 8)
                 }
             }
             if query.mode == .context && session.features.smartSearch && !query.text.isEmpty && query.sort != .automatic {

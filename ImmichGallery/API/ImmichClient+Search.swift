@@ -2,6 +2,10 @@ import Foundation
 
 extension ImmichClient {
     func advancedSearch(_ query: SearchQuery, smartEnabled: Bool, page: SearchPage, progress: (@MainActor @Sendable (Int) -> Void)? = nil) async throws -> SearchResponse.Assets {
+        if query.mode == .fullPath {
+            let response: SearchResponse = try await send("POST", "search/metadata", body: PathSearchRequest(query, page: page))
+            return response.assets
+        }
         let smart = query.mode == .context && smartEnabled && !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let dateSort = smart && query.sort != .automatic
         let body = AdvancedSearchRequest(query, smart: smart, page: dateSort ? .init(page: 1) : page)

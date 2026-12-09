@@ -35,7 +35,7 @@ struct AssetsUtilitiesMenu: View {
 
     static func supportsLocation(_ source: GridSource) -> Bool {
         switch source {
-        case .library, .favorites, .videos, .archive, .largeFiles, .geolocation, .person, .locked: true
+        case .library, .favorites, .videos, .archive, .recentlyTaken, .recentlyAdded, .largeFiles, .geolocation, .person, .locked: true
         case .album, .search, .filteredSearch, .partner, .explore, .trash: false
         }
     }

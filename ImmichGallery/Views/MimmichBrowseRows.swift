@@ -1,0 +1,266 @@
+import SwiftUI
+
+struct MimmichBrowseRow<Cards: View>: View {
+    let title: LocalizedStringResource
+    let symbol: String
+    let open: () -> Void
+    @ViewBuilder let cards: Cards
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button(action: open) {
+                HStack(spacing: 8) {
+                    Label { Text(title) } icon: { Image(systemName: symbol) }
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                .font(.headline)
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 10) { cards }
+                    .padding(.bottom, 3)
+            }
+            .scrollIndicators(.automatic)
+            .accessibilityLabel(Text(title))
+        }
+    }
+}
+
+struct MimmichBrowseCard: View {
+    @Environment(LibrarySession.self) private var session
+    var assetID: String?
+    let title: String?
+    var subtitle: String?
+    var icon = "photo.on.rectangle"
+    var circle = false
+    var width = 144.0
+    private var visibleAssetID: String? {
+        assetID.flatMap { session.services.hiddenAssetIDs.contains($0) ? nil : $0 }
+    }
+
+    var body: some View {
+        VStack(alignment: circle ? .center : .leading, spacing: 5) {
+            if circle {
+                RemoteThumbnail(pipeline: session.pipeline, assetID: visibleAssetID, placeholderSystemImage: icon)
+                    .frame(width: 64, height: 64)
+                    .clipShape(Circle())
+            } else {
+                RemoteThumbnail(pipeline: session.pipeline, assetID: visibleAssetID, placeholderSystemImage: icon)
+                    .frame(width: width, height: 90)
+                    .clipShape(.rect(cornerRadius: 7))
+            }
+            if let title { Text(title).font(.callout.weight(.medium)).lineLimit(1) }
+            if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        }
+        .frame(width: circle ? 82 : width, alignment: circle ? .center : .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+struct MimmichBrowsePreview: Identifiable {
+    let id = UUID()
+    let model: AssetGridModel
+    let frames: [String: CGRect]
+}
+
+struct MimmichBrowsePresentation: ViewModifier {
+    @Environment(LibrarySession.self) private var session
+    @Binding var preview: MimmichBrowsePreview?
+
+    func body(content: Content) -> some View {
+        ZStack {
+            content
+                .opacity(preview?.model.viewerID == nil ? 1 : 0)
+                .allowsHitTesting(preview?.model.viewerID == nil)
+            if let preview {
+                AssetGridHost(model: preview.model, title: Text(""), header: EmptyView(),
+                              externalTileFrames: preview.frames, previewClosed: { self.preview = nil })
+                    .id(preview.id)
+                    .allowsHitTesting(preview.model.viewerID != nil)
+            }
+        }
+        .onChange(of: session.services.hiddenAssetIDs) { _, hidden in
+            guard let preview else { return }
+            if preview.model.sections.contains(where: { section in
+                section.assets?.contains(where: { hidden.contains($0.id) }) == true
+            }) { self.preview = nil }
+        }
+    }
+}
+
+struct MimmichAssetBrowseRow: View {
+    @Environment(LibrarySession.self) private var session
+    let source: GridSource
+    let title: LocalizedStringResource
+    let symbol: String
+    let open: () -> Void
+    let showPreview: (MimmichBrowsePreview) -> Void
+    @State private var items: [AssetItem] = []
+    @State private var frames: [String: CGRect] = [:]
+
+    var body: some View {
+        MimmichBrowseRow(title: title, symbol: symbol, open: open) {
+            ForEach(items.filter { !session.services.hiddenAssetIDs.contains($0.id) }) { asset in
+                Button {
+                    let visible = items.filter { !session.services.hiddenAssetIDs.contains($0.id) }
+                    let model = AssetGridModel(source: source, session: session, preview: visible)
+                    model.open(asset.id)
+                    showPreview(MimmichBrowsePreview(model: model, frames: frames))
+                } label: {
+                    MimmichBrowseCard(assetID: asset.id, title: nil, icon: asset.isVideo ? "play.rectangle" : "photo")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[asset.id] = $0 }
+                .onDisappear { frames[asset.id] = nil }
+            }
+        }
+        .task(id: session.macGridRevision) { await load() }
+    }
+
+    private func load() async {
+        do {
+            let client = session.client
+            let result: [AssetItem]
+            if source == .recentlyAdded, let query = source.timelineQuery {
+                let buckets = try await client.timeBuckets(query)
+                if let first = buckets.first {
+                    let columns = try await client.timeBucket(first.timeBucket, query)
+                    result = Array(AssetItem.from(columns).prefix(12))
+                } else {
+                    result = []
+                }
+            } else {
+                let page = try await client.metadataSearch(
+                    visibility: source == .archive ? "archive" : source == .favorites || source == .trash ? nil : "timeline",
+                    isFavorite: source == .favorites ? true : nil,
+                    isTrashed: source == .trash ? true : nil,
+                    page: .init(page: 1), size: 12)
+                result = page.items.filter { $0.visibility != "locked" }.map(AssetItem.init)
+            }
+            guard !Task.isCancelled else { return }
+            items = result.filter { !session.services.hiddenAssetIDs.contains($0.id) }
+            let visible = Set(items.map(\.id))
+            frames = frames.filter { visible.contains($0.key) }
+        } catch {
+            if !Task.isCancelled { session.handle(error) }
+        }
+    }
+}
+
+struct MimmichPeopleBrowseRow: View {
+    @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
+    @State private var people: [Person] = []
+    var choose: ((Person) -> Void)?
+
+    var body: some View {
+        MimmichBrowseRow(title: "People", symbol: "person.2", open: { navigation.select(.people) }) {
+            ForEach(people) { person in
+                Button {
+                    if let choose { choose(person) }
+                    else {
+                        navigation.select(.people)
+                        navigation.open(person)
+                    }
+                } label: {
+                    MimmichPersonCard(pipeline: session.pipeline, person: person)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .task {
+            guard session.features.facialRecognition else { return }
+            if let response = try? await session.client.people(page: 1, size: 14), !Task.isCancelled {
+                people = response.people.filter { !$0.isHidden }
+            }
+        }
+    }
+}
+
+private struct MimmichPersonCard: View {
+    let pipeline: ImagePipeline
+    let person: Person
+    @State private var picture: CGImage?
+
+    var body: some View {
+        VStack(spacing: 5) {
+            Group {
+                if let picture {
+                    Image(decorative: picture, scale: 1).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: 58))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 64, height: 64)
+            .clipShape(Circle())
+            .accessibilityHidden(true)
+            Text(person.name.isEmpty ? String(localized: "Unnamed") : person.name)
+                .font(.callout.weight(.medium)).lineLimit(1)
+        }
+        .frame(width: 82)
+        .task(id: person.id) {
+            picture = await pipeline.personThumbnail(person.id)
+        }
+    }
+}
+
+struct MimmichMemoriesRow: View {
+    @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
+    @Environment(\.openWindow) private var openWindow
+    var showHeading = true
+    @State private var memories: [ExploreMemory] = []
+
+    var body: some View {
+        Group {
+            if !memories.isEmpty {
+                if showHeading {
+                    MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
+                                     open: { navigation.select(.explore(.memories)) }) { cards }
+                } else {
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 10) { cards }
+                    }
+                    .scrollIndicators(.hidden)
+                    .accessibilityLabel("Memories")
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                }
+            } else if showHeading {
+                MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
+                                 open: { navigation.select(.explore(.memories)) }) { EmptyView() }
+            }
+        }
+        .task {
+            guard let preferences = try? await session.client.explorePreferences(), preferences.memories?.enabled == true,
+                  let response = try? await session.client.exploreMemories(page: 1), !Task.isCancelled else { return }
+            memories = Array(response.compactMap { memory in
+                var visible = memory
+                visible.assets.removeAll { $0.visibility == "locked" || session.services.hiddenAssetIDs.contains($0.id) }
+                return visible.assets.isEmpty ? nil : visible
+            }.sorted { $0.data.year > $1.data.year }.prefix(12))
+        }
+    }
+
+    private var cards: some View {
+        ForEach(memories) { memory in
+            Button { openWindow(id: "explore-memory", value: memory.id) } label: {
+                let month = memory.assets.first.flatMap { ImmichDate.parse($0.localDateTime) }
+                    .map { $0.formatted(.dateTime.month(.abbreviated).year()) } ?? String(memory.data.year)
+                let years = max(0, Calendar.current.component(.year, from: Date()) - memory.data.year)
+                let age = years == 1 ? String(localized: "1 year ago") : String(localized: "\(years) years ago")
+                MimmichBrowseCard(assetID: memory.assets.first?.id,
+                                  title: memory.data.personName ?? String(localized: "On This Day"),
+                                  subtitle: "\(age) · \(month) · \(memory.assets.count) photos", width: 200)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}

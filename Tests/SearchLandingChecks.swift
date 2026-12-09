@@ -50,9 +50,9 @@ private final class OfflineThumbnails: URLProtocol, @unchecked Sendable {
                     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
                     host.layoutSubtreeIfNeeded()
                     func checkScroll(_ view: NSView) {
-                        if let scroll = view as? NSScrollView, let document = scroll.documentView {
+                        if let scroll = view as? NSScrollView, !scroll.hasHorizontalScroller, let document = scroll.documentView {
                             precondition(document.frame.width <= scroll.bounds.width + 1,
-                                         "Search landing must fit the viewport without horizontal scrolling")
+                                         "The landing page must fit while its individual rows scroll horizontally")
                         }
                         for child in view.subviews { checkScroll(child) }
                     }

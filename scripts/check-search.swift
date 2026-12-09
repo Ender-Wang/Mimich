@@ -74,6 +74,20 @@ final class SearchSortProtocol: URLProtocol, @unchecked Sendable {
             return try JSONSerialization.jsonObject(with: data) as! [String: Any]
         }
         let smart = try body(true)
+        var pathQuery = query
+        pathQuery.mode = .fullPath
+        pathQuery.text = #"Trip%_2026\scan"#
+        pathQuery.sort = .oldest
+        let pathRequest = PathSearchRequest(pathQuery, page: .init(cursor: "continuation"))
+        let pathBody = try JSONSerialization.jsonObject(with: JSONEncoder().encode(pathRequest)) as! [String: Any]
+        let pathFilter = pathBody["filter"] as! [String: Any]
+        assert((pathFilter["originalPath"] as? [String: String])?["like"] == #"Trip\%\_2026\\scan"#)
+        assert((pathFilter["country"] as? [String: String])?["eq"] == "Italy")
+        assert((pathFilter["visibility"] as? [String: String])?["eq"] == "archive")
+        assert((pathFilter["rating"] as? [String: Int])?["eq"] == 3)
+        assert((pathFilter["personIds"] as? [String: [String]])?["all"] == ["person-a", "person-b"])
+        assert((pathFilter["hasAlbums"] as? [String: Bool])?["eq"] == false && pathBody["cursor"] as? String == "continuation")
+        assert((pathBody["orderBy"] as? [String: String])?["direction"] == "asc" && pathBody["withExif"] as? Bool == true)
         assert(smart["withExif"] == nil)
         let start = Calendar.current.startOfDay(for: query.takenAfter!)
         query.takenAfter = start.addingTimeInterval(3600)
@@ -92,10 +106,10 @@ final class SearchSortProtocol: URLProtocol, @unchecked Sendable {
         for mode in SearchMode.allCases {
             var restored = original
             restored.mode = mode
-            restored.clampMode(smartEnabled: false, ocrEnabled: false)
+            restored.clampMode(smartEnabled: false, ocrEnabled: false, pathEnabled: false)
             assert(restored.mode == (mode == .description ? .description : .fileName))
             restored.mode = mode
-            restored.clampMode(smartEnabled: true, ocrEnabled: true)
+            restored.clampMode(smartEnabled: true, ocrEnabled: true, pathEnabled: true)
             assert(restored.mode == mode)
         }
         let legacy = try JSONDecoder().decode(SearchQuery.self, from: Data(#"{"text":"cat","personIDs":["person-a"]}"#.utf8))

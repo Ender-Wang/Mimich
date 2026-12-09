@@ -8,118 +8,85 @@ struct SearchLandingView<Controls: View>: View {
     let controls: Controls
     let select: (SearchQuery) -> Void
     let clearHistory: () -> Void
+    var peopleRow: AnyView?
+    var recentAssets: AnyView?
+    var openPlaces: (() -> Void)?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Search Your Photos")
-                        .font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    Text(introduction)
-                        .font(.body).foregroundStyle(.secondary)
-                    controls.padding(.top, 8)
-                }
+            VStack(alignment: .leading, spacing: 20) {
+                controls.frame(maxWidth: .infinity)
+                if !recent.isEmpty { history }
+                if let peopleRow { peopleRow }
+                if !places.isEmpty { placesRow }
+                if let recentAssets { recentAssets }
+            }
+            .padding(24)
+            .frame(maxWidth: 1120, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
 
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { quickFilters }
-                    VStack(alignment: .leading, spacing: 10) { quickFilters }
-                }
-
-                if !recent.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Recent Searches").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            Button("Clear History", action: clearHistory)
-                                .buttonStyle(.borderless).foregroundStyle(.secondary)
-                        }
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 12)], spacing: 10) {
-                            ForEach(Array(recent.prefix(6).enumerated()), id: \.offset) { _, entry in
-                                Button { select(entry) } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "clock.arrow.circlepath")
-                                            .font(.title3).foregroundStyle(.secondary)
-                                            .accessibilityHidden(true)
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(entry.text.isEmpty ? entry.chips.joined(separator: ", ") : entry.text)
-                                                .fontWeight(.medium).lineLimit(1)
-                                            Text(entry.text.isEmpty ? String(localized: "Filtered Search")
-                                                 : entry.chips.isEmpty ? String(localized: entry.mode.title) : entry.chips.joined(separator: ", "))
-                                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                        }
-                                        Spacer(minLength: 0)
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                                            .accessibilityHidden(true)
-                                    }
-                                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(.quaternary.opacity(0.45), in: .rect(cornerRadius: 10))
-                                    .contentShape(.rect)
-                                }
-                                .buttonStyle(.plain)
-                                .help(([entry.text] + entry.chips).filter { !$0.isEmpty }.joined(separator: ", "))
-                            }
-                        }
+    private var history: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Array(recent.prefix(6).enumerated()), id: \.offset) { _, entry in
+                    Button { select(entry) } label: {
+                        Label(entry.text.isEmpty ? entry.chips.joined(separator: ", ") : entry.text,
+                              systemImage: "clock.arrow.circlepath")
+                            .lineLimit(1)
+                            .frame(maxWidth: 164)
+                            .padding(.horizontal, 8)
                     }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
                 }
+                Button(action: clearHistory) { Label("Clear", systemImage: "trash") }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            }
+            .containerRelativeFrame(.horizontal) { length, _ in max(length, 320) }
+        }
+        .accessibilityLabel("Recent Searches")
+    }
 
-                if !places.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Places in Your Library").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 240), spacing: 16)], alignment: .leading, spacing: 20) {
-                            ForEach(Array(places.enumerated()), id: \.offset) { _, place in
-                                Button {
-                                    var next = query
-                                    next.city = place.value
-                                    select(next)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        RemoteThumbnail(pipeline: pipeline, assetID: place.data.id, size: .preview)
-                                            .aspectRatio(1.35, contentMode: .fit)
-                                            .clipShape(.rect(cornerRadius: 10))
-                                        Label(place.value, systemImage: "mappin")
-                                            .font(.headline).lineLimit(1)
-                                    }
-                                    .contentShape(.rect)
-                                }
-                                .buttonStyle(.plain)
-                                .help(place.value)
+    private var placesRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let openPlaces {
+                Button(action: openPlaces) {
+                    HStack(spacing: 8) {
+                        Label("Places", systemImage: "globe.europe.africa")
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .font(.headline)
+                    .frame(minHeight: 28)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isHeader)
+            } else {
+                Text("Places").font(.headline).accessibilityAddTraits(.isHeader)
+            }
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 10) {
+                    ForEach(Array(places.enumerated()), id: \.offset) { _, place in
+                        Button {
+                            var next = query
+                            next.city = place.value
+                            select(next)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                RemoteThumbnail(pipeline: pipeline, assetID: place.data.id)
+                                    .frame(width: 144, height: 90)
+                                    .clipShape(.rect(cornerRadius: 7))
+                                Text(place.value).font(.callout.weight(.medium)).lineLimit(1)
                             }
+                            .frame(width: 144, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .help(place.value)
                     }
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 1100, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel("Places")
         }
-    }
-
-    private var introduction: LocalizedStringKey {
-        switch query.mode {
-        case .context: "Find a scene, a place, or a detail you remember."
-        case .fileName: "Search by file name or extension."
-        case .description: "Find words in your photo descriptions."
-        case .ocr: "Find text captured in your photos."
-        }
-    }
-
-    private var quickFilters: some View {
-        Group {
-            quickFilter("Favorites", icon: "heart") { $0.favorites = true }
-            quickFilter("Photos", icon: "photo") { $0.mediaType = "IMAGE" }
-            quickFilter("Videos", icon: "video") { $0.mediaType = "VIDEO" }
-        }
-    }
-
-    private func quickFilter(_ title: LocalizedStringKey, icon: String, update: @escaping (inout SearchQuery) -> Void) -> some View {
-        Button {
-            var next = query
-            update(&next)
-            select(next)
-        } label: {
-            Label(title, systemImage: icon).padding(.horizontal, 8).padding(.vertical, 4)
-        }
-        .buttonStyle(.bordered).buttonBorderShape(.capsule)
     }
 }
