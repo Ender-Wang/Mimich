@@ -126,17 +126,30 @@ struct AlbumsView: View {
                 .padding(.horizontal, 3).adaptiveGlass(in: Capsule())
             }
             if !searchExpanded {
-                Picker("Album Scope", selection: $filter) {
-                    Label("All", systemImage: "rectangle.stack").tag(AlbumsFilter.all)
-                    if filter == .owned { Label("Mine", systemImage: "person.crop.circle").tag(AlbumsFilter.owned) }
-                    Label("Shared", systemImage: "person.2").tag(AlbumsFilter.shared)
+                HStack(spacing: 2) {
+                    scopeButton(.all, title: "All", symbol: "rectangle.stack")
+                    if filter == .owned { scopeButton(.owned, title: "Mine", symbol: "person.crop.circle") }
+                    scopeButton(.shared, title: "Shared", symbol: "person.2")
                 }
-                .pickerStyle(.segmented).labelsHidden()
-                .frame(width: 170).padding(3).adaptiveGlass(in: Capsule())
+                .padding(3).adaptiveGlass(in: Capsule())
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 4)
+        .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: searchExpanded)
+    }
+
+    private func scopeButton(_ scope: AlbumsFilter, title: LocalizedStringResource, symbol: String) -> some View {
+        Button { filter = scope } label: {
+            Label { Text(title) } icon: { Image(systemName: symbol) }
+                .font(.callout)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 28)
+                .background { if filter == scope { Capsule().fill(.primary.opacity(0.12)) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(filter == scope ? .isSelected : [])
     }
 
     private func closeSearch() { searchExpanded = false; query = ""; searchFocused = false }

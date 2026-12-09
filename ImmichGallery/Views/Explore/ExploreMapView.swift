@@ -79,8 +79,9 @@ struct ExploreMapView: View {
             }
             ForEach(state.clusters) { cluster in
                 let label = state.labels[cluster.id] ?? String(localized: "\(cluster.assets.count) assets")
-                Annotation(label, coordinate: .init(latitude: cluster.lat, longitude: cluster.lon)) {
+                Annotation("", coordinate: .init(latitude: cluster.lat, longitude: cluster.lon)) {
                     ExploreMapAnnotation(cluster: cluster, pipeline: session.pipeline) { open(bbox: cluster.bbox) }
+                        .help(label)
                         .contextMenu {
                             Button("Look Up Place Name…") { Task { await resolve(cluster, userInitiated: true) } }
                         }
@@ -88,6 +89,7 @@ struct ExploreMapView: View {
                 }
             }
         }
+        .mapStyle(.hybrid(elevation: .flat))
         .onMapCameraChange(frequency: .onEnd) {
             state.region = $0.region
             recluster()
