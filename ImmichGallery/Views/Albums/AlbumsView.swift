@@ -151,6 +151,7 @@ struct AlbumsView: View {
             orderPicker("Order", $sortOrder).pickerStyle(.inline)
             Divider()
             Toggle("List View", isOn: Binding(get: { viewMode == .list }, set: { viewMode = $0 ? .list : .cover }))
+            Toggle("Only My Albums", isOn: Binding(get: { filter == .owned }, set: { filter = $0 ? .owned : .all }))
             Menu("Grouping") {
                 Picker("Group By", selection: Binding(
                     get: { arrangement.effectiveGroupBy },

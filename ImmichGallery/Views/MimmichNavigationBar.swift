@@ -124,9 +124,16 @@ struct MimmichNavigationBar: View {
 
             HStack(spacing: 3) {
                 ForEach(MimmichTab.allCases) { tab in
-                    tabButton(tab)
+                    if tab == .search && expanded {
+                        HStack(spacing: 2) {
+                            tabButton(tab, showSelection: false)
+                            searchField
+                        }
+                        .background(.primary.opacity(0.12), in: Capsule())
+                    } else {
+                        tabButton(tab)
+                    }
                 }
-                if expanded { searchField }
             }
             .padding(4)
             .adaptiveGlass(in: Capsule())
@@ -141,7 +148,7 @@ struct MimmichNavigationBar: View {
         }
     }
 
-    private func tabButton(_ tab: MimmichTab) -> some View {
+    private func tabButton(_ tab: MimmichTab, showSelection: Bool = true) -> some View {
         Button { choose(tab) } label: {
             VStack(spacing: 2) {
                 if style != .textOnly {
@@ -158,7 +165,7 @@ struct MimmichNavigationBar: View {
             .frame(minWidth: style == .iconOnly ? 36 : 52, minHeight: style == .iconAndText ? 39 : 30)
             .padding(.horizontal, 6)
             .background {
-                if activeTab == tab { Capsule().fill(.primary.opacity(0.12)) }
+                if showSelection, activeTab == tab { Capsule().fill(.primary.opacity(0.12)) }
             }
             .contentShape(Capsule())
         }
