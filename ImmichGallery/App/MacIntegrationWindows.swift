@@ -13,6 +13,7 @@ struct MacWindowRoot: View {
     let app: AppModel
     let route: MacWindowRoute?
     var photoOpened: () -> Void = {} // Widget
+    @AppStorage(MimmichAppearance.key) private var appearance = MimmichAppearance.system
     var body: some View {
         Group {
             if let services = app.services {
@@ -20,6 +21,7 @@ struct MacWindowRoot: View {
                     .id(ObjectIdentifier(services))
             } else { RootView() }
         }
+        .preferredColorScheme(appearance.scheme)
         .modifier(AccountChrome())
         .background(MacWindowConfiguration(asTab: route?.asTab ?? false))
     }

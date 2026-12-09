@@ -22,6 +22,7 @@ struct AssetViewer: View {
     @Environment(\.viewerContext) private var viewer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("showInspector") private var showInfo = false
+    @AppStorage("mimmich.autoplayVideo") private var autoplay = true
     var isPresentation = false
     @FocusState private var isFocused: Bool
     @State private var isZoomed = false
@@ -112,7 +113,7 @@ struct AssetViewer: View {
                 Color(nsColor: .windowBackgroundColor)
             } else if item.isVideo {
                 AssetVideoPlayer(client: session.client, assetID: item.id,
-                                playing: viewer?.slideshow != true || viewer?.paused != true,
+                                playing: isPresentation ? (viewer?.slideshow != true || viewer?.paused != true) : autoplay,
                                 posterPipeline: session.pipeline, posterRatio: item.ratio,
                                 onFinished: videoFinished,
                                 onProgress: { viewer?.videoStalledElapsed = 0 },

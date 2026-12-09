@@ -4,54 +4,59 @@ import ImageIO
 
 struct AccountSettingsView: View {
     let session: AccountServices
+    var usageOnly = false
     @State private var operation = AccountOperation()
     @State private var name = ""
     @State private var importing = false
 
     var body: some View {
         Form {
-            Section("Profile") {
-                HStack {
-                    AccountAvatar(services: session, size: 64)
-                    VStack(alignment: .leading) {
-                        Text(session.user?.name ?? "").font(.headline)
-                        Text(session.user?.email ?? "").textSelection(.enabled)
-                    }
-                }
-                TextField("Name", text: $name)
-                Button("Save Name") {
-                    operation.run {
-                        _ = try await session.client.updateAccountName(name.trimmingCharacters(in: .whitespacesAndNewlines))
-                        try await session.refreshAccountUser()
-                        operation.message = String(localized: "Name saved.")
-                    }
-                }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines) == session.user?.name)
-                HStack {
-                    Button("Choose Profile Picture…") { importing = true }
-                    Button("Remove Picture", role: .destructive) {
-                        operation.run {
-                            try await session.client.removeAccountPicture()
-                            try await session.refreshAccountUser()
+            if !usageOnly {
+                Section("Profile") {
+                    HStack {
+                        AccountAvatar(services: session, size: 64)
+                        VStack(alignment: .leading) {
+                            Text(session.user?.name ?? "").font(.headline)
+                            Text(session.user?.email ?? "").textSelection(.enabled)
                         }
-                    }.disabled(session.user?.profileImagePath?.isEmpty != false)
+                    }
+                    TextField("Name", text: $name)
+                    Button("Save Name") {
+                        operation.run {
+                            _ = try await session.client.updateAccountName(name.trimmingCharacters(in: .whitespacesAndNewlines))
+                            try await session.refreshAccountUser()
+                            operation.message = String(localized: "Name saved.")
+                        }
+                    }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines) == session.user?.name)
+                    HStack {
+                        Button("Choose Profile Picture…") { importing = true }
+                        Button("Remove Picture", role: .destructive) {
+                            operation.run {
+                                try await session.client.removeAccountPicture()
+                                try await session.refreshAccountUser()
+                            }
+                        }.disabled(session.user?.profileImagePath?.isEmpty != false)
+                    }
                 }
             }
-            Section("Storage") {
-                if let used = session.user?.quotaUsageInBytes {
-                    LabeledContent("Used", value: used.formatted(.byteCount(style: .file)))
-                    if let quota = session.user?.quotaSizeInBytes, quota > 0 {
-                        ProgressView(value: Double(min(max(used, 0), quota)), total: Double(quota))
-                        LabeledContent("Quota", value: quota.formatted(.byteCount(style: .file)))
-                    } else { LabeledContent("Quota", value: "Unlimited") }
-                } else { Text("Storage usage is unavailable.").foregroundStyle(.secondary) }
-            }
-            Section("Server") {
-                LabeledContent("Address") { Text(session.client.serverURL.absoluteString).textSelection(.enabled) }
-                LabeledContent("Version", value: session.version?.description ?? "—")
-                LabeledContent("Signed in with") {
-                    switch session.client.credential {
-                    case .apiKey: Text("API Key")
-                    default: Text("Password")
+            if usageOnly {
+                Section("Storage") {
+                    if let used = session.user?.quotaUsageInBytes {
+                        LabeledContent("Used", value: used.formatted(.byteCount(style: .file)))
+                        if let quota = session.user?.quotaSizeInBytes, quota > 0 {
+                            ProgressView(value: Double(min(max(used, 0), quota)), total: Double(quota))
+                            LabeledContent("Quota", value: quota.formatted(.byteCount(style: .file)))
+                        } else { LabeledContent("Quota", value: "Unlimited") }
+                    } else { Text("Storage usage is unavailable.").foregroundStyle(.secondary) }
+                }
+                Section("Server") {
+                    LabeledContent("Address") { Text(session.client.serverURL.absoluteString).textSelection(.enabled) }
+                    LabeledContent("Version", value: session.version?.description ?? "—")
+                    LabeledContent("Signed in with") {
+                        switch session.client.credential {
+                        case .apiKey: Text("API Key")
+                        default: Text("Password")
+                        }
                     }
                 }
             }
@@ -84,32 +89,158 @@ struct AccountOperationStatus: View {
     }
 }
 
+private enum SettingsPane: String, CaseIterable, Identifiable {
+    case general, account, library, connections, updates
+    var id: Self { self }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .general: "General"
+        case .account: "Account"
+        case .library: "Library"
+        case .connections: "Connections"
+        case .updates: "Updates"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .account: "person.crop.circle"
+        case .library: "books.vertical"
+        case .connections: "network"
+        case .updates: "arrow.triangle.2.circlepath"
+        }
+    }
+
+    var sections: [String] {
+        switch self {
+        case .general: ["general", "playback", "input", "storage"]
+        case .account: ["account", "security", "usage", "notifications"]
+        case .library: ["preferences", "downloads", "sharing"]
+        case .connections: ["accounts", "maps", "finder", "crosslink"]
+        case .updates: ["updates"]
+        }
+    }
+}
+
 struct AccountSettingsTabs: View {
-    /// Stored so the account menu can open Settings on the Account tab.
     static let selectionKey = "settingsTab"
     @Environment(AppModel.self) private var app
     @AppStorage(selectionKey) private var tab = "general"
+    @AppStorage("mimmich.settings.sections") private var savedSections = Data()
+    @AppStorage(MimmichAppearance.key) private var appearance = MimmichAppearance.system
+    private var pane: SettingsPane { SettingsPane.allCases.first { $0.sections.contains(tab) } ?? .general }
+
     var body: some View {
-        TabView(selection: $tab) {
-            SettingsView().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            if let session = app.services {
-                AccountSettingsView(session: session).id("profile-\(ObjectIdentifier(session))")
-                    .tabItem { Label("Account", systemImage: "person.crop.circle") }.tag("account")
-                AccountSecurityView(session: session).id("security-\(ObjectIdentifier(session))")
-                    .tabItem { Label("Security", systemImage: "lock") }.tag("security")
-                AccountPreferencesView(session: session).id("preferences-\(ObjectIdentifier(session))")
-                    .tabItem { Label("Preferences", systemImage: "switch.2") }.tag("preferences")
+        VStack(spacing: 8) {
+            HStack {
+                Button { NSApp.keyWindow?.performClose(nil) } label: {
+                    Image(systemName: "chevron.left").frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .adaptiveGlass(in: Circle(), interactive: true)
+                .accessibilityLabel("Close Settings")
+                Spacer()
+                HStack(spacing: 2) {
+                    ForEach(SettingsPane.allCases) { destination in
+                        settingsButton(destination.title, symbol: destination.symbol, active: destination == pane) {
+                            let saved = (try? JSONDecoder().decode([String: String].self, from: savedSections)) ?? [:]
+                            tab = saved[destination.rawValue].flatMap { destination.sections.contains($0) ? $0 : nil }
+                                ?? destination.sections[0]
+                        }
+                    }
+                }
+                .padding(4).adaptiveGlass(in: Capsule())
+                Spacer()
+                Color.clear.frame(width: 28, height: 28).accessibilityHidden(true)
             }
-            AccountSwitcherView().tabItem { Label("Accounts", systemImage: "person.2") }.tag("accounts")
-            FinderAccessSettingsView().tabItem { Label("Finder", systemImage: "folder") }.tag("finder") // Finder access
-            CrosslinkSettingsView().tabItem { Label("Other Apps", systemImage: "link") }.tag("crosslink") // Crosslink
-            UpdateSettingsView().tabItem { Label("Updates", systemImage: "arrow.triangle.2.circlepath") }.tag("updates")
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            if pane.sections.count > 1 {
+                HStack(spacing: 3) {
+                    ForEach(pane.sections, id: \.self) { section in
+                        settingsButton(sectionTitle(section), symbol: nil, active: section == tab) { tab = section }
+                    }
+                }
+                .padding(3).adaptiveGlass(in: Capsule())
+            }
+            section.id(tab).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 640, height: tab == "general" ? 440 : tab == "updates" ? 320 : tab == "crosslink" ? 420 : 650)
-        // The window changes height with the tab, as the system's settings windows do.
-        .animation(.smooth(duration: 0.25), value: tab)
-        .onChange(of: app.services == nil, initial: true) { _, signedOut in
-            if signedOut, !["general", "accounts", "updates", "crosslink", "finder"].contains(tab) { tab = "general" }
+        .frame(width: 650, height: 610)
+        .preferredColorScheme(appearance.scheme)
+        .onChange(of: tab, initial: true) {
+            var saved = (try? JSONDecoder().decode([String: String].self, from: savedSections)) ?? [:]
+            saved[pane.rawValue] = tab
+            if let encoded = try? JSONEncoder().encode(saved) { savedSections = encoded }
+        }
+    }
+
+    @ViewBuilder private var section: some View {
+        switch tab {
+        case "general", "playback", "input", "storage":
+            SettingsView(section: tab)
+        case "accounts": AccountSwitcherView()
+        case "maps": PhotonSettingsView()
+        case "finder": FinderAccessSettingsView()
+        case "crosslink": CrosslinkSettingsView()
+        case "updates": UpdateSettingsView()
+        default:
+            if let session = app.services {
+                accountSection(session)
+            } else {
+                ContentUnavailableView("Sign In to View This Pane", systemImage: "person.crop.circle")
+            }
+        }
+    }
+
+    @ViewBuilder private func accountSection(_ session: AccountServices) -> some View {
+        switch tab {
+        case "account": AccountSettingsView(session: session)
+        case "security": AccountSecurityView(session: session)
+        case "usage": AccountSettingsView(session: session, usageOnly: true)
+        case "notifications": AccountPreferencesView(session: session, category: .notifications)
+        case "downloads": AccountPreferencesView(session: session, category: .downloads)
+        case "sharing": AccountPreferencesView(session: session, category: .sharing)
+        default: AccountPreferencesView(session: session, category: .features)
+        }
+    }
+
+    private func settingsButton(_ title: LocalizedStringResource, symbol: String?, active: Bool,
+                                action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let symbol { Image(systemName: symbol) }
+                Text(title)
+            }
+            .font(.callout)
+            .padding(.horizontal, 9)
+            .frame(minHeight: 28)
+            .background { if active { Capsule().fill(.primary.opacity(0.12)) } }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func sectionTitle(_ section: String) -> LocalizedStringResource {
+        switch section {
+        case "general": "Appearance"
+        case "playback": "Photos and Video"
+        case "input": "Input"
+        case "storage": "Local Storage"
+        case "account": "Profile"
+        case "security": "Security"
+        case "usage": "Usage"
+        case "notifications": "Notifications"
+        case "downloads": "Downloads"
+        case "sharing": "Sharing"
+        case "accounts": "Servers"
+        case "maps": "Maps & Places"
+        case "finder": "Finder"
+        case "crosslink": "Other Apps"
+        case "updates": "Updates"
+        default: "Features"
         }
     }
 }

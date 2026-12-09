@@ -5,6 +5,16 @@ import MapKit
 
 @main struct ExploreChecks {
     static func main() async throws {
+        let photonURL = try PhotonPlaceLookup.url(latitude: 48.8583, longitude: 2.2945,
+                                                   endpoint: "https://places.example.test/geocoder", language: "fr")
+        let photon = URLComponents(url: photonURL, resolvingAgainstBaseURL: false)!
+        precondition(photon.path == "/geocoder/reverse")
+        precondition(photon.queryItems?.contains(URLQueryItem(name: "lat", value: "48.8583")) == true)
+        precondition(photon.queryItems?.contains(URLQueryItem(name: "lang", value: "fr")) == true)
+        let rejected = try? PhotonPlaceLookup.url(latitude: 100, longitude: 0, endpoint: "https://places.example.test", language: "")
+        precondition(rejected == nil)
+        let skipped = try await PhotonPlaceLookup().lookup(latitude: 48.8583, longitude: 2.2945, endpoint: "", allowPublic: false)
+        precondition(skipped == nil)
         let decoder = JSONDecoder()
         let prefs = try decoder.decode(ExplorePreferences.self, from: Data(#"{"memories":{"enabled":false},"tags":{"enabled":true}}"#.utf8))
         precondition(prefs.memories?.enabled == false && prefs.tags?.enabled == true && prefs.folders == nil)
