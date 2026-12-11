@@ -7,7 +7,10 @@ struct UploadCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     var body: some Commands {
         CommandGroup(before: .importExport) {
-            Button("Import…") { session?.upload.chooseFiles() }
+            Button("Import…") {
+                MimmichUITrace.action(.importAction, "chooseFiles")
+                session?.upload.chooseFiles()
+            }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(session == nil)
             Button("Import Progress…") { openWindow(id: "import-progress") }
@@ -26,8 +29,12 @@ struct UploadProgressView: View {
             HStack {
                 Text("Import").font(.headline)
                 Spacer()
-                Button("Choose Files…") { queue.chooseFiles(albumID: destination) }
+                Button("Choose Files…") {
+                    MimmichUITrace.action(.importAction, "chooseFiles")
+                    queue.chooseFiles(albumID: destination)
+                }
                     .disabled(queue.discovering)
+                    .traceMimmichElement(.importAction)
             }
             Picker("Destination", selection: $destination) {
                 Text("Photos").tag(nil as String?)

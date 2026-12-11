@@ -145,10 +145,11 @@ struct AccountSettingsTabs: View {
                 HStack(spacing: 2) {
                     ForEach(SettingsPane.allCases) { destination in
                         settingsButton(destination.title, symbol: destination.symbol, active: destination == pane) {
+                            MimmichUITrace.action(.settingsPane, "select")
                             let saved = (try? JSONDecoder().decode([String: String].self, from: savedSections)) ?? [:]
                             tab = saved[destination.rawValue].flatMap { destination.sections.contains($0) ? $0 : nil }
                                 ?? destination.sections[0]
-                        }
+                        }.traceMimmichElement(.settingsPane)
                     }
                 }
                 .padding(4).adaptiveGlass(in: Capsule())
@@ -160,7 +161,10 @@ struct AccountSettingsTabs: View {
             if pane.sections.count > 1 {
                 HStack(spacing: 3) {
                     ForEach(pane.sections, id: \.self) { section in
-                        settingsButton(sectionTitle(section), symbol: nil, active: section == tab) { tab = section }
+                        settingsButton(sectionTitle(section), symbol: nil, active: section == tab) {
+                            MimmichUITrace.action(.settingsSection, "select")
+                            tab = section
+                        }.traceMimmichElement(.settingsSection)
                     }
                 }
                 .padding(3).adaptiveGlass(in: Capsule())
@@ -168,6 +172,7 @@ struct AccountSettingsTabs: View {
             section.id(tab).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: 650, height: 610)
+        .traceMimmichElement(.settings)
         .preferredColorScheme(appearance.scheme)
         .onChange(of: tab, initial: true) {
             var saved = (try? JSONDecoder().decode([String: String].self, from: savedSections)) ?? [:]
@@ -265,7 +270,10 @@ struct AccountSwitcherView: View {
                         } else {
                             Button("Switch") { operation.run { try await app.switchAccount(entry) } }
                         }
-                        Button("Proxy") { editingProxy = entry }
+                        Button("Proxy") {
+                            MimmichUITrace.action(.serverProxy, "open")
+                            editingProxy = entry
+                        }.traceMimmichElement(.serverProxy)
                         Button("Remove", role: .destructive) {
                             operation.run { try app.removeAccount(entry) }
                         }.help("Remove saved credentials from this Mac")

@@ -14,9 +14,14 @@ enum MimmichLayoutLog {
 }
 
 extension View {
-    func traceMimmichFrame(_ name: String) -> some View {
+    @ViewBuilder
+    func traceMimmichFrame(_ name: String?, immediately: Bool = false) -> some View {
         #if DEBUG
-        modifier(MimmichFrameTrace(name: name))
+        if let name {
+            modifier(MimmichFrameTrace(name: name, immediately: immediately))
+        } else {
+            self
+        }
         #else
         self
         #endif
@@ -26,18 +31,27 @@ extension View {
 #if DEBUG
 private struct MimmichFrameTrace: ViewModifier {
     let name: String
+    let immediately: Bool
     @State private var measured = CGRect.zero
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).integral } action: { measured = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).integral } action: { frame in
+                if immediately { record(frame) }
+                else { measured = frame }
+            }
             .task(id: measured) {
                 guard !measured.isEmpty else { return }
                 let frame = measured
                 do { try await Task.sleep(for: .milliseconds(150)) }
                 catch { return }
-                MimmichLayoutLog.event("frame \(name) x=\(Int(frame.minX)) y=\(Int(frame.minY)) width=\(Int(frame.width)) height=\(Int(frame.height))")
+                record(frame)
             }
+    }
+
+    private func record(_ frame: CGRect) {
+        guard !frame.isEmpty else { return }
+        MimmichLayoutLog.event("frame \(name) x=\(Int(frame.minX)) y=\(Int(frame.minY)) width=\(Int(frame.width)) height=\(Int(frame.height))")
     }
 }
 #endif

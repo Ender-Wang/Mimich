@@ -21,6 +21,8 @@ cases = {
     'paging-and-services': api + [app(s) for s in ['AppModel', 'AssetGridModel', 'GridArrangement', 'LibraryOverviewArrangement', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel', 'OfflinePhotoStore', 'OfflineLibrary']] + [support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'scripts/check-search-paging.swift'],
     'offline-photos': [app('OfflinePhotoStore'), 'Tests/OfflinePhotoStoreChecks.swift'],
     'navigation-scroll': ['ImmichGallery/Views/NavigationScrollState.swift', 'Tests/NavigationScrollChecks.swift'],
+    'ui-trace': ['ImmichGallery/Views/MimmichUITrace.swift', 'ImmichGallery/Views/MimmichUITraceElements.swift',
+                 'ImmichGallery/Views/MimmichUIAccessibility.swift', 'Tests/UITraceChecks.swift'],
     'sharing': api + [app('SharingModel'), 'scripts/checks/SharingModelCheck.swift'],
     'upload': api + [app('UploadQueue'), 'scripts/verify-upload.swift'],
     'map-annotation': api + [support('ImagePipeline'), app('ExploreClustering'), 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Explore/ExploreMapAnnotation.swift', 'Tests/MapAnnotationChecks.swift'],
@@ -80,7 +82,8 @@ def check(item):
     binary = out / name
     log = out / (name + '.log')
     with log.open('w') as stream:
-        build = subprocess.run(['swiftc', '-parse-as-library', *sources, '-o', str(binary)], cwd=repo, stdout=stream, stderr=subprocess.STDOUT)
+        flags = ['-DDEBUG'] if name == 'ui-trace' else []
+        build = subprocess.run(['swiftc', '-parse-as-library', *flags, *sources, '-o', str(binary)], cwd=repo, stdout=stream, stderr=subprocess.STDOUT)
         result = build.returncode or subprocess.run([str(binary)], cwd=repo, stdout=stream, stderr=subprocess.STDOUT).returncode
     return name, result, log
 
