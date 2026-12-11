@@ -1,26 +1,44 @@
 {
-  "sourceLanguage": "en",
-  "strings": {
-    "Search photos in ${applicationName}": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cerca foto in ${applicationName}"
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Open album in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Open album in ${applicationName}"
+            ]
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apri album in ${applicationName}"
           }
         }
       }
     },
-    "Open album in ${applicationName}": {
-      "localizations": {
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apri album in ${applicationName}"
+    "Search photos in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Search photos in ${applicationName}"
+            ]
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cerca foto in ${applicationName}"
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }
