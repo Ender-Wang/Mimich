@@ -4,7 +4,11 @@ import Foundation
 /// Decoder for ThumbHash placeholders (https://evanw.github.io/thumbhash/), which Immich
 /// returns for every asset. Port of the reference implementation by Evan Wallace (MIT).
 enum ThumbHash {
-    nonisolated(unsafe) private static let cache = NSCache<NSString, CGImage>() // thread-safe
+    private static let cache = BitmapMemoryCache()
+
+    #if DEBUG
+    static func memoryReport() -> String { cache.report("placeholderCache") }
+    #endif
 
     /// Keep placeholder decoding off the UI executor.
     @concurrent static func placeholder(base64: String) async -> CGImage? {
@@ -13,13 +17,13 @@ enum ThumbHash {
     }
 
     static func cachedImage(base64: String) -> CGImage? {
-        cache.object(forKey: base64 as NSString)
+        cache.image(for: base64)
     }
 
     static func image(base64: String) -> CGImage? {
-        if let cached = cache.object(forKey: base64 as NSString) { return cached }
+        if let cached = cache.image(for: base64) { return cached }
         guard let data = Data(base64Encoded: base64), let image = decode([UInt8](data)) else { return nil }
-        cache.setObject(image, forKey: base64 as NSString)
+        cache.insert(image, for: base64)
         return image
     }
 

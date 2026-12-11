@@ -232,7 +232,10 @@ private struct AlbumCell: View {
         let layout = list ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 6))
         layout {
             Color.clear.aspectRatio(4 / 3.0, contentMode: .fit)
-                .overlay { RemoteThumbnail(pipeline: pipeline, assetID: album.albumThumbnailAssetId, size: list ? .thumbnail : .preview) }
+                .overlay {
+                    RemoteThumbnail(pipeline: pipeline, assetID: album.albumThumbnailAssetId,
+                                    size: list ? .thumbnail : .preview, traceAlbumCover: true)
+                }
                 .clipShape(.rect(cornerRadius: list ? 6 : 10))
                 .frame(width: list ? 88 : nil)
             labels.frame(maxWidth: .infinity, alignment: list ? .leading : .center)

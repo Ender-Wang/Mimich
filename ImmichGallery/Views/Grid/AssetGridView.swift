@@ -389,7 +389,8 @@ struct AssetGridHost<Header: View>: View {
     private func makeFlight(id: String, frames: ViewerFrames, returning: Bool) -> ViewerFlight? {
         guard !reduceMotion, frames.assetID == id, model.item(id) != nil, let tile = frames.tile,
               let stage = frames.stage, tile.width > 0, tile.height > 0, tile.intersects(stage),
-              let image = session.pipeline.cachedThumbnail(id, size: .preview) ?? session.pipeline.cachedThumbnail(id, size: .thumbnail) else {
+              let image = session.pipeline.cachedThumbnail(id, size: .preview) ?? session.pipeline.cachedDisplayThumbnailForTransition(id)
+                ?? session.pipeline.cachedThumbnail(id, size: .thumbnail) else {
             return nil
         }
         return ViewerFlight(assetID: id, image: image, tile: tile, stage: stage, returning: returning)
@@ -566,6 +567,7 @@ struct AssetGridHost<Header: View>: View {
 
 struct AssetGridView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.mimmichBackdropRoute) private var backdropRoute
@@ -705,8 +707,13 @@ struct AssetGridView: View {
         return ContentUnavailableView(title, systemImage: symbol)
     }
 
-    private var thumbnailRequestSize: ImmichClient.ThumbnailSize {
-        thumbnailSize * 2 > 320 ? .preview : .thumbnail
+    private func thumbnailRendition(for asset: AssetItem?) -> DisplayThumbnail {
+        let width = gridColumns.tileSide > 0 ? min(gridColumns.tileSide, shownSize * 1.8) : shownSize
+        let edge = max(1, width - (shownFit ? 10 : 0)) * displayScale
+        let size: ImmichClient.ThumbnailSize = edge > 320 ? .preview : .thumbnail
+        let surface: DisplayThumbnail.Surface = model.source == .library || model.source == .videos ? .timeline : .grid
+        return DisplayThumbnail(size: size, pixelWidth: edge, pixelHeight: edge, cropRatio: shownFit ? nil : asset?.ratio,
+                                surface: surface)
     }
 
     private var canDockNavigation: Bool {
@@ -926,14 +933,19 @@ struct AssetGridView: View {
 
     private func cell(_ s: Int, _ i: Int) -> some View {
         let asset = model.asset(s, i)
+        let rendition = thumbnailRendition(for: asset)
         let thumbnail = ThumbnailCell(
             asset: asset,
             isSelected: asset.map { model.selection.contains($0.id) } ?? false,
-            size: thumbnailRequestSize,
+            size: rendition.size,
+            rendition: rendition,
             fit: shownFit,
             toggleFavorite: asset.flatMap { item in
                 guard model.canMutate([item.id]) else { return nil }
-                return { Task { await model.toggleFavorite([item.id]) } }
+                return {
+                    MimmichUITrace.action(.favorite, "toggle")
+                    Task { await model.toggleFavorite([item.id]) }
+                }
             }
         )
         return gridCell {
@@ -1060,9 +1072,10 @@ struct GridColumns: Equatable {
 
     /// A height and the heights of a row of square cells, which grow to share the width, and of a month header
     /// (`SectionHeader`: a headline in a capsule, about 47 points with their padding).
+    var tileSide: CGFloat { max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count)) }
+
     func page(height: CGFloat) -> AssetGridModel.PageMetrics {
-        let side = max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count))
-        return .init(height: height, row: side + spacing, header: 47)
+        .init(height: height, row: tileSide + spacing, header: 47)
     }
 }
 
@@ -1126,30 +1139,39 @@ struct SectionHeader: View {
                 .adaptiveGlass(in: .capsule)
             Spacer()
         }
-        .padding(.horizontal, horizontalInset)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
     }
 }
 
 struct ThumbnailCell: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.movingViewerAsset) private var movingAsset
+    @Environment(\.mimmichBackdropRoute) private var backdropRoute
     let asset: AssetItem?
     let isSelected: Bool
     let size: ImmichClient.ThumbnailSize
+    var rendition: DisplayThumbnail?
     /// The whole photo in its own shape, inside its square, instead of the square filled.
     var fit = false
     var toggleFavorite: (() -> Void)?
 
-    @State private var image: CGImage?
-    @State private var placeholder: CGImage?
+    @AuditedBitmap(.grid) private var image: CGImage?
+    @AuditedBitmap(.placeholder) private var placeholder: CGImage?
     @State private var imageID: String?
     @State private var failed = false
     @State private var isVisible = false
     @State private var hovering = false
+    @State private var measuredRendition: DisplayThumbnail?
 
     /// One structure for both shapes, so switching between them animates: the photo's frame and crop change shape.
     var body: some View {
+        let rendition = self.rendition ?? measuredRendition
+        let needsMeasurement = self.rendition == nil
+        let cropRatio = fit ? nil : asset?.ratio
+        let sourceSize = size
+        let scale = displayScale
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay {
@@ -1165,7 +1187,16 @@ struct ThumbnailCell: View {
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .onScrollVisibilityChange(threshold: 0.01) { isVisible = $0 }
-            .task(id: TaskKey(id: asset?.id, size: size, revision: session.metadata.imageRevision, visible: isVisible)) { await load() }
+            .onGeometryChange(for: DisplayThumbnail?.self) { geometry in
+                guard needsMeasurement, geometry.size.width > 0, geometry.size.height > 0 else { return nil }
+                return DisplayThumbnail(size: sourceSize, pixelWidth: geometry.size.width * scale,
+                                        pixelHeight: geometry.size.height * scale, cropRatio: cropRatio)
+            } action: { measuredRendition = $0 }
+            .task(id: TaskKey(id: asset?.id, rendition: rendition, revision: session.metadata.imageRevision, visible: isVisible)) {
+                await load(rendition)
+            }
+            .onDisappear { image = nil; placeholder = nil }
+            .traceMimmichHeldImage(image, as: .grid)
     }
 
     /// The photo with its badges and selection, cropped to the shape it is given.
@@ -1199,19 +1230,31 @@ struct ThumbnailCell: View {
             }
     }
 
-    private struct TaskKey: Equatable { let id: String?; let size: ImmichClient.ThumbnailSize; let revision: Int; let visible: Bool }
+    private struct TaskKey: Equatable {
+        let id: String?
+        let rendition: DisplayThumbnail?
+        let revision: Int
+        let visible: Bool
+    }
 
-    private func load() async {
+    private func load(_ rendition: DisplayThumbnail?) async {
         failed = false
         if imageID != asset?.id {
             image = nil
             placeholder = nil
             imageID = asset?.id
         }
-        guard isVisible, !Task.isCancelled, let id = asset?.id else { return }
+        guard isVisible, !Task.isCancelled, let id = asset?.id, let rendition else { return }
         let pipeline = session.pipeline
-        if let cached = pipeline.cachedThumbnail(id, size: size) { image = cached; return }
-        image = pipeline.cachedThumbnail(id, size: .thumbnail) ?? pipeline.cachedThumbnail(id, size: .preview) ?? image
+        let work = MimmichPerformanceTrace.startThumbnail(in: session.macWindow)
+        if let cached = pipeline.cachedDisplayThumbnail(id, rendition: rendition) {
+            let photos = backdropRoute == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
+            image = cached
+            MimmichPerformanceTrace.photosWorkFinished(photos, .imagePublish)
+            MimmichPerformanceTrace.thumbnailDelivered(work, fromMemory: true)
+            return
+        }
+        image = image ?? pipeline.cachedDisplayThumbnailForTransition(id) ?? pipeline.cachedThumbnail(id, size: .thumbnail)
         if image == nil, let hash = asset?.thumbhash {
             placeholder = ThumbHash.cachedImage(base64: hash)
             if placeholder == nil {
@@ -1220,11 +1263,18 @@ struct ThumbnailCell: View {
                 placeholder = decoded
             }
         }
-        let loaded = await pipeline.gridThumbnail(id, size: size)
+        let loaded = await pipeline.displayThumbnail(id, rendition: rendition)
         guard !Task.isCancelled else { return }
         // Fades in over its placeholder when it arrives; from the cache it is just there.
-        if let loaded { withAnimation(.easeOut(duration: 0.2)) { image = loaded; placeholder = nil } }
-        else if !Task.isCancelled && image == nil { failed = true }
+        if let loaded {
+            let photos = backdropRoute == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
+            let animation: Animation? = backdropRoute == .library && MimmichPerformanceTrace.skipsPhotosImageFade ? nil : .easeOut(duration: 0.2)
+            withAnimation(animation) { image = loaded; placeholder = nil }
+            MimmichPerformanceTrace.photosWorkFinished(photos, .imagePublish)
+            MimmichPerformanceTrace.thumbnailDelivered(work, fromMemory: false)
+        } else if image == nil {
+            failed = true
+        }
     }
 
     @ViewBuilder

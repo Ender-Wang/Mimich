@@ -34,7 +34,7 @@ struct MimmichBackdrop: View {
 
     private struct Artwork {
         let selection: MimmichBackdropSelection
-        let image: CGImage
+        let bitmap: AuditedBitmapValue
     }
 
     private struct Request: Equatable {
@@ -48,7 +48,7 @@ struct MimmichBackdrop: View {
         GeometryReader { geometry in
             ZStack {
                 if !reduceTransparency, let displayed, !session.services.hiddenAssetIDs.contains(displayed.selection.assetID) {
-                    Image(decorative: displayed.image, scale: 1)
+                    Image(decorative: displayed.bitmap.image, scale: 1)
                         .resizable()
                         .scaledToFill()
                         .frame(width: geometry.size.width + 120, height: geometry.size.height + 120)
@@ -71,13 +71,13 @@ struct MimmichBackdrop: View {
             }
             if let current = displayed, current.selection.route != selection.route { update(nil) }
             let image: CGImage?
-            if let cached = session.pipeline.cachedThumbnail(selection.assetID, size: .thumbnail) {
+            if let cached = session.pipeline.cachedDisplayThumbnailForTransition(selection.assetID) {
                 image = cached
             } else {
                 image = await session.pipeline.gridThumbnail(selection.assetID, size: .thumbnail)
             }
             guard !Task.isCancelled, !session.services.hiddenAssetIDs.contains(selection.assetID) else { return }
-            update(image.map { Artwork(selection: selection, image: $0) })
+            update(image.map { Artwork(selection: selection, bitmap: AuditedBitmapValue($0, owner: .backdrop)) })
         }
     }
 
@@ -102,7 +102,7 @@ struct MimmichGridWashAnchors: PreferenceKey {
 struct MimmichGridWash: View {
     let hash: String
     let opacity: Double
-    @State private var image: CGImage?
+    @AuditedBitmap(.backdrop) private var image: CGImage?
 
     var body: some View {
         GeometryReader { geometry in

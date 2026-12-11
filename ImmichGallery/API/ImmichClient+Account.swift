@@ -46,6 +46,15 @@ extension ImmichClient {
 
     private static let accountSessions = AccountSessionRegistry()
 
+    #if DEBUG
+    func transportMemoryReport() -> String {
+        let sessions = Self.accountSessions.lock.withLock { Self.accountSessions.sessions.values.map(\.session) }
+        let inactive = sessions.filter { $0 !== session }
+        let bytes = inactive.reduce(0) { $0 + ($1.configuration.urlCache?.currentMemoryUsage ?? 0) }
+        return "inactiveTransportSessions=\(inactive.count) inactiveTransportCacheBytes=\(bytes)"
+    }
+    #endif
+
     static func accountCacheDirectory(apiURL: URL, userID: String) -> URL {
         let key = SHA256.hash(data: Data("\(apiURL.absoluteString)|\(userID)".utf8))
             .map { String(format: "%02x", $0) }.joined()

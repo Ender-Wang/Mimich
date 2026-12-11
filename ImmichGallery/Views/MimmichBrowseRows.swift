@@ -10,7 +10,10 @@ struct MimmichBrowseRow<Cards: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: open) {
+            Button {
+                MimmichUITrace.action(.libraryRow, "open")
+                open()
+            } label: {
                 HStack(spacing: 8) {
                     Label { Text(title) } icon: { Image(systemName: symbol) }
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -20,6 +23,7 @@ struct MimmichBrowseRow<Cards: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .traceMimmichElement(.libraryRow)
             .accessibilityAddTraits(.isHeader)
 
             ScrollViewReader { proxy in
@@ -40,32 +44,39 @@ struct MimmichBrowseRow<Cards: View>: View {
 
 struct MimmichBrowseCard: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.displayScale) private var displayScale
     var assetID: String?
     let title: String?
     var subtitle: String?
     var icon = "photo.on.rectangle"
     var circle = false
     var width = 144.0
+    var thumbnailSurface: DisplayThumbnail.Surface?
     private var visibleAssetID: String? {
         assetID.flatMap { session.services.hiddenAssetIDs.contains($0) ? nil : $0 }
     }
 
     var body: some View {
+        let size = circle ? CGSize(width: 64, height: 64) : CGSize(width: width, height: 90)
+        let rendition = thumbnailSurface.map {
+            DisplayThumbnail(size: .thumbnail, pixelWidth: size.width * displayScale,
+                             pixelHeight: size.height * displayScale, surface: $0)
+        }
+        let thumbnail = RemoteThumbnail(pipeline: session.pipeline, assetID: visibleAssetID, placeholderSystemImage: icon,
+                                        displayRendition: rendition)
+            .frame(width: size.width, height: size.height)
         VStack(alignment: circle ? .center : .leading, spacing: 5) {
             if circle {
-                RemoteThumbnail(pipeline: session.pipeline, assetID: visibleAssetID, placeholderSystemImage: icon)
-                    .frame(width: 64, height: 64)
-                    .clipShape(Circle())
+                thumbnail.clipShape(Circle())
             } else {
-                RemoteThumbnail(pipeline: session.pipeline, assetID: visibleAssetID, placeholderSystemImage: icon)
-                    .frame(width: width, height: 90)
-                    .clipShape(.rect(cornerRadius: 7))
+                thumbnail.clipShape(.rect(cornerRadius: 7))
             }
             if let title { Text(title).font(.callout.weight(.medium)).lineLimit(1) }
             if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }
         .frame(width: circle ? 82 : width, alignment: circle ? .center : .leading)
         .contentShape(Rectangle())
+        .traceMimmichElement(.libraryCard)
     }
 }
 

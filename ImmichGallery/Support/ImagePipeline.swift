@@ -1,15 +1,67 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Synchronization
+#if canImport(Nuke)
+import AppKit
+import Nuke
+#endif
+
+/// Size in backing pixels. Bucketing limits churn as a window is dragged between widths.
+struct DisplayThumbnail: Hashable, Sendable {
+    enum Surface: String, CaseIterable, Sendable { case grid, timeline, browse, albumCover, mapPin, mapPlace, person }
+
+    let size: ImmichClient.ThumbnailSize
+    let pixels: Int
+    let surface: Surface
+
+    init(size: ImmichClient.ThumbnailSize, pixelWidth: CGFloat, pixelHeight: CGFloat, cropRatio: Double? = nil,
+         surface: Surface = .grid) {
+        let ratio = cropRatio ?? 1
+        let scale = ratio.isFinite && ratio > 0 ? min(2, max(ratio, 1 / ratio)) : 1
+        let edge = min(2048, max(1, max(pixelWidth, pixelHeight) * scale))
+        self.size = size
+        self.surface = surface
+        pixels = Int((edge / 32).rounded(.up)) * 32
+    }
+}
 
 /// Loads and decodes Immich media off the main thread with a memory cache in front of the
 /// cached URLSession. Cancelling the calling task cancels the network request, which keeps
 /// fast scrolling responsive.
 final class ImagePipeline: Sendable {
+    private static let displayCacheCost = 128 << 20
+    private static let standardThumbnail = DisplayThumbnail(size: .thumbnail, pixelWidth: 320, pixelHeight: 320)
+    private static let personRendition = DisplayThumbnail(size: .thumbnail, pixelWidth: 320, pixelHeight: 320, surface: .person)
+
+    enum DisplayBackend: String, Sendable {
+        case imageIO, nuke
+
+        static let selected: Self = {
+            #if canImport(Nuke)
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["MIMMICH_DISPLAY_IMAGE_PIPELINE"]?.lowercased() == "imageio" {
+                return .imageIO
+            }
+            #endif
+            return .nuke
+            #else
+            return .imageIO
+            #endif
+        }()
+    }
+
     let client: ImmichClient
     private let thumbnailSlots = ThumbnailLoadSlots(limit: 6)
     // NSCache is thread-safe.
-    nonisolated(unsafe) private let cache: NSCache<NSString, CGImage>
+    private let cache = BitmapMemoryCache(costLimit: 64 << 20)
+    nonisolated(unsafe) private let displayCache: NSCache<NSString, DisplayBitmap>
+    #if canImport(Nuke)
+    private let nuke = DisplayBackend.selected == .nuke ? DisplayNukePipeline(cacheCost: ImagePipeline.displayCacheCost) : nil
+    #endif
+    #if DEBUG
+    private let imageIOCacheTrace = DisplayImageMemoryTrace.isEnabled ? ImageIOCacheTrace() : nil
+    #endif
 
     private let evictionLock = NSLock()
     nonisolated(unsafe) private var revisions: [String: Int] = [:]
@@ -19,36 +71,174 @@ final class ImagePipeline: Sendable {
 
     init(client: ImmichClient) {
         self.client = client
-        let cache = NSCache<NSString, CGImage>()
-        cache.totalCostLimit = 512 << 20
-        self.cache = cache
+        let displayCache = NSCache<NSString, DisplayBitmap>()
+        displayCache.totalCostLimit = Self.displayCacheCost
+        displayCache.countLimit = 1200
+        self.displayCache = displayCache
+        #if DEBUG
+        displayCache.delegate = imageIOCacheTrace
+        #endif
     }
 
     func cachedThumbnail(_ id: String, size: ImmichClient.ThumbnailSize, edited: Bool = true) -> CGImage? {
-        cache.object(forKey: "\(id)-\(size.rawValue)-\(edited)" as NSString)
+        if edited, size == .thumbnail { return cachedDisplayThumbnail(id, rendition: Self.standardThumbnail) }
+        return cache.image(for: "\(id)-\(size.rawValue)-\(edited)")
     }
 
     func thumbnail(_ id: String, size: ImmichClient.ThumbnailSize, edited: Bool = true) async -> CGImage? {
-        await load(client.thumbnailRequest(id, size: size, edited: edited), key: "\(id)-\(size.rawValue)-\(edited)", maxPixelSize: nil)
+        if edited, size == .thumbnail { return await displayThumbnail(id, rendition: Self.standardThumbnail) }
+        return await load(client.thumbnailRequest(id, size: size, edited: edited), key: "\(id)-\(size.rawValue)-\(edited)", maxPixelSize: nil)
+    }
+
+    func cachedDisplayThumbnail(_ id: String, rendition: DisplayThumbnail) -> CGImage? {
+        guard let entry = displayBitmap(key: displayKey(id, size: rendition.size, surface: rendition.surface)),
+              entry.pixels == rendition.pixels else { return nil }
+        return entry.image
+    }
+
+    func cachedDisplayThumbnailForTransition(_ id: String) -> CGImage? {
+        for surface in [DisplayThumbnail.Surface.timeline, .grid, .browse] {
+            if let bitmap = displayBitmap(key: displayKey(id, size: .preview, surface: surface))
+                ?? displayBitmap(key: displayKey(id, size: .thumbnail, surface: surface)) { return bitmap.image }
+        }
+        return nil
+    }
+
+    private func displayKey(_ id: String, size: ImmichClient.ThumbnailSize, surface: DisplayThumbnail.Surface = .grid) -> String {
+        "\(id)-display-\(surface.rawValue)-\(size.rawValue)"
+    }
+
+    private func demandKey(_ id: String, rendition: DisplayThumbnail) -> String {
+        "\(displayKey(id, size: rendition.size, surface: rendition.surface))-\(rendition.pixels)"
+    }
+
+    private func displayBitmap(key: String) -> DisplayBitmap? {
+        #if canImport(Nuke)
+        if let nuke { return nuke.bitmap(key: key) }
+        #endif
+        return displayCache.object(forKey: key as NSString)
+    }
+
+    /// Browsing work shares a bounded queue with viewport prefetch.
+    func displayThumbnail(_ id: String, rendition: DisplayThumbnail) async -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        if let cached = cachedDisplayThumbnail(id, rendition: rendition) { return cached }
+        let queued = DisplayImageMemoryTrace.workStarted()
+        let image = await thumbnailSlots.demand(key: demandKey(id, rendition: rendition), cached: {
+            self.cachedDisplayThumbnail(id, rendition: rendition)
+        }) {
+            DisplayImageMemoryTrace.workFinished(.queue, started: queued)
+            return await self.loadDisplayThumbnail(id, rendition: rendition, speculative: false)
+        }
+        if Task.isCancelled, queued != nil { DisplayImageMemoryTrace.demandCancelled() }
+        return image
+    }
+
+    func prefetchDisplayThumbnail(_ id: String, rendition: DisplayThumbnail) async -> Bool {
+        guard !Task.isCancelled, cachedDisplayThumbnail(id, rendition: rendition) == nil,
+              await thumbnailSlots.beginPrefetch(key: demandKey(id, rendition: rendition)) else { return false }
+        let image = await loadDisplayThumbnail(id, rendition: rendition, speculative: true)
+        await thumbnailSlots.endPrefetch()
+        return image != nil
+    }
+
+    @concurrent private func loadDisplayThumbnail(_ id: String, rendition: DisplayThumbnail, speculative: Bool,
+                                                  accepting: (@Sendable (Data) -> Bool)? = nil) async -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        if accepting == nil, let cached = cachedDisplayThumbnail(id, rendition: rendition) { return cached }
+        let key = displayKey(id, size: rendition.size, surface: rendition.surface)
+        var request = rendition.surface == .person ? client.personThumbnailRequest(id) : client.thumbnailRequest(id, size: rendition.size, edited: true)
+        if accepting != nil { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        let started = evictionLock.withLock { (revision, revisions[key, default: 0]) }
+        let data: @Sendable () async throws -> Data = { [client, request] in
+            let bytes = try await Self.displayData(client, request: request)
+            if let accepting, !accepting(bytes) { throw URLError(.resourceUnavailable) }
+            return bytes
+        }
+        let image: CGImage?
+        #if canImport(Nuke)
+        if let nuke {
+            let requestID = "\(key)-\(started.0)-\(started.1)-\(accepting != nil)"
+            image = await nuke.decode(key: requestID, pixels: rendition.pixels, speculative: speculative, data: data)
+        } else {
+            image = await decodeDisplay(pixels: rendition.pixels, data: data)
+        }
+        #else
+        image = await decodeDisplay(pixels: rendition.pixels, data: data)
+        #endif
+        return evictionLock.withLock {
+            guard started == (revision, revisions[key, default: 0]) else {
+                client.session.configuration.urlCache?.removeCachedResponse(for: request)
+                return nil
+            }
+            guard !Task.isCancelled, let image else { return nil }
+            let bitmap = DisplayBitmap(image, pixels: rendition.pixels, key: key)
+            #if canImport(Nuke)
+            if let nuke { nuke.store(bitmap, key: key) }
+            else { storeImageIO(bitmap) }
+            #else
+            storeImageIO(bitmap)
+            #endif
+            DisplayImageMemoryTrace.decoded(bytes: bitmap.cost, edge: max(image.width, image.height))
+            return image
+        }
+    }
+
+    private func storeImageIO(_ bitmap: DisplayBitmap) {
+        #if DEBUG
+        imageIOCacheTrace?.insert(bitmap)
+        #endif
+        displayCache.setObject(bitmap, forKey: bitmap.key as NSString, cost: bitmap.cost)
+    }
+
+    #if DEBUG
+    func displayCacheReport() -> String {
+        evictionLock.withLock {
+            let stats: DisplayCacheStats
+            #if canImport(Nuke)
+            stats = nuke?.cacheStats() ?? imageIOCacheTrace?.stats ?? .init()
+            #else
+            stats = imageIOCacheTrace?.stats ?? .init()
+            #endif
+            let transportBytes = client.session.configuration.urlCache?.currentMemoryUsage ?? 0
+            return "cacheBackend=\(DisplayBackend.selected.rawValue) displayCacheEntries=\(stats.entries) displayCacheBytes=\(stats.bytes) displayCacheLimitBytes=\(Self.displayCacheCost) displayEvictions=\(stats.evictions) displayInvalidations=\(stats.invalidations) transportCacheBytes=\(transportBytes)"
+        }
+    }
+
+    func legacyMemoryReport() -> String {
+        evictionLock.withLock {
+            "\(cache.report("legacyDecoded")) imageRevisionKeys=\(revisions.count) knownSDROriginals=\(sdrOriginals.count)"
+        }
+    }
+    #endif
+
+    private func decodeDisplay(pixels: Int, data: @Sendable () async throws -> Data) async -> CGImage? {
+        guard let data = try? await data(), !Task.isCancelled else { return nil }
+        let started = DisplayImageMemoryTrace.workStarted()
+        defer { DisplayImageMemoryTrace.workFinished(.decode, started: started) }
+        return Self.decode(data, maxPixelSize: pixels)
+    }
+
+    private static func displayData(_ client: ImmichClient, request: URLRequest) async throws -> Data {
+        let started = DisplayImageMemoryTrace.workStarted()
+        defer { DisplayImageMemoryTrace.workFinished(.transport, started: started) }
+        return try await client.data(for: request)
     }
 
     /// Grid work must not queue viewer or editor requests behind hundreds of cells.
     func gridThumbnail(_ id: String, size: ImmichClient.ThumbnailSize) async -> CGImage? {
-        guard !Task.isCancelled else { return nil }
-        if let cached = cachedThumbnail(id, size: size) { return cached }
-        guard await thumbnailSlots.acquire() else { return nil }
-        let image = await thumbnail(id, size: size)
-        await thumbnailSlots.release()
-        return image
+        let rendition = size == .thumbnail ? Self.standardThumbnail : DisplayThumbnail(size: size, pixelWidth: 1024, pixelHeight: 1024)
+        return await displayThumbnail(id, rendition: rendition)
     }
 
     func personThumbnail(_ id: String) async -> CGImage? {
-        await load(client.personThumbnailRequest(id), key: "person-\(id)", maxPixelSize: nil)
+        await displayThumbnail(id, rendition: Self.personRendition)
     }
 
     func invalidatePerson(_ id: String) {
         evictionLock.withLock {
-            evict(key: "person-\(id)", request: client.personThumbnailRequest(id))
+            removeDisplayBitmap(key: displayKey(id, size: .thumbnail, surface: .person))
+            client.session.configuration.urlCache?.removeCachedResponse(for: client.personThumbnailRequest(id))
         }
     }
 
@@ -58,12 +248,8 @@ final class ImagePipeline: Sendable {
         for delay in [1, 3, 6] {
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             invalidatePerson(id)
-            var request = client.personThumbnailRequest(id)
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-            guard let data = try? await client.data(for: request), !Task.isCancelled else { continue }
-            guard data != previous, let image = Self.decode(data, maxPixelSize: nil) else { continue }
-            cache.setObject(image, forKey: "person-\(id)" as NSString, cost: image.bytesPerRow * image.height)
-            return
+            if await loadDisplayThumbnail(id, rendition: Self.personRendition, speculative: false,
+                                          accepting: { $0 != previous }) != nil { return }
         }
         // Don't leave an old cached response behind after retries expire.
         invalidatePerson(id)
@@ -71,7 +257,7 @@ final class ImagePipeline: Sendable {
 
     /// Full-resolution original (HEIC, RAW, JPEG…), downsampled to `maxPixelSize`.
     func original(_ id: String, maxPixelSize: Int = 8192, edited: Bool = false) async -> CGImage? {
-        await load(client.originalRequest(id, edited: edited), key: "\(id)-original-\(edited)", maxPixelSize: maxPixelSize)
+        await load(client.originalRequest(id, edited: edited), key: "\(id)-original-\(edited)", maxPixelSize: maxPixelSize, isOriginal: true)
     }
 
     /// The original decoded to HDR, or nil when it has no gain map or HDR transfer function.
@@ -81,7 +267,9 @@ final class ImagePipeline: Sendable {
         let key = "\(id)-hdr"
         let started = evictionLock.withLock { sdrOriginals.contains(id) ? nil : (revision, revisions[key, default: 0]) }
         let request = client.originalRequest(id, edited: true)
-        guard let started, let data = try? await client.data(for: request) else { return nil }
+        guard let started else { return nil }
+        DisplayImageMemoryTrace.originalRequested()
+        guard let data = try? await client.data(for: request) else { return nil }
         let image = Task.isCancelled ? nil : Self.decode(data, maxPixelSize: maxPixelSize, hdr: true)
         return evictionLock.withLock {
             // As in `load`: a download that outlived an eviction mustn't leave the old original cached.
@@ -99,7 +287,14 @@ final class ImagePipeline: Sendable {
         evictionLock.withLock {
             revision += 1
             sdrOriginals.removeAll()
-            cache.removeAllObjects()
+            cache.removeAll()
+            #if DEBUG
+            imageIOCacheTrace?.removeAll()
+            #endif
+            displayCache.removeAllObjects()
+            #if canImport(Nuke)
+            nuke?.removeAll()
+            #endif
             client.session.configuration.urlCache?.removeAllCachedResponses()
         }
     }
@@ -110,6 +305,11 @@ final class ImagePipeline: Sendable {
             for id in ids {
                 sdrOriginals.remove(id)
                 revisions["\(id)-hdr", default: 0] += 1
+                for surface in DisplayThumbnail.Surface.allCases where surface != .person {
+                    for size in [ImmichClient.ThumbnailSize.thumbnail, .preview, .fullsize] {
+                        removeDisplayBitmap(key: displayKey(id, size: size, surface: surface))
+                    }
+                }
                 for edited in [true, false] {
                     for size in [ImmichClient.ThumbnailSize.thumbnail, .preview, .fullsize] {
                         evict(key: "\(id)-\(size.rawValue)-\(edited)", request: client.thumbnailRequest(id, size: size, edited: edited))
@@ -120,16 +320,28 @@ final class ImagePipeline: Sendable {
         }
     }
 
+    private func removeDisplayBitmap(key: String) {
+        revisions[key, default: 0] += 1
+        #if DEBUG
+        imageIOCacheTrace?.remove(key)
+        #endif
+        displayCache.removeObject(forKey: key as NSString)
+        #if canImport(Nuke)
+        nuke?.remove(key: key)
+        #endif
+    }
+
     private func evict(key: String, request: URLRequest) {
         revisions[key, default: 0] += 1
-        cache.removeObject(forKey: key as NSString)
+        cache.remove(key)
         client.session.configuration.urlCache?.removeCachedResponse(for: request)
     }
 
-    @concurrent private func load(_ request: URLRequest, key: String, maxPixelSize: Int?) async -> CGImage? {
+    @concurrent private func load(_ request: URLRequest, key: String, maxPixelSize: Int?, isOriginal: Bool = false) async -> CGImage? {
         guard !Task.isCancelled else { return nil }
         let started = evictionLock.withLock { (revision, revisions[key, default: 0]) }
-        if let cached = cache.object(forKey: key as NSString) { return cached }
+        if let cached = cache.image(for: key) { return cached }
+        if isOriginal { DisplayImageMemoryTrace.originalRequested() }
         let data = try? await client.data(for: request)
         guard !Task.isCancelled else { return nil }
         let image = data.flatMap { Self.decode($0, maxPixelSize: maxPixelSize) }
@@ -140,7 +352,7 @@ final class ImagePipeline: Sendable {
                 return nil
             }
             guard !Task.isCancelled, let image else { return nil }
-            cache.setObject(image, forKey: key as NSString, cost: image.bytesPerRow * image.height)
+            cache.insert(image, for: key)
             return image
         }
     }
@@ -164,12 +376,391 @@ final class ImagePipeline: Sendable {
     }
 }
 
+/// NSCache ownership accounting uses an entry identity, so replacing a key cannot retire its new bitmap.
+final class BitmapMemoryCache: Sendable {
+    nonisolated(unsafe) private let storage = NSCache<NSString, DisplayBitmap>()
+    private let costLimit: Int
+    #if DEBUG
+    private let trace = DisplayImageMemoryTrace.isEnabled ? ImageIOCacheTrace() : nil
+    private let mutationLock = NSLock()
+    #endif
+
+    init(costLimit: Int = 0) {
+        self.costLimit = costLimit
+        storage.totalCostLimit = costLimit
+        #if DEBUG
+        storage.delegate = trace
+        #endif
+    }
+
+    func image(for key: String) -> CGImage? { storage.object(forKey: key as NSString)?.image }
+
+    func insert(_ image: CGImage, for key: String) {
+        let entry = DisplayBitmap(image, pixels: 0, key: key)
+        #if DEBUG
+        mutationLock.lock()
+        defer { mutationLock.unlock() }
+        trace?.insert(entry)
+        #endif
+        storage.setObject(entry, forKey: key as NSString, cost: entry.cost)
+    }
+
+    func remove(_ key: String) {
+        #if DEBUG
+        mutationLock.lock()
+        defer { mutationLock.unlock() }
+        trace?.remove(key)
+        #endif
+        storage.removeObject(forKey: key as NSString)
+    }
+
+    func removeAll() {
+        #if DEBUG
+        mutationLock.lock()
+        defer { mutationLock.unlock() }
+        trace?.removeAll()
+        #endif
+        storage.removeAllObjects()
+    }
+
+    #if DEBUG
+    func report(_ label: String) -> String {
+        let stats = mutationLock.withLock { trace?.stats ?? .init() }
+        return "\(label)Entries=\(stats.entries) \(label)Bytes=\(stats.bytes) \(label)LimitBytes=\(costLimit) \(label)Evictions=\(stats.evictions) \(label)Invalidations=\(stats.invalidations)"
+    }
+    #endif
+}
+
+private final class DisplayBitmap: Sendable {
+    let image: CGImage
+    let pixels: Int
+    let key: String
+    var cost: Int { image.bytesPerRow * image.height }
+
+    init(_ image: CGImage, pixels: Int, key: String) {
+        self.image = image
+        self.pixels = pixels
+        self.key = key
+    }
+}
+
+#if DEBUG
+private struct DisplayCacheStats: Sendable {
+    var entries = 0
+    var bytes = 0
+    var evictions = 0
+    var invalidations = 0
+}
+
+/// Observe NSCache's evictions without retaining images or querying entries and changing their recency.
+private final class ImageIOCacheTrace: NSObject, NSCacheDelegate, Sendable {
+    private struct State: Sendable {
+        var entries: [String: (id: ObjectIdentifier, cost: Int)] = [:]
+        var stats = DisplayCacheStats()
+    }
+
+    private let state = Mutex(State())
+    var stats: DisplayCacheStats { state.withLock { $0.stats } }
+
+    func insert(_ bitmap: DisplayBitmap) {
+        state.withLock {
+            let previous = $0.entries.updateValue((ObjectIdentifier(bitmap), bitmap.cost), forKey: bitmap.key)
+            $0.stats.entries = $0.entries.count
+            $0.stats.bytes += bitmap.cost - (previous?.cost ?? 0)
+        }
+    }
+
+    func remove(_ key: String) {
+        state.withLock {
+            guard let entry = $0.entries.removeValue(forKey: key) else { return }
+            $0.stats.entries = $0.entries.count
+            $0.stats.bytes -= entry.cost
+            $0.stats.invalidations += 1
+        }
+    }
+
+    func removeAll() {
+        state.withLock {
+            $0.stats.invalidations += $0.entries.count
+            $0.stats.entries = 0
+            $0.stats.bytes = 0
+            $0.entries.removeAll()
+        }
+    }
+
+    func cache(_ cache: NSCache<AnyObject, AnyObject>, willEvictObject object: Any) {
+        guard let bitmap = object as? DisplayBitmap else { return }
+        state.withLock {
+            guard $0.entries[bitmap.key]?.id == ObjectIdentifier(bitmap) else { return }
+            $0.entries.removeValue(forKey: bitmap.key)
+            $0.stats.entries = $0.entries.count
+            $0.stats.bytes -= bitmap.cost
+            $0.stats.evictions += 1
+        }
+    }
+}
+#endif
+
+/// Process-wide counters contain sizes and counts only. A bitmap held by two views counts twice here.
+enum MimmichHeldImageRole { case grid, albumCover, mapThumbnail }
+
+enum DisplayImageMemoryTrace {
+    enum Stage { case queue, transport, decode }
+
+    struct Work: Sendable {
+        var count = 0
+        var nanoseconds: UInt64 = 0
+
+        mutating func append(_ duration: UInt64) { count += 1; nanoseconds += duration }
+
+        func report(since previous: Self) -> String {
+            let count = count - previous.count
+            let mean = count > 0 ? Double(nanoseconds - previous.nanoseconds) / Double(count) / 1e6 : 0
+            return "n=\(count) meanMs=\(String(format: "%.2f", mean))"
+        }
+    }
+
+    struct Snapshot: Sendable {
+        var gridBytes = 0
+        var coverBytes = 0
+        var mapThumbnailBytes = 0
+        var decodedBytes = 0
+        var decodes = 0
+        var largestEdge = 0
+        var originalRequests = 0
+        var queue = Work()
+        var transport = Work()
+        var decode = Work()
+        var cancelledDemands = 0
+
+        func workReport(since previous: Self) -> String {
+            "queue[\(queue.report(since: previous.queue))] transport[\(transport.report(since: previous.transport))] imageIO[\(decode.report(since: previous.decode))] cancelledDemands=\(cancelledDemands - previous.cancelledDemands)"
+        }
+    }
+
+    #if DEBUG
+    static let isEnabled = ProcessInfo.processInfo.environment["MIMMICH_TRACE_PERF"] == "1"
+    private static let focusEnabled = isEnabled && ProcessInfo.processInfo.environment["MIMMICH_TRACE_FOCUS"] == "1"
+    private static let counters = Mutex(Snapshot())
+    #else
+    static let isEnabled = false
+    #endif
+
+    static func workStarted() -> UInt64? {
+        #if DEBUG
+        focusEnabled ? DispatchTime.now().uptimeNanoseconds : nil
+        #else
+        nil
+        #endif
+    }
+
+    static func workFinished(_ stage: Stage, started: UInt64?) {
+        #if DEBUG
+        guard let started else { return }
+        let elapsed = DispatchTime.now().uptimeNanoseconds - started
+        counters.withLock {
+            switch stage {
+            case .queue: $0.queue.append(elapsed)
+            case .transport: $0.transport.append(elapsed)
+            case .decode: $0.decode.append(elapsed)
+            }
+        }
+        #endif
+    }
+
+    static func demandCancelled() {
+        #if DEBUG
+        counters.withLock { $0.cancelledDemands += 1 }
+        #endif
+    }
+
+    static func decoded(bytes: Int, edge: Int) {
+        #if DEBUG
+        guard isEnabled else { return }
+        counters.withLock {
+            $0.decodes += 1
+            $0.decodedBytes += bytes
+            $0.largestEdge = max($0.largestEdge, edge)
+        }
+        #endif
+    }
+
+    static func originalRequested() {
+        #if DEBUG
+        if isEnabled { counters.withLock { $0.originalRequests += 1 } }
+        #endif
+    }
+
+    static func heldBytesChanged(_ delta: Int, owner: MimmichHeldImageRole) {
+        #if DEBUG
+        guard isEnabled, delta != 0 else { return }
+        counters.withLock {
+            switch owner {
+            case .grid: $0.gridBytes += delta
+            case .albumCover: $0.coverBytes += delta
+            case .mapThumbnail: $0.mapThumbnailBytes += delta
+            }
+        }
+        #endif
+    }
+
+    static var snapshot: Snapshot {
+        #if DEBUG
+        counters.withLock { $0 }
+        #else
+        Snapshot()
+        #endif
+    }
+}
+
+#if canImport(Nuke)
+private final class DisplayNukePipeline: Sendable {
+    private let cache: Nuke.ImageCache
+    private let pipeline: Nuke.ImagePipeline
+    private static let bitmapKey: Nuke.ImageContainer.UserInfoKey = "mimmichDisplayBitmap"
+    #if DEBUG
+    private let stats = Mutex(DisplayCacheStats())
+    #endif
+
+    init(cacheCost: Int) {
+        cache = Nuke.ImageCache(costLimit: cacheCost, countLimit: 1200)
+        var configuration = Nuke.ImagePipeline.Configuration()
+        configuration.imageCache = nil // Mimmich publishes only after checking its eviction revision.
+        configuration.dataCache = nil // Compressed responses stay in the existing Immich transport cache.
+        pipeline = Nuke.ImagePipeline(configuration: configuration)
+    }
+
+    func decode(key: String, pixels: Int, speculative: Bool, data: @escaping @Sendable () async throws -> Data) async -> CGImage? {
+        var request = Nuke.ImageRequest(id: key, data: data, priority: speculative ? .low : .normal)
+        var thumbnail = Nuke.ImageRequest.ThumbnailOptions(maxPixelSize: Float(pixels))
+        thumbnail.shouldCacheImmediately = true
+        request.thumbnail = thumbnail
+        guard let image = try? await pipeline.image(for: request), !Task.isCancelled else { return nil }
+        return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    }
+
+    func bitmap(key: String) -> DisplayBitmap? {
+        cache[.init(key: key)]?.userInfo[Self.bitmapKey] as? DisplayBitmap
+    }
+
+    func store(_ bitmap: DisplayBitmap, key: String) {
+        #if DEBUG
+        let tracing = DisplayImageMemoryTrace.isEnabled
+        let before = tracing ? cacheStats().entries : 0
+        let replacing = tracing && self.bitmap(key: key) != nil ? 1 : 0
+        #endif
+        let image = NSImage(cgImage: bitmap.image, size: .zero)
+        cache[.init(key: key)] = .init(image: image, userInfo: [Self.bitmapKey: bitmap])
+        #if DEBUG
+        if tracing {
+            let inserted = self.bitmap(key: key) === bitmap ? 1 : 0
+            updateStats(expectedEntries: before - replacing + inserted)
+        }
+        #endif
+    }
+
+    func remove(key: String) {
+        #if DEBUG
+        let before = DisplayImageMemoryTrace.isEnabled ? cacheStats().entries : 0
+        #endif
+        cache[.init(key: key)] = nil
+        #if DEBUG
+        if DisplayImageMemoryTrace.isEnabled { recordInvalidation(before: before) }
+        #endif
+    }
+
+    func removeAll() {
+        #if DEBUG
+        let before = DisplayImageMemoryTrace.isEnabled ? cacheStats().entries : 0
+        #endif
+        cache.removeAll()
+        #if DEBUG
+        if DisplayImageMemoryTrace.isEnabled { recordInvalidation(before: before) }
+        #endif
+    }
+
+    #if DEBUG
+    func cacheStats() -> DisplayCacheStats {
+        updateStats()
+    }
+
+    @discardableResult
+    private func updateStats(expectedEntries: Int? = nil) -> DisplayCacheStats {
+        stats.withLock {
+            let count = cache.totalCount
+            $0.evictions += max(0, (expectedEntries ?? $0.entries) - count)
+            $0.entries = count
+            $0.bytes = cache.totalCost
+            return $0
+        }
+    }
+
+    private func recordInvalidation(before: Int) {
+        stats.withLock {
+            let count = cache.totalCount
+            $0.invalidations += max(0, before - count)
+            $0.entries = count
+            $0.bytes = cache.totalCost
+        }
+    }
+    #endif
+}
+#endif
+
 /// Bound downloads and decoding even over HTTP/2, where the connection limit isn't a request limit.
 actor ThumbnailLoadSlots {
     private var available: Int
     private var waiters: [(UUID, CheckedContinuation<Bool, Never>)] = []
+    private var demands: [String: Int] = [:]
+    private var prefetchKey: String?
+    private var prefetchWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     init(limit: Int) { precondition(limit > 0); available = limit }
+
+    func demand(key: String, cached: @Sendable () -> CGImage?, load: @Sendable () async -> CGImage?) async -> CGImage? {
+        demands[key, default: 0] += 1
+        defer {
+            if demands[key] == 1 { demands.removeValue(forKey: key) }
+            else { demands[key, default: 1] -= 1 }
+        }
+        if key == prefetchKey { await waitForPrefetch(key: key) }
+        guard !Task.isCancelled else { return nil }
+        if let image = cached() { return image }
+        guard await acquire() else { return nil }
+        defer { release() }
+        return await load()
+    }
+
+    func beginPrefetch(key: String) -> Bool {
+        guard !Task.isCancelled, prefetchKey == nil, demands[key] == nil,
+              waiters.isEmpty, available > 1 else { return false }
+        available -= 1
+        prefetchKey = key
+        return true
+    }
+
+    func endPrefetch() {
+        prefetchKey = nil
+        release()
+        for waiter in prefetchWaiters.values { waiter.resume() }
+        prefetchWaiters.removeAll()
+    }
+
+    private func waitForPrefetch(key: String) async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled || prefetchKey != key { continuation.resume() }
+                else { prefetchWaiters[id] = continuation }
+            }
+        } onCancel: {
+            Task { await self.cancelPrefetchWait(id) }
+        }
+    }
+
+    private func cancelPrefetchWait(_ id: UUID) {
+        prefetchWaiters.removeValue(forKey: id)?.resume()
+    }
 
     func acquire() async -> Bool {
         guard !Task.isCancelled else { return false }

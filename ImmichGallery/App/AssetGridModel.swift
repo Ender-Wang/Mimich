@@ -227,6 +227,38 @@ final class AssetGridModel {
     @ObservationIgnored private var loadAllTask: Task<Void, Never>? // Assign Location
     @ObservationIgnored private var assignedLocations: [String: (latitude: Double, longitude: Double)] = [:]
 
+    #if DEBUG
+    struct Retention: Sendable {
+        var sections = 0
+        var loadedSections = 0
+        var assets = 0
+        var indexEntries = 0
+        var smartResults = 0
+
+        mutating func add(_ other: Self) {
+            sections += other.sections
+            loadedSections += other.loadedSections
+            assets += other.assets
+            indexEntries += other.indexEntries
+            smartResults += other.smartResults
+        }
+
+        func report(_ label: String) -> String {
+            "\(label)Sections=\(sections) \(label)LoadedSections=\(loadedSections) \(label)RetainedAssets=\(assets) \(label)IndexEntries=\(indexEntries) \(label)InlineRowBytes=\(assets * MemoryLayout<AssetItem>.stride) \(label)SmartResponses=\(smartResults)"
+        }
+    }
+
+    var retention: Retention {
+        var result = Retention(sections: sections.count, indexEntries: index.count, smartResults: sortedSmartResults?.count ?? 0)
+        for section in sections {
+            guard let assets = section.assets else { continue }
+            result.loadedSections += 1
+            result.assets += assets.count
+        }
+        return result
+    }
+    #endif
+
     init(source: GridSource, session: LibrarySession, reusing previous: AssetGridModel? = nil) {
         self.source = source
         self.session = session

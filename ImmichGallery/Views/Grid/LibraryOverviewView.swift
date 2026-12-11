@@ -3,6 +3,7 @@ import SwiftUI
 /// Date covers and grouped thumbnails use the grid's existing timeline source.
 struct LibraryOverviewView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     let model: AssetGridModel
     let mode: LibraryMode
     /// Where Months starts: the month a year card opened.
@@ -12,6 +13,7 @@ struct LibraryOverviewView: View {
     let openPhoto: (String) -> Void
     let topContentMargin: CGFloat
     @State private var pendingDate: Date?
+    private let maximumPeriodTileWidth: CGFloat = 150
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -198,10 +200,13 @@ struct LibraryOverviewView: View {
     }
 
     private func periodTiles(_ photos: [LibraryOverviewArrangement.Photo]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 5)], spacing: 5) {
+        let edge = maximumPeriodTileWidth * displayScale
+        let rendition = DisplayThumbnail(size: .thumbnail, pixelWidth: edge, pixelHeight: edge, surface: .timeline)
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: maximumPeriodTileWidth), spacing: 5)], spacing: 5) {
             ForEach(photos.prefix(12), id: \.id) { asset in
                 Button { openPhoto(asset.id) } label: {
-                    ThumbnailCell(asset: model.item(asset.id), isSelected: model.selection.contains(asset.id), size: .thumbnail)
+                    ThumbnailCell(asset: model.item(asset.id), isSelected: model.selection.contains(asset.id), size: .thumbnail,
+                                  rendition: rendition)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
@@ -230,7 +235,7 @@ private struct LibraryYearCard: View {
         let index = model.sections.firstIndex { $0.id == year.keyMonth }
         let photo = index.flatMap { model.sections[$0].assets }
             .flatMap { LibraryOverviewArrangement.picks($0.map(LibraryOverviewArrangement.Photo.init), limit: 1).first }
-        RemoteThumbnail(pipeline: session.pipeline, assetID: photo?.id, size: .preview)
+        RemoteThumbnail(pipeline: session.pipeline, assetID: photo?.id, size: .preview, sizedSurface: .timeline)
             .aspectRatio(1, contentMode: .fit)
             .clipShape(.rect(cornerRadius: 12))
             .overlay(alignment: .topLeading) {
@@ -280,7 +285,7 @@ private struct LibraryMonthMosaic: View {
 
     private func tile(_ pick: LibraryOverviewArrangement.Pick) -> some View {
         Button { openPhoto(pick.id) } label: {
-            RemoteThumbnail(pipeline: session.pipeline, assetID: pick.id, size: .preview)
+            RemoteThumbnail(pipeline: session.pipeline, assetID: pick.id, size: .preview, sizedSurface: .timeline)
                 .clipShape(.rect(cornerRadius: 10))
                 .overlay(alignment: .topLeading) {
                     if let day = pick.day {

@@ -590,6 +590,26 @@ final class LibrarySession {
     }
     func reloadAlbums() async { await services.reloadAlbums() }
     func loadExploreTags(refresh: Bool = false) async { await services.loadExploreTags(refresh: refresh) }
+    func timelineMemoryReport() -> MemoryOwnershipReport? {
+        #if DEBUG
+        let photos = gridModels[.library]?.retention ?? .init()
+        let videos = gridModels[.videos]?.retention ?? .init()
+        var other = AssetGridModel.Retention()
+        var otherModels = 0
+        for (source, model) in gridModels where source != .library && source != .videos {
+            other.add(model.retention)
+            otherModels += 1
+        }
+        return MemoryOwnershipReport(
+            timeline: "\(pipeline.displayCacheReport()) \(photos.report("photos")) \(videos.report("videos"))",
+            media: "\(pipeline.legacyMemoryReport()) \(ThumbHash.memoryReport()) \(client.transportMemoryReport())",
+            models: "librarySessions=\(services.windows.count) cachedGridModels=\(gridModels.count) otherCachedGridModels=\(otherModels) cachedAlbumDetails=\(albumActions.details.count) \(other.report("otherGrids")) uploadItems=\(upload.items.count) unfinishedUploads=\(upload.items.count - upload.completed) offlineRefreshActive=\(services.offline?.progress != nil)"
+        )
+        #else
+        return nil
+        #endif
+    }
+
     /// Grid models are cached per source so switching sidebar items keeps loaded data.
     func gridModel(for source: GridSource) -> AssetGridModel {
         if let model = gridModels[source] { return model }
