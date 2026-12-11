@@ -4,6 +4,7 @@ import SwiftUI
 /// The window's search field and what it searches for. The window owns one and hands it to its pages.
 @MainActor @Observable final class SearchFieldModel {
     var text = ""
+    let filterPopover = SearchFilterPopoverState()
     private(set) var submissions = 0
     /// In a narrow window the field is a button until it is clicked, and again once it is left empty.
     var expanded = false

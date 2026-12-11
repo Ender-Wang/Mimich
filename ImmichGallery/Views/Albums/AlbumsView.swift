@@ -40,7 +40,7 @@ struct AlbumsView: View {
         .navigationDestination(for: Album.self) { album in
             AlbumDetailView(id: album.id)
         }
-        .modifier(MimmichNavigationInset { albumControls })
+        .modifier(MimmichNavigationInset(slidesContent: true) { albumControls })
         .task { await session.reloadAlbums() }
     }
 
@@ -60,6 +60,7 @@ struct AlbumsView: View {
                                     AlbumCell(album: album, pipeline: session.pipeline, sortBy: sortBy, list: viewMode == .list)
                                 }
                                     .buttonStyle(.plain)
+                                    .traceMimmichElement(.albumCover)
                                     .id(album.id)
                                     .contextMenu {
                                         MacAlbumWindowMenu(albumID: album.id) // MacIntegration
@@ -108,6 +109,7 @@ struct AlbumsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(searchExpanded ? "Close Album Search" : "Search Albums")
+                    .traceMimmichElement(.albumSearch)
                     if searchExpanded {
                         TextField("Search Albums", text: $query)
                             .textFieldStyle(.plain).focused($searchFocused).padding(.trailing, 10)
@@ -122,6 +124,7 @@ struct AlbumsView: View {
                         Image(systemName: "plus").frame(width: 32, height: 32).contentShape(Circle())
                     }
                     .buttonStyle(.plain).help("New Album").accessibilityLabel("New Album")
+                    .traceMimmichElement(.newAlbum)
                 }
                 .padding(.horizontal, 3).adaptiveGlass(in: Capsule())
             }
@@ -137,10 +140,14 @@ struct AlbumsView: View {
         .padding(.horizontal, 16).padding(.vertical, 4)
         .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: searchExpanded)
+        .onChange(of: searchExpanded) { _, expanded in MimmichUITrace.state(.albumSearch, "expanded", expanded) }
     }
 
     private func scopeButton(_ scope: AlbumsFilter, title: LocalizedStringResource, symbol: String) -> some View {
-        Button { filter = scope } label: {
+        Button {
+            MimmichUITrace.action(.albumScope, "change")
+            filter = scope
+        } label: {
             Label { Text(title) } icon: { Image(systemName: symbol) }
                 .font(.callout)
                 .padding(.horizontal, 10)
@@ -149,6 +156,7 @@ struct AlbumsView: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .traceMimmichElement(.albumScope)
         .accessibilityAddTraits(filter == scope ? .isSelected : [])
     }
 

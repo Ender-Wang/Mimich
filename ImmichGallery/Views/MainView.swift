@@ -49,12 +49,11 @@ struct MainView: View {
                         .customizationBehavior(.disabled)
                     ToolbarItem(id: "windowAccount", placement: .primaryAction) {
                         AccountMenu(services: session.services, compact: true)
+                            .traceMimmichFrame("windowAccount", immediately: true)
                     }
                     .customizationBehavior(.disabled)
                 }
-                if viewerRoutes.contains(navigation.item) || !navigationScroll.docked(for: navigation.item) {
-                    mimmichPrincipalItem(id: "windowTabs") { navigationBar(nativeWindowWidth: windowWidth) }
-                }
+                mimmichPrincipalItem(id: "windowTabs") { navigationBar(nativeWindowWidth: windowWidth) }
             }
         }
         .toolbarBackgroundVisibility(usesPageControls ? .hidden : .automatic, for: .windowToolbar)
@@ -79,8 +78,8 @@ struct MainView: View {
         .focusedSceneValue(\.librarySession, session)
         .focusedSceneValue(\.pageNavigation, navigation)
         .focusedSceneValue(\.searchActions, SearchActions(
-            find: { navigationScroll.reveal(); navigation.select(.search); search.focus() },
-            filters: { navigationScroll.reveal(); navigation.select(.search); showSearchFilters = true }))
+            find: { revealSearchControls(); navigation.select(.search); search.focus() },
+            filters: { revealSearchControls(); navigation.select(.search); showSearchFilters = true }))
         .onReceive(NotificationCenter.default.publisher(for: .viewerShowLibrary, object: session)) { _ in navigation.select(.library) }
         .onReceive(NotificationCenter.default.publisher(for: .crosslinkShow, object: session)) { note in // Crosslink
             if let item = note.userInfo?["item"] as? Crosslink.Item { showCrosslink(item) }
@@ -100,14 +99,23 @@ struct MainView: View {
         }
         .onChange(of: selection, initial: true) { _, newValue in
             if let newValue {
-                MimmichLayoutLog.event("route tab=\(MimmichTab(item: newValue))")
+                let tab = MimmichTab(item: newValue)
+                MimmichLayoutLog.event("route tab=\(tab)")
+                MimmichUITrace.state(tab.traceElement, "selected", true)
                 navigationScroll.changeRoute(newValue)
-                tabDestinations[MimmichTab(item: newValue)] = newValue
+                tabDestinations[tab] = newValue
             }
             if newValue != .search { showSearchFilters = false }
         }
-        .onChange(of: search.expanded) { _, expanded in MimmichLayoutLog.event("search fieldExpanded=\(expanded)") }
-        .onChange(of: navigation.path(for: navigation.item).count) { navigationScroll.reveal() }
+        .onChange(of: search.expanded) { _, expanded in
+            if expanded { revealSearchControls() }
+            MimmichLayoutLog.event("search fieldExpanded=\(expanded)")
+            MimmichUITrace.state(.searchField, "expanded", expanded)
+        }
+        .onChange(of: navigation.path(for: navigation.item).count) {
+            navigationScroll.reveal()
+            MimmichUITrace.changed("navigation.path")
+        }
         .onChange(of: session.sharing.receivedPartners.map(\.id)) { _, ids in
             if case .partner(let id) = selection, !ids.contains(id) { navigation.select(.partners) }
         }
@@ -119,15 +127,12 @@ struct MainView: View {
         }
     }
 
-    private var isMapRoot: Bool { navigation.item == .explore(.map) && navigation.path(for: navigation.item).isEmpty }
-
-    private var isTimelineRoot: Bool {
-        (navigation.item == .library || navigation.item == .videos) && navigation.path(for: navigation.item).isEmpty
+    private var usesPageControls: Bool {
+        isPrimaryDestination(navigation.item) && navigation.path(for: navigation.item).isEmpty
     }
 
-    private var usesPageControls: Bool {
-        guard navigation.path(for: navigation.item).isEmpty else { return false }
-        switch navigation.item {
+    private func isPrimaryDestination(_ item: SidebarItem) -> Bool {
+        switch item {
         case .library, .videos, .albums, .explore(.map), .discovery, .search: return true
         default: return false
         }
@@ -135,25 +140,27 @@ struct MainView: View {
 
     private var windowSurface: some View {
         MimmichWindowSurface(sharesNativeTitlebar: usesPageControls) { controlsTop in
-            ZStack {
-                WindowDestinationView(item: navigation.item, search: search,
-                                      submittedSearch: $submittedSearch, searchQuery: $searchQuery,
-                                      showSearchFilters: $showSearchFilters)
-                    .pageNavigation(navigation, item: navigation.item)
+            MimmichPagePush(destination: navigation.item, backward: movingBack, width: windowWidth,
+                            reduceMotion: reduceMotion, performanceWindow: { [weak session = self.session] in session?.macWindow },
+                            performanceDestination: { String(describing: MimmichTab(item: $0)) },
+                            memoryReport: { [weak session = self.session] in session?.timelineMemoryReport() }) { item in
+                let isRoot = navigation.path(for: item).isEmpty
+                let timeline = isRoot && (item == .library || item == .videos)
+                let map = isRoot && item == .explore(.map)
+                let nativeControls = isRoot && isPrimaryDestination(item)
+                destination(item)
+                    .pageNavigation(navigation, item: item)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.top, isTimelineRoot ? 0 : controlsTop + (isMapRoot ? 0 : tabStyle.rowHeight))
+                    .padding(.top, timeline ? 0 : controlsTop + (map ? 0 : tabStyle.rowHeight))
                     .environment(\.mimmichPrimaryChromeHeight, tabStyle.rowHeight)
-                    .environment(\.mimmichTimelineChromeTop, isTimelineRoot ? controlsTop : nil)
-                    .environment(\.mimmichSharesWindowControls, usesPageControls && controlsTop == 0)
-                    .environment(\.mimmichNativePrimaryToolbar, usesPageControls)
-                    .environment(\.mimmichBackdropRoute, navigation.item)
-                    .id(navigation.item)
-                    .transition(pageTransition)
+                    .environment(\.mimmichTimelineChromeTop, timeline ? controlsTop : nil)
+                    .environment(\.mimmichSharesWindowControls, nativeControls && controlsTop == 0)
+                    .environment(\.mimmichNativePrimaryToolbar, nativeControls)
+                    .environment(\.mimmichBackdropRoute, item)
                     .traceMimmichFrame("page")
-                    .modifier(AccountPasswordBanner())
             }
             .clipShape(MimmichPageSlideClip())
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.36), value: navigation.item)
+            .modifier(AccountPasswordBanner())
 
         } controls: {
             if !usesPageControls { navigationBar() }
@@ -165,9 +172,34 @@ struct MainView: View {
         .onPreferenceChange(MimmichViewerRoutes.self) { viewerRoutes = $0 }
     }
 
+    @ViewBuilder private func destination(_ item: SidebarItem) -> some View {
+        let page = WindowDestinationView(item: item, search: search,
+                                         submittedSearch: $submittedSearch, searchQuery: $searchQuery,
+                                         showSearchFilters: $showSearchFilters)
+        if isPrimaryDestination(item) { page }
+        else { page.mimmichSlidingPageContent() }
+    }
+
     private func navigationBar(nativeWindowWidth: CGFloat? = nil) -> some View {
         MimmichNavigationBar(navigation: navigation, search: search, choose: chooseTab, nativeWindowWidth: nativeWindowWidth,
-                             viewerPresented: viewerRoutes.contains(navigation.item)) { historyControls }
+                             viewerPresented: viewerRoutes.contains(navigation.item)) {
+            historyControls
+        } promoted: {
+            if nativeWindowWidth != nil {
+                switch navigation.item {
+                case .library:
+                    let model = session.gridModel(for: .library)
+                    MimmichTimelineGrouping(current: model.timelineMode) { mode in
+                        MimmichUITrace.action(.timelineGrouping, "change")
+                        model.changeTimelineMode(mode)
+                    }
+                case .search:
+                    SearchFilterControls(query: $searchQuery, popover: search.filterPopover)
+                default:
+                    EmptyView()
+                }
+            }
+        }
             .environment(\.mimmichNavigationScroll, navigationScroll)
     }
 
@@ -177,16 +209,18 @@ struct MainView: View {
                               forward: { movingBack = false; navigation.goForward() })
     }
 
-    private var pageTransition: AnyTransition {
-        if reduceMotion { return .identity }
-        return .asymmetric(insertion: .move(edge: movingBack ? .leading : .trailing),
-                           removal: .move(edge: movingBack ? .trailing : .leading))
-    }
-
     private func chooseTab(_ tab: MimmichTab) {
+        MimmichUITrace.action(tab.traceElement)
         movingBack = tab.order < MimmichTab(item: navigation.item).order
         navigation.select(tabDestinations[tab] ?? tab.destination)
         if tab == .search { search.focus() }
+    }
+
+    private func revealSearchControls() {
+        if let active = search.filterPopover.category {
+            search.filterPopover.dismiss(active, applyingTo: $searchQuery)
+        }
+        navigationScroll.reveal()
     }
 
     // Crosslink: shows what a link from another app names. `PageNavigation` owns the link's tasks.

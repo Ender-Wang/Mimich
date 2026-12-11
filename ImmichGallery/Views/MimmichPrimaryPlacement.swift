@@ -24,10 +24,13 @@ struct MimmichPrimaryPlacement: Equatable {
         max(collapsed, min(collapsed + 2 * maximumSearchWidth, windowWidth - nativeLeading - nativeTrailing))
     }
 
+    static func nativeSlotCenter(windowWidth: CGFloat, slotWidth: CGFloat) -> CGFloat {
+        windowWidth / 2 - max(nativeLeading, (windowWidth - slotWidth) / 2)
+    }
+
     init(nativeWindowWidth windowWidth: CGFloat, collapsed: CGFloat, searching: Bool) {
         let slot = Self.nativeSlotWidth(windowWidth: windowWidth, collapsed: collapsed)
-        let slotX = max(Self.nativeLeading, (windowWidth - slot) / 2)
-        leading = max(0, (windowWidth - collapsed) / 2 - slotX)
+        leading = max(0, Self.nativeSlotCenter(windowWidth: windowWidth, slotWidth: slot) - collapsed / 2)
         searchWidth = searching ? min(Self.maximumSearchWidth, max(0, slot - leading - collapsed)) : 0
         width = collapsed + searchWidth
     }

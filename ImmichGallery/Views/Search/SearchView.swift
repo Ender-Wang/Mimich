@@ -12,10 +12,8 @@ struct SearchView: View {
     @Binding var query: SearchQuery
     @State private var draft = SearchQuery()
     @Binding var showFilters: Bool
-    @State private var ratingsEnabled = false
     @State private var history = SearchHistory()
     @State private var explore: [SearchExploreGroup] = []
-    @State private var filterCategory: SearchFilterCategory?
     @State private var preview: MimmichBrowsePreview?
     @State private var displayedResults: AssetGridModel?
     @State private var loadingQuery = false
@@ -23,6 +21,8 @@ struct SearchView: View {
     private var nativeDocked: Bool {
         usesNativeToolbar && !searchField.expanded && preview == nil && navigationScroll?.docked(for: route) == true
     }
+
+    private var filterPopover: SearchFilterPopoverState { searchField.filterPopover }
 
     private var supportsPathSearch: Bool {
         guard let version = session.version else { return false }
@@ -46,19 +46,18 @@ struct SearchView: View {
             }
         }
         .modifier(MimmichBrowsePresentation(preview: $preview))
-        .navigationTitle("Search")
-        .navigationSubtitle(query.text)
-        .toolbar(id: "dockedSearchOptions") {
-            if nativeDocked {
-                mimmichPrincipalItem(id: "windowSearchFilters") { searchScopeControls }
-            }
-        }
         .onChange(of: showFilters) { _, showing in if showing { draft = query } }
-        .onChange(of: filterCategory != nil || showFilters) { _, showing in navigationScroll?.hold(showing, for: route) }
-        .onChange(of: searchField.expanded) { _, expanded in if expanded { navigationScroll?.reveal() } }
-        .onDisappear { navigationScroll?.hold(false, for: route) }
+        .onChange(of: filterPopover.category != nil || showFilters) { _, showing in
+            navigationScroll?.hold(showing, for: route)
+            MimmichUITrace.state(.searchPicker, "presented", showing)
+        }
+        .onChange(of: loadingQuery) { _, loading in MimmichUITrace.state(.searchResults, "loading", loading) }
+        .onDisappear {
+            if let category = filterPopover.category { filterPopover.dismiss(category, applyingTo: $query) }
+            navigationScroll?.hold(false, for: route)
+        }
         .sheet(isPresented: $showFilters) {
-            SearchFiltersView(query: $draft, ratingsEnabled: ratingsEnabled) {
+            SearchFiltersView(query: $draft, ratingsEnabled: filterPopover.ratingsEnabled) {
                 query = draft; showFilters = false
             }
         }
@@ -70,7 +69,7 @@ struct SearchView: View {
             history.remember(query)
             async let preferences = try? session.client.searchPreferences()
             async let suggestions = try? session.client.searchExplore()
-            ratingsEnabled = await preferences?.ratings?.enabled ?? false
+            filterPopover.ratingsEnabled = await preferences?.ratings?.enabled ?? false
             // Explore is places in v3.3.5; only expose fields we can search accurately.
             explore = await suggestions?.filter { $0.fieldName == "exifInfo.city" } ?? []
         }
@@ -96,16 +95,6 @@ struct SearchView: View {
         chooseText(query.text)
     }
 
-    private var searchScopeControls: some View {
-        HStack(spacing: 8) {
-            ForEach(SearchFilterCategory.allCases) { filter in
-                if filter != .people || session.features.facialRecognition {
-                    filterButton(filter)
-                }
-            }
-        }
-    }
-
     private var searchModeControl: some View {
         Menu {
             Picker("Search Mode", selection: $query.mode) {
@@ -125,13 +114,15 @@ struct SearchView: View {
         .fixedSize()
         .adaptiveGlass(in: Circle(), interactive: true)
         .accessibilityLabel("Search Mode")
+        .traceMimmichElement(.searchMode)
         .help(String(localized: query.mode.title))
     }
 
     private func searchControlRow(showsResultOptions: Bool = false) -> some View {
         ZStack {
             if !nativeDocked {
-                searchScopeControls.dockMimmichSecondaryBar(!usesNativeToolbar && !searchField.expanded && preview == nil)
+                SearchFilterControls(query: $query, popover: filterPopover)
+                    .dockMimmichSecondaryBar(!usesNativeToolbar && !searchField.expanded && preview == nil)
             }
             HStack {
                 searchModeControl
@@ -142,43 +133,6 @@ struct SearchView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
         .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
-    }
-
-    private func filterButton(_ filter: SearchFilterCategory) -> some View {
-        Button {
-            if filterCategory == filter { applyFilter(filter) }
-            else {
-                if let active = filterCategory { applyFilter(active) }
-                draft = query
-                filterCategory = filter
-            }
-        } label: {
-            Image(systemName: filter.symbol)
-                .font(.system(size: 16, weight: .medium))
-                .frame(width: 32, height: 32)
-                .background {
-                    if filter.isActive(query) { Circle().fill(.primary.opacity(0.14)) }
-                }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .adaptiveGlass(in: Circle(), interactive: true)
-        .accessibilityLabel(Text(filter.title))
-        .accessibilityAddTraits(filter.isActive(query) ? .isSelected : [])
-        .help(Text(filter.title))
-        .popover(isPresented: Binding(get: { filterCategory == filter }, set: { showing in
-            if !showing { applyFilter(filter) }
-        }), arrowEdge: .top) {
-            SearchFiltersView(query: $draft, ratingsEnabled: ratingsEnabled, category: filter) {
-                applyFilter(filter)
-            }
-        }
-    }
-
-    private func applyFilter(_ filter: SearchFilterCategory) {
-        guard filterCategory == filter else { return }
-        if draft.validDates { query = draft }
-        filterCategory = nil
     }
 
     private var peopleRow: some View {

@@ -1,9 +1,22 @@
+import AppKit
 import SwiftUI
 
 enum MimmichChromeMetrics {
     static let titlebarHeight: CGFloat = 52
     static let primaryRowHeight: CGFloat = 54
     static let secondaryRowHeight: CGFloat = 42
+    static let primaryPillHeight: CGFloat = 38
+    static let compactPillHeight: CGFloat = 34
+    static let pillVerticalInset: CGFloat = 3
+    static let pillClusterInset: CGFloat = 4
+    static let pillLabelInset: CGFloat = 10
+    static let windowSideInset: CGFloat = 16
+    static let dateRowInset: CGFloat = 8
+    // Reserve 8 pt of visible space even when the nearby date pills magnify.
+    static let latestPillGap: CGFloat = 12
+
+    static let primaryControlHeight = primaryPillHeight - 2 * pillVerticalInset
+    static let compactControlHeight = compactPillHeight - 2 * pillVerticalInset
 }
 
 struct MimmichWindowSurface<Page: View, Controls: View>: View {
@@ -36,6 +49,174 @@ extension EnvironmentValues {
     @Entry var mimmichTimelineChromeTop: CGFloat?
     @Entry var mimmichSharesWindowControls = false
     @Entry var mimmichNativePrimaryToolbar = false
+    @Entry var mimmichPageTransferOffset: CGFloat = 0
+    @Entry var mimmichPageControlsOpacity = 1.0
+    @Entry var mimmichPagePushInProgress = false
+}
+
+/// Keep both routes mounted until the push finishes. The window toolbar sits outside these layers.
+struct MimmichPagePush<Route: Hashable, Page: View>: View {
+    @Environment(\.layoutDirection) private var layoutDirection
+    let destination: Route
+    let backward: Bool
+    let width: CGFloat
+    let reduceMotion: Bool
+    let performanceWindow: () -> NSWindow?
+    let performanceDestination: (Route) -> String?
+    let memoryReport: (() -> MemoryOwnershipReport?)?
+    @ViewBuilder let page: (Route) -> Page
+
+    private struct Push {
+        let source: Route
+        let target: Route
+        let travel: CGFloat
+    }
+
+    @State private var current: Route
+    @State private var push: Push?
+    @State private var progress: CGFloat = 0
+    @State private var animationID: UUID?
+    @State private var pending: (route: Route, backward: Bool)?
+    @State private var performanceRun: UUID?
+
+    init(destination: Route, backward: Bool, width: CGFloat, reduceMotion: Bool, performanceWindow: @escaping () -> NSWindow? = { nil },
+         performanceDestination: @escaping (Route) -> String? = { _ in nil }, memoryReport: (() -> MemoryOwnershipReport?)? = nil,
+         @ViewBuilder page: @escaping (Route) -> Page) {
+        self.destination = destination
+        self.backward = backward
+        self.width = width
+        self.reduceMotion = reduceMotion
+        self.performanceWindow = performanceWindow
+        self.performanceDestination = performanceDestination
+        self.memoryReport = memoryReport
+        self.page = page
+        _current = State(initialValue: destination)
+    }
+
+    var body: some View {
+        ZStack {
+            ForEach(push.map { [$0.source, $0.target] } ?? [current], id: \.self) { route in
+                let incoming = route == push?.target
+                let interactive = push == nil && route == destination
+                page(route)
+                    .environment(\.mimmichPagePerformanceRun, incoming ? performanceRun : nil)
+                    .environment(\.mimmichPagePushInProgress, push != nil)
+                    .environment(\.mimmichPageTransferOffset, (push?.travel ?? 0) * ((incoming ? 1 : 0) - progress))
+                    .environment(\.mimmichPageControlsOpacity, incoming ? progress : 1 - progress)
+                    .allowsHitTesting(interactive)
+                    .accessibilityHidden(!interactive)
+                    .onAppear {
+                        if incoming { MimmichPerformanceTrace.destinationMounted(performanceRun) }
+                    }
+                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
+                        if size.width >= width - 1, size.height > 0, route == push?.target, animationID == nil {
+                            MimmichPerformanceTrace.destinationLaidOut(performanceRun)
+                            animate(to: 1)
+                        }
+                    }
+            }
+        }
+        .onChange(of: destination) { _, route in select(route, backward: backward) }
+        .onChange(of: width) { if push != nil { settle(on: destination) } }
+        .onChange(of: reduceMotion) { if reduceMotion { settle(on: destination) } }
+        .onDisappear { MimmichPerformanceTrace.end(performanceRun, outcome: "hidden"); performanceRun = nil }
+    }
+
+    private func select(_ route: Route, backward: Bool) {
+        pending = nil
+        if reduceMotion {
+            if push == nil, route != current { tracePush(to: route) }
+            settle(on: route, outcome: "reducedMotion")
+        } else if let push {
+            if route == push.source {
+                if animationID == nil { settle(on: route) }
+                else if progress != 0 { animate(to: 0) }
+            } else if route == push.target {
+                if animationID != nil, progress != 1 { animate(to: 1) }
+            } else {
+                pending = (route, backward)
+            }
+        } else if route != current {
+            let logicalTravel = backward ? -width : width
+            let travel = layoutDirection == .leftToRight ? logicalTravel : -logicalTravel
+            tracePush(to: route)
+            push = Push(source: current, target: route, travel: travel)
+        }
+    }
+
+    private func tracePush(to route: Route) {
+        performanceRun = MimmichPerformanceTrace.begin(.pagePush, in: performanceWindow(),
+                                                       destination: performanceDestination(route), source: performanceDestination(current),
+                                                       timelineReport: memoryReport)
+    }
+
+    private func animate(to endpoint: CGFloat) {
+        guard let push else { return }
+        let id = UUID()
+        animationID = id
+        MimmichPerformanceTrace.motionStarted(performanceRun)
+        MimmichLayoutLog.event("pagePush started travel=\(Int(push.travel)) endpoint=\(Int(endpoint))")
+        withAnimation(.easeInOut(duration: 0.36), completionCriteria: .logicallyComplete) {
+            progress = endpoint
+        } completion: {
+            guard animationID == id else { return }
+            let next = pending
+            settle(on: endpoint == 1 ? push.target : push.source, outcome: endpoint == 1 ? "settled" : "reversed")
+            MimmichLayoutLog.event("pagePush settled endpoint=\(Int(endpoint))")
+            if let next { select(next.route, backward: next.backward) }
+        }
+    }
+
+    private func settle(on route: Route, outcome: String = "interrupted") {
+        MimmichPerformanceTrace.end(performanceRun, outcome: outcome)
+        performanceRun = nil
+        current = route
+        push = nil
+        progress = 0
+        animationID = nil
+        pending = nil
+    }
+}
+
+extension View {
+    func mimmichSlidingPageContent(_ enabled: Bool = true) -> some View {
+        modifier(MimmichSlidingPageContent(enabled: enabled))
+    }
+
+    func mimmichPageControlsHandoff() -> some View { modifier(MimmichPageControlsHandoff()) }
+
+    func mimmichPinnedPageControl() -> some View { modifier(MimmichPinnedPageControl()) }
+}
+
+private struct MimmichSlidingPageContent: ViewModifier {
+    @Environment(\.mimmichPageTransferOffset) private var offset
+    let enabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.offset(x: offset)
+        } else {
+            content
+        }
+    }
+}
+
+private struct MimmichPageControlsHandoff: ViewModifier {
+    @Environment(\.mimmichPageControlsOpacity) private var opacity
+
+    func body(content: Content) -> some View {
+        content.opacity(opacity)
+    }
+}
+
+private struct MimmichPinnedPageControl: ViewModifier {
+    @Environment(\.mimmichPageTransferOffset) private var offset
+
+    func body(content: Content) -> some View {
+        // The date chip belongs to its scroll section for pinning, but to the window for tab switches.
+        content.offset(x: -offset).mimmichPageControlsHandoff()
+    }
 }
 
 @ToolbarContentBuilder
@@ -53,19 +234,25 @@ func mimmichPrincipalItem<Content: View>(id: String, @ViewBuilder content: () ->
 
 struct MimmichNavigationInset<Bar: View>: ViewModifier {
     var overlayTop: CGFloat? = nil
+    var slidesContent = false
     @ViewBuilder let bar: () -> Bar
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if let overlayTop {
             content.overlay(alignment: .top) {
-                bar().traceMimmichFrame("pageControls").padding(.top, overlayTop)
+                controls.padding(.top, overlayTop)
             }
         } else {
             VStack(spacing: 0) {
-                bar().traceMimmichFrame("pageControls").zIndex(1)
+                controls.zIndex(1)
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .mimmichSlidingPageContent(slidesContent)
             }
         }
+    }
+
+    private var controls: some View {
+        bar().traceMimmichFrame("pageControls").mimmichPageControlsHandoff()
     }
 }

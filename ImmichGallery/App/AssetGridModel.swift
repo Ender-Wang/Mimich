@@ -164,6 +164,7 @@ final class AssetGridModel {
     @ObservationIgnored var viewportAnchor: (asset: String?, section: String, item: Int)?
     var timelineMode = LibraryMode.all
     var timelineDate: Date?
+    private(set) var overviewStart: String?
     private(set) var isTrashPreview = false
     struct TimelineJump: Equatable {
         let section: String
@@ -171,6 +172,27 @@ final class AssetGridModel {
         private let ticket = UUID()
     }
     var timelineJump: TimelineJump?
+
+    func changeTimelineMode(_ mode: LibraryMode, section: String? = nil, date: Date? = nil) {
+        guard mode != timelineMode else { return }
+        let desiredSection = section ?? visibleSectionID ?? viewportAnchor?.section
+        let asset = viewportAnchor?.asset.flatMap(item)
+        let currentDate = timelineMode == .all ? asset.flatMap(groupingDate) : timelineDate
+        timelineDate = date ?? currentDate ?? desiredSection.flatMap { ImmichDate.parse(String($0.prefix(10))) }
+        overviewStart = desiredSection
+        if mode == .all {
+            if let target = timelineDate, let section = sections.first(where: { $0.id == desiredSection }),
+               let nearest = section.assets?.min(by: {
+                   abs((groupingDate(for: $0) ?? .distantFuture).timeIntervalSince(target)) <
+                   abs((groupingDate(for: $1) ?? .distantFuture).timeIntervalSince(target))
+               }) {
+                viewerScrollTarget = nearest.id
+            } else if let desiredSection {
+                timelineJump = .init(section: desiredSection)
+            }
+        }
+        timelineMode = mode
+    }
 
     func groupingDate(for item: AssetItem) -> Date? {
         source == .recentlyAdded || arrangement?.sortBy == .dateAdded ? item.addedDate : item.date

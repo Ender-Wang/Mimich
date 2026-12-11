@@ -61,6 +61,7 @@ struct MimmichLibraryView: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
+        .mimmichSlidingPageContent()
         .modifier(MimmichBrowsePresentation(preview: $preview))
         .navigationDestination(for: WorkflowDirectoryRoute.self) { _ in ExploreWorkflowsView(workflows: workflows ?? []) }
         .task(id: session.version?.description) {
@@ -105,5 +106,6 @@ struct MimmichLibraryView: View {
         }
         .buttonStyle(.plain)
         .adaptiveGlass(in: Capsule(), interactive: true)
+        .traceMimmichElement(.libraryShortcut)
     }
 }

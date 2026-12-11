@@ -7,7 +7,7 @@ private enum PhotosScope: String, CaseIterable, Identifiable {
 
     var title: LocalizedStringResource {
         switch self {
-        case .all: "All Items"
+        case .all: "All"
         case .favorites: "Favorites"
         case .recentlyAdded: "Recently Added"
         case .recentlyTaken: "Recently Taken"
@@ -54,56 +54,35 @@ struct MimmichTimelineControls: View {
                 controls
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
-        .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
-        .toolbar(id: "dockedTimelineOptions") {
-            if nativeDocked {
-                mimmichPrincipalItem(id: "windowTimelineGrouping") { groupingControls }
-            }
+        .padding(.horizontal, MimmichChromeMetrics.windowSideInset)
+        .frame(height: MimmichChromeMetrics.secondaryRowHeight)
+        .onChange(of: showingOptions) { _, showing in
+            navigationScroll?.hold(showing, for: route)
+            MimmichUITrace.state(.timelineOptions, "presented", showing)
         }
-        .onChange(of: showingOptions) { _, showing in navigationScroll?.hold(showing, for: route) }
+        .onChange(of: thumbnailSize) { MimmichUITrace.action(.thumbnailSize, "change") }
+        .onChange(of: aspect) { _, fit in MimmichUITrace.state(.thumbnailCrop, "fit", fit) }
         .onDisappear { if showingOptions { navigationScroll?.hold(false, for: route) } }
     }
 
     private var controls: some View {
         ZStack {
-            if model.source == .library {
-                groupingControls
-                    .opacity(nativeDocked ? 0 : 1)
-                    .allowsHitTesting(!nativeDocked)
-                    .accessibilityHidden(nativeDocked)
+            if model.source == .library && !nativeDocked {
+                MimmichTimelineGrouping(current: model.timelineMode, select: selectMode)
+                    .traceMimmichFrame("grouping.page")
                     .dockMimmichSecondaryBar(!usesNativeToolbar)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: MimmichChromeMetrics.secondaryRowHeight - 8)
+        .frame(maxWidth: .infinity)
+        .frame(height: MimmichChromeMetrics.compactPillHeight)
         .overlay(alignment: .leading) {
             if model.source == .library { photosScope }
         }
         .overlay(alignment: .trailing) {
-            trailingControl.popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
+            trailingControl
+                .traceMimmichFrame("timelineOptions")
+                .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
         }
-    }
-
-    private var groupingControls: some View {
-        HStack(spacing: 2) {
-            ForEach(LibraryMode.allCases) { mode in
-                Button { selectMode(mode) } label: {
-                    Label { Text(mode.title) } icon: { Image(systemName: mode.symbol) }
-                        .font(.callout)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 28)
-                        .background {
-                            if model.timelineMode == mode { Capsule().fill(.primary.opacity(0.12)) }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(model.timelineMode == mode ? .isSelected : [])
-            }
-        }
-        .padding(3)
-        .adaptiveGlass(in: Capsule())
     }
 
     @ViewBuilder private var trailingControl: some View {
@@ -116,19 +95,22 @@ struct MimmichTimelineControls: View {
                 Divider()
                 Button { showingOptions = true } label: { Label("View Options", systemImage: "line.3.horizontal.decrease") }
             } label: { controlIcon("ellipsis") }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .frame(width: MimmichChromeMetrics.compactPillHeight, height: MimmichChromeMetrics.compactPillHeight)
             .adaptiveGlass(in: Circle(), interactive: true).accessibilityLabel("More Actions")
+            .traceMimmichElement(.timelineOptions)
         } else {
             Button { showingOptions.toggle() } label: { controlIcon("line.3.horizontal.decrease") }
                 .buttonStyle(.plain)
                 .adaptiveGlass(in: Circle(), interactive: true).accessibilityLabel("View Options")
+                .traceMimmichElement(.timelineOptions)
         }
     }
 
     private func controlIcon(_ name: String) -> some View {
         Image(systemName: name)
             .font(.system(size: 17, weight: .medium))
-            .frame(width: 32, height: 32)
+            .frame(width: MimmichChromeMetrics.compactPillHeight, height: MimmichChromeMetrics.compactPillHeight)
             .contentShape(Circle())
     }
 
@@ -136,6 +118,7 @@ struct MimmichTimelineControls: View {
         Menu {
             ForEach(PhotosScope.allCases) { choice in
                 Button {
+                    MimmichUITrace.action(.photosScope, "change")
                     scope = choice
                     show = choice == .favorites ? .favorites : .all
                     sortBy = choice == .recentlyAdded ? .dateAdded : .dateTaken
@@ -148,14 +131,25 @@ struct MimmichTimelineControls: View {
                 .disabled(choice == .recentlyAdded && !supportsDateAdded)
             }
         } label: {
-            Label { Text(activeScope.title) } icon: { Image(systemName: activeScope.symbol) }
-                .padding(.horizontal, 10)
-                .frame(minHeight: 28)
+            HStack(spacing: 6) {
+                Image(systemName: activeScope.symbol)
+                Text(activeScope.title)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+            }
+            .font(.callout)
+            .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+            .frame(height: MimmichChromeMetrics.compactPillHeight)
+            .contentShape(Capsule())
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
         .fixedSize()
-        .frame(minHeight: 32)
+        .frame(height: MimmichChromeMetrics.compactPillHeight)
         .adaptiveGlass(in: Capsule())
+        .accessibilityLabel(Text(activeScope.title))
+        .traceMimmichFrame("photosScope")
+        .traceMimmichElement(.photosScope)
     }
 
     private var activeScope: PhotosScope {
@@ -180,12 +174,14 @@ struct MimmichTimelineControls: View {
                     Image(systemName: "plus.magnifyingglass")
                 }
                 .labelsHidden()
+                .traceMimmichElement(.thumbnailSize)
             }
             Picker("Crop", selection: $aspect) {
                 Label("Square", systemImage: "square").tag(false)
                 Label("Natural Aspect", systemImage: "rectangle.ratio.3.to.2").tag(true)
             }
             .pickerStyle(.segmented)
+            .traceMimmichElement(.thumbnailCrop)
             if let page = model.source.gridPage {
                 GridViewOptions(page: page, dateAddedAvailable: supportsDateAdded)
             }
@@ -199,7 +195,40 @@ struct MimmichTimelineControls: View {
     }
 }
 
+struct MimmichTimelineGrouping: View {
+    let current: LibraryMode
+    let select: (LibraryMode) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(LibraryMode.allCases) { mode in
+                Button { select(mode) } label: {
+                    Label { Text(mode.title) } icon: { Image(systemName: mode.symbol) }
+                        .labelStyle(.titleAndIcon)
+                        .font(.callout)
+                        .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+                        .frame(height: MimmichChromeMetrics.compactControlHeight)
+                        .background {
+                            if current == mode { Capsule().fill(.primary.opacity(0.12)) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(mode.title))
+                .traceMimmichElement(.timelineGrouping)
+                .accessibilityAddTraits(current == mode ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
+        .frame(height: MimmichChromeMetrics.compactPillHeight)
+        .fixedSize(horizontal: true, vertical: false)
+        .adaptiveGlass(in: Capsule())
+    }
+}
+
 struct MimmichDateRail: View {
+    private static let minimumStopGap: CGFloat = 4
+
     struct Stop: Identifiable {
         let id: String
         let section: String
@@ -222,20 +251,26 @@ struct MimmichDateRail: View {
             let positions = Self.positions(labels.map(\.count), height: geometry.size.height)
             let active = scrubbed ?? activeStop(in: labels)
             ForEach(Array(labels.enumerated()), id: \.element.id) { index, label in
-                Button { jump(label) } label: {
+                Button {
+                    MimmichUITrace.action(.dateStop, "jump")
+                    jump(label)
+                } label: {
                     Text(label.title)
                         .font(.caption.weight(label.id == active ? .semibold : .medium))
                         .lineLimit(1)
-                        .padding(.horizontal, 9)
-                        .frame(minWidth: 42, minHeight: 28)
+                        .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+                        .frame(minWidth: 42)
+                        .frame(height: MimmichChromeMetrics.compactPillHeight)
                         .background {
                             if label.id == active { Capsule().fill(.primary.opacity(0.14)) }
                         }
                         .adaptiveGlass(in: Capsule(), interactive: true)
+                        .traceMimmichFrame(index == 0 ? "dateRail.latest" : index == 1 ? "dateRail.next" : nil)
                         .scaleEffect(reduceMotion ? 1 : scale(for: index, in: labels, active: active), anchor: .trailing)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .traceMimmichElement(.dateStop)
                 .focused($focus, equals: label.id)
                 .accessibilityAddTraits(label.id == active ? .isSelected : [])
                 .onHover { inside in
@@ -249,9 +284,13 @@ struct MimmichDateRail: View {
                         }
                     }
                     .onEnded { _ in
-                        if let selected = labels.first(where: { $0.id == scrubbed }) { jump(selected) }
+                        if let selected = labels.first(where: { $0.id == scrubbed }) {
+                            MimmichUITrace.action(.dateStop, "scrub")
+                            jump(selected)
+                        }
                         scrubbed = nil
                     })
+                .frame(width: geometry.size.width, alignment: .trailing)
                 .position(x: geometry.size.width / 2, y: positions[index])
             }
             .onKeyPress(.upArrow) { shiftFocus(in: labels, by: -1) }
@@ -262,8 +301,8 @@ struct MimmichDateRail: View {
         .frame(width: 110)
         .traceMimmichFrame("dateRail")
         .coordinateSpace(name: "timeline-rail")
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
+        .padding(.trailing, MimmichChromeMetrics.windowSideInset)
+        .padding(.vertical, MimmichChromeMetrics.dateRowInset)
         .accessibilityLabel("Timeline date navigator")
         .onExitCommand { scrubbed = nil; focus = nil }
     }
@@ -302,7 +341,9 @@ struct MimmichDateRail: View {
     }
 
     private func visibleStops(_ all: [Stop], height: CGFloat) -> [Stop] {
-        let limit = max(2, Int(height / 31))
+        let pill = MimmichChromeMetrics.compactPillHeight
+        let extraLatestGap = MimmichChromeMetrics.latestPillGap - Self.minimumStopGap
+        let limit = max(2, Int((height + Self.minimumStopGap - extraLatestGap) / (pill + Self.minimumStopGap)))
         guard all.count > limit else { return all }
         let focus = activeStop(in: all).flatMap { id in all.firstIndex { $0.id == id } } ?? 0
         let start = min(max(1, focus - (limit - 1) / 2), all.count - limit + 1)
@@ -310,18 +351,25 @@ struct MimmichDateRail: View {
     }
 
     private static func positions(_ weights: [Int], height: CGFloat) -> [CGFloat] {
-        guard weights.count > 1 else { return weights.isEmpty ? [] : [16] }
+        let pill = MimmichChromeMetrics.compactPillHeight
+        let firstCenter = pill / 2
+        guard weights.count > 1 else { return weights.isEmpty ? [] : [firstCenter] }
         let gaps = Array(weights.dropFirst()).map { CGFloat(max($0, 1)) }
-        let available = max(0, height - 32)
-        let minimum = min(30, available / CGFloat(gaps.count))
-        let extra = available - minimum * CGFloat(gaps.count)
+        let latestGap = MimmichChromeMetrics.latestPillGap
+        let minimumGaps = latestGap + minimumStopGap * CGFloat(gaps.count - 1)
+        let extra = max(0, height - pill * CGFloat(weights.count) - minimumGaps)
         let sum = gaps.reduce(0, +)
-        var output: [CGFloat] = [16]
-        for gap in gaps { output.append(output.last! + minimum + extra * gap / sum) }
+        var output = [firstCenter]
+        var center = firstCenter
+        for (index, weight) in gaps.enumerated() {
+            center += pill + (index == 0 ? latestGap : minimumStopGap) + extra * weight / sum
+            output.append(center)
+        }
         return output
     }
 
     private func scale(for index: Int, in labels: [Stop], active: String?) -> CGFloat {
+        if index == 0, scrubbed == nil, hovered == nil { return 1 }
         let focus = scrubbed ?? hovered ?? active
         guard let focus, let center = labels.firstIndex(where: { $0.id == focus }) else { return 1 }
         switch abs(index - center) {

@@ -6,6 +6,17 @@ enum MimmichTab: Int, CaseIterable, Identifiable {
     var id: Self { self }
     var order: Int { rawValue }
 
+    var traceElement: MimmichUIElement {
+        switch self {
+        case .photos: .photosTab
+        case .videos: .videosTab
+        case .albums: .albumsTab
+        case .map: .mapTab
+        case .library: .libraryTab
+        case .search: .searchTab
+        }
+    }
+
     init(item: SidebarItem) {
         switch item {
         case .library: self = .photos
@@ -72,7 +83,7 @@ extension EnvironmentValues {
     @Entry var mimmichPrimaryChromeHeight: CGFloat = 0
 }
 
-struct MimmichNavigationBar<History: View>: View {
+struct MimmichNavigationBar<History: View, Promoted: View>: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichNavigationScroll) private var scroll
@@ -83,11 +94,15 @@ struct MimmichNavigationBar<History: View>: View {
     var nativeWindowWidth: CGFloat?
     var viewerPresented = false
     @ViewBuilder let history: () -> History
+    @ViewBuilder let promoted: () -> Promoted
 
     private var activeTab: MimmichTab { MimmichTab(item: navigation.item) }
     private var expanded: Bool { activeTab == .search && search.expanded }
     private var docked: Bool { !expanded && scroll?.docked(for: navigation.item) == true }
-    private var collapsedWidth: CGFloat { style.tabWidth * CGFloat(MimmichTab.allCases.count) + 23 }
+    private var collapsedWidth: CGFloat {
+        let count = CGFloat(MimmichTab.allCases.count)
+        return style.tabWidth * count + 3 * (count - 1) + 2 * MimmichChromeMetrics.pillClusterInset
+    }
 
     var body: some View {
         Group {
@@ -95,10 +110,10 @@ struct MimmichNavigationBar<History: View>: View {
                 tabIsland.frame(width: viewerPresented ? 1 : MimmichPrimaryPlacement.nativeSlotWidth(
                     windowWidth: nativeWindowWidth, collapsed: collapsedWidth), height: 47)
             } else {
-                floatingIslands.padding(.horizontal, 16).frame(height: style.rowHeight)
+                floatingIslands.padding(.horizontal, MimmichChromeMetrics.windowSideInset).frame(height: style.rowHeight)
             }
         }
-        .traceMimmichFrame("primaryControls")
+        .traceMimmichFrame("primaryControls", immediately: true)
         .opacity(viewerPresented ? 0 : 1)
         .allowsHitTesting(!viewerPresented)
         .accessibilityHidden(viewerPresented)
@@ -134,13 +149,23 @@ struct MimmichNavigationBar<History: View>: View {
             let placement = nativeWindowWidth.map {
                 MimmichPrimaryPlacement(nativeWindowWidth: $0, collapsed: collapsedWidth, searching: expanded)
             } ?? MimmichPrimaryPlacement(available: proxy.size.width, collapsed: collapsedWidth, searching: expanded)
-            tabs(searchWidth: placement.searchWidth)
-                .frame(width: placement.width, alignment: .leading)
-                .position(x: placement.leading + placement.width / 2, y: proxy.size.height / 2)
-                .offset(y: docked ? -style.rowHeight : 0)
-                .allowsHitTesting(!docked)
-                .accessibilityHidden(docked)
-                .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: docked)
+            ZStack {
+                tabs(searchWidth: placement.searchWidth)
+                    .frame(width: placement.width, alignment: .leading)
+                    .traceMimmichFrame("tabCapsule", immediately: true)
+                    .position(x: placement.leading + placement.width / 2, y: proxy.size.height / 2)
+                    .offset(y: docked ? -style.rowHeight : 0)
+                    .allowsHitTesting(!docked)
+                    .accessibilityHidden(docked)
+                if let nativeWindowWidth, docked {
+                    promoted()
+                        .traceMimmichFrame("dockedOptions")
+                        .position(x: MimmichPrimaryPlacement.nativeSlotCenter(windowWidth: nativeWindowWidth, slotWidth: proxy.size.width),
+                                  y: proxy.size.height / 2)
+                        .transition(.asymmetric(insertion: .offset(y: style.rowHeight), removal: .identity))
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: docked)
         }
     }
 
@@ -158,25 +183,26 @@ struct MimmichNavigationBar<History: View>: View {
                 }
             }
         }
-        .padding(4)
+        .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
+        .frame(height: MimmichChromeMetrics.primaryPillHeight)
         .adaptiveGlass(in: Capsule())
     }
 
     private func tabButton(_ tab: MimmichTab, showSelection: Bool = true) -> some View {
         Button { choose(tab) } label: {
-            VStack(spacing: 2) {
+            VStack(spacing: 1) {
                 if style != .textOnly {
                     Image(systemName: tab.symbol)
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.system(size: style == .iconAndText ? 16 : 18, weight: .semibold))
                         .accessibilityHidden(true)
                 }
                 if style != .iconOnly {
                     Text(tab.title)
-                        .font(style == .textOnly ? .callout : .caption)
+                        .font(style == .textOnly ? .callout : .caption2)
                         .lineLimit(1)
                 }
             }
-            .frame(width: style.tabWidth - 12, height: style == .iconAndText ? 39 : 30)
+            .frame(width: style.tabWidth - 12, height: MimmichChromeMetrics.primaryControlHeight)
             .padding(.horizontal, 6)
             .background {
                 if showSelection, activeTab == tab { Capsule().fill(.primary.opacity(0.12)) }
@@ -185,6 +211,7 @@ struct MimmichNavigationBar<History: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(tab.title))
+        .traceMimmichElement(tab.traceElement)
         .accessibilityAddTraits(activeTab == tab ? .isSelected : [])
         .help(Text(tab.title))
     }
@@ -194,7 +221,9 @@ struct MimmichNavigationBar<History: View>: View {
             NativeSearchField(model: search, prompt: String(localized: "Search"))
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("Search")
+                .traceMimmichElement(.searchField)
             Button {
+                MimmichUITrace.action(.searchCollapse)
                 search.expanded = false
                 search.pendingFocus = false
             } label: {
@@ -205,6 +234,7 @@ struct MimmichNavigationBar<History: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Collapse Search")
+            .traceMimmichElement(.searchCollapse)
             .help("Collapse Search")
         }
         .padding(.trailing, 6)
@@ -218,24 +248,30 @@ struct MimmichHistoryControls: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            historyButton("Back", symbol: "chevron.left", enabled: navigation.canGoBack, action: back)
-            historyButton("Forward", symbol: "chevron.right", enabled: navigation.canGoForward, action: forward)
+            historyButton("Back", symbol: "chevron.left", element: .historyBack, enabled: navigation.canGoBack, action: back)
+            historyButton("Forward", symbol: "chevron.right", element: .historyForward, enabled: navigation.canGoForward, action: forward)
         }
-        .padding(4)
+        .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
+        .frame(height: MimmichChromeMetrics.primaryPillHeight)
+        .traceMimmichFrame("windowHistory", immediately: true)
     }
 
-    private func historyButton(_ title: LocalizedStringResource, symbol: String, enabled: Bool,
+    private func historyButton(_ title: LocalizedStringResource, symbol: String, element: MimmichUIElement, enabled: Bool,
                                action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            MimmichUITrace.action(element)
+            action()
+        } label: {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
-                .frame(width: 30, height: 30)
+                .frame(width: 30, height: MimmichChromeMetrics.primaryControlHeight)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(enabled ? .primary : .tertiary)
         .disabled(!enabled)
         .accessibilityLabel(Text(title))
+        .traceMimmichElement(element)
         .help(Text(title))
     }
 }

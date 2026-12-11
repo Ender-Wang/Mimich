@@ -26,7 +26,7 @@ struct SearchLandingView<Controls: View>: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .trackMimmichNavigationScroll(canDockControls)
-        .modifier(MimmichNavigationInset {
+        .modifier(MimmichNavigationInset(slidesContent: true) {
             controls.frame(maxWidth: .infinity)
         })
     }

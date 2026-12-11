@@ -65,7 +65,7 @@ struct AccountMenu: View {
         } label: {
             if compact {
                 AccountAvatar(services: services, size: 28)
-                    .frame(width: 36, height: 36)
+                    .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
             } else {
                 AccountMenuLabel(services: services)
             }
@@ -75,6 +75,7 @@ struct AccountMenu: View {
         .menuIndicator(.hidden)
         .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
         .accessibilityLabel("Account")
+        .traceMimmichElement(.account)
         .help("Account")
         .popover(isPresented: $showingNotifications) {
             AccountNotificationsPopover(session: services, operation: notificationOperation)

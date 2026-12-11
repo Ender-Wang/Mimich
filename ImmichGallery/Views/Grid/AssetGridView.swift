@@ -70,8 +70,6 @@ struct AssetGridHost<Header: View>: View {
     @State private var tagRequest: ExploreTagRequest?
     @State private var playLive = false
     @State private var utilities = AssetsUtilities()
-    /// The month Months opens at, after a year card.
-    @State private var overviewStart: String?
     @State private var viewerFrames: ViewerFrames?
     @State private var presentedAssetID: String?
     @State private var flight: ViewerFlight?
@@ -118,7 +116,7 @@ struct AssetGridHost<Header: View>: View {
                 if externalTileFrames != nil {
                     Color.clear
                 } else if let overview {
-                    LibraryOverviewView(model: model, mode: overview, startMonth: overviewStart,
+                    LibraryOverviewView(model: model, mode: overview, startMonth: model.overviewStart,
                                         openYear: { changeMode(.months, section: $0.months.first) },
                                         openPeriod: { changeMode($0, section: $1, date: $2) },
                                         openPhoto: model.open, topContentMargin: timelineContentMargin)
@@ -165,20 +163,22 @@ struct AssetGridHost<Header: View>: View {
                 .onChange(of: frames, initial: true) { _, frames in updateViewerFrames(frames) }
             }
         }
+        .mimmichSlidingPageContent(timelineChromeTop != nil || hasSearchHeader)
         .overlay(alignment: .trailing) {
             if model.viewerID == nil, model.showsSectionHeaders {
                 MimmichDateRail(sections: model.sections, current: model.visibleSectionID) { stop in
                     model.timelineJump = .init(section: stop.section, latest: stop.id == "latest")
                 }
                 .padding(.top, timelineContentMargin)
+                .mimmichPageControlsHandoff()
             }
         }
         .overlay(alignment: .topLeading) {
             if model.viewerID == nil, let overview, let title = overviewDateTitle(overview) {
-                SectionHeader(title: title)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.leading, 6)
+                TimelineDateChip(title: title)
+                    .padding(.leading, MimmichChromeMetrics.windowSideInset)
                     .padding(.top, timelineContentMargin)
+                    .mimmichPageControlsHandoff()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -285,6 +285,7 @@ struct AssetGridHost<Header: View>: View {
         }
         .onChange(of: model.viewerID) { _, id in
             MimmichLayoutLog.event("viewer presented=\(id != nil)")
+            MimmichUITrace.state(.viewer, "presented", id != nil)
             playLive = false
             if id == nil {
                 preparingReturn?.cancel()
@@ -331,23 +332,8 @@ struct AssetGridHost<Header: View>: View {
 
     private func changeMode(_ mode: LibraryMode, section: String? = nil, date: Date? = nil) {
         guard mode != model.timelineMode else { return }
-        let desiredSection = section ?? model.visibleSectionID ?? model.viewportAnchor?.section
-        let asset = model.viewportAnchor?.asset.flatMap(model.item)
-        let currentDate = model.timelineMode == .all ? asset.flatMap(model.groupingDate) : model.timelineDate
-        model.timelineDate = date ?? currentDate ?? desiredSection.flatMap { ImmichDate.parse(String($0.prefix(10))) }
-        overviewStart = desiredSection
-        if mode == .all {
-            if let target = model.timelineDate, let section = model.sections.first(where: { $0.id == desiredSection }),
-               let nearest = section.assets?.min(by: {
-                   abs((model.groupingDate(for: $0) ?? .distantFuture).timeIntervalSince(target)) <
-                   abs((model.groupingDate(for: $1) ?? .distantFuture).timeIntervalSince(target))
-               }) {
-                model.viewerScrollTarget = nearest.id
-            } else if let desiredSection {
-                model.timelineJump = .init(section: desiredSection)
-            }
-        }
-        model.timelineMode = mode
+        MimmichUITrace.action(.timelineGrouping, "change")
+        model.changeTimelineMode(mode, section: section, date: date)
     }
 
     private func updateViewerFrames(_ frames: ViewerFrames) {
@@ -568,10 +554,12 @@ struct AssetGridHost<Header: View>: View {
 struct AssetGridView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.displayScale) private var displayScale
+    @Environment(PageNavigation.self) private var navigation: PageNavigation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.mimmichBackdropRoute) private var backdropRoute
     @Environment(\.mimmichSearchFieldExpanded) private var searchFieldExpanded
+    @Environment(\.mimmichPagePushInProgress) private var pagePushInProgress
     @Bindable var model: AssetGridModel
     let onDelete: ([String]) -> Void
     let onTags: ([String], Bool) -> Void
@@ -594,6 +582,7 @@ struct AssetGridView: View {
     @State private var shownSize = UserDefaults.standard.object(forKey: "gridThumbnailSize") as? Double ?? GridMetrics.defaultSize
     @State private var shownFit = UserDefaults.standard.bool(forKey: GridMetrics.aspectRatioKey)
     @State private var visibleCells = VisibleCells()
+    @State private var viewportPrefetch = ViewportThumbnailPrefetch()
     @State private var emptyHeaderHeight: CGFloat = 0
     @FocusState private var gridFocused: Bool
 
@@ -749,7 +738,13 @@ struct AssetGridView: View {
                         }
                     } header: {
                         if model.showsSectionHeaders, model.shownCount(section) > 0, let title = section.title {
-                            SectionHeader(title: title, horizontalInset: 0)
+                            Group {
+                                if topContentMargin > 0 {
+                                    TimelineDateChip(title: title).mimmichPinnedPageControl()
+                                } else {
+                                    TimelineDateChip(title: title)
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
@@ -781,15 +776,21 @@ struct AssetGridView: View {
         .traceMimmichFrame("timelineViewport")
         .trackMimmichNavigationScroll(canDockNavigation)
         .onScrollTargetVisibilityChange(idType: CellKey.self, threshold: 0.3) { keys in
+            let work = model.source == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
+            defer { MimmichPerformanceTrace.photosWorkFinished(work, .visibility, items: keys.count) }
             visibleCells.keys = keys
             model.showing(sections: keys.map(\.section))
             if model.viewerID == nil, let key = visibleCells.first(in: model.sections) {
+                updateViewportPrefetch(first: key, keys: keys)
                 model.viewportAnchor = (key.asset, key.section, key.index)
+            } else {
+                viewportPrefetch.cancel()
             }
         }
         // Zooming keeps the first photo in view where it was, and animates the photos to their new places, as
         // Photos does; a pinch follows the fingers, then settles on the nearest zoom level.
         .onChange(of: thumbnailSize) { _, size in
+            viewportPrefetch.cancel()
             let anchor = visibleCells.first(in: model.sections)
             withAnimation(zoomBase == nil ? .smooth(duration: 0.35) : .interactiveSpring(duration: 0.25)) {
                 shownSize = size
@@ -841,6 +842,7 @@ struct AssetGridView: View {
         }
         .onChange(of: model.viewerScrollTarget) { scrollToViewerTarget(proxy) }
         .onChange(of: model.viewerID) { old, current in
+            if current != nil { viewportPrefetch.cancel() }
             guard current == nil, let old else { return }
             if let position = model.position(of: old),
                !visibleCells.keys.contains(where: { $0.asset == old }) {
@@ -862,6 +864,15 @@ struct AssetGridView: View {
         .onChange(of: model.selection) {
             MacQuickLook.shared.follow(model.macOrderedSelection, ahead: model.quickLookAhead)
         }
+        .onChange(of: navigation?.item) { if navigation?.item != backdropRoute { viewportPrefetch.cancel() } }
+        .onChange(of: pagePushInProgress) { _, pushing in
+            if pushing { viewportPrefetch.cancel() }
+            else if model.viewerID == nil, let first = visibleCells.first(in: model.sections) {
+                updateViewportPrefetch(first: first, keys: visibleCells.keys)
+            }
+        }
+        .onChange(of: session.services.hiddenAssetIDs) { viewportPrefetch.cancel() }
+        .onDisappear { viewportPrefetch.cancel() }
         }
         .macOriginalDragContainer(model: model, client: session.client)
         .fastWheelScrolling()
@@ -890,6 +901,33 @@ struct AssetGridView: View {
         .onKeyPress(action: handleKey)
         // ⌫ is the key of the Edit menu's Delete, which takes it before the grid sees it.
         .onDeleteCommand { delete(Array(model.selection), command: false) }
+    }
+
+    private func updateViewportPrefetch(first: CellKey, keys: [CellKey]) {
+        guard ViewportThumbnailPrefetch.enabled,
+              model.source == .library || model.source == .videos,
+              !pagePushInProgress,
+              navigation?.item == backdropRoute,
+              let leading = model.sections.firstIndex(where: { $0.id == first.section }) else { return }
+        if let previous = model.viewportAnchor,
+           let previousSection = model.sections.firstIndex(where: { $0.id == previous.section }),
+           previousSection != leading || previous.item != first.index {
+            visibleCells.prefetchBackwards = (leading, first.index) < (previousSection, previous.item)
+        }
+        let backwards = visibleCells.prefetchBackwards
+        let sections = Set(keys.map(\.section))
+        let edge = backwards ? leading : model.sections.lastIndex { sections.contains($0.id) } ?? leading
+        let item = backwards ? first.index : keys.filter { $0.section == model.sections[edge].id }.map(\.index).max() ?? first.index
+        let ids = ViewportThumbnailPrefetch.candidates(section: edge, item: item, backwards: backwards, columns: gridColumns.count) {
+            model.sections.indices.contains($0) ? model.sections[$0].assets?.count : nil
+        } asset: { section, item in
+            guard let asset = model.asset(section, item), !session.services.hiddenAssetIDs.contains(asset.id) else { return nil }
+            return asset.id
+        }
+        let targets = ids.map { ViewportThumbnailPrefetch.Target(id: $0, rendition: thumbnailRendition(for: model.item($0))) }
+        viewportPrefetch.update(targets, pipeline: session.pipeline) { [weak session = self.session] in
+            MimmichPerformanceTrace.prefetchDelivered(in: session?.macWindow)
+        }
     }
 
     private var gridColumns: GridColumns {
@@ -968,10 +1006,21 @@ struct AssetGridView: View {
                 AssetsLocationBadge(asset: asset, source: model.source, arrangement: model.arrangement)
             }
             .macOriginalContainerItem(asset.map { model.macOriginalTransfer($0.id, isVideo: $0.isVideo, client: session.client) })
+            .traceMimmichElement(.thumbnail)
         }
         .onAppear { model.cellAppeared(section: s, item: i) }
-        .onTapGesture(count: 2) { if let asset { model.open(asset.id) } }
-        .simultaneousGesture(TapGesture().onEnded { if let asset { model.click(asset.id) } })
+        .onTapGesture(count: 2) {
+            if let asset {
+                MimmichUITrace.action(.thumbnail, "open")
+                model.open(asset.id)
+            }
+        }
+        .simultaneousGesture(TapGesture().onEnded {
+            if let asset {
+                MimmichUITrace.action(.thumbnail, "select")
+                model.click(asset.id)
+            }
+        })
         .deferredContextMenu {
             if let asset { contextMenu(for: asset) }
         }
@@ -1102,12 +1151,27 @@ private struct CellKey: Hashable {
 /// The cells in view, kept without redrawing the grid as it scrolls.
 private final class VisibleCells {
     var keys: [CellKey] = []
+    var prefetchBackwards = false
 
     /// The first cell in the grid's order.
     func first(in sections: [GridSection]) -> CellKey? {
         let shown = Set(keys.map(\.section))
         guard let section = sections.first(where: { shown.contains($0.id) }) else { return nil }
         return keys.filter { $0.section == section.id }.min { $0.index < $1.index }
+    }
+}
+
+struct TimelineDateChip: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.headline)
+            .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+            .frame(height: MimmichChromeMetrics.compactPillHeight)
+            .adaptiveGlass(in: .capsule)
+            .traceMimmichFrame("timelineDate")
+            .padding(.vertical, MimmichChromeMetrics.dateRowInset)
     }
 }
 
@@ -1119,7 +1183,6 @@ struct SectionHeader: View {
     var disclosure: Disclosure?
     /// Albums and Places: how many items the group holds.
     var count: Int?
-    var horizontalInset: CGFloat = 10
 
     var body: some View {
         HStack {
