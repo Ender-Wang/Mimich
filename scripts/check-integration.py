@@ -3,6 +3,7 @@
 All clients use URLProtocol fixtures; credential access uses in-memory stubs.
 """
 from pathlib import Path
+import os
 import subprocess
 import concurrent.futures
 
@@ -18,14 +19,14 @@ cases = {
     'password-banner': api + ['Tests/PasswordBannerChecks.swift'],
     'metadata-state': models + ['ImmichGallery/API/Models+Metadata.swift', app('MetadataState'), 'scripts/verify-metadata-state.swift'],
     'admin-refresh': models + ['ImmichGallery/API/Models+Admin.swift', 'ImmichGallery/API/ImmichClient+Admin.swift', app('AdminModel'), 'scripts/check-admin-refresh.swift'],
-    'paging-and-services': api + [app(s) for s in ['AppModel', 'AssetGridModel', 'GridArrangement', 'LibraryOverviewArrangement', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel', 'OfflinePhotoStore', 'OfflineLibrary']] + [support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'scripts/check-search-paging.swift'],
+    'paging-and-services': api + [app(s) for s in ['AppModel', 'AssetGridModel', 'GridArrangement', 'LibraryOverviewArrangement', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel', 'OfflinePhotoStore', 'OfflineLibrary']] + [support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'ImmichGallery/Views/MimmichPerformanceTrace.swift', 'scripts/check-search-paging.swift'],
     'offline-photos': [app('OfflinePhotoStore'), 'Tests/OfflinePhotoStoreChecks.swift'],
     'navigation-scroll': ['ImmichGallery/Views/NavigationScrollState.swift', 'Tests/NavigationScrollChecks.swift'],
     'ui-trace': ['ImmichGallery/Views/MimmichUITrace.swift', 'ImmichGallery/Views/MimmichUITraceElements.swift',
                  'ImmichGallery/Views/MimmichUIAccessibility.swift', 'Tests/UITraceChecks.swift'],
     'sharing': api + [app('SharingModel'), 'scripts/checks/SharingModelCheck.swift'],
     'upload': api + [app('UploadQueue'), 'scripts/verify-upload.swift'],
-    'map-annotation': api + [support('ImagePipeline'), app('ExploreClustering'), 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Explore/ExploreMapAnnotation.swift', 'Tests/MapAnnotationChecks.swift'],
+    'map-annotation': api + [support('ImagePipeline'), app('ExploreClustering'), 'ImmichGallery/Views/MimmichPerformanceTrace.swift', 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Explore/ExploreMapAnnotation.swift', 'Tests/MapAnnotationChecks.swift'],
     'explore': api + [support('ImagePipeline'), app('ExploreClustering'), app('ExploreFolders'), 'Tests/ExploreChecks.swift'],
     'people-cache': api + [support('ImagePipeline'), 'scripts/checks/people-network.swift'],
     'search': api + ['scripts/check-search.swift'],
@@ -42,9 +43,12 @@ cases = {
     'library-overview': [app('LibraryOverviewArrangement'), 'Tests/LibraryOverviewChecks.swift'],
     'inspector-editing': models + [app('AssetInspectorState'), 'ImmichGallery/Views/InlineEditableText.swift', 'Tests/InspectorEditingChecks.swift'],
     'search-layout': ['ImmichGallery/Views/Grid/GridHeaderLayout.swift', 'ImmichGallery/Views/MimmichChromeLayout.swift',
-                      'ImmichGallery/Views/MimmichLayoutLog.swift', 'ImmichGallery/Views/MimmichPrimaryPlacement.swift',
+                      'ImmichGallery/Views/MimmichLayoutLog.swift', 'ImmichGallery/Views/MimmichPerformanceTrace.swift',
+                      'ImmichGallery/Views/MimmichPrimaryPlacement.swift',
                       'Tests/SearchLayoutChecks.swift'],
-    'search-landing': api + [support('ImagePipeline'), 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Search/SearchLandingView.swift', 'Tests/SearchLandingChecks.swift'],
+    'media-performance': api + [support('ImagePipeline'), support('ViewportThumbnailPrefetch'), 'ImmichGallery/Views/MimmichPerformanceTrace.swift',
+                                'Tests/MediaPerformanceChecks.swift'],
+    'search-landing': api + [support('ImagePipeline'), 'ImmichGallery/Views/MimmichPerformanceTrace.swift', 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Search/SearchLandingView.swift', 'Tests/SearchLandingChecks.swift'],
     'metadata': models + ['ImmichGallery/API/Models+Metadata.swift', 'scripts/verify-metadata.swift'],
     'transfer-cache': api + ['scripts/check-mac-transfer-cache.swift'],
     'original-drag': api + ['ImmichGallery/Views/Albums/AlbumAssetTransfer.swift', 'ImmichGallery/Views/Upload/UploadDropPolicy.swift', 'ImmichGallery/Views/MacIntegration/OriginalTransfer.swift', 'Tests/OriginalDragChecks.swift'],
@@ -82,9 +86,10 @@ def check(item):
     binary = out / name
     log = out / (name + '.log')
     with log.open('w') as stream:
-        flags = ['-DDEBUG'] if name == 'ui-trace' else []
+        flags = ['-DDEBUG'] if name in {'ui-trace', 'media-performance'} else []
+        env = {**os.environ, 'MIMMICH_TRACE_PERF': '1'} if name == 'media-performance' else None
         build = subprocess.run(['swiftc', '-parse-as-library', *flags, *sources, '-o', str(binary)], cwd=repo, stdout=stream, stderr=subprocess.STDOUT)
-        result = build.returncode or subprocess.run([str(binary)], cwd=repo, stdout=stream, stderr=subprocess.STDOUT).returncode
+        result = build.returncode or subprocess.run([str(binary)], cwd=repo, env=env, stdout=stream, stderr=subprocess.STDOUT).returncode
     return name, result, log
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
