@@ -76,6 +76,7 @@ struct AssetGridHost<Header: View>: View {
     @State private var flightFitted = false
     @State private var flightAnimation = UUID()
     @State private var preparingReturn: Task<Void, Never>?
+    @State private var timelineRail = MimmichTimelineRailLayout()
 
     private var overview: LibraryMode? {
         model.source == .library && model.timelineMode != .all ? model.timelineMode : nil
@@ -119,14 +120,15 @@ struct AssetGridHost<Header: View>: View {
                     LibraryOverviewView(model: model, mode: overview, startMonth: model.overviewStart,
                                         openYear: { changeMode(.months, section: $0.months.first) },
                                         openPeriod: { changeMode($0, section: $1, date: $2) },
-                                        openPhoto: model.open, topContentMargin: timelineContentMargin)
+                                        openPhoto: model.open, topContentMargin: timelineContentMargin, timelineRail: timelineRail)
                 } else {
                     AssetGridView(model: model, onDelete: requestDelete, onTags: { ids, removing in
                         guard model.canMutate(ids) else { return }
                         tagRequest = ExploreTagRequest(ids: ids, removing: removing)
                     }, onRemove: requestRemoval, scrollHeader: scrollingHeader,
                                   zoomBeyondGrid: model.source == .library ? { changeMode(.days) } : nil,
-                                  topContentMargin: timelineContentMargin)
+                                  topContentMargin: timelineContentMargin,
+                                  timelineRail: model.showsSectionHeaders ? timelineRail : nil)
                 }
             }
             .id(overview ?? .all)
@@ -166,10 +168,10 @@ struct AssetGridHost<Header: View>: View {
         .mimmichSlidingPageContent(timelineChromeTop != nil || hasSearchHeader)
         .overlay(alignment: .trailing) {
             if model.viewerID == nil, model.showsSectionHeaders {
-                MimmichDateRail(sections: model.sections, current: model.visibleSectionID) { stop in
+                MimmichDateRail(sections: model.sections, current: model.visibleSectionID,
+                                layout: timelineRail, topContentMargin: timelineContentMargin) { stop in
                     model.timelineJump = .init(section: stop.section, latest: stop.id == "latest")
                 }
-                .padding(.top, timelineContentMargin)
                 .mimmichPageControlsHandoff()
             }
         }
@@ -569,6 +571,7 @@ struct AssetGridView: View {
     var scrollHeader: AnyView?
     var zoomBeyondGrid: (() -> Void)?
     var topContentMargin: CGFloat = 0
+    var timelineRail: MimmichTimelineRailLayout?
     /// A quieter message for a page whose header already holds what there is, such as a folder of subfolders.
     @Environment(\.gridEmptyNote) private var emptyNote
 
@@ -768,11 +771,13 @@ struct AssetGridView: View {
             }
             .padding(.horizontal, GridMetrics.tileInset)
             .padding(.bottom, 20)
+            .readTimelineScroller(timelineRail)
             .scrollTargetLayout()
             .animation(.smooth(duration: 0.3), value: model.removals)
             .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: gridColumns.count)
         }
         .contentMargins(.top, topContentMargin, for: .scrollContent)
+        .insetTimelineScrollbar(below: topContentMargin, rail: timelineRail)
         .traceMimmichFrame("timelineViewport")
         .trackMimmichNavigationScroll(canDockNavigation)
         .onScrollTargetVisibilityChange(idType: CellKey.self, threshold: 0.3) { keys in

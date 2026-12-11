@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 private enum PhotosScope: String, CaseIterable, Identifiable {
@@ -226,8 +227,159 @@ struct MimmichTimelineGrouping: View {
     }
 }
 
+extension View {
+    @MainActor func insetTimelineScrollbar(below top: CGFloat, rail: MimmichTimelineRailLayout?) -> some View {
+        let inset = MimmichChromeMetrics.dateRowInset
+        let bottomInset: CGFloat
+        if #available(macOS 27, *), rail?.scrollerStyle == .overlay {
+            // The overlay already clears the rounded window corner.
+            bottomInset = 0
+        } else {
+            bottomInset = inset
+        }
+        return contentMargins(.top, rail.map { _ in top + inset }, for: .scrollIndicators)
+            .contentMargins(.bottom, rail.map { _ in bottomInset }, for: .scrollIndicators)
+    }
+
+    func readTimelineScroller(_ layout: MimmichTimelineRailLayout?) -> some View {
+        background(alignment: .topLeading) {
+            if let layout {
+                TimelineRailProbe(layout: layout, region: .scrollContent)
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// Measures the system scrollbar slot in the same coordinates used to place the date pills.
+@MainActor @Observable final class MimmichTimelineRailLayout: NSObject {
+    private(set) var slot: ClosedRange<CGFloat>?
+    private(set) var scrollerStyle = NSScroller.preferredScrollerStyle
+    @ObservationIgnored private weak var scrollContent: NSView?
+    @ObservationIgnored private weak var rail: NSView?
+    @ObservationIgnored private weak var scroller: NSScroller?
+    @ObservationIgnored private var measurementPending = false
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(scrollerStyleChanged(_:)),
+                                               name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+    }
+
+    fileprivate func attach(_ view: NSView, region: TimelineRailProbe.Region) {
+        switch region {
+        case .scrollContent: scrollContent = view
+        case .rail: rail = view
+        }
+        scheduleMeasurement()
+    }
+
+    fileprivate func detach(_ view: NSView, region: TimelineRailProbe.Region) {
+        switch region {
+        case .scrollContent: if scrollContent === view { scrollContent = nil }
+        case .rail: if rail === view { rail = nil }
+        }
+        scheduleMeasurement()
+    }
+
+    fileprivate func scheduleMeasurement() {
+        guard !measurementPending else { return }
+        measurementPending = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.measurementPending = false
+            self.measure()
+        }
+    }
+
+    private func measure() {
+        let scrollbar = scrollContent?.enclosingScrollView?.verticalScroller
+        if scroller !== scrollbar {
+            if let scroller {
+                NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: scroller)
+            }
+            scroller = scrollbar
+            if let scrollbar {
+                scrollbar.postsFrameChangedNotifications = true
+                NotificationCenter.default.addObserver(self, selector: #selector(scrollerFrameChanged(_:)),
+                                                       name: NSView.frameDidChangeNotification, object: scrollbar)
+            }
+        }
+        var measured: ClosedRange<CGFloat>?
+        if let rail, rail.bounds.height > 0, let scrollbar, let window = rail.window, scrollbar.window === window {
+            let slotRect = scrollbar.rect(for: .knobSlot)
+            if slotRect.height > 0 {
+                let rect = rail.convert(slotRect, from: scrollbar)
+                measured = rect.minY...rect.maxY
+            }
+        }
+        guard slot != measured else { return }
+        slot = measured
+        if let measured {
+            MimmichLayoutLog.event("timelineScrollSlot top=\(measured.lowerBound) bottom=\(measured.upperBound)")
+        }
+    }
+
+    @objc private func scrollerFrameChanged(_ notification: Notification) {
+        scheduleMeasurement()
+    }
+
+    @objc private func scrollerStyleChanged(_ notification: Notification) {
+        scrollerStyle = NSScroller.preferredScrollerStyle
+        scheduleMeasurement()
+    }
+}
+
+private struct TimelineRailProbe: NSViewRepresentable {
+    enum Region { case scrollContent, rail }
+
+    let layout: MimmichTimelineRailLayout
+    let region: Region
+
+    func makeNSView(context: Context) -> Probe {
+        Probe(layout: layout, region: region)
+    }
+
+    func updateNSView(_ nsView: Probe, context: Context) {
+        layout.scheduleMeasurement()
+    }
+
+    static func dismantleNSView(_ nsView: Probe, coordinator: ()) {
+        nsView.layoutModel.detach(nsView, region: nsView.region)
+    }
+
+    final class Probe: NSView {
+        let layoutModel: MimmichTimelineRailLayout
+        let region: Region
+        override var isFlipped: Bool { true }
+
+        init(layout: MimmichTimelineRailLayout, region: Region) {
+            layoutModel = layout
+            self.region = region
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { layoutModel.detach(self, region: region) }
+            else { layoutModel.attach(self, region: region) }
+        }
+
+        override func layout() {
+            super.layout()
+            layoutModel.scheduleMeasurement()
+        }
+    }
+}
+
 struct MimmichDateRail: View {
     private static let minimumStopGap: CGFloat = 4
+    // The last pill grows inward so its bottom edge stays aligned with the scrollbar.
+    private static let oldestStopGap: CGFloat = 6
 
     struct Stop: Identifiable {
         let id: String
@@ -238,6 +390,8 @@ struct MimmichDateRail: View {
 
     let sections: [GridSection]
     let current: String?
+    let layout: MimmichTimelineRailLayout
+    let topContentMargin: CGFloat
     let jump: (Stop) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: String?
@@ -246,11 +400,23 @@ struct MimmichDateRail: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let inset = MimmichChromeMetrics.dateRowInset
+            let top = layout.slot?.lowerBound ?? topContentMargin + inset
+            let bottom = layout.slot?.upperBound ?? geometry.size.height - inset
+            let height = max(0, bottom - top)
             let all = stops
-            let labels = visibleStops(all, height: geometry.size.height)
-            let positions = Self.positions(labels.map(\.count), height: geometry.size.height)
+            let labels = visibleStops(all, height: height)
+            let positions = Self.positions(labels.map(\.count), height: height).map { $0 + top }
             let active = scrubbed ?? activeStop(in: labels)
-            ForEach(Array(labels.enumerated()), id: \.element.id) { index, label in
+            let entries = labels.enumerated().map { index, label in
+                // The endpoint keeps its layout identity when a compact rail swaps the date it displays.
+                let id = index > 0 && index == labels.count - 1 ? "oldest" : label.id
+                return (index: index, label: label, id: id)
+            }
+            ForEach(entries, id: \.id) { entry in
+                let index = entry.index
+                let label = entry.label
+                let isOldest = index > 0 && index == labels.count - 1
                 Button {
                     MimmichUITrace.action(.dateStop, "jump")
                     jump(label)
@@ -265,9 +431,12 @@ struct MimmichDateRail: View {
                             if label.id == active { Capsule().fill(.primary.opacity(0.14)) }
                         }
                         .adaptiveGlass(in: Capsule(), interactive: true)
-                        .traceMimmichFrame(index == 0 ? "dateRail.latest" : index == 1 ? "dateRail.next" : nil)
-                        .scaleEffect(reduceMotion ? 1 : scale(for: index, in: labels, active: active), anchor: .trailing)
+                        .traceMimmichFrame(index == 0 ? "dateRail.latest" : isOldest ? "dateRail.oldest" : nil)
+                        .scaleEffect(reduceMotion ? 1 : scale(for: index, in: labels, active: active),
+                                     anchor: index == 0 ? .topTrailing : isOldest ? .bottomTrailing : .trailing)
                         .contentShape(Capsule())
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: hovered)
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
                 }
                 .buttonStyle(.plain)
                 .traceMimmichElement(.dateStop)
@@ -295,14 +464,16 @@ struct MimmichDateRail: View {
             }
             .onKeyPress(.upArrow) { shiftFocus(in: labels, by: -1) }
             .onKeyPress(.downArrow) { shiftFocus(in: labels, by: 1) }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: hovered)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
         }
         .frame(width: 110)
+        .background {
+            TimelineRailProbe(layout: layout, region: .rail)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .traceMimmichFrame("dateRail")
         .coordinateSpace(name: "timeline-rail")
         .padding(.trailing, MimmichChromeMetrics.windowSideInset)
-        .padding(.vertical, MimmichChromeMetrics.dateRowInset)
         .accessibilityLabel("Timeline date navigator")
         .onExitCommand { scrubbed = nil; focus = nil }
     }
@@ -342,8 +513,9 @@ struct MimmichDateRail: View {
 
     private func visibleStops(_ all: [Stop], height: CGFloat) -> [Stop] {
         let pill = MimmichChromeMetrics.compactPillHeight
-        let extraLatestGap = MimmichChromeMetrics.latestPillGap - Self.minimumStopGap
-        let limit = max(2, Int((height + Self.minimumStopGap - extraLatestGap) / (pill + Self.minimumStopGap)))
+        guard height >= 2 * pill + MimmichChromeMetrics.latestPillGap else { return Array(all.prefix(1)) }
+        let extraEndGaps = MimmichChromeMetrics.latestPillGap + Self.oldestStopGap - 2 * Self.minimumStopGap
+        let limit = max(2, Int((height + Self.minimumStopGap - extraEndGaps) / (pill + Self.minimumStopGap)))
         guard all.count > limit else { return all }
         let focus = activeStop(in: all).flatMap { id in all.firstIndex { $0.id == id } } ?? 0
         let start = min(max(1, focus - (limit - 1) / 2), all.count - limit + 1)
@@ -355,15 +527,17 @@ struct MimmichDateRail: View {
         let firstCenter = pill / 2
         guard weights.count > 1 else { return weights.isEmpty ? [] : [firstCenter] }
         let gaps = Array(weights.dropFirst()).map { CGFloat(max($0, 1)) }
-        let latestGap = MimmichChromeMetrics.latestPillGap
-        let minimumGaps = latestGap + minimumStopGap * CGFloat(gaps.count - 1)
-        let extra = max(0, height - pill * CGFloat(weights.count) - minimumGaps)
+        let minimumGaps = gaps.indices.map { index in
+            if index == 0 { return MimmichChromeMetrics.latestPillGap }
+            return index == gaps.count - 1 ? oldestStopGap : minimumStopGap
+        }
+        let extra = max(0, height - pill * CGFloat(weights.count) - minimumGaps.reduce(0, +))
         let sum = gaps.reduce(0, +)
         var output = [firstCenter]
         var center = firstCenter
         for (index, weight) in gaps.enumerated() {
-            center += pill + (index == 0 ? latestGap : minimumStopGap) + extra * weight / sum
-            output.append(center)
+            center += pill + minimumGaps[index] + extra * weight / sum
+            output.append(index == gaps.count - 1 ? height - firstCenter : center)
         }
         return output
     }

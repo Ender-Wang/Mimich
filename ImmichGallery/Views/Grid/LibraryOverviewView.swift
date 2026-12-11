@@ -12,20 +12,25 @@ struct LibraryOverviewView: View {
     let openPeriod: (LibraryMode, String, Date?) -> Void
     let openPhoto: (String) -> Void
     let topContentMargin: CGFloat
+    var timelineRail: MimmichTimelineRailLayout?
     @State private var pendingDate: Date?
     private let maximumPeriodTileWidth: CGFloat = 150
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                switch mode {
-                case .years: years
-                case .months: months
-                case .weeks, .days: periods
-                case .all: EmptyView()
+                Group {
+                    switch mode {
+                    case .years: years
+                    case .months: months
+                    case .weeks, .days: periods
+                    case .all: EmptyView()
+                    }
                 }
+                .readTimelineScroller(timelineRail)
             }
             .contentMargins(.top, topContentMargin, for: .scrollContent)
+            .insetTimelineScrollbar(below: topContentMargin, rail: timelineRail)
             .traceMimmichFrame("timelineViewport")
             .trackMimmichNavigationScroll(model.viewerID == nil)
             .onAppear {
