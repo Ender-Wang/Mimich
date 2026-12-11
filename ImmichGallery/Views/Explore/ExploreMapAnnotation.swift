@@ -1,15 +1,19 @@
 import SwiftUI
 
-/// MapKit creates independent hosting views; all image dependencies are explicit.
+/// Cluster thumbnails use explicit image dependencies in the AppKit overlay.
 struct ExploreMapAnnotation: View {
+    @Environment(\.displayScale) private var displayScale
     let cluster: ExploreMapCluster
     let pipeline: ImagePipeline
     let select: () -> Void
+    static let edge: CGFloat = 52
 
     var body: some View {
+        let pixels = Self.edge * displayScale
+        let rendition = DisplayThumbnail(size: .thumbnail, pixelWidth: pixels, pixelHeight: pixels, surface: .mapPin)
         Button(action: select) {
-            RemoteThumbnail(pipeline: pipeline, assetID: cluster.assets.first)
-                .frame(width: 52, height: 52).clipShape(.rect(cornerRadius: 8))
+            RemoteThumbnail(pipeline: pipeline, assetID: cluster.assets.first, displayRendition: rendition)
+                .frame(width: Self.edge, height: Self.edge).clipShape(.rect(cornerRadius: 8))
                 .overlay(alignment: .bottomTrailing) {
                     Text("\(cluster.assets.count)").font(.caption.bold()).padding(3).background(.regularMaterial, in: Capsule())
                 }

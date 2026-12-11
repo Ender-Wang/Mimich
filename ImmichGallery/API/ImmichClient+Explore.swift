@@ -1,5 +1,21 @@
 import Foundation
 
+struct ExploreMapStyles: Sendable {
+    let light: URL?
+    let dark: URL?
+
+    init(light: String?, dark: String?) {
+        func styleURL(_ rawValue: String?) -> URL? {
+            guard let rawValue, let url = URL(string: rawValue),
+                  let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
+                  url.host != nil, url.user == nil, url.password == nil else { return nil }
+            return url
+        }
+        self.light = styleURL(light)
+        self.dark = styleURL(dark)
+    }
+}
+
 extension ImmichClient {
     func explorePreferences() async throws -> ExplorePreferences { try await get("users/me/preferences") }
     func exploreTags() async throws -> [ExploreTag] { try await get("tags") }
@@ -9,6 +25,30 @@ extension ImmichClient {
         try await get("map/markers", query: ["isFavorite": favorites ? "true" : nil,
             "isArchived": archived ? "true" : nil, "withPartners": String(partners),
             "fileCreatedAfter": after.map { $0.ISO8601Format() }, "fileCreatedBefore": before.map { $0.ISO8601Format() }])
+    }
+    func exploreMapStyles() async throws -> ExploreMapStyles {
+        struct UserConfig: Decodable {
+            struct Map: Decodable {
+                let enabled: Bool
+                let lightStyle: String?
+                let darkStyle: String?
+            }
+            let map: Map?
+        }
+        struct LegacyConfig: Decodable {
+            let mapLightStyleUrl: String?
+            let mapDarkStyleUrl: String?
+        }
+        do {
+            let config: UserConfig = try await get("config")
+            if let map = config.map {
+                return map.enabled ? .init(light: map.lightStyle, dark: map.darkStyle) : .init(light: nil, dark: nil)
+            }
+        } catch ImmichError.http(let status, _) where [403, 404, 405].contains(status) {
+            // Older Immich servers and restricted API keys can still expose the legacy map configuration.
+        }
+        let config: LegacyConfig = try await get("server/config")
+        return .init(light: config.mapLightStyleUrl, dark: config.mapDarkStyleUrl)
     }
     func exploreAssets(_ source: ExploreSource, page: SearchPage) async throws -> SearchResponse.Assets {
         switch source {

@@ -12,10 +12,16 @@ private final class ExploreMapWindowState {
         return state
     }
 
+    #if DEBUG
+    static func peek(_ session: LibrarySession) -> ExploreMapWindowState? { windows.object(forKey: session) }
+    #endif
+
     static let world = MKCoordinateRegion(center: .init(latitude: 0, longitude: 0),
                                           span: .init(latitudeDelta: 180, longitudeDelta: 360))
     var region = world
-    var position: MapCameraPosition = .region(world)
+    var zoomLevel: Double?
+    var cameraRevision = 0
+    var cameraMovedByUser = false
     var didFitMarkers = false
     var markers: [ExploreMarker] = []
     var clusters: [ExploreMapCluster] = []
@@ -27,15 +33,28 @@ private final class ExploreMapWindowState {
     var labels: [String: String] = [:]
 }
 
+#if DEBUG
+extension LibrarySession {
+    func mapMemoryReport() -> String {
+        let map = ExploreMapWindowState.peek(self)
+        let memberships = map?.clusters.reduce(0) { $0 + $1.assets.count } ?? 0
+        return "retainedMapMarkers=\(map?.markers.count ?? 0) retainedMapClusters=\(map?.clusters.count ?? 0) retainedMapClusterMemberships=\(memberships) retainedMapPlaces=\(map?.places.count ?? 0) retainedMapLabels=\(map?.labels.count ?? 0)"
+    }
+}
+#endif
+
 struct ExploreMapView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @AppStorage("mimmich.map.heatmap") private var heatmap = true
     @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
     @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
     @AppStorage(PhotonPlaceLookup.languageKey) private var photonLanguage = ""
     @State private var error: String?
+    @State private var styleError: String?
+    @State private var styles: ExploreMapStyles?
     @State private var placeError: String?
     @State private var clusterTask: Task<Void, Never>?
 
@@ -49,12 +68,23 @@ struct ExploreMapView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     map.frame(height: max(380, geometry.size.height - 86))
-                    placesRow.padding(.horizontal, 20).padding(.bottom, 18)
+                    placesRow.padding(.horizontal, 20).padding(.bottom, 18).mimmichSlidingPageContent()
                 }
             }
         }
         .task(id: filterKey) { await loadMarkers() }
         .task(id: histogramKey) { await loadHistogram() }
+        .task {
+            guard !MimmichPerformanceTrace.usesMapPlaceholder else { return }
+            do {
+                let styles = try await session.services.exploreMapStyles()
+                guard !Task.isCancelled else { return }
+                self.styles = styles
+                if styles.light == nil, styles.dark == nil { styleError = String(localized: "No map style is available on this server.") }
+            } catch {
+                if !Task.isCancelled { styleError = error.localizedDescription }
+            }
+        }
         .onDisappear { clusterTask?.cancel() }
         .onChange(of: session.services.hiddenAssetIDs) { _, hidden in
             state.markers.removeAll { hidden.contains($0.id) }
@@ -68,41 +98,34 @@ struct ExploreMapView: View {
         } message: { Text(placeError ?? "") }
     }
 
+    @ViewBuilder private var mapCanvas: some View {
+        if let styles, let styleURL = colorScheme == .dark ? styles.dark ?? styles.light : styles.light ?? styles.dark {
+            ExploreMapCanvas(styleURL: styleURL, region: state.region, zoomLevel: state.zoomLevel, cameraRevision: state.cameraRevision,
+                clusters: MimmichPerformanceTrace.showsMapBaseOnly ? [] : state.clusters, labels: state.labels,
+                heatmap: heatmap, pipeline: session.pipeline,
+                onOpen: { open(bbox: $0.bbox) },
+                onLookup: { cluster in Task { await resolve(cluster, userInitiated: true) } },
+                onCamera: { region, zoomLevel, movedByUser in
+                    state.region = region
+                    state.zoomLevel = zoomLevel
+                    state.cameraMovedByUser = state.cameraMovedByUser || movedByUser
+                    recluster()
+                    MimmichUITrace.changed("map.camera")
+                },
+                onRenderer: traceMapCanvas,
+                onFailure: { styleError = $0?.localizedDescription })
+        } else {
+            Rectangle().fill(.quaternary)
+        }
+    }
+
     private var map: some View {
-        @Bindable var state = state
-        return Map(position: $state.position) {
-            if heatmap {
-                ForEach(state.clusters.filter { $0.assets.count > 1 }) { cluster in
-                    MapCircle(center: .init(latitude: cluster.lat, longitude: cluster.lon), radius: heatRadius)
-                        .foregroundStyle(.orange.opacity(min(0.25, 0.05 + Double(cluster.assets.count) * 0.005)))
-                }
-            }
-            ForEach(state.clusters) { cluster in
-                let label = state.labels[cluster.id] ?? String(localized: "\(cluster.assets.count) assets")
-                Annotation("", coordinate: .init(latitude: cluster.lat, longitude: cluster.lon)) {
-                    ExploreMapAnnotation(cluster: cluster, pipeline: session.pipeline) { open(bbox: cluster.bbox) }
-                        .help(label)
-                        .contextMenu {
-                            Button("Look Up Place Name…") { Task { await resolve(cluster, userInitiated: true) } }
-                        }
-                        .environment(session)
-                }
-            }
-        }
-        .mapStyle(.hybrid(elevation: .flat))
-        .onMapCameraChange(frequency: .onEnd) {
-            state.region = $0.region
-            recluster()
-        }
-        .overlay(alignment: .top) {
-            mapControls
-                .padding(.horizontal, 16)
-                .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
-                .traceMimmichFrame("mapControls")
-                .padding(.top, primaryChromeHeight)
-        }
+        mapCanvas
+        .onAppear { traceMapCanvas("appeared") }
+        .onDisappear { traceMapCanvas("disappeared") }
         .overlay(alignment: .bottom) {
             ExploreMapTimeline(buckets: state.histogram, after: filters.afterDay, before: filters.beforeDay) { first, last in
+                MimmichUITrace.action(.mapTimeMachine, "changeRange")
                 if let first, let last {
                     filters.after = first
                     filters.before = last
@@ -112,21 +135,36 @@ struct ExploreMapView: View {
                 }
             }
             .padding(.bottom, 12)
+            .traceMimmichElement(.mapTimeMachine)
         }
         .overlay {
-            if let error {
+            if let error = error ?? styleError {
                 ContentUnavailableView("Map Unavailable", systemImage: "map", description: Text(error))
                     .allowsHitTesting(false)
             }
         }
+        .mimmichSlidingPageContent()
+        .overlay(alignment: .top) {
+            mapControls
+                .padding(.horizontal, 16)
+                .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
+                .traceMimmichFrame("mapControls")
+                .padding(.top, primaryChromeHeight)
+                .mimmichPageControlsHandoff()
+        }
+    }
+
+    private func traceMapCanvas(_ phase: String) {
+        MimmichPerformanceTrace.mapCanvas(phase, in: session.macWindow, markers: state.markers.count,
+                                           clusters: state.clusters.count, places: state.places.count)
     }
 
     private var mapControls: some View {
         HStack {
             HStack(spacing: 4) {
-                mapButton("minus", title: "Zoom Out") { zoom(by: 1.65) }
-                mapButton("mappin.and.ellipse", title: "Photos in This Area") { open(bbox: visibleBounds) }
-                mapButton("plus", title: "Zoom In") { zoom(by: 0.61) }
+                mapButton("minus", title: "Zoom Out", element: .mapZoomOut) { zoom(by: 1.65) }
+                mapButton("mappin.and.ellipse", title: "Photos in This Area", element: .mapArea) { open(bbox: visibleBounds) }
+                mapButton("plus", title: "Zoom In", element: .mapZoomIn) { zoom(by: 0.61) }
             }
             .padding(3)
             .adaptiveGlass(in: Capsule())
@@ -144,7 +182,7 @@ struct ExploreMapView: View {
                     Button {
                         navigation.open(GridRoute(source: .explore(.city(city)), title: city))
                     } label: {
-                        MimmichBrowseCard(assetID: place.id, title: city, icon: "mappin")
+                        MimmichBrowseCard(assetID: place.id, title: city, icon: "mappin", thumbnailSurface: .mapPlace)
                     }
                     .buttonStyle(.plain)
                 }
@@ -152,16 +190,19 @@ struct ExploreMapView: View {
         }
     }
 
-    private func mapButton(_ symbol: String, title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func mapButton(_ symbol: String, title: LocalizedStringKey, element: MimmichUIElement,
+                           action: @escaping () -> Void) -> some View {
+        Button {
+            MimmichUITrace.action(element)
+            action()
+        } label: {
             Image(systemName: symbol).frame(width: 30, height: 30).contentShape(Circle())
         }
+        .traceMimmichElement(element)
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title))
         .help(Text(title))
     }
-
-    private var heatRadius: Double { min(160_000, max(150, state.region.span.latitudeDelta * 8_000)) }
 
     private var visibleBounds: String {
         let region = state.region
@@ -175,10 +216,9 @@ struct ExploreMapView: View {
     }
 
     private func zoom(by scale: Double) {
-        let region = state.region
-        state.position = .region(.init(center: region.center,
-                                       span: .init(latitudeDelta: min(180, max(0.001, region.span.latitudeDelta * scale)),
-                                                   longitudeDelta: min(360, max(0.001, region.span.longitudeDelta * scale)))))
+        state.cameraMovedByUser = true
+        state.zoomLevel = max(0, (state.zoomLevel ?? 0) - log2(scale))
+        state.cameraRevision += 1
     }
 
     private func open(bbox: String) {
@@ -206,11 +246,13 @@ struct ExploreMapView: View {
             error = nil
             if !state.didFitMarkers, let bounds = ExploreMapCluster.initialBounds(state.markers) {
                 state.didFitMarkers = true
-                if !state.position.positionedByUser {
+                if !state.cameraMovedByUser {
                     state.region = MKCoordinateRegion(bounds)
-                    state.position = .rect(bounds)
+                    state.zoomLevel = nil
+                    state.cameraRevision += 1
                 }
             }
+            traceMapCanvas("markersPublished")
             recluster()
         } catch is CancellationError {
         } catch {
@@ -249,11 +291,12 @@ struct ExploreMapView: View {
         let latitude = state.region.center.latitude, longitude = state.region.center.longitude
         let latSpan = state.region.span.latitudeDelta, lonSpan = state.region.span.longitudeDelta
         clusterTask = Task {
-            let result = await Task.detached {
-                ExploreMapCluster.make(markers, latitude: latitude, longitude: longitude, latSpan: latSpan, lonSpan: lonSpan)
-            }.value
+            let result = await Self.prepareClusters(markers, latitude: latitude, longitude: longitude, latSpan: latSpan, lonSpan: lonSpan)
             guard !Task.isCancelled else { return }
-            if state.clusters != result { state.clusters = result }
+            if state.clusters != result {
+                state.clusters = result
+                traceMapCanvas("clustersPublished")
+            }
             if photonAutomatic, !photonEndpoint.isEmpty {
                 for cluster in result.prefix(3) {
                     guard !Task.isCancelled else { return }
@@ -262,6 +305,12 @@ struct ExploreMapView: View {
                 }
             }
         }
+    }
+
+    @concurrent private static func prepareClusters(_ markers: [ExploreMarker], latitude: Double, longitude: Double,
+                                                    latSpan: Double, lonSpan: Double) async -> [ExploreMapCluster] {
+        guard !Task.isCancelled else { return [] }
+        return ExploreMapCluster.make(markers, latitude: latitude, longitude: longitude, latSpan: latSpan, lonSpan: lonSpan)
     }
 
     private func resolve(_ cluster: ExploreMapCluster, userInitiated: Bool) async {
@@ -338,8 +387,10 @@ private struct ExploreMapFiltersButton: View {
         }
             .buttonStyle(.plain)
             .accessibilityLabel("Map Filters")
+            .traceMimmichElement(.mapFilters)
             .help("Map Filters")
             .popover(isPresented: $showing) { ExploreMapFiltersForm(filters: filters) }
+            .onChange(of: showing) { _, presented in MimmichUITrace.state(.mapFilters, "presented", presented) }
     }
 }
 

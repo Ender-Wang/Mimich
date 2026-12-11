@@ -132,13 +132,13 @@ struct AssetInspector: View {
                 }
             }
 
-            if let lat = exif?.latitude, let lon = exif?.longitude {
+            if let lat = exif?.latitude, let lon = exif?.longitude,
+               CLLocationCoordinate2DIsValid(.init(latitude: lat, longitude: lon)) {
                 VStack(alignment: .leading, spacing: 6) {
                     let coordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
                     InspectorMap(coordinate: coordinate)
-                    .frame(height: 180)
-                    .clipShape(.rect(cornerRadius: 10))
-                    .id("\(lat),\(lon)")
+                        .frame(height: 180)
+                        .clipShape(.rect(cornerRadius: 10))
                     let place = [exif?.city, exif?.state, exif?.country].compactMap { $0 }.joined(separator: ", ")
                     if !place.isEmpty { Text(place).font(.callout) }
                 }
@@ -224,30 +224,107 @@ private struct FlowText: View {
     }
 }
 
-/// The photo's place. MapKit's own view rather than SwiftUI's `Map`, so it can leave ⌘+ and ⌘− to the View menu: AppKit
-/// offers key equivalents to every view in the window, and the map took them even while scrolled out of sight, so
-/// they zoomed it instead of the open photo or the grid. It still zooms with the trackpad.
-private struct InspectorMap: NSViewRepresentable {
+/// A regional locator with no tile requests or native map renderer. Click for street-level detail.
+struct InspectorMap: View {
+    @Environment(LibrarySession.self) private var session
+    @Environment(\.colorScheme) private var colorScheme
+    @AuditedBitmap(.inspectorLocator) private var preview: CGImage?
     let coordinate: CLLocationCoordinate2D
 
-    func makeNSView(context: Context) -> MapView {
-        let map = MapView()
-        map.setRegion(MKCoordinateRegion(center: coordinate, latitudinalMeters: 3000, longitudinalMeters: 3000), animated: false)
-        let pin = MKPointAnnotation()
-        pin.coordinate = coordinate
-        map.addAnnotation(pin)
-        return map
+    private var location: CGPoint { CGPoint(x: coordinate.longitude, y: coordinate.latitude) }
+
+    var body: some View {
+        Button {
+            MKMapItem(placemark: MKPlacemark(coordinate: coordinate)).openInMaps()
+        } label: {
+            GeometryReader { geometry in
+                ZStack {
+                    Rectangle().fill(.blue.opacity(0.16))
+                    if let preview {
+                        Image(decorative: preview, scale: 1).resizable().scaledToFill()
+                    }
+                    Image(systemName: "mappin.circle.fill")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(.red, .white)
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
+                .contentShape(Rectangle())
+            }
+            .accessibilityHidden(true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open Location in Maps")
+        .help("Open Location in Maps")
+        .task(id: RenderRequest(location: location, dark: colorScheme == .dark)) {
+            let request = RenderRequest(location: location, dark: colorScheme == .dark)
+            preview = nil
+            let image = await Self.rasterize(request, land: Self.coastlines.value)
+            guard !Task.isCancelled else { return }
+            preview = image
+            trace(image == nil ? "inspectorLocatorUnavailable" : "inspectorLocatorReady")
+        }
+        .onChange(of: location) { trace("inspectorLocationChanged") }
+        .onDisappear { trace("inspectorClosed") }
     }
 
-    func updateNSView(_ map: MapView, context: Context) {}
+    private func trace(_ phase: String) {
+        MimmichPerformanceTrace.mapCanvas(phase, in: session.macWindow, markers: 1,
+                                           clusters: 0, places: 0, renderer: "offline-locator")
+        MimmichPerformanceTrace.memoryCheckpoint(phase, session: session)
+    }
 
-    final class MapView: MKMapView {
-        override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-            if flags.contains(.command), let key = event.charactersIgnoringModifiers, ["+", "=", "-"].contains(key) {
-                return false
+    private struct Polygon: Sendable {
+        let path: Path
+        let bounds: CGRect
+    }
+
+    private struct RenderRequest: Equatable, Sendable {
+        let location: CGPoint
+        let dark: Bool
+    }
+
+    @concurrent private static func rasterize(_ request: RenderRequest, land: [Polygon]) async -> CGImage? {
+        guard !Task.isCancelled, !land.isEmpty, let context = CGContext(data: nil, width: 420, height: 180,
+            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        let viewport = CGRect(x: 0, y: 0, width: context.width, height: context.height)
+        let scale = viewport.height / 26
+        let widthScale = scale * max(0.42, cos(request.location.y * .pi / 180))
+        let sea = request.dark ? CGColor(red: 0.13, green: 0.21, blue: 0.27, alpha: 1)
+                               : CGColor(red: 0.78, green: 0.86, blue: 0.91, alpha: 1)
+        context.setFillColor(sea)
+        context.fill(viewport)
+        context.setFillColor(gray: request.dark ? 0.24 : 0.94, alpha: 1)
+        context.setStrokeColor(gray: request.dark ? 0.42 : 0.64, alpha: 1)
+        context.setLineWidth(0.7)
+        for wrap in [-360.0, 0, 360] {
+            var transform = CGAffineTransform(a: widthScale, b: 0, c: 0, d: scale,
+                tx: viewport.midX + (wrap - request.location.x) * widthScale, ty: viewport.midY - request.location.y * scale)
+            for polygon in land where polygon.bounds.applying(transform).intersects(viewport) {
+                guard !Task.isCancelled else { return nil }
+                if let projected = polygon.path.cgPath.copy(using: &transform) {
+                    context.addPath(projected)
+                    context.drawPath(using: .eoFillStroke)
+                }
             }
-            return super.performKeyEquivalent(with: event)
+        }
+        return context.makeImage()
+    }
+
+    // Public-domain Natural Earth 1:110m land, v5.1.2. Only polygon coordinates are bundled.
+    private static let coastlines = Task.detached(priority: .utility) { () -> [Polygon] in
+        guard let url = Bundle.main.url(forResource: "InspectorLand", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let regions = try? JSONDecoder().decode([[[CGPoint]]].self, from: data) else { return [] }
+        return regions.map { rings in
+            let path = Path { path in
+                for ring in rings {
+                    path.addLines(ring)
+                    path.closeSubpath()
+                }
+            }
+            return Polygon(path: path, bounds: path.boundingRect)
         }
     }
 }

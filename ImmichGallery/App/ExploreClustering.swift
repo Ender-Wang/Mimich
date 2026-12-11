@@ -17,29 +17,49 @@ struct ExploreMapCluster: Identifiable, Sendable {
         // Keep cell boundaries fixed between zoom levels, including small camera rounding changes.
         let latStep = pow(2, ceil(log2(max(latSpan / 12, 0.00001))))
         let lonStep = pow(2, ceil(log2(max(lonSpan / 16, 0.00001))))
-        var groups: [String: [ExploreMarker]] = [:]
+        struct Cell: Hashable { let row: Int; let column: Int }
+        var groups: [Cell: [ExploreMarker]] = [:]
         for marker in markers where marker.lat.isFinite && marker.lon.isFinite && abs(marker.lat) <= 90 && abs(marker.lon) <= 180 {
+            guard !Task.isCancelled else { return [] }
             let distance = abs((marker.lon - longitude + 540).truncatingRemainder(dividingBy: 360) - 180)
             guard abs(marker.lat - latitude) <= latSpan * 0.65, distance <= lonSpan * 0.65 else { continue }
-            let key = "\(Int(floor(marker.lat / latStep))):\(Int(floor(marker.lon / lonStep)))"
+            let key = Cell(row: Int(floor(marker.lat / latStep)), column: Int(floor(marker.lon / lonStep)))
             groups[key, default: []].append(marker)
         }
-        return groups.values.map { markers in
+        var clusters: [Self] = []
+        clusters.reserveCapacity(groups.count)
+        for markers in groups.values {
+            guard !Task.isCancelled else { return [] }
             let group = markers.sorted { $0.id < $1.id }
+            var latitudeSum = 0.0, longitudeSum = 0.0
+            var south = 90.0, west = 180.0, north = -90.0, east = -180.0
+            var ids: [String] = []
+            ids.reserveCapacity(group.count)
+            for marker in group {
+                guard !Task.isCancelled else { return [] }
+                latitudeSum += marker.lat
+                longitudeSum += marker.lon
+                south = min(south, marker.lat)
+                west = min(west, marker.lon)
+                north = max(north, marker.lat)
+                east = max(east, marker.lon)
+                ids.append(marker.id)
+            }
             // An unchanged group keeps its annotation and thumbnail across zooms and server ordering changes.
-            return Self(id: group[0].id, lat: group.reduce(0) { $0 + $1.lat } / Double(group.count), lon: group.reduce(0) { $0 + $1.lon } / Double(group.count), assets: group.map(\.id),
-                 bbox: "\(max(-180, group.map(\.lon).min()! - 0.000001)),\(max(-90, group.map(\.lat).min()! - 0.000001)),\(min(180, group.map(\.lon).max()! + 0.000001)),\(min(90, group.map(\.lat).max()! + 0.000001))")
-        }.sorted { $0.id < $1.id }
+            clusters.append(Self(id: group[0].id, lat: latitudeSum / Double(group.count), lon: longitudeSum / Double(group.count), assets: ids,
+                                 bbox: "\(max(-180, west - 0.000001)),\(max(-90, south - 0.000001)),\(min(180, east + 0.000001)),\(min(90, north + 0.000001))"))
+        }
+        return clusters.sorted { $0.id < $1.id }
     }
 
     static func initialBounds(_ markers: [ExploreMarker]) -> MKMapRect? {
-        let points = markers.filter { $0.lat.isFinite && $0.lon.isFinite && abs($0.lat) <= 90 && abs($0.lon) <= 180 }
+        var bounds = MKMapRect.null
+        for marker in markers where marker.lat.isFinite && marker.lon.isFinite && abs(marker.lat) <= 90 && abs(marker.lon) <= 180 {
             // Mercator cannot represent the poles; fit their nearest visible latitude instead.
-            .map { MKMapPoint(CLLocationCoordinate2D(latitude: min(85, max(-85, $0.lat)), longitude: $0.lon)) }
-        guard let first = points.first else { return nil }
-        let bounds = points.dropFirst().reduce(MKMapRect(x: first.x, y: first.y, width: 0, height: 0)) {
-            $0.union(MKMapRect(x: $1.x, y: $1.y, width: 0, height: 0))
+            let point = MKMapPoint(CLLocationCoordinate2D(latitude: min(85, max(-85, marker.lat)), longitude: marker.lon))
+            bounds = bounds.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
         }
+        guard !bounds.isNull else { return nil }
         // Leave room for thumbnails, with a useful minimum area for a single location.
         let padded = bounds.insetBy(dx: -max(bounds.width * 0.15, 10_000), dy: -max(bounds.height * 0.15, 10_000))
             .intersection(.world)

@@ -388,6 +388,19 @@ final class AccountServices {
     var exploreTagsEnabled = false
     @ObservationIgnored private var exploreTagsLoaded = false
     @ObservationIgnored private var exploreTagsTask: Task<Void, Never>?
+    @ObservationIgnored private var mapStyles: ExploreMapStyles?
+    @ObservationIgnored private var mapStylesTask: Task<ExploreMapStyles, Error>?
+
+    func exploreMapStyles() async throws -> ExploreMapStyles {
+        if let mapStyles { return mapStyles }
+        if let mapStylesTask { return try await mapStylesTask.value }
+        let task = Task { try await client.exploreMapStyles() }
+        mapStylesTask = task
+        defer { mapStylesTask = nil }
+        let styles = try await task.value
+        mapStyles = styles
+        return styles
+    }
 
     func loadExploreTags(refresh: Bool = false) async {
         if let task = exploreTagsTask { await task.value; if !refresh { return } }
@@ -590,6 +603,7 @@ final class LibrarySession {
     }
     func reloadAlbums() async { await services.reloadAlbums() }
     func loadExploreTags(refresh: Bool = false) async { await services.loadExploreTags(refresh: refresh) }
+
     func timelineMemoryReport() -> MemoryOwnershipReport? {
         #if DEBUG
         let photos = gridModels[.library]?.retention ?? .init()
@@ -603,7 +617,7 @@ final class LibrarySession {
         return MemoryOwnershipReport(
             timeline: "\(pipeline.displayCacheReport()) \(photos.report("photos")) \(videos.report("videos"))",
             media: "\(pipeline.legacyMemoryReport()) \(ThumbHash.memoryReport()) \(client.transportMemoryReport())",
-            models: "librarySessions=\(services.windows.count) cachedGridModels=\(gridModels.count) otherCachedGridModels=\(otherModels) cachedAlbumDetails=\(albumActions.details.count) \(other.report("otherGrids")) uploadItems=\(upload.items.count) unfinishedUploads=\(upload.items.count - upload.completed) offlineRefreshActive=\(services.offline?.progress != nil)"
+            models: "librarySessions=\(services.windows.count) cachedGridModels=\(gridModels.count) otherCachedGridModels=\(otherModels) cachedAlbumDetails=\(albumActions.details.count) \(other.report("otherGrids")) \(mapMemoryReport()) uploadItems=\(upload.items.count) unfinishedUploads=\(upload.items.count - upload.completed) offlineRefreshActive=\(services.offline?.progress != nil)"
         )
         #else
         return nil

@@ -27,16 +27,21 @@ enum ExplorePage: String, CaseIterable, Hashable {
 struct ExploreView: View {
     let page: ExplorePage
     var body: some View {
+        if page == .map { ExploreMapView() }
+        else { detail.navigationTitle(String(localized: page.title)) }
+    }
+
+    private var detail: some View {
         Group {
             switch page {
-            case .map: ExploreMapView()
+            case .map: EmptyView()
             case .places: ExplorePlacesView()
             case .memories: ExploreMemoriesView()
             case .tags: ExploreTagsView()
             case .folders: ExploreFoldersView()
             case .locked: ExploreLockedView()
             }
-        }.navigationTitle(String(localized: page.title))
+        }
     }
 }
 
