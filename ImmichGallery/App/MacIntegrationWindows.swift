@@ -93,8 +93,17 @@ final class MacIntegrationLifecycle: NSObject, NSApplicationDelegate {
     /// Clicks on the desktop widget arrive as `immichgallery://` URLs. Handling the Apple event
     /// directly stops SwiftUI from opening an extra library window for every click.
     func applicationWillFinishLaunching(_ notification: Notification) {
+        installDockIcon()
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
+
+    @MainActor private func installDockIcon() {
+        // Set the bundled artwork directly so the Dock displays its transparent silhouette.
+        guard let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+              let url = Bundle.main.url(forResource: name, withExtension: name.hasSuffix(".icns") ? nil : "icns"),
+              let image = NSImage(contentsOf: url) else { return }
+        NSApp.applicationIconImage = image
     }
 
     @objc private func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
