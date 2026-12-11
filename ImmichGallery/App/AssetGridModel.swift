@@ -129,7 +129,7 @@ struct AssetItem: Identifiable, Hashable, Sendable {
     }
 }
 
-struct GridSection: Identifiable {
+struct GridSection: Identifiable, Sendable {
     let id: String
     let title: String?
     var count: Int
@@ -148,7 +148,10 @@ final class AssetGridModel {
     var albumOrder = "desc" // Albums
     /// The page's view options, read from its saved settings on every reload.
     private(set) var arrangement: GridArrangement?
-    private(set) var sections: [GridSection] = []
+    private(set) var sections: [GridSection] = [] {
+        didSet { sectionsRevision &+= 1 }
+    }
+    @ObservationIgnored private var sectionsRevision = 0
     private(set) var state: LoadState = .idle
     private(set) var searchResultsLoaded = 0
     @ObservationIgnored private var sortedSmartResults: [AssetResponse]?
@@ -222,6 +225,7 @@ final class AssetGridModel {
     @ObservationIgnored private var nextPage: ImmichClient.SearchPage?
     @ObservationIgnored private var pageFailed = false
     @ObservationIgnored private var pageTask: Task<Void, Never>?
+    @ObservationIgnored private var videoPageTask: Task<Void, Error>?
     /// The first load, shared so a second caller waits for it instead of returning early (Widget).
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var loadAllTask: Task<Void, Never>? // Assign Location
@@ -363,6 +367,8 @@ final class AssetGridModel {
         loadGeneration = UUID()
         loadTask?.cancel()
         pageTask?.cancel()
+        videoPageTask?.cancel()
+        videoPageTask = nil
         loadAllTask?.cancel()
         checkingLocations = false // an interrupted check is incomplete, not done
         sectionTasks.values.forEach { $0.cancel() }
@@ -371,6 +377,8 @@ final class AssetGridModel {
 
     func reload() async {
         loadGeneration = UUID()
+        videoPageTask?.cancel()
+        videoPageTask = nil
         if let previous = loadTask {
             previous.cancel()
             await previous.value
@@ -463,6 +471,7 @@ final class AssetGridModel {
                 try Task.checkCancellation()
                 guard generation == loadGeneration,
                       let i = sections.firstIndex(where: { $0.id == id }) else { return }
+                let commit = MimmichPerformanceTrace.startWork(in: session.macWindow)
                 var assets = items.filter { self.source != .geolocation || (session.user?.id != nil && $0.ownerId == session.user?.id) }
                 if !includingLocked { assets.removeAll { session.services.hiddenAssetIDs.contains($0.id) } }
                 // Another window may have assigned a location after this request began.
@@ -478,6 +487,7 @@ final class AssetGridModel {
                 sections[i].assets = assets
                 sections[i].count = assets.count
                 rebuildIndex()
+                MimmichPerformanceTrace.sectionCommitted(commit, items: assets.count)
             } catch {
                 guard generation == loadGeneration else { return }
                 sectionTasks[id] = nil // allow retry on next appearance or location check
@@ -526,6 +536,21 @@ final class AssetGridModel {
         try Task.checkCancellation()
         guard let session, let page = nextPage else { return }
         let generation = loadGeneration
+        if source == .videos {
+            if let videoPageTask {
+                try await videoPageTask.value
+            } else {
+                // Grid cells and viewer navigation can reach the same page while it is being prepared.
+                let task = Task {
+                    defer { if generation == loadGeneration { videoPageTask = nil } }
+                    try await fetchVideoPages(in: session, startingAt: page, generation: generation)
+                }
+                videoPageTask = task
+                try await task.value
+            }
+            try Task.checkCancellation()
+            return
+        }
         let result: SearchResponse.Assets
         switch source {
         case _ where searchesTimeline:
@@ -562,22 +587,13 @@ final class AssetGridModel {
             }
         case .explore(let source):
             result = try await session.client.exploreAssets(source, page: page)
-        case .videos:
-            // Live Photo motion components are hidden and have no standalone thumbnails.
-            result = try await session.client.metadataSearch(type: .video, visibility: "timeline", isFavorite: arrangement?.isFavorite,
-                                                             order: (arrangement?.order ?? .newestFirst).rawValue, page: page)
         default:
             return
         }
         try Task.checkCancellation()
         guard generation == loadGeneration else { throw CancellationError() }
-        if let cursor = result.nextCursor {
-            nextPage = .init(cursor: cursor)
-        } else if let next = result.nextPage.flatMap(Int.init) {
-            nextPage = .init(page: next)
-        } else {
-            nextPage = nil
-        }
+        let commit = MimmichPerformanceTrace.startWork(in: session.macWindow)
+        nextPage = Self.followingPage(result)
         // Search without a visibility also finds Live Photos' hidden video parts.
         let keepsLocked = source == .locked
         let visibleItems = result.items.filter {
@@ -585,9 +601,82 @@ final class AssetGridModel {
                 && !(searchesTimeline && $0.visibility == "hidden")
         }
         append(visibleItems.map(AssetItem.init))
+        MimmichPerformanceTrace.sectionCommitted(commit, items: visibleItems.count)
         // Any fully filtered page must advance, since it has no cells to trigger pagination.
         if visibleItems.isEmpty, nextPage != nil {
             try await fetchNextPage()
+        }
+    }
+
+    private static func followingPage(_ result: SearchResponse.Assets) -> ImmichClient.SearchPage? {
+        if let cursor = result.nextCursor { return .init(cursor: cursor) }
+        return result.nextPage.flatMap(Int.init).map { .init(page: $0) }
+    }
+
+    private func fetchVideoPages(in session: LibrarySession, startingAt page: ImmichClient.SearchPage, generation: UUID) async throws {
+        var requestPage = page
+        repeat {
+            try Task.checkCancellation()
+            guard generation == loadGeneration else { throw CancellationError() }
+            // Live Photo motion components are hidden and have no standalone thumbnails.
+            let result = try await session.client.metadataSearch(type: .video, visibility: "timeline", isFavorite: arrangement?.isFavorite,
+                                                                 order: (arrangement?.order ?? .newestFirst).rawValue, page: requestPage)
+            let count = try await publishVideoPage(result, in: session, generation: generation)
+            // A fully filtered page has no cells to request the next one.
+            guard count == 0, let nextPage else { return }
+            requestPage = nextPage
+        } while true
+    }
+
+    private func publishVideoPage(_ result: SearchResponse.Assets, in session: LibrarySession, generation: UUID) async throws -> Int {
+        while generation == loadGeneration {
+            try Task.checkCancellation()
+            let revision = sectionsRevision
+            let hidden = session.services.hiddenAssetIDs
+            let prepared = try await PreparedVideoPage.make(from: result.items, appendingTo: sections, hidden: hidden)
+            try Task.checkCancellation()
+            guard generation == loadGeneration else { throw CancellationError() }
+            // Keep edits made during prep, and never republish a newly locked asset.
+            guard revision == sectionsRevision, hidden == session.services.hiddenAssetIDs else { continue }
+
+            let commit = MimmichPerformanceTrace.startWork(in: session.macWindow)
+            nextPage = Self.followingPage(result)
+            if !prepared.positions.isEmpty {
+                index.merge(prepared.positions) { _, new in new }
+                sections = prepared.sections
+            }
+            MimmichPerformanceTrace.sectionCommitted(commit, items: prepared.count)
+            return prepared.count
+        }
+        throw CancellationError()
+    }
+
+    private struct PreparedVideoPage: Sendable {
+        var sections: [GridSection]
+        var positions: [String: (section: Int, item: Int)] = [:]
+        var count = 0
+
+        @concurrent static func make(from responses: [AssetResponse], appendingTo snapshot: [GridSection],
+                                     hidden: Set<String>) async throws -> PreparedVideoPage {
+            try PreparedVideoPage(responses, appendingTo: snapshot, hidden: hidden)
+        }
+
+        init(_ responses: [AssetResponse], appendingTo snapshot: [GridSection], hidden: Set<String>) throws {
+            sections = snapshot
+            positions.reserveCapacity(responses.count)
+            for response in responses where response.visibility != "locked" && !hidden.contains(response.id) {
+                try Task.checkCancellation()
+                let asset = AssetItem(response)
+                let key = asset.date.map(ImmichDate.monthKey) ?? "unknown"
+                if sections.last?.id != key {
+                    sections.append(GridSection(id: key, title: ImmichDate.monthTitle(key), count: 0, assets: []))
+                }
+                let section = sections.count - 1
+                positions[asset.id] = (section, sections[section].count)
+                sections[section].assets!.append(asset)
+                sections[section].count += 1
+                count += 1
+            }
         }
     }
 
