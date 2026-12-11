@@ -68,8 +68,17 @@ struct AssetViewer: View {
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()
-        .onAppear { isFocused = true }
-        .onChange(of: item.id) { isZoomed = false }
+        .onAppear {
+            isFocused = true
+            MimmichPerformanceTrace.memoryCheckpoint("viewerOpened", session: session)
+        }
+        .onDisappear { MimmichPerformanceTrace.memoryCheckpoint("viewerClosed", session: session) }
+        .onChange(of: item.id) {
+            isZoomed = false
+            MimmichUITrace.changed("viewer.asset")
+            MimmichPerformanceTrace.memoryCheckpoint("viewerAssetChanged", session: session)
+        }
+        .onChange(of: showInfo) { _, showing in MimmichUITrace.state(.viewerInfo, "presented", showing) }
         .onKeyPress(action: handleKey)
         // ⌫ is the key of the Edit menu's Delete, which takes it before the viewer sees it.
         .onDeleteCommand { delete(command: false) }
@@ -163,6 +172,7 @@ struct AssetViewer: View {
                 }
                 .buttonStyle(.plain)
                 .adaptiveGlass(in: Capsule(), interactive: true)
+                .traceMimmichElement(.viewerBack)
                 if !item.isVideo {
                     HStack(spacing: 2) {
                         zoomButton("Zoom Out", symbol: "minus", zoom: .zoomOut)
@@ -209,6 +219,7 @@ struct AssetViewer: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Info")
+                    .traceMimmichElement(.viewerInfo)
                     .popover(isPresented: $showInfo, arrowEdge: .top) {
                         AssetInspector(assetID: item.id, fitsPopover: true)
                             .frame(width: 340)
@@ -220,6 +231,7 @@ struct AssetViewer: View {
                             .menuIndicator(.hidden)
                             .fixedSize()
                             .frame(width: 28, height: 28)
+                            .traceMimmichElement(.viewerShare)
                     }
                     if model.canMutate([item.id]) {
                         Button { Task { await model.toggleFavorite([item.id]) } } label: {
@@ -227,6 +239,7 @@ struct AssetViewer: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
+                        .traceMimmichElement(.favorite)
                     }
                     Menu {
                         if let stackCount = item.stackCount {
@@ -250,6 +263,7 @@ struct AssetViewer: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .frame(width: 28, height: 28)
+                    .traceMimmichElement(.viewerMore)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
@@ -358,6 +372,7 @@ struct AssetViewer: View {
         .frame(height: 48)
         .padding(.vertical, 4)
         .accessibilityLabel("Filmstrip")
+        .traceMimmichElement(.filmstrip)
     }
 
     private var videoFinished: (@MainActor @Sendable () -> Void)? {
@@ -366,7 +381,11 @@ struct AssetViewer: View {
     }
 
     private func navButton(_ symbol: String, delta: Int) -> some View {
-        Button { step(delta) } label: {
+        let element: MimmichUIElement = delta < 0 ? .viewerPrevious : .viewerNext
+        return Button {
+            MimmichUITrace.action(element, "step")
+            step(delta)
+        } label: {
             Image(systemName: symbol)
                 .font(.title2.weight(.semibold))
                 .frame(width: 36, height: 36)
@@ -375,6 +394,7 @@ struct AssetViewer: View {
         .buttonStyle(.plain)
         .adaptiveGlass(in: .circle, interactive: true)
         .opacity(0.9)
+        .traceMimmichElement(element)
     }
 
     private func step(_ delta: Int) {
@@ -460,8 +480,8 @@ private struct ZoomableImage: View {
     var zoomRequest: PhotoZoomRequest?
     @AppStorage(HDRPhotos.enabledKey) private var showHDR = true
 
-    @State private var image: CGImage?
-    @State private var hdrImage: CGImage?
+    @AuditedBitmap(.viewerSDR) private var image: CGImage?
+    @AuditedBitmap(.viewerHDR) private var hdrImage: CGImage?
     @State private var hdrCandidate: Bool?
     @State private var hasOriginal = false
     @State private var scale: CGFloat = 1
@@ -566,7 +586,7 @@ private struct ZoomableImage: View {
 
     private func load() async {
         let pipeline = session.pipeline
-        image = pipeline.cachedThumbnail(item.id, size: .preview) ?? pipeline.cachedThumbnail(item.id, size: .thumbnail)
+        image = pipeline.cachedThumbnail(item.id, size: .preview) ?? pipeline.cachedDisplayThumbnailForTransition(item.id)
         if let preview = await pipeline.thumbnail(item.id, size: .preview) { image = preview }
     }
 
@@ -584,8 +604,11 @@ private struct ZoomableImage: View {
         }
         guard !Task.isCancelled else { return }
         hdrImage = hdr
-        if hdr == nil, hasOriginal, let original = await session.pipeline.original(item.id, edited: true), !Task.isCancelled {
+        if hdr != nil {
+            MimmichPerformanceTrace.memoryCheckpoint("viewerHDRReady", session: session)
+        } else if hasOriginal, let original = await session.pipeline.original(item.id, edited: true), !Task.isCancelled {
             image = original
+            MimmichPerformanceTrace.memoryCheckpoint("viewerOriginalReady", session: session)
         }
     }
 
@@ -599,6 +622,7 @@ private struct ZoomableImage: View {
 }
 
 struct AssetVideoPlayer: View {
+    @Environment(LibrarySession.self) private var session: LibrarySession?
     let client: ImmichClient
     let assetID: String
     var showsControls = true
@@ -628,7 +652,9 @@ struct AssetVideoPlayer: View {
                                 onFinished: onFinished, onProgress: onProgress, onFailed: { failure in
                     if client.proxy != nil { error = failure?.localizedDescription ?? String(localized: "Couldn’t stream this video through the proxy.") }
                     onFailed?()
-                }, onDisplayReady: { displayReady = true })
+                }, onDisplayReady: { displayReady = true }, onLifecycle: { [weak session = self.session] phase in
+                    if let session { MimmichPerformanceTrace.memoryCheckpoint(phase, session: session) }
+                })
                 .opacity(posterPipeline == nil || displayReady ? 1 : 0)
             }
         }
@@ -645,6 +671,7 @@ struct VideoPlayerView: NSViewRepresentable {
     var onProgress: (@MainActor @Sendable () -> Void)?
     var onFailed: (@MainActor @Sendable (Error?) -> Void)?
     var onDisplayReady: (@MainActor @Sendable () -> Void)?
+    var onLifecycle: (@MainActor @Sendable (String) -> Void)?
     @AppStorage("viewer.videoLoop") private var loop = false
     @AppStorage("viewer.videoSpeed") private var speed = 1.0
 
@@ -675,9 +702,11 @@ struct VideoPlayerView: NSViewRepresentable {
         view.player = player
         context.coordinator.onFailed = onFailed
         context.coordinator.onDisplayReady = onDisplayReady
+        context.coordinator.onLifecycle = onLifecycle
         context.coordinator.observe(player, item: item)
         context.coordinator.observeDisplay(view, player: player, item: item)
         updateNSView(view, context: context)
+        context.coordinator.traceLifecycle("videoAttached")
         return view
     }
 
@@ -687,6 +716,7 @@ struct VideoPlayerView: NSViewRepresentable {
         coordinator.onProgress = onProgress
         coordinator.onFailed = onFailed
         coordinator.onDisplayReady = onDisplayReady
+        coordinator.onLifecycle = onLifecycle
         coordinator.loop = loop && showsControls
         if coordinator.playing != playing || coordinator.speed != speed {
             coordinator.playing = playing
@@ -699,6 +729,7 @@ struct VideoPlayerView: NSViewRepresentable {
         view.player?.pause()
         coordinator.stop()
         view.player = nil
+        coordinator.traceLifecycle("videoDetached")
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -708,6 +739,7 @@ struct VideoPlayerView: NSViewRepresentable {
         var onProgress: (@MainActor @Sendable () -> Void)?
         var onFailed: (@MainActor @Sendable (Error?) -> Void)?
         var onDisplayReady: (@MainActor @Sendable () -> Void)?
+        var onLifecycle: (@MainActor @Sendable (String) -> Void)?
         var loader: ProxyVideoResourceLoader?
         private weak var player: AVPlayer?
         private var progressToken: Any?
@@ -718,6 +750,16 @@ struct VideoPlayerView: NSViewRepresentable {
         private var token: NSObjectProtocol?
         private var observations: [NSKeyValueObservation] = []
         private var displayObservation: NSKeyValueObservation?
+        #if DEBUG
+        private var didTraceFirstFrame = false
+        private var timeJumpToken: NSObjectProtocol?
+        #endif
+
+        func traceLifecycle(_ phase: String) {
+            #if DEBUG
+            if MimmichPerformanceTrace.isEnabled { onLifecycle?(phase) }
+            #endif
+        }
 
         func observeDisplay(_ view: AVPlayerView, player: AVPlayer, item: AVPlayerItem) {
             displayObservation = view.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self, weak player, weak item] view, _ in
@@ -725,12 +767,26 @@ struct VideoPlayerView: NSViewRepresentable {
                     guard let self, let view, let player, let item, self.player === player,
                           view.player === player, player.currentItem === item, view.isReadyForDisplay else { return }
                     self.onDisplayReady?()
+                    #if DEBUG
+                    if !self.didTraceFirstFrame {
+                        self.didTraceFirstFrame = true
+                        self.traceLifecycle("videoFirstFrame")
+                    }
+                    #endif
                 }
             }
         }
 
         func observe(_ player: AVPlayer, item: AVPlayerItem) {
             self.player = player
+            #if DEBUG
+            if MimmichPerformanceTrace.isEnabled {
+                timeJumpToken = NotificationCenter.default.addObserver(forName: AVPlayerItem.timeJumpedNotification,
+                                                                      object: item, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.traceLifecycle("videoTimeJumped") }
+                }
+            }
+            #endif
             progressToken = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self] time in
                 MainActor.assumeIsolated {
                     guard let self, time != self.lastTime else { return }
@@ -761,6 +817,10 @@ struct VideoPlayerView: NSViewRepresentable {
         }
 
         func stop() {
+            #if DEBUG
+            if let timeJumpToken { NotificationCenter.default.removeObserver(timeJumpToken) }
+            timeJumpToken = nil
+            #endif
             displayObservation = nil
             loader?.stop()
             loader = nil

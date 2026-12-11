@@ -18,14 +18,15 @@ struct ViewerFrames: Equatable {
 struct ViewerFlight {
     let id = UUID()
     let assetID: String
-    let image: CGImage
+    private let bitmap: AuditedBitmapValue
+    var image: CGImage { bitmap.image }
     let tile: CGRect
     let fitted: CGRect
     var returning: Bool
 
     init(assetID: String, image: CGImage, tile: CGRect, stage: CGRect, returning: Bool) {
         self.assetID = assetID
-        self.image = image
+        bitmap = AuditedBitmapValue(image, owner: .viewerTransition)
         self.tile = tile
         let scale = min(stage.width / CGFloat(image.width), stage.height / CGFloat(image.height))
         let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
