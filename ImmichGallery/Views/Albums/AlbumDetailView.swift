@@ -3,7 +3,7 @@ import SwiftUI
 struct AlbumDetailView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.mimmichCardDetailInteractive) private var cardInteractive
+    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     let id: String
     var onClose: (() -> Void)?
     @State private var album: AlbumDetails?
@@ -39,17 +39,16 @@ struct AlbumDetailView: View {
                     }
                 }
                 .toolbar(id: "album") {
-                    if cardInteractive == nil, model.viewerID == nil {
+                    if !nativeToolbar, model.viewerID == nil {
                         ToolbarItem(id: "albumMenu") { albumMenu(album) }
                     }
                 }
             } else if let error {
                 ContentUnavailableView { Label("Couldn't Load Album", systemImage: "rectangle.stack.badge.minus") }
                 description: { Text(error) } actions: { Button("Try Again") { Task { await load() } } }
-                .pageToolbar("albumError")
-            } else { ProgressView().pageToolbar("albumLoading") }
+            } else { ProgressView() }
         }
-        .mimmichPageToolbar(enabled: cardInteractive != nil && model.viewerID == nil, showsActions: album == nil || removed) {
+        .mimmichPageToolbar(enabled: nativeToolbar && model.viewerID == nil, showsActions: album == nil || removed) {
             if let album, !removed {
                 albumMenu(album, compact: true)
                     .menuStyle(.button).buttonStyle(.plain)

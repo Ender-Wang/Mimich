@@ -161,7 +161,7 @@ struct MainView: View {
     private func isPrimaryDestination(_ item: SidebarItem) -> Bool {
         if item.usesScopedTimelineChrome { return true }
         switch item {
-        case .library, .videos, .albums, .discovery, .search, .people, .explore,
+        case .library, .videos, .albums, .album, .discovery, .search, .people, .explore,
              .partners, .sharedLinks, .sharedLinkAssets, .duplicates, .workflows: return true
         default: return false
         }

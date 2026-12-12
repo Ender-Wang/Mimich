@@ -305,7 +305,7 @@ struct AssetGridHost<Header: View>: View {
                     timelineOptions(height: MimmichChromeMetrics.primaryPillHeight)
                         .id(model.source)
                 }
-        } else if cardInteractive != nil, usesNativeToolbar {
+        } else if model.source.albumID != nil, usesNativeToolbar {
             stage.mimmichPageToolbar(enabled: model.viewerID == nil) {
                 timelineSelectionTools
             }
