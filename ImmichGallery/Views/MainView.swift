@@ -172,13 +172,21 @@ struct MainView: View {
                 let timeline = isRoot && (item.primaryTimelineSource != nil || item.usesScopedTimelineChrome || item == .explore(.places))
                 let map = isRoot && item == .explore(.map)
                 let nativeControls = isRoot && isPrimaryDestination(item)
+                let top = timeline ? 0 : controlsTop + (map ? 0 : tabStyle.rowHeight)
+                let windowToolbarInset = nativeControls && !map && !timeline ? top : nil
+                let pageOwnsInset: Bool = switch item {
+                case .albums, .album, .search: true // Browsing and the inspector host apply it to their own surfaces.
+                default: false
+                }
                 destination(item)
+                    .safeAreaPadding(.top, pageOwnsInset ? 0 : windowToolbarInset ?? 0)
                     .pageNavigation(navigation, item: item)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.top, timeline ? 0 : controlsTop + (map ? 0 : tabStyle.rowHeight))
+                    .padding(.top, windowToolbarInset == nil ? top : 0)
                     .environment(\.mimmichPrimaryChromeHeight, tabStyle.rowHeight)
                     .environment(\.mimmichTimelineGroupingOffset, timelineGroupingOffset)
                     .environment(\.mimmichTimelineChromeTop, timeline ? controlsTop : (map ? 0 : nil))
+                    .environment(\.mimmichWindowToolbarInset, windowToolbarInset)
                     .environment(\.mimmichNativePrimaryToolbar, nativeControls)
                     .environment(\.mimmichWindowWidth, windowWidth)
                     .environment(\.mimmichBackdropRoute, item)

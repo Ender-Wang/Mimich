@@ -5,6 +5,7 @@ struct AlbumsView: View {
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
     @Environment(\.mimmichWindowWidth) private var windowWidth
     @AppStorage("albums.filter") private var filter = AlbumsFilter.all
     @AppStorage("albums.groupBy") private var groupBy = AlbumsGroupBy.none
@@ -27,6 +28,7 @@ struct AlbumsView: View {
         }) { phase in
             catalog(active: phase == .interactive)
                 .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: !usesNativeToolbar) { albumControls })
+                .safeAreaPadding(.top, windowToolbarInset ?? 0)
                 .mimmichPageToolbar { albumSearch } actions: { albumActions }
         } detail: { route in
             if case .album(let id) = route {

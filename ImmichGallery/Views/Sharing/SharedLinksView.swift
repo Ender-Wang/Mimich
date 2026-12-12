@@ -125,15 +125,15 @@ struct SharedLinkAssetsView: View {
     @State private var selected: Set<String> = []
 
     var body: some View {
-        VStack {
-            Text("To add photos, select them in Library and choose Share → Add to Public Link.").foregroundStyle(.secondary).padding()
-            List(selection: $selected) {
-                ForEach(link?.assets ?? []) { asset in
-                    HStack {
-                        RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id).frame(width: 48, height: 48)
-                        Text(asset.originalFileName)
-                    }.tag(asset.id)
-                }
+        List(selection: $selected) {
+            Text("To add photos, select them in Library and choose Share → Add to Public Link.")
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 8)
+            ForEach(link?.assets ?? []) { asset in
+                HStack {
+                    RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id).frame(width: 48, height: 48)
+                    Text(asset.originalFileName)
+                }.tag(asset.id)
             }
         }
         .navigationTitle(link?.title ?? "Shared Photos")

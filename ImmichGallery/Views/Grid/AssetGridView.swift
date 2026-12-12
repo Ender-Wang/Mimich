@@ -95,6 +95,7 @@ struct AssetGridHost<Header: View>: View {
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(\.mimmichTimelineGroupingOffset) private var timelineGroupingOffset
     @Environment(\.mimmichTimelineChromeTop) private var timelineChromeTop
+    @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
     @Environment(\.mimmichTimelineLeadingControl) private var timelineLeadingControl
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @Environment(\.mimmichWindowWidth) private var windowWidth
@@ -164,6 +165,8 @@ struct AssetGridHost<Header: View>: View {
 
     private var timelineControlsTop: CGFloat? { timelineChromeTop.map { $0 + primaryChromeHeight } }
 
+    private var viewerTopInset: CGFloat { timelineChromeTop ?? ((windowToolbarInset ?? 0) - primaryChromeHeight) }
+
     private var timelineContentMargin: CGFloat {
         timelineControlsTop.map { $0 + MimmichChromeMetrics.secondaryRowHeight } ?? 0
     }
@@ -214,7 +217,8 @@ struct AssetGridHost<Header: View>: View {
                             faces: faceNamesShown ? photoFaces.boxes(for: item.id) : [],
                             closeAction: closeInlineViewer, manageFaces: canShowFaces ? { showingFaceList = true } : nil)
                     .opacity(presentedAssetID == nil || flight?.returning == false ? 0 : 1)
-                    .padding(.top, timelineChromeTop ?? -primaryChromeHeight)
+                    .padding(.top, viewerTopInset)
+                    .ignoresSafeArea(.container, edges: windowToolbarInset == nil ? [] : .top)
                     .traceMimmichFrame("viewer")
                     .transition(.identity)
             }
@@ -369,10 +373,12 @@ struct AssetGridHost<Header: View>: View {
         .sharingPresentation() // Sharing
         .modifier(AssetsGridUtilities(model: model, utilities: utilities))
         .gridHeader(header, shown: !headerScrolls && viewerItem == nil)
-        // The inspector's content host reapplies the title-bar inset when a card settles.
-        .ignoresSafeArea(.container, edges: cardInteractive != nil && timelineChromeTop == 0 ? .top : [])
+        // The inspector uses a separate layout host. Apply the toolbar clearance inside that host.
+        .safeAreaPadding(.top, windowToolbarInset ?? 0)
+        .ignoresSafeArea(.container, edges: windowToolbarInset != nil || (cardInteractive != nil && timelineChromeTop == 0) ? .top : [])
         .inspector(isPresented: Binding(get: { inspectorShown && viewerItem == nil }, set: { showInspector = $0 })) {
             AssetInspector(assetID: inspectedID)
+                .safeAreaPadding(.top, usesNativeToolbar ? windowToolbarInset ?? timelineControlsTop ?? 0 : 0)
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
         }
         .task(id: session.macGridRevision) {

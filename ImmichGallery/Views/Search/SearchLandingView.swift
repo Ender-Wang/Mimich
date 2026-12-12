@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SearchLandingView<Controls: View>: View {
+    @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
     let pipeline: ImagePipeline
     let query: SearchQuery
     let recent: [SearchQuery]
@@ -29,6 +30,7 @@ struct SearchLandingView<Controls: View>: View {
         .modifier(MimmichNavigationInset(slidesContent: true) {
             controls.frame(maxWidth: .infinity)
         })
+        .safeAreaPadding(.top, windowToolbarInset ?? 0)
     }
 
     private var history: some View {

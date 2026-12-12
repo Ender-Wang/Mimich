@@ -86,7 +86,7 @@ struct ExplorePlacesView: View {
             .id(groupBy)
             .transition(.blurReplace)
             .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) { groupingControl })
-            .padding(.top, catalogTop)
+            .safeAreaPadding(.top, catalogTop)
             .overlay {
                 if let error { ContentUnavailableView("Places Unavailable", systemImage: "globe", description: Text(error)) }
             }
@@ -169,7 +169,7 @@ struct ExplorePlacesView: View {
         return MimmichCardReveal(destination: navigation.card(for: route, inside: card), cover: cover, onReturn: { focusedCard = $0 }) { _ in
             placesGrid(country: Self.title(country)) { cityCards(places, in: card) }
                 .mimmichSlidingPageContent()
-                .padding(.top, catalogTop)
+                .safeAreaPadding(.top, catalogTop)
         } detail: { city in
             if case .placeCard(.city(_, let name)) = city { ExplorePlaceTimeline(city: name) }
         }

@@ -4,6 +4,7 @@ struct AlbumDetailView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.dismiss) private var dismiss
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
     let id: String
     var onClose: (() -> Void)?
     @State private var album: AlbumDetails?
@@ -31,9 +32,11 @@ struct AlbumDetailView: View {
                         }
                         if showActivity && album.shared && album.isActivityEnabled == true {
                             Divider()
+                                .padding(.top, windowToolbarInset ?? 0)
                             AlbumActivityPanel(album: album, assetID: model.viewerID)
                                 .id(model.viewerID ?? "album")
                                 .frame(width: 280)
+                                .padding(.top, windowToolbarInset ?? 0)
                                 .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
                     }
