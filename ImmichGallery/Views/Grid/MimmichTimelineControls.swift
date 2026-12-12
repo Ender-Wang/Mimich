@@ -56,7 +56,7 @@ struct MimmichPhotosScope: View {
         .frame(height: height)
         .adaptiveGlass(in: Capsule(), interactive: true)
         .accessibilityLabel(Text(activeScope.title))
-        .traceMimmichFrame("photosScope")
+        .traceMimmichFrame("photosScope", duringPush: true)
         .traceMimmichElement(.photosScope)
         .popover(isPresented: $showingScopes, arrowEdge: .top) { scopeOptions }
         .onChange(of: showingScopes) { _, showing in
@@ -145,7 +145,7 @@ struct MimmichTimelineViewOptions: View {
 
     var body: some View {
         trailingControl
-            .traceMimmichFrame("timelineOptions")
+            .traceMimmichFrame("timelineOptions", duringPush: true)
             .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
             .onChange(of: showingOptions) { _, showing in
                 navigationScroll?.hold(showing, for: route)
@@ -491,7 +491,7 @@ struct MimmichDateRail: View {
             RailPills(labels: labels, positions: positions, active: active, layout: layout, jump: jump)
         }
         .frame(width: 110)
-        .traceMimmichFrame("dateRail")
+        .traceMimmichFrame("dateRail", duringPush: true)
         .padding(.trailing, MimmichChromeMetrics.windowSideInset)
     }
 
@@ -581,9 +581,9 @@ private struct RailPills: View {
                     jump(label)
                 } label: {
                     TimelineDatePill(title: label.title, isCurrent: label.id == selected, interactive: true)
-                        .traceMimmichFrame(index == 0 ? "dateRail.latest" : isOldest ? "dateRail.oldest" : nil)
                         .scaleEffect(scale,
                                      anchor: index == 0 ? .topTrailing : isOldest ? .bottomTrailing : .trailing)
+                        .traceMimmichFrame(index == 0 ? "dateRail.latest" : isOldest ? "dateRail.oldest" : nil, duringPush: true)
                         .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: scale)
                         .frame(height: 28)
                         .contentShape(Rectangle())

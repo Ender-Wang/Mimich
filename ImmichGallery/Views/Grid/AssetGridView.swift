@@ -225,6 +225,7 @@ struct AssetGridHost<Header: View>: View {
         .overlay(alignment: .topLeading) {
             if model.viewerID == nil, let overview, let title = overviewDateTitle(overview) {
                 TimelineDateChip(title: title)
+                    .traceMimmichFrame("timelineDate.pinned", duringPush: true)
                     .padding(.leading, MimmichChromeMetrics.windowSideInset)
                     .padding(.top, timelineDateMargin)
                     .mimmichPageControlsHandoff()
@@ -245,6 +246,7 @@ struct AssetGridHost<Header: View>: View {
                 MimmichTimelineGrouping(current: model.timelineMode, select: { changeMode($0) })
                     .offset(x: usesTitlebarTimelineControls ? timelineGroupingOffset : 0)
                     .dockMimmichSecondaryBar()
+                    .traceMimmichFrame("timelineGrouping", duringPush: true)
             }
         }
         .frame(maxWidth: .infinity)

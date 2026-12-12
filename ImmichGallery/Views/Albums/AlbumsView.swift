@@ -146,9 +146,11 @@ struct AlbumsView: View {
                     }
                     .font(.body)
                     .padding(.trailing, 10)
+                    .traceMimmichFrame("albumSearch.field", duringPush: true)
             }
         }
         .adaptiveGlass(in: Capsule(), interactive: true)
+        .traceMimmichFrame("albumSearch", duringPush: true)
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: searchExpanded)
         .onChange(of: searchExpanded) { _, expanded in MimmichUITrace.state(.albumSearch, "expanded", expanded) }
     }
@@ -163,6 +165,7 @@ struct AlbumsView: View {
             }
             .buttonStyle(.plain).help("New Album").accessibilityLabel("New Album")
             .traceMimmichElement(.newAlbum)
+            .traceMimmichFrame("albumNew", duringPush: true)
         }
         .padding(.horizontal, 3)
         .frame(height: MimmichChromeMetrics.primaryPillHeight)
@@ -239,6 +242,7 @@ struct AlbumsView: View {
         .menuStyle(.borderlessButton).fixedSize()
         .menuIndicator(.hidden)
         .help("Album Options").accessibilityLabel("Album Options")
+        .traceMimmichFrame("albumOptions", duringPush: true)
     }
 
     private func orderPicker(_ title: LocalizedStringKey, _ order: Binding<AlbumsSortOrder>) -> some View {

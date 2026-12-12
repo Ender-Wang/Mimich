@@ -72,6 +72,7 @@ extension EnvironmentValues {
 /// Keep both routes mounted until the push finishes. The window toolbar sits outside these layers.
 struct MimmichPagePush<Route: Hashable, Page: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.mimmichPushLayoutTrace) private var layoutTrace
     let destination: Route
     let backward: Bool
     let width: CGFloat
@@ -136,7 +137,11 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
         .onChange(of: destination) { _, route in select(route, backward: backward) }
         .onChange(of: width) { if push != nil { settle(on: destination) } }
         .onChange(of: reduceMotion) { if reduceMotion { settle(on: destination) } }
-        .onDisappear { MimmichPerformanceTrace.end(performanceRun, outcome: "hidden"); performanceRun = nil }
+        .onDisappear {
+            MimmichPerformanceTrace.end(performanceRun, outcome: "hidden")
+            performanceRun = nil
+            layoutTrace?.settle(route: performanceDestination(current) ?? "page", outcome: "hidden")
+        }
     }
 
     private func select(_ route: Route, backward: Bool) {
@@ -152,6 +157,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
                 if animationID != nil, progress != 1 { animate(to: 1) }
             } else {
                 pending = (route, backward)
+                layoutTrace?.queued(route: performanceDestination(route) ?? "page")
             }
         } else if route != current {
             let logicalTravel = backward ? -width : width
@@ -162,6 +168,8 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
     }
 
     private func tracePush(to route: Route) {
+        layoutTrace?.begin(from: performanceDestination(current) ?? "page", to: performanceDestination(route) ?? "page",
+                           width: width, window: performanceWindow())
         performanceRun = MimmichPerformanceTrace.begin(.pagePush, in: performanceWindow(),
                                                        destination: performanceDestination(route), source: performanceDestination(current),
                                                        timelineReport: memoryReport)
@@ -172,6 +180,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
         let id = UUID()
         animationID = id
         MimmichPerformanceTrace.motionStarted(performanceRun)
+        layoutTrace?.motion(travel: push.travel, endpoint: endpoint)
         MimmichLayoutLog.event("pagePush started travel=\(Int(push.travel)) endpoint=\(Int(endpoint))")
         withAnimation(.easeInOut(duration: 0.36), completionCriteria: .logicallyComplete) {
             progress = endpoint
@@ -186,6 +195,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
 
     private func settle(on route: Route, outcome: String = "interrupted") {
         MimmichPerformanceTrace.end(performanceRun, outcome: outcome)
+        layoutTrace?.settle(route: performanceDestination(route) ?? "page", outcome: outcome)
         performanceRun = nil
         current = route
         push = nil
@@ -232,7 +242,9 @@ private struct MimmichPinnedPageControl: ViewModifier {
 
     func body(content: Content) -> some View {
         // The date chip belongs to its scroll section for pinning, but to the window for tab switches.
-        content.offset(x: -offset).mimmichPageControlsHandoff()
+        content.offset(x: -offset)
+            .traceMimmichFrame("timelineDate.pinned", duringPush: true)
+            .mimmichPageControlsHandoff()
     }
 }
 

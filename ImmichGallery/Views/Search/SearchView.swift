@@ -117,6 +117,7 @@ struct SearchView: View {
         .adaptiveGlass(in: Circle(), interactive: true)
         .accessibilityLabel("Search Mode")
         .traceMimmichElement(.searchMode)
+        .traceMimmichFrame("searchMode", duringPush: true)
         .help(String(localized: query.mode.title))
     }
 
@@ -126,6 +127,7 @@ struct SearchView: View {
         return ZStack {
             SearchFilterControls(query: $query, popover: filterPopover, canPresentPopover: !docksInTitlebar)
                 .dockMimmichSecondaryBar(canDock)
+                .traceMimmichFrame("searchFilters", duringPush: true)
             HStack {
                 if !usesNativeToolbar { searchModeControl }
                 Spacer()

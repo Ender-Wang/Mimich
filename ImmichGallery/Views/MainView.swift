@@ -36,6 +36,7 @@ struct MainView: View {
     @State private var backdropSelections: [MimmichBackdropSelection] = []
     @State private var viewerRoutes: Set<SidebarItem> = []
     @State private var navigationScroll = MimmichNavigationScroll()
+    @State private var pushLayoutTrace = MimmichPushLayoutTrace.make()
     @Environment(\.openWindow) private var openWindow
     private var selection: SidebarItem? { navigation.selection }
 
@@ -62,6 +63,7 @@ struct MainView: View {
         }
         .toolbarBackgroundVisibility(usesPageControls ? .hidden : .automatic, for: .windowToolbar)
         .environment(\.mimmichNavigationScroll, navigationScroll)
+        .environment(\.mimmichPushLayoutTrace, pushLayoutTrace)
         .environment(\.mimmichSearchFieldExpanded, selection == .search && search.expanded)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             windowWidth = width

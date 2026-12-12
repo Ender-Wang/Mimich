@@ -42,7 +42,7 @@ Debug builds record tab changes, Search expansion, and viewer presentation in th
 log stream --style compact --predicate 'subsystem == "dev.igol.Mimmich" AND category == "Layout" AND process == "Mimmich"'
 ```
 
-Frame coordinates are reported in points relative to the SwiftUI window content. Page pushes log when they start and settle. The trace contains control names and state flags. It excludes asset identifiers, account details, and search text.
+Frame coordinates are reported in points relative to the window content. Filter on `eventMessage CONTAINS "chromePush"` to follow a tab change by its window and push ID. Each push logs the source and destination tabs, the start of motion, the outcome, and geometry changes for the toolbar controls, grouping row, and date markers. The native toolbar sample identifies missing slots and includes a layer displacement when AppKit exposes one. Native samples run about every 25 ms during the push, log changes only, and collect the final layout after settling. The trace contains control names and state flags. It excludes asset identifiers, account details, and search text.
 
 Set `MIMMICH_TRACE_UI=1` in the Xcode scheme’s Run environment for a more detailed local Debug trace. Add `category == "UITrace"` to the log filter in place of `category == "Layout"` to watch input, control actions, and idle snapshots. Scroll input is recorded as a single burst with total movement and momentum. Idle snapshots record changes to visible accessibility roles, frames, and enabled, selected, or focused states. A `limited=true` entry indicates the snapshot reached its discovery limit. Known Mimmich controls use fixed names. Labels, field values, file paths, and typed characters are excluded.
 

@@ -102,14 +102,16 @@ private struct MimmichPageToolbar<Leading: View, Actions: View>: ViewModifier {
                     mimmichWindowToolbarItem(id: "pageLeading", placement: .navigation) {
                         leading().fixedSize()
                             .allowsHitTesting(!pushInProgress)
+                            .traceMimmichFrame("pageToolbar.leading", duringPush: true)
                     }
                 }
                 mimmichWindowToolbarItem(id: "pageActions", placement: .primaryAction) {
                     HStack(spacing: 4) {
                         actions().allowsHitTesting(!pushInProgress)
+                            .traceMimmichFrame("pageToolbar.actions", duringPush: true)
                         AccountMenu(services: session.services, compact: true)
                             .adaptiveGlass(in: Circle(), interactive: true)
-                            .traceMimmichFrame("windowAccount", immediately: true)
+                            .traceMimmichFrame("windowAccount", immediately: true, duringPush: true)
                     }
                     .fixedSize()
                     .padding(.trailing, MimmichChromeMetrics.toolbarTrailingPadding)
@@ -217,6 +219,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
             ZStack {
                 tabs(searchWidth: placement.searchWidth)
                     .frame(width: placement.width, alignment: .leading)
+                    .traceMimmichFrame("primaryTabs", duringPush: true)
                     .position(x: placement.leading + placement.width / 2, y: proxy.size.height / 2)
                     .offset(y: docked ? -MimmichChromeMetrics.dockTravel : 0)
                     .allowsHitTesting(!docked)
@@ -416,7 +419,7 @@ struct MimmichHistoryControls: View {
         }
         .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
         .frame(height: MimmichChromeMetrics.primaryPillHeight)
-        .traceMimmichFrame("windowHistory", immediately: true)
+        .traceMimmichFrame("windowHistory", immediately: true, duringPush: true)
     }
 
     private func historyButton(_ title: LocalizedStringResource, symbol: String, element: MimmichUIElement, enabled: Bool,

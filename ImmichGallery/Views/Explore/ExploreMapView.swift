@@ -181,8 +181,11 @@ struct ExploreMapView: View {
     private var mapZoomControls: some View {
         HStack(spacing: 2) {
             mapButton("minus", title: "Zoom Out", element: .mapZoomOut) { zoom(by: 1.65) }
+                .traceMimmichFrame("mapZoomOut", duringPush: true)
             mapButton("mappin.and.ellipse", title: "Photos in This Area", element: .mapArea) { open(bbox: visibleBounds) }
+                .traceMimmichFrame("mapArea", duringPush: true)
             mapButton("plus", title: "Zoom In", element: .mapZoomIn) { zoom(by: 0.61) }
+                .traceMimmichFrame("mapZoomIn", duringPush: true)
         }
         .padding(.horizontal, 3)
         .frame(height: MimmichChromeMetrics.primaryPillHeight)
@@ -192,6 +195,7 @@ struct ExploreMapView: View {
     private var mapFiltersControl: some View {
         ExploreMapFiltersButton(filters: filters)
             .adaptiveGlass(in: Circle(), interactive: true)
+            .traceMimmichFrame("mapFilters", duringPush: true)
     }
 
     private var placesRow: some View {
