@@ -47,6 +47,7 @@ enum MimmichCardCatalogPhase {
 struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichPageRoute) private var page
+    @Environment(\.mimmichCardToolbarRoute) private var enclosingCard
     let destination: Route?
     let cover: (Route) -> CGImage?
     let onReturn: (Route) -> Void
@@ -109,12 +110,13 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
         }
         .coordinateSpace(name: CardRevealCoordinates.name)
         .transformPreference(MimmichPageToolbarKey.self) { toolbar in
-            if let page, let presented, let card = toolbarRoute(for: presented) {
-                toolbar.cardHandoffs[page] = transition == nil ? MimmichToolbarHandoff(current: card)
-                    : MimmichToolbarHandoff(current: page, target: card, progress: progress)
+            if let parentRoute, let presented, let card = toolbarRoute(for: presented) {
+                toolbar.cardHandoffs[parentRoute] = transition == nil ? MimmichToolbarHandoff(current: card)
+                    : MimmichToolbarHandoff(current: parentRoute, target: card, progress: progress)
             }
         }
         .onPreferenceChange(CardRevealSources.self) { sources = $0 }
+        .transformPreference(CardRevealSources.self) { $0.removeAll() }
         .onGeometryChange(for: CGSize.self, of: { $0.size }) { paneSize = $0 }
         .onChange(of: destination) { _, next in show(next) }
         .onChange(of: reduceMotion) { if reduceMotion { finishImmediately() } }
@@ -126,8 +128,10 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
         }
     }
 
+    private var parentRoute: AnyHashable? { enclosingCard ?? page }
+
     private func toolbarRoute(for card: Route) -> AnyHashable? {
-        page.map { AnyHashable(CardToolbarRoute(parent: $0, card: AnyHashable(card))) }
+        parentRoute.map { AnyHashable(CardToolbarRoute(parent: $0, card: AnyHashable(card))) }
     }
 
     private func show(_ next: Route?) {

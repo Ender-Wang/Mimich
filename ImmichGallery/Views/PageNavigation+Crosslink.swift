@@ -35,7 +35,7 @@ extension PageNavigation {
         case .person(let id): openPerson(id, ticket: ticket, in: window)
         case .place(let place):
             linkShow(.explore(.places))
-            linkOpen(CrosslinkDestination.place(place).route, ticket: ticket)
+            openLinkedPage(.scopedTimeline(.map, CrosslinkDestination.place(place).route), ticket: ticket)
         case .asset(let id, let context):
             switch context {
             case .album(let album)?:
@@ -52,7 +52,7 @@ extension PageNavigation {
             case .search(let place)?:
                 let destination = CrosslinkDestination.place(place)
                 linkShow(.explore(.places))
-                linkOpen(destination.route, ticket: ticket)
+                openLinkedPage(.scopedTimeline(.map, destination.route), ticket: ticket)
                 window.reveal(id, destination.source, ticket)
             case nil:
                 linkShow(.library)

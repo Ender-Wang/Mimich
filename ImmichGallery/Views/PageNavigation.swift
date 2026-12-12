@@ -74,6 +74,11 @@ import SwiftUI
         openCard(.scopedTimeline(MimmichTab(item: item), route))
     }
 
+    func openLinkedPage(_ page: SidebarItem, ticket: CrosslinkNavigation.Ticket) {
+        guard links.isCurrent(ticket) else { return }
+        cards[item] = [page]
+    }
+
     func removeCard(_ destination: SidebarItem, from root: SidebarItem) {
         if forwardCards[root]?.contains(destination) == true {
             forwardCards[root] = nil

@@ -28,14 +28,14 @@ struct ExploreView: View {
     let page: ExplorePage
     var body: some View {
         if page == .map { ExploreMapView() }
+        else if page == .places { ExplorePlacesView() }
         else { detail.navigationTitle(String(localized: page.title)) }
     }
 
     private var detail: some View {
         Group {
             switch page {
-            case .map: EmptyView()
-            case .places: ExplorePlacesView()
+            case .map, .places: EmptyView()
             case .memories: ExploreMemoriesView()
             case .tags: ExploreTagsView()
             case .folders: ExploreFoldersView()
@@ -47,6 +47,7 @@ struct ExploreView: View {
 
 enum PlaceCard: Hashable {
     case city(id: String, name: String)
+    case country(PlacesGroup.Header)
 }
 
 struct ExplorePlaceTimeline: View {
@@ -59,70 +60,163 @@ struct ExplorePlaceTimeline: View {
 
 struct ExplorePlacesView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimmichTimelineChromeTop) private var chromeTop
+    @Environment(\.mimmichTimelineGroupingOffset) private var groupingOffset
     @State private var cities: [AssetResponse] = []
     @State private var error: String?
-    // Places: Immich's grouping setting and default. Grouped by country, the page shows a card per country
-    // that opens its cities, since one long page of country sections is hard to find your way in.
+    @FocusState private var focusedCard: SidebarItem?
     @AppStorage("places.groupBy") private var groupBy = PlacesGroupBy.none
+
+    private let route = SidebarItem.explore(.places)
+    private var countries: [PlacesGroup] { PlacesArrangement(groupBy: .country).groups(cities) }
+    private var catalogTop: CGFloat { (chromeTop ?? 0) + primaryChromeHeight }
+
     var body: some View {
-        let groups = PlacesArrangement(groupBy: groupBy).groups(cities)
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 240))], spacing: 20) {
+        MimmichCardReveal(destination: navigation.card(for: route), cover: cover, onReturn: { focusedCard = $0 }) { _ in
+            placesGrid {
                 if groupBy == .country {
-                    ForEach(groups) { group in
-                        NavigationLink(value: PlacesCountryRoute(title: Self.title(group.header), ids: group.places.map(\.id))) {
-                            ExploreCountryCard(title: Self.title(group.header), places: group.places)
-                        }.buttonStyle(.plain)
+                    ForEach(countries) { group in
+                        if let country = group.header { countryCard(group, country: country) }
                     }
-                } else {
-                    ForEach(cities) { ExplorePlaceCell(asset: $0, showsCountry: true) }
-                }
+                } else { cityCards(cities) }
             }
-            .padding(20)
-            // Switching between cities and countries replaces the grid with a transition, as Photos switches views.
             .id(groupBy)
             .transition(.blurReplace)
-        }
-        .navigationDestination(for: PlacesCountryRoute.self) { route in
-            ExplorePlacesCountryView(title: route.title, places: cities.filter { route.ids.contains($0.id) })
-        }
-        .pageToolbar("places") {
-            ToolbarItem(id: "show", placement: .principal) {
-                ToolbarModePicker(selection: $groupBy.animation(.smooth(duration: 0.35)), options: PlacesGroupBy.allCases) { $0.title }
+            .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) { groupingControl })
+            .padding(.top, catalogTop)
+            .overlay {
+                if let error { ContentUnavailableView("Places Unavailable", systemImage: "globe", description: Text(error)) }
+            }
+        } detail: { card in
+            switch card {
+            case .placeCard(.city(_, let city)): ExplorePlaceTimeline(city: city)
+            case .placeCard(.country(let country)): countryDetail(card: card, country: country)
+            default: EmptyView()
             }
         }
-        .overlay { if let error { ContentUnavailableView("Places Unavailable", systemImage: "globe", description: Text(error)) } }
         .task {
             do { cities = try await session.client.exploreCities().filter { $0.visibility != "locked" } }
-            catch { self.error = error.localizedDescription }
+            catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
 
-    static func title(_ header: PlacesGroup.Header?) -> String {
+    private var groupingControl: some View {
+        HStack(spacing: 2) {
+            ForEach(PlacesGroupBy.allCases) { mode in
+                Button {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { groupBy = mode }
+                } label: {
+                    Text(mode.title).font(.callout)
+                        .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+                        .frame(height: MimmichChromeMetrics.compactControlHeight)
+                        .background { if groupBy == mode { Capsule().fill(.primary.opacity(0.12)) } }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(groupBy == mode ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
+        .frame(height: MimmichChromeMetrics.compactPillHeight)
+        .fixedSize()
+        .mimmichSecondaryCapsule(inPageToolbar: chromeTop != nil, selection: groupBy)
+        .offset(x: groupingOffset)
+        .traceMimmichFrame("placesGrouping", duringPush: true)
+        .frame(maxWidth: .infinity)
+        .frame(height: MimmichChromeMetrics.secondaryRowHeight)
+    }
+
+    private func placesGrid<Cards: View>(country: String? = nil, @ViewBuilder cards: () -> Cards) -> some View {
+        ScrollView {
+            if let country {
+                Text(country).font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 240), spacing: 20)], spacing: 20, content: cards)
+                .padding(20)
+        }
+    }
+
+    private func cityCards(_ places: [AssetResponse], in parent: SidebarItem? = nil) -> some View {
+        ForEach(places) { asset in
+            if let city = asset.exifInfo?.city {
+                let card = SidebarItem.placeCard(.city(id: asset.id, name: city))
+                ExplorePlaceCell(asset: asset, city: city, card: card, showsCountry: parent == nil) {
+                    navigation.openCard(card, inside: parent)
+                }
+                .focused($focusedCard, equals: card)
+            }
+        }
+    }
+
+    private func countryCard(_ group: PlacesGroup, country: PlacesGroup.Header) -> some View {
+        let card = SidebarItem.placeCard(.country(country))
+        return Button { navigation.openCard(card) } label: {
+            ExploreCountryCard(title: Self.title(country), places: group.places, card: card)
+        }
+        .buttonStyle(.plain)
+        .focused($focusedCard, equals: card)
+    }
+
+    private func countryDetail(card: SidebarItem, country: PlacesGroup.Header) -> some View {
+        let places = countries.first { $0.header == country }?.places ?? []
+        return MimmichCardReveal(destination: navigation.card(for: route, inside: card), cover: cover, onReturn: { focusedCard = $0 }) { _ in
+            placesGrid(country: Self.title(country)) { cityCards(places, in: card) }
+                .mimmichSlidingPageContent()
+                .padding(.top, catalogTop)
+        } detail: { city in
+            if case .placeCard(.city(_, let name)) = city { ExplorePlaceTimeline(city: name) }
+        }
+    }
+
+    private func cover(_ route: SidebarItem) -> CGImage? {
+        switch route {
+        case .placeCard(.city(let id, _)): return session.pipeline.cachedDisplayThumbnailForTransition(id)
+        case .placeCard(.country(let country)):
+            guard let group = countries.first(where: { $0.header == country }) else { return nil }
+            let tiles = group.places.prefix(group.places.count >= 4 ? 4 : 1)
+            let images = tiles.map { session.pipeline.cachedDisplayThumbnailForTransition($0.id) }
+            guard images.contains(where: { $0 != nil }) else { return nil }
+            let mosaic = ExploreCountryCover(count: images.count) { index in
+                Rectangle().fill(.quaternary).overlay {
+                    if let image = images[index] {
+                        Image(decorative: image, scale: 1).resizable().scaledToFill()
+                    }
+                }.clipped()
+            }
+            return ImageRenderer(content: mosaic.frame(width: 256, height: 256)).cgImage
+        default: return nil
+        }
+    }
+
+    private static func title(_ header: PlacesGroup.Header) -> String {
         switch header {
         case .country(let country): country
-        case .unknownCountry, nil: String(localized: "Unknown Country")
+        case .unknownCountry: String(localized: "Unknown Country")
         }
     }
 }
 
-struct PlacesCountryRoute: Hashable {
-    let title: String
-    let ids: [String]
-}
+private struct ExploreCountryCover<Tile: View>: View {
+    let count: Int
+    @ViewBuilder let tile: (Int) -> Tile
 
-/// A country's cities, opened from its card.
-struct ExplorePlacesCountryView: View {
-    let title: String
-    let places: [AssetResponse]
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 240))], spacing: 20) {
-                ForEach(places) { ExplorePlaceCell(asset: $0, showsCountry: false) }
-            }.padding(20)
+        if count >= 4 {
+            VStack(spacing: 2) {
+                ForEach(0..<2, id: \.self) { row in
+                    HStack(spacing: 2) { ForEach(0..<2, id: \.self) { column in tile(row * 2 + column) } }
+                }
+            }
+        } else if count > 0 {
+            tile(0)
         }
-        .navigationTitle(title)
-        .pageToolbar("placesCountry")
     }
 }
 
@@ -131,25 +225,16 @@ private struct ExploreCountryCard: View {
     @Environment(LibrarySession.self) private var session
     let title: String
     let places: [AssetResponse]
+    let card: SidebarItem
+
     var body: some View {
         VStack(alignment: .leading) {
-            Group {
-                if places.count >= 4 {
-                    VStack(spacing: 2) {
-                        ForEach(0..<2, id: \.self) { row in
-                            HStack(spacing: 2) {
-                                ForEach(0..<2, id: \.self) { column in
-                                    RemoteThumbnail(pipeline: session.pipeline, assetID: places[row * 2 + column].id)
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    RemoteThumbnail(pipeline: session.pipeline, assetID: places.first?.id)
-                }
+            ExploreCountryCover(count: places.count) { index in
+                RemoteThumbnail(pipeline: session.pipeline, assetID: places[index].id)
             }
             .aspectRatio(1, contentMode: .fit)
             .clipShape(.rect(cornerRadius: 10))
+            .mimmichCardSource(card, cornerRadius: 10)
             Text(title).font(.headline).lineLimit(1)
             Text("\(places.count) places").foregroundStyle(.secondary)
         }
@@ -160,18 +245,23 @@ private struct ExploreCountryCard: View {
 private struct ExplorePlaceCell: View {
     @Environment(LibrarySession.self) private var session
     let asset: AssetResponse
+    let city: String
+    let card: SidebarItem
     let showsCountry: Bool
+    let open: () -> Void
+
     var body: some View {
-        if let city = asset.exifInfo?.city {
-            NavigationLink(value: GridRoute(source: .explore(.city(city)), title: city)) {
-                VStack(alignment: .leading) {
-                    RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id).aspectRatio(1, contentMode: .fit).clipShape(.rect(cornerRadius: 10))
-                    Text(city).font(.headline)
-                    if showsCountry { Text(asset.exifInfo?.country ?? "").foregroundStyle(.secondary) }
-                }
-            }.buttonStyle(.plain)
-            .contextMenu { CrosslinkMenuItems(item: .place(.init(city: city, country: asset.exifInfo?.country))) } // Crosslink
+        Button(action: open) {
+            VStack(alignment: .leading) {
+                RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id)
+                    .aspectRatio(1, contentMode: .fit).clipShape(.rect(cornerRadius: 10))
+                    .mimmichCardSource(card, cornerRadius: 10)
+                Text(city).font(.headline)
+                if showsCountry { Text(asset.exifInfo?.country ?? "").foregroundStyle(.secondary) }
+            }
         }
+        .buttonStyle(.plain)
+        .contextMenu { CrosslinkMenuItems(item: .place(.init(city: city, country: asset.exifInfo?.country))) } // Crosslink
     }
 }
 

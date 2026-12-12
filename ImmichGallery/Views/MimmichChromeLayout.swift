@@ -212,11 +212,11 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
         .backgroundPreferenceValue(MimmichPageToolbarKey.self) { toolbar in
             let current = AnyHashable(current)
             let handoff: MimmichToolbarHandoff = if let push {
-                MimmichToolbarHandoff(current: toolbar.cardHandoffs[current]?.visibleRoute ?? current,
-                                      target: toolbar.cardHandoffs[AnyHashable(push.target)]?.visibleRoute ?? AnyHashable(push.target),
+                MimmichToolbarHandoff(current: toolbar.handoff(for: current).visibleRoute,
+                                      target: toolbar.handoff(for: AnyHashable(push.target)).visibleRoute,
                                       progress: progress)
             } else {
-                toolbar.cardHandoffs[current] ?? MimmichToolbarHandoff(current: current)
+                toolbar.handoff(for: current)
             }
             MimmichPageToolbarHost(showsTools: showsPageToolbar, windowWidth: width, controls: toolbar.tools,
                                    current: handoff.current, target: handoff.target, progress: handoff.progress)

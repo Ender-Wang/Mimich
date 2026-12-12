@@ -31,7 +31,7 @@ import SwiftUI
         window.show(.place(.init(city: "Rome", country: "Italy")))
         let ticket: CrosslinkNavigation.Ticket = window.lastTicket
         check(window.selection == .explore(.places), "place: Places chosen \(String(describing: window.selection))")
-        check(window.navigation.path(for: .explore(.places)).count == 1, "place: grid pushed at once, no wait")
+        check(window.navigation.card(for: .explore(.places)) != nil, "place: grid pushed at once, no wait")
         check(window.navigation.path(for: .library).count == 1, "place: other destinations keep their paths")
         check(window.navigation.links.isCurrent(ticket), "place: own page and push keep the link current")
         // The incoming stack echoes its path; an outgoing stack cannot erase its saved path.
@@ -42,7 +42,8 @@ import SwiftUI
 
         // The same page shown again: back to its start, then the push.
         window.show(.place(.init(city: "Paris", country: "France")))
-        check(window.navigation.path(for: .explore(.places)).count == 1, "same page: one grid, the new one")
+        check(window.navigation.card(for: .explore(.places)) == .scopedTimeline(.map,
+            CrosslinkDestination.place(.init(city: "Paris", country: "France")).route), "same page: one grid, the new one")
         check(window.navigation.links.isCurrent(window.lastTicket), "same page: link current")
         check(!window.navigation.links.isCurrent(ticket), "same page: the earlier link stale")
 
@@ -81,7 +82,7 @@ import SwiftUI
         check(!window.navigation.links.isCurrent(window.lastTicket), "user push: link stale")
 
         window.show(.place(.init(city: "Rome", country: nil)))
-        window.navigation.setPath(NavigationPath(), for: .explore(.places))
+        window.navigation.goBack()
         check(!window.navigation.links.isCurrent(window.lastTicket), "user back: link stale")
 
         window.show(.page(.people))

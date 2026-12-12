@@ -158,7 +158,7 @@ struct MainView: View {
     private func isPrimaryDestination(_ item: SidebarItem) -> Bool {
         if item.usesScopedTimelineChrome { return true }
         switch item {
-        case .library, .videos, .albums, .discovery, .search, .explore(.map): return true
+        case .library, .videos, .albums, .discovery, .search, .explore(.map), .explore(.places): return true
         default: return false
         }
     }
@@ -171,7 +171,7 @@ struct MainView: View {
                             performanceDestination: { String(describing: MimmichTab(item: $0)) },
                             memoryReport: { [weak session = self.session] in session?.timelineMemoryReport() }) { item in
                 let isRoot = navigation.path(for: item).isEmpty
-                let timeline = isRoot && (item.primaryTimelineSource != nil || item.usesScopedTimelineChrome)
+                let timeline = isRoot && (item.primaryTimelineSource != nil || item.usesScopedTimelineChrome || item == .explore(.places))
                 let map = isRoot && item == .explore(.map)
                 let nativeControls = isRoot && isPrimaryDestination(item)
                 destination(item)
@@ -211,7 +211,7 @@ struct MainView: View {
                                          submittedSearch: $submittedSearch, searchQuery: $searchQuery,
                                          showSearchFilters: $showSearchFilters)
         switch item {
-        case .library, .videos, .albums, .search, .discovery, .explore(.map):
+        case .library, .videos, .albums, .search, .discovery, .explore(.map), .explore(.places):
             page // These pages slide their content below their own fixed controls.
         default:
             if item.usesScopedTimelineChrome { page }
@@ -316,7 +316,7 @@ private struct WindowDestinationView: View {
         case .scopedTimeline(_, let route):
             AssetGridContainer(source: route.source, title: Text(verbatim: route.title))
         case .placeCard:
-            EmptyView() // Map renders its place cards inside the card reveal.
+            EmptyView() // Places renders these destinations inside its card reveal.
         case .search:
             SearchView(text: submittedSearch, chooseText: { search.text = $0; submittedSearch = $0 },
                        query: $searchQuery, showFilters: $showSearchFilters)

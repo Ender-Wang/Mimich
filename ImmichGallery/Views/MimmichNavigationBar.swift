@@ -107,6 +107,12 @@ struct MimmichPageToolbarContent {
     var tools: [AnyHashable: MimmichPageTools] = [:]
     var cardHandoffs: [AnyHashable: MimmichToolbarHandoff] = [:]
 
+    func handoff(for route: AnyHashable) -> MimmichToolbarHandoff {
+        guard let card = cardHandoffs[route] else { return MimmichToolbarHandoff(current: route) }
+        if card.target != nil { return card }
+        return handoff(for: card.current)
+    }
+
     mutating func mergeTools(_ tools: [AnyHashable: MimmichPageTools]) {
         self.tools.merge(tools) { current, next in
             MimmichPageTools(leading: next.leading ?? current.leading, actions: next.actions ?? current.actions,
