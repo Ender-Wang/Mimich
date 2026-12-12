@@ -9,6 +9,14 @@ enum SidebarItem: Hashable {
     case partner(String) // Sharing
     case duplicates, largeFiles, geolocation // Assets
     case explore(ExplorePage) // Explore
+
+    fileprivate var primaryTimelineSource: GridSource? {
+        switch self {
+        case .library: .library
+        case .videos: .videos
+        default: nil
+        }
+    }
 }
 
 struct MainView: View {
@@ -18,7 +26,7 @@ struct MainView: View {
     @State private var search = SearchFieldModel()
     @State private var toolbarCompact = false
     @State private var windowWidth: CGFloat = 780
-    @State private var photosGroupingOffset: CGFloat = 0
+    @State private var timelineGroupingOffset: CGFloat = 0
     @State private var navigation: PageNavigation
     @State private var submittedSearch = ""
     @State private var searchQuery = SearchQuery()
@@ -48,19 +56,6 @@ struct MainView: View {
                 if !viewerRoutes.contains(navigation.item) {
                     ToolbarItem(id: "windowHistory", placement: .navigation) { historyControls }
                         .customizationBehavior(.disabled)
-                    if usesPhotosToolbar {
-                        mimmichWindowToolbarItem(id: "photosScope", placement: .navigation) {
-                            MimmichPhotosScope(supportsDateAdded: GridArrangement.supportsDateAdded(session.version),
-                                               height: MimmichChromeMetrics.primaryPillHeight,
-                                               labelWidth: MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
-                        }
-                    } else {
-                        ToolbarItem(id: "windowAccount", placement: .primaryAction) {
-                            AccountMenu(services: session.services, compact: true)
-                                .traceMimmichFrame("windowAccount", immediately: true)
-                        }
-                        .customizationBehavior(.disabled)
-                    }
                 }
                 mimmichWindowToolbarItem(id: "windowTabs", placement: .principal) { navigationBar(nativeWindowWidth: windowWidth) }
             }
@@ -71,7 +66,7 @@ struct MainView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             windowWidth = width
             toolbarCompact = width < 980
-            if !usesPhotosToolbar { photosGroupingOffset = 0 }
+            if !usesTimelineToolbar { timelineGroupingOffset = 0 }
         }
         .environment(search)
         .environment(\.toolbarCompact, toolbarCompact)
@@ -141,7 +136,7 @@ struct MainView: View {
         isPrimaryDestination(navigation.item) && navigation.path(for: navigation.item).isEmpty
     }
 
-    private var usesPhotosToolbar: Bool { usesPageControls && navigation.item == .library }
+    private var usesTimelineToolbar: Bool { usesPageControls && navigation.item.primaryTimelineSource != nil }
 
     private func isPrimaryDestination(_ item: SidebarItem) -> Bool {
         switch item {
@@ -157,7 +152,7 @@ struct MainView: View {
                             performanceDestination: { String(describing: MimmichTab(item: $0)) },
                             memoryReport: { [weak session = self.session] in session?.timelineMemoryReport() }) { item in
                 let isRoot = navigation.path(for: item).isEmpty
-                let timeline = isRoot && (item == .library || item == .videos)
+                let timeline = isRoot && item.primaryTimelineSource != nil
                 let map = isRoot && item == .explore(.map)
                 let nativeControls = isRoot && isPrimaryDestination(item)
                 destination(item)
@@ -165,10 +160,12 @@ struct MainView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.top, timeline ? 0 : controlsTop + (map ? 0 : tabStyle.rowHeight))
                     .environment(\.mimmichPrimaryChromeHeight, tabStyle.rowHeight)
-                    .environment(\.mimmichPhotosGroupingOffset, photosGroupingOffset)
+                    .environment(\.mimmichTimelineGroupingOffset, timelineGroupingOffset)
                     .environment(\.mimmichTimelineChromeTop, timeline ? controlsTop : nil)
                     .environment(\.mimmichSharesWindowControls, nativeControls && controlsTop == 0)
                     .environment(\.mimmichNativePrimaryToolbar, nativeControls)
+                    .environment(\.mimmichWindowWidth, windowWidth)
+                    .environment(\.mimmichPageViewerPresented, viewerRoutes.contains(item))
                     .environment(\.mimmichBackdropRoute, item)
                     .traceMimmichFrame("page")
             }
@@ -194,33 +191,30 @@ struct MainView: View {
     }
 
     private func navigationBar(nativeWindowWidth: CGFloat? = nil) -> some View {
-        let photosToolbar = nativeWindowWidth != nil && usesPhotosToolbar
+        let timelineToolbar = nativeWindowWidth != nil && usesTimelineToolbar
         let windowCenter = (nativeWindowWidth ?? windowWidth) / 2
         let viewerPresented = viewerRoutes.contains(navigation.item)
         return MimmichNavigationBar(navigation: navigation, search: search, choose: chooseTab, nativeWindowWidth: nativeWindowWidth,
-                             photosToolbar: photosToolbar, viewerPresented: viewerPresented) {
+                             timelineToolbar: timelineToolbar, viewerPresented: viewerPresented) {
             historyControls
         } promoted: {
-            switch navigation.item {
-            case .library, .videos:
-                let model = session.gridModel(for: navigation.item == .library ? .library : .videos)
+            if let source = navigation.item.primaryTimelineSource {
+                let model = session.gridModel(for: source)
                 MimmichTimelineGrouping(current: model.timelineMode, showsContent: false) { mode in
                     MimmichUITrace.action(.timelineGrouping, "change")
                     model.changeTimelineMode(mode)
                 }
-            case .search:
+            } else if navigation.item == .search {
                 SearchFilterControls(query: $searchQuery, popover: search.filterPopover, showsContent: false)
-            default:
-                EmptyView()
             }
         }
         .environment(\.mimmichNavigationScroll, navigationScroll)
         .onGeometryChange(for: CGFloat?.self) { proxy in
-            guard photosToolbar, !viewerPresented else { return nil }
+            guard timelineToolbar, !viewerPresented else { return nil }
             let center = proxy.frame(in: .global).midX
             return center > 0 ? center - windowCenter : nil
         } action: { offset in
-            if let offset { photosGroupingOffset = offset }
+            if let offset { timelineGroupingOffset = offset }
         }
     }
 
@@ -272,7 +266,7 @@ private struct WindowDestinationView: View {
         case .library:
             AssetGridContainer(source: .library, title: Text("Photos"))
         case .discovery:
-            MimmichLibraryView()
+            MimmichLibraryView().mimmichPageToolbar { EmptyView() }
         case .favorites:
             AssetGridContainer(source: .favorites, title: Text("Favorites"))
         case .videos:

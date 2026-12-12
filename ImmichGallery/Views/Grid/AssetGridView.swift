@@ -73,9 +73,10 @@ struct AssetGridHost<Header: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichBackdropRoute) private var backdropRoute
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
-    @Environment(\.mimmichPhotosGroupingOffset) private var photosGroupingOffset
+    @Environment(\.mimmichTimelineGroupingOffset) private var timelineGroupingOffset
     @Environment(\.mimmichTimelineChromeTop) private var timelineChromeTop
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimmichWindowWidth) private var windowWidth
     @Bindable var model: AssetGridModel
     let title: Text
     let header: Header
@@ -132,8 +133,8 @@ struct AssetGridHost<Header: View>: View {
         model.source == .library || model.source == .videos || hasSearchHeader || externalTileFrames != nil
     }
 
-    private var usesTitlebarPhotosControls: Bool {
-        model.source == .library && usesNativeToolbar && timelineChromeTop != nil
+    private var usesTitlebarTimelineControls: Bool {
+        model.source.supportsDateGrouping && usesNativeToolbar && timelineChromeTop != nil
     }
 
     private var supportsDateAdded: Bool { GridArrangement.supportsDateAdded(session.version) }
@@ -145,7 +146,7 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private var timelineDateMargin: CGFloat {
-        guard usesTitlebarPhotosControls, let timelineControlsTop else { return timelineContentMargin }
+        guard usesTitlebarTimelineControls, let timelineControlsTop else { return timelineContentMargin }
         return timelineControlsTop + MimmichChromeMetrics.secondaryPillTopInset - MimmichChromeMetrics.dateRowInset
     }
 
@@ -242,19 +243,19 @@ struct AssetGridHost<Header: View>: View {
         ZStack {
             if model.source.supportsDateGrouping {
                 MimmichTimelineGrouping(current: model.timelineMode, select: { changeMode($0) })
-                    .offset(x: usesTitlebarPhotosControls ? photosGroupingOffset : 0)
+                    .offset(x: usesTitlebarTimelineControls ? timelineGroupingOffset : 0)
                     .dockMimmichSecondaryBar()
             }
         }
         .frame(maxWidth: .infinity)
         .frame(height: MimmichChromeMetrics.compactPillHeight)
         .overlay(alignment: .leading) {
-            if model.source == .library && !usesTitlebarPhotosControls {
+            if model.source == .library && !usesTitlebarTimelineControls {
                 MimmichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimmichChromeMetrics.compactPillHeight)
             }
         }
         .overlay(alignment: .trailing) {
-            if !usesTitlebarPhotosControls { timelineOptions(height: MimmichChromeMetrics.compactPillHeight) }
+            if !usesTitlebarTimelineControls { timelineOptions(height: MimmichChromeMetrics.compactPillHeight) }
         }
         .padding(.horizontal, MimmichChromeMetrics.windowSideInset)
         .frame(height: MimmichChromeMetrics.secondaryRowHeight)
@@ -271,19 +272,13 @@ struct AssetGridHost<Header: View>: View {
     @ViewBuilder private var stageWithWindowToolbar: some View {
         if usesInlineToolbar {
             stage
-                .toolbar(id: "mimmichWindow") {
-                    if usesTitlebarPhotosControls, backdropRoute == navigation?.item, model.viewerID == nil {
-                        mimmichWindowToolbarItem(id: "photosActions", placement: .primaryAction) {
-                            HStack(spacing: 4) {
-                                timelineOptions(height: MimmichChromeMetrics.primaryPillHeight)
-                                AccountMenu(services: session.services, compact: true)
-                                    .adaptiveGlass(in: Circle(), interactive: true)
-                                    .traceMimmichFrame("windowAccount", immediately: true)
-                            }
-                            .fixedSize()
-                            .padding(.trailing, MimmichChromeMetrics.photosToolbarTrailingPadding)
-                        }
-                    }
+                .mimmichPageToolbar(enabled: usesTitlebarTimelineControls && model.viewerID == nil,
+                                    showsLeading: model.source == .library) {
+                    MimmichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimmichChromeMetrics.primaryPillHeight,
+                                       labelWidth: MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
+                } actions: {
+                    timelineOptions(height: MimmichChromeMetrics.primaryPillHeight)
+                        .id(model.source)
                 }
         } else {
             stage

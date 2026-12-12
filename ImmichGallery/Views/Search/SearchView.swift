@@ -42,6 +42,9 @@ struct SearchView: View {
             }
         }
         .modifier(MimmichBrowsePresentation(preview: $preview))
+        .mimmichPageToolbar(enabled: preview?.model.viewerID == nil && displayedResults?.viewerID == nil) {
+            searchModeControl
+        }
         .onChange(of: showFilters) { _, showing in if showing { draft = query } }
         .onChange(of: filterPopover.category != nil || showFilters) { _, showing in
             navigationScroll?.hold(showing, for: route)
@@ -103,9 +106,12 @@ struct SearchView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Image(systemName: "ellipsis").frame(width: 32, height: 32)
+            Image(systemName: "ellipsis")
+                .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+                .contentShape(Circle())
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .adaptiveGlass(in: Circle(), interactive: true)
@@ -121,7 +127,7 @@ struct SearchView: View {
             SearchFilterControls(query: $query, popover: filterPopover, canPresentPopover: !docksInTitlebar)
                 .dockMimmichSecondaryBar(canDock)
             HStack {
-                searchModeControl
+                if !usesNativeToolbar { searchModeControl }
                 Spacer()
                 if showsResultOptions { resultOptions }
             }

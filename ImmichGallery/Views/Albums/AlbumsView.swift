@@ -3,6 +3,7 @@ import SwiftUI
 struct AlbumsView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @AppStorage("albums.filter") private var filter = AlbumsFilter.all
     @AppStorage("albums.groupBy") private var groupBy = AlbumsGroupBy.none
     @AppStorage("albums.groupOrder") private var groupOrder = AlbumsSortOrder.descending
@@ -41,6 +42,11 @@ struct AlbumsView: View {
             AlbumDetailView(id: album.id)
         }
         .modifier(MimmichNavigationInset(slidesContent: true) { albumControls })
+        .mimmichPageToolbar {
+            albumSearch
+        } actions: {
+            albumActions
+        }
         .task { await session.reloadAlbums() }
     }
 
@@ -98,49 +104,69 @@ struct AlbumsView: View {
 
     private var albumControls: some View {
         ZStack {
-            HStack(spacing: 12) {
-                HStack(spacing: 6) {
-                    Button {
-                        if searchExpanded { closeSearch() }
-                        else { searchExpanded = true; searchFocused = true }
-                    } label: {
-                        Image(systemName: searchExpanded ? "xmark" : "magnifyingglass")
-                            .frame(width: 32, height: 32).contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(searchExpanded ? "Close Album Search" : "Search Albums")
-                    .traceMimmichElement(.albumSearch)
-                    if searchExpanded {
-                        TextField("Search Albums", text: $query)
-                            .textFieldStyle(.plain).focused($searchFocused).padding(.trailing, 10)
-                            .onExitCommand(perform: closeSearch)
-                    }
+            if !usesNativeToolbar {
+                HStack {
+                    albumSearch
+                    Spacer(minLength: 0)
+                    albumActions
                 }
-                .adaptiveGlass(in: Capsule(), interactive: true)
-                Spacer(minLength: 0)
-                HStack(spacing: 2) {
-                    viewOptions
-                    Button { session.albumActions.newAlbum() } label: {
-                        Image(systemName: "plus").frame(width: 32, height: 32).contentShape(Circle())
-                    }
-                    .buttonStyle(.plain).help("New Album").accessibilityLabel("New Album")
-                    .traceMimmichElement(.newAlbum)
-                }
-                .padding(.horizontal, 3).adaptiveGlass(in: Capsule())
             }
-            if !searchExpanded {
-                HStack(spacing: 2) {
-                    scopeButton(.all, title: "All", symbol: "rectangle.stack")
-                    if filter == .owned { scopeButton(.owned, title: "Mine", symbol: "person.crop.circle") }
-                    scopeButton(.shared, title: "Shared", symbol: "person.2")
-                }
-                .padding(3).adaptiveGlass(in: Capsule())
+            HStack(spacing: 2) {
+                scopeButton(.all, title: "All", symbol: "rectangle.stack")
+                if filter == .owned { scopeButton(.owned, title: "Mine", symbol: "person.crop.circle") }
+                scopeButton(.shared, title: "Shared", symbol: "person.2")
             }
+            .padding(3).adaptiveGlass(in: Capsule())
         }
         .padding(.horizontal, 16).padding(.vertical, 4)
         .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
+    }
+
+    private var albumSearch: some View {
+        HStack(spacing: 6) {
+            Button {
+                if searchExpanded { closeSearch() }
+                else { searchExpanded = true; searchFocused = true }
+            } label: {
+                Image(systemName: searchExpanded ? "xmark" : "magnifyingglass")
+                    .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(searchExpanded ? "Close Album Search" : "Search Albums")
+            .traceMimmichElement(.albumSearch)
+            if searchExpanded {
+                Text(MimmichChromeMetrics.albumSearchTitle)
+                    .fixedSize()
+                    .hidden()
+                    .overlay {
+                        TextField(text: $query) { Text(MimmichChromeMetrics.albumSearchTitle) }
+                            .textFieldStyle(.plain).focused($searchFocused)
+                            .onExitCommand(perform: closeSearch)
+                    }
+                    .font(.body)
+                    .padding(.trailing, 10)
+            }
+        }
+        .adaptiveGlass(in: Capsule(), interactive: true)
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: searchExpanded)
         .onChange(of: searchExpanded) { _, expanded in MimmichUITrace.state(.albumSearch, "expanded", expanded) }
+    }
+
+    private var albumActions: some View {
+        HStack(spacing: 2) {
+            viewOptions
+            Button { session.albumActions.newAlbum() } label: {
+                Image(systemName: "plus")
+                    .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain).help("New Album").accessibilityLabel("New Album")
+            .traceMimmichElement(.newAlbum)
+        }
+        .padding(.horizontal, 3)
+        .frame(height: MimmichChromeMetrics.primaryPillHeight)
+        .adaptiveGlass(in: Capsule())
     }
 
     private func scopeButton(_ scope: AlbumsFilter, title: LocalizedStringResource, symbol: String) -> some View {
@@ -207,7 +233,8 @@ struct AlbumsView: View {
                 }
             }
         } label: {
-            Image(systemName: "arrow.up.arrow.down").frame(width: 32, height: 32)
+            Image(systemName: "arrow.up.arrow.down")
+                .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
         }
         .menuStyle(.borderlessButton).fixedSize()
         .menuIndicator(.hidden)

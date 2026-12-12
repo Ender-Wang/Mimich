@@ -48,6 +48,7 @@ struct ExploreMapView: View {
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @AppStorage("mimmich.map.heatmap") private var heatmap = true
     @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
     @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
@@ -73,21 +74,31 @@ struct ExploreMapView: View {
                 }
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
-                scrollOffset = offset
+                if !usesNativeToolbar { scrollOffset = offset }
             }
             // Move the scroll host so a native map mounted mid-push shares its position.
             .mimmichSlidingPageContent()
             .overlay(alignment: .top) {
-                mapControls
+                if !usesNativeToolbar {
+                    HStack {
+                        mapZoomControls
+                        Spacer()
+                        mapFiltersControl
+                    }
                     .padding(.horizontal, 16)
                     .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
-                    .traceMimmichFrame("mapControls")
                     .padding(.top, primaryChromeHeight)
                     .offset(y: -scrollOffset)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .clipped()
                     .mimmichPageControlsHandoff()
+                }
             }
+        }
+        .mimmichPageToolbar {
+            mapZoomControls
+        } actions: {
+            mapFiltersControl
         }
         .task(id: filterKey) { await loadMarkers() }
         .task(id: histogramKey) { await loadHistogram() }
@@ -167,20 +178,20 @@ struct ExploreMapView: View {
                                            clusters: state.clusters.count, places: state.places.count)
     }
 
-    private var mapControls: some View {
-        HStack {
-            HStack(spacing: 4) {
-                mapButton("minus", title: "Zoom Out", element: .mapZoomOut) { zoom(by: 1.65) }
-                mapButton("mappin.and.ellipse", title: "Photos in This Area", element: .mapArea) { open(bbox: visibleBounds) }
-                mapButton("plus", title: "Zoom In", element: .mapZoomIn) { zoom(by: 0.61) }
-            }
-            .padding(3)
-            .adaptiveGlass(in: Capsule())
-            Spacer()
-            ExploreMapFiltersButton(filters: filters)
-                .padding(.horizontal, 5).frame(minHeight: 32)
-                .adaptiveGlass(in: Circle(), interactive: true)
+    private var mapZoomControls: some View {
+        HStack(spacing: 2) {
+            mapButton("minus", title: "Zoom Out", element: .mapZoomOut) { zoom(by: 1.65) }
+            mapButton("mappin.and.ellipse", title: "Photos in This Area", element: .mapArea) { open(bbox: visibleBounds) }
+            mapButton("plus", title: "Zoom In", element: .mapZoomIn) { zoom(by: 0.61) }
         }
+        .padding(.horizontal, 3)
+        .frame(height: MimmichChromeMetrics.primaryPillHeight)
+        .adaptiveGlass(in: Capsule())
+    }
+
+    private var mapFiltersControl: some View {
+        ExploreMapFiltersButton(filters: filters)
+            .adaptiveGlass(in: Circle(), interactive: true)
     }
 
     private var placesRow: some View {
@@ -204,7 +215,9 @@ struct ExploreMapView: View {
             MimmichUITrace.action(element)
             action()
         } label: {
-            Image(systemName: symbol).frame(width: 30, height: 30).contentShape(Circle())
+            Image(systemName: symbol)
+                .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+                .contentShape(Circle())
         }
         .traceMimmichElement(element)
         .buttonStyle(.plain)
@@ -391,7 +404,9 @@ private struct ExploreMapFiltersButton: View {
     @State private var showing = false
     var body: some View {
         Button { showing.toggle() } label: {
-            Image(systemName: "slider.horizontal.3").frame(width: 28, height: 28)
+            Image(systemName: "slider.horizontal.3")
+                .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+                .contentShape(Circle())
         }
             .buttonStyle(.plain)
             .accessibilityLabel("Map Filters")

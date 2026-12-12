@@ -81,7 +81,55 @@ enum MimmichTabStyle: String, CaseIterable, Identifiable {
 
 extension EnvironmentValues {
     @Entry var mimmichPrimaryChromeHeight: CGFloat = 0
-    @Entry var mimmichPhotosGroupingOffset: CGFloat = 0
+    @Entry var mimmichTimelineGroupingOffset: CGFloat = 0
+}
+
+private struct MimmichPageToolbar<Leading: View, Actions: View>: ViewModifier {
+    @Environment(LibrarySession.self) private var session
+    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimmichOwnsPageToolbar) private var ownsToolbar
+    @Environment(\.mimmichPagePushInProgress) private var pushInProgress
+    @Environment(\.mimmichPageViewerPresented) private var viewerPresented
+    let enabled: Bool
+    let showsLeading: Bool
+    let leading: () -> Leading
+    let actions: () -> Actions
+
+    func body(content: Content) -> some View {
+        content.toolbar(id: "mimmichWindow") {
+            if nativeToolbar, ownsToolbar, enabled, !viewerPresented {
+                if showsLeading {
+                    mimmichWindowToolbarItem(id: "pageLeading", placement: .navigation) {
+                        leading().fixedSize()
+                            .allowsHitTesting(!pushInProgress)
+                    }
+                }
+                mimmichWindowToolbarItem(id: "pageActions", placement: .primaryAction) {
+                    HStack(spacing: 4) {
+                        actions().allowsHitTesting(!pushInProgress)
+                        AccountMenu(services: session.services, compact: true)
+                            .adaptiveGlass(in: Circle(), interactive: true)
+                            .traceMimmichFrame("windowAccount", immediately: true)
+                    }
+                    .fixedSize()
+                    .padding(.trailing, MimmichChromeMetrics.toolbarTrailingPadding)
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    func mimmichPageToolbar<Leading: View, Actions: View>(
+        enabled: Bool = true, showsLeading: Bool = true,
+        @ViewBuilder leading: @escaping () -> Leading, @ViewBuilder actions: @escaping () -> Actions
+    ) -> some View {
+        modifier(MimmichPageToolbar(enabled: enabled, showsLeading: showsLeading, leading: leading, actions: actions))
+    }
+
+    func mimmichPageToolbar<Actions: View>(enabled: Bool = true, @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        mimmichPageToolbar(enabled: enabled, showsLeading: false, leading: { EmptyView() }, actions: actions)
+    }
 }
 
 struct MimmichNavigationBar<History: View, Promoted: View>: View {
@@ -93,7 +141,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     let search: SearchFieldModel
     let choose: (MimmichTab) -> Void
     var nativeWindowWidth: CGFloat?
-    var photosToolbar = false
+    var timelineToolbar = false
     var viewerPresented = false
     @ViewBuilder let history: () -> History
     @ViewBuilder let promoted: () -> Promoted
@@ -101,16 +149,30 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     private var activeTab: MimmichTab { MimmichTab(item: navigation.item) }
     private var expanded: Bool { activeTab == .search && search.expanded }
     private var docked: Bool { !expanded && scroll?.docked(for: navigation.item) == true }
+    private var tabWidth: CGFloat {
+        guard let nativeWindowWidth else { return style.tabWidth }
+        // Use the widest combination of page tools so switching tabs keeps the same tab widths.
+        let count = CGFloat(MimmichTab.allCases.count)
+        let gaps = 3 * (count - 1) + 2 * MimmichChromeMetrics.pillClusterInset
+        return min(style.tabWidth, max(40, (nativeWindowWidth - MimmichChromeMetrics.pageToolsClearance - gaps) / count))
+    }
+
     private var collapsedWidth: CGFloat {
         let count = CGFloat(MimmichTab.allCases.count)
-        return style.tabWidth * count + 3 * (count - 1) + 2 * MimmichChromeMetrics.pillClusterInset
+        return tabWidth * count + 3 * (count - 1) + 2 * MimmichChromeMetrics.pillClusterInset
     }
+
+    private var usesSearchSlot: Bool { activeTab == .search }
+    private var searchTrailingExtra: CGFloat { MimmichChromeMetrics.primaryPillHeight + 4 }
 
     var body: some View {
         Group {
             if let nativeWindowWidth {
-                tabIsland.frame(width: viewerPresented ? 1 : MimmichPrimaryPlacement.nativeSlotWidth(
-                    windowWidth: nativeWindowWidth, collapsed: collapsedWidth, photosToolbar: photosToolbar), height: 47)
+                let slot = timelineToolbar || usesSearchSlot ? MimmichPrimaryPlacement.nativeSlotWidth(
+                    windowWidth: nativeWindowWidth, collapsed: collapsedWidth, timelineToolbar: timelineToolbar,
+                    trailingExtra: usesSearchSlot ? searchTrailingExtra : 0
+                ) : collapsedWidth
+                tabIsland.frame(width: viewerPresented ? 1 : slot, height: 47)
             } else {
                 floatingIslands.padding(.horizontal, MimmichChromeMetrics.windowSideInset).frame(height: style.rowHeight)
             }
@@ -147,9 +209,10 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
 
     private var tabIsland: some View {
         GeometryReader { proxy in
-            let requestedSearchWidth = expanded ? SearchSlotMetrics.width - style.tabWidth : 0
-            let placement = nativeWindowWidth.flatMap { photosToolbar ? nil : $0 }.map {
-                MimmichPrimaryPlacement(nativeWindowWidth: $0, collapsed: collapsedWidth, requestedSearchWidth: requestedSearchWidth)
+            let requestedSearchWidth = expanded ? SearchSlotMetrics.width - tabWidth : 0
+            let placement = nativeWindowWidth.flatMap { usesSearchSlot ? $0 : nil }.map {
+                MimmichPrimaryPlacement(nativeWindowWidth: $0, collapsed: collapsedWidth,
+                                        requestedSearchWidth: requestedSearchWidth, trailingExtra: searchTrailingExtra)
             } ?? MimmichPrimaryPlacement(available: proxy.size.width, collapsed: collapsedWidth, requestedSearchWidth: requestedSearchWidth)
             ZStack {
                 tabs(searchWidth: placement.searchWidth)
@@ -161,7 +224,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                     .animation(reduceMotion ? nil : MimmichChromeMetrics.dockAnimation, value: docked)
                 if let nativeWindowWidth, docked, scroll?.toolbarDocked(for: navigation.item) == true {
                     promoted()
-                        .position(x: photosToolbar ? proxy.size.width / 2 : MimmichPrimaryPlacement.nativeSlotCenter(windowWidth: nativeWindowWidth, slotWidth: proxy.size.width),
+                        .position(x: timelineToolbar ? proxy.size.width / 2 : MimmichPrimaryPlacement.nativeSlotCenter(windowWidth: nativeWindowWidth, slotWidth: proxy.size.width),
                                   y: proxy.size.height / 2)
                         .transition(.identity)
                 }
@@ -173,7 +236,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
         HStack(spacing: 3) {
             ForEach(MimmichTab.allCases) { tab in
                 if tab == .search {
-                    searchSlot(width: style.tabWidth + searchWidth)
+                    searchSlot(width: tabWidth + searchWidth)
                 } else {
                     tabButton(tab)
                 }
@@ -197,7 +260,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
         .frame(width: width, height: MimmichChromeMetrics.primaryControlHeight, alignment: .leading)
         .overlay {
             // Keep one magnifier and title in the hierarchy as they move between the two controls.
-            SearchArtworkLayout(style: style, progress: expanded ? 1 : 0) {
+            SearchArtworkLayout(style: style, tabWidth: tabWidth, progress: expanded ? 1 : 0) {
                 Image(systemName: MimmichTab.search.symbol)
                     .font(.system(size: 16, weight: .semibold))
                     .scaleEffect((expanded ? 12 : style.iconSize) / 16)
@@ -233,8 +296,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                     }
                 }
             }
-            .frame(width: style.tabWidth - 12, height: MimmichChromeMetrics.primaryControlHeight)
-            .padding(.horizontal, 6)
+            .frame(width: tabWidth, height: MimmichChromeMetrics.primaryControlHeight)
             .background {
                 if activeTab == tab { Capsule().fill(.primary.opacity(0.12)) }
             }
@@ -312,6 +374,7 @@ private enum SearchSlotMetrics {
 
 private struct SearchArtworkLayout: Layout {
     let style: MimmichTabStyle
+    let tabWidth: CGFloat
     var progress: CGFloat
 
     var animatableData: CGFloat {
@@ -320,13 +383,13 @@ private struct SearchArtworkLayout: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions(by: CGSize(width: style.tabWidth, height: MimmichChromeMetrics.primaryControlHeight))
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: tabWidth, height: MimmichChromeMetrics.primaryControlHeight))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let icon = subviews[0].sizeThatFits(.unspecified)
         let title = subviews[1].sizeThatFits(.unspecified)
-        let center = style.tabWidth / 2
+        let center = tabWidth / 2
         let iconLift = style == .iconAndText ? (title.height * style.searchCaptionScale + 1) / 2 : 0
         let titleDrop = style == .iconAndText ? (icon.height * style.iconSize / 16 + 1) / 2 : 0
         // Give the stacked artwork room to separate before it settles on a shared centerline.

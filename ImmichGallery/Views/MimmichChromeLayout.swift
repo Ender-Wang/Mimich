@@ -15,8 +15,16 @@ enum MimmichChromeMetrics {
     static let pillLabelInset: CGFloat = 10
     static let windowSideInset: CGFloat = 16
     // AppKit already gives a trailing item in the unified toolbar a 4 pt inset.
-    static let photosToolbarTrailingPadding: CGFloat = windowSideInset - 4
+    static let toolbarTrailingPadding: CGFloat = windowSideInset - 4
     static let dateRowInset: CGFloat = 8
+    static let albumSearchTitle: LocalizedStringResource = "Search Albums"
+
+    static var pageToolsClearance: CGFloat {
+        // The expanded Album Search and the two album actions need the most space.
+        let title = String(localized: albumSearchTitle) as NSString
+        let fieldWidth = title.size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width
+        return max(470, 380 + ceil(fieldWidth))
+    }
 
     static let primaryControlHeight = primaryPillHeight - 2 * pillVerticalInset
     static let compactControlHeight = compactPillHeight - 2 * pillVerticalInset
@@ -53,6 +61,9 @@ extension EnvironmentValues {
     @Entry var mimmichTimelineChromeTop: CGFloat?
     @Entry var mimmichSharesWindowControls = false
     @Entry var mimmichNativePrimaryToolbar = false
+    @Entry var mimmichWindowWidth: CGFloat = 780
+    @Entry var mimmichPageViewerPresented = false
+    @Entry var mimmichOwnsPageToolbar = false
     @Entry var mimmichPageTransferOffset: CGFloat = 0
     @Entry var mimmichPageControlsOpacity = 1.0
     @Entry var mimmichPagePushInProgress = false
@@ -105,6 +116,8 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
                 page(route)
                     .environment(\.mimmichPagePerformanceRun, incoming ? performanceRun : nil)
                     .environment(\.mimmichPagePushInProgress, push != nil)
+                    // Keep the native slots registered until the page that owns them is replaced.
+                    .environment(\.mimmichOwnsPageToolbar, route == current)
                     .environment(\.mimmichPageTransferOffset, (push?.travel ?? 0) * ((incoming ? 1 : 0) - progress))
                     .environment(\.mimmichPageControlsOpacity, incoming ? progress : 1 - progress)
                     .allowsHitTesting(interactive)
