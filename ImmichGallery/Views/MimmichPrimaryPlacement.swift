@@ -20,8 +20,17 @@ struct MimmichPrimaryPlacement: Equatable {
         width = base + searchWidth
     }
 
-    static func nativeSlotWidth(windowWidth: CGFloat, collapsed: CGFloat) -> CGFloat {
-        max(collapsed, min(collapsed + maximumSlotExpansion, windowWidth - nativeLeading - nativeTrailing))
+    static func photosScopeWidth(windowWidth: CGFloat) -> CGFloat {
+        min(144, max(72, (windowWidth - 780) / 2 + 72))
+    }
+
+    static func nativeSlotWidth(windowWidth: CGFloat, collapsed: CGFloat, photosToolbar: Bool = false) -> CGFloat {
+        if photosToolbar {
+            // Leave space for Scope and View Options before AppKit applies its overflow menu.
+            let clearance = nativeLeading + photosScopeWidth(windowWidth: windowWidth) + nativeTrailing + 52
+            return max(collapsed, min(472, windowWidth - clearance))
+        }
+        return max(collapsed, min(collapsed + maximumSlotExpansion, windowWidth - nativeLeading - nativeTrailing))
     }
 
     static func nativeSlotCenter(windowWidth: CGFloat, slotWidth: CGFloat) -> CGFloat {

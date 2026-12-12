@@ -43,10 +43,13 @@ extension AssetGridContainer where Header == EmptyView {
 
 struct AssetGridHost<Header: View>: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation: PageNavigation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichBackdropRoute) private var backdropRoute
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimmichPhotosGroupingOffset) private var photosGroupingOffset
     @Environment(\.mimmichTimelineChromeTop) private var timelineChromeTop
+    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @Bindable var model: AssetGridModel
     let title: Text
     let header: Header
@@ -99,10 +102,21 @@ struct AssetGridHost<Header: View>: View {
         model.source == .library || model.source == .videos || hasSearchHeader || externalTileFrames != nil
     }
 
+    private var usesTitlebarPhotosControls: Bool {
+        model.source == .library && usesNativeToolbar && timelineChromeTop != nil
+    }
+
+    private var supportsDateAdded: Bool { GridArrangement.supportsDateAdded(session.version) }
+
     private var timelineControlsTop: CGFloat? { timelineChromeTop.map { $0 + primaryChromeHeight } }
 
     private var timelineContentMargin: CGFloat {
         timelineControlsTop.map { $0 + MimmichChromeMetrics.secondaryRowHeight } ?? 0
+    }
+
+    private var timelineDateMargin: CGFloat {
+        guard usesTitlebarPhotosControls, let timelineControlsTop else { return timelineContentMargin }
+        return timelineControlsTop + MimmichChromeMetrics.secondaryPillTopInset - MimmichChromeMetrics.dateRowInset
     }
 
     private var backdropSelection: [MimmichBackdropSelection] {
@@ -120,14 +134,15 @@ struct AssetGridHost<Header: View>: View {
                     LibraryOverviewView(model: model, mode: overview, startMonth: model.overviewStart,
                                         openYear: { changeMode(.months, section: $0.months.first) },
                                         openPeriod: { changeMode($0, section: $1, date: $2) },
-                                        openPhoto: model.open, topContentMargin: timelineContentMargin, timelineRail: timelineRail)
+                                        openPhoto: model.open, topContentMargin: timelineContentMargin,
+                                        dateControlMargin: timelineDateMargin, timelineRail: timelineRail)
                 } else {
                     AssetGridView(model: model, onDelete: requestDelete, onTags: { ids, removing in
                         guard model.canMutate(ids) else { return }
                         tagRequest = ExploreTagRequest(ids: ids, removing: removing)
                     }, onRemove: requestRemoval, scrollHeader: scrollingHeader,
                                   zoomBeyondGrid: model.source == .library ? { changeMode(.days) } : nil,
-                                  topContentMargin: timelineContentMargin,
+                                  topContentMargin: timelineDateMargin,
                                   timelineRail: model.showsSectionHeaders ? timelineRail : nil)
                 }
             }
@@ -169,7 +184,7 @@ struct AssetGridHost<Header: View>: View {
         .overlay(alignment: .trailing) {
             if model.viewerID == nil, model.showsSectionHeaders {
                 MimmichDateRail(sections: model.sections, current: model.visibleSectionID,
-                                layout: timelineRail, topContentMargin: timelineContentMargin) { stop in
+                                layout: timelineRail, dateControlMargin: timelineDateMargin) { stop in
                     model.timelineJump = .init(section: stop.section, latest: stop.id == "latest")
                 }
                 .mimmichPageControlsHandoff()
@@ -179,7 +194,7 @@ struct AssetGridHost<Header: View>: View {
             if model.viewerID == nil, let overview, let title = overviewDateTitle(overview) {
                 TimelineDateChip(title: title)
                     .padding(.leading, MimmichChromeMetrics.windowSideInset)
-                    .padding(.top, timelineContentMargin)
+                    .padding(.top, timelineDateMargin)
                     .mimmichPageControlsHandoff()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -187,18 +202,58 @@ struct AssetGridHost<Header: View>: View {
         }
         .modifier(MimmichNavigationInset(overlayTop: timelineControlsTop) {
             if model.viewerID == nil, model.source != .locked, !hasSearchHeader, externalTileFrames == nil {
-                MimmichTimelineControls(model: model, supportsDateAdded: GridArrangement.supportsDateAdded(session.version),
-                                       utilities: utilities, onDelete: requestDelete, onTags: { ids, removing in
-                    guard model.canMutate(ids) else { return }
-                    tagRequest = ExploreTagRequest(ids: ids, removing: removing)
-                }, selectMode: { changeMode($0) })
+                timelineControls
             }
         })
+    }
+
+    private var timelineControls: some View {
+        ZStack {
+            if model.source == .library {
+                MimmichTimelineGrouping(current: model.timelineMode, select: { changeMode($0) })
+                    .offset(x: usesTitlebarPhotosControls ? photosGroupingOffset : 0)
+                    .dockMimmichSecondaryBar()
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: MimmichChromeMetrics.compactPillHeight)
+        .overlay(alignment: .leading) {
+            if model.source == .library && !usesTitlebarPhotosControls {
+                MimmichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimmichChromeMetrics.compactPillHeight)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if !usesTitlebarPhotosControls { timelineOptions(height: MimmichChromeMetrics.compactPillHeight) }
+        }
+        .padding(.horizontal, MimmichChromeMetrics.windowSideInset)
+        .frame(height: MimmichChromeMetrics.secondaryRowHeight)
+    }
+
+    private func timelineOptions(height: CGFloat) -> some View {
+        MimmichTimelineViewOptions(model: model, supportsDateAdded: supportsDateAdded, utilities: utilities,
+                                   onDelete: requestDelete, onTags: { ids, removing in
+            guard model.canMutate(ids) else { return }
+            tagRequest = ExploreTagRequest(ids: ids, removing: removing)
+        }, height: height)
     }
 
     @ViewBuilder private var stageWithWindowToolbar: some View {
         if usesInlineToolbar {
             stage
+                .toolbar(id: "mimmichWindow") {
+                    if usesTitlebarPhotosControls, backdropRoute == navigation?.item, model.viewerID == nil {
+                        mimmichWindowToolbarItem(id: "photosActions", placement: .primaryAction) {
+                            HStack(spacing: 4) {
+                                timelineOptions(height: MimmichChromeMetrics.primaryPillHeight)
+                                AccountMenu(services: session.services, compact: true)
+                                    .adaptiveGlass(in: Circle(), interactive: true)
+                                    .traceMimmichFrame("windowAccount", immediately: true)
+                            }
+                            .fixedSize()
+                            .padding(.trailing, MimmichChromeMetrics.photosToolbarTrailingPadding)
+                        }
+                    }
+                }
         } else {
             stage
                 .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? (headerNamesPage ? Text(verbatim: "") : title))
@@ -1167,15 +1222,14 @@ private final class VisibleCells {
 }
 
 struct TimelineDateChip: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
 
     var body: some View {
-        Text(title)
-            .font(.headline)
-            .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
-            .frame(height: MimmichChromeMetrics.compactPillHeight)
-            .adaptiveGlass(in: .capsule)
+        TimelineDatePill(title: title, isCurrent: true)
             .traceMimmichFrame("timelineDate")
+            .scaleEffect(reduceMotion ? 1 : TimelineDatePill.highlightedScale, anchor: .leading)
+            .frame(height: MimmichChromeMetrics.compactPillHeight)
             .padding(.vertical, MimmichChromeMetrics.dateRowInset)
     }
 }

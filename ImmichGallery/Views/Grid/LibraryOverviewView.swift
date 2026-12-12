@@ -12,6 +12,7 @@ struct LibraryOverviewView: View {
     let openPeriod: (LibraryMode, String, Date?) -> Void
     let openPhoto: (String) -> Void
     let topContentMargin: CGFloat
+    let dateControlMargin: CGFloat
     var timelineRail: MimmichTimelineRailLayout?
     @State private var pendingDate: Date?
     private let maximumPeriodTileWidth: CGFloat = 150
@@ -30,7 +31,7 @@ struct LibraryOverviewView: View {
                 .readTimelineScroller(timelineRail)
             }
             .contentMargins(.top, topContentMargin, for: .scrollContent)
-            .insetTimelineScrollbar(below: topContentMargin, rail: timelineRail)
+            .insetTimelineScrollbar(below: dateControlMargin, rail: timelineRail)
             .traceMimmichFrame("timelineViewport")
             .trackMimmichNavigationScroll(model.viewerID == nil)
             .onAppear {

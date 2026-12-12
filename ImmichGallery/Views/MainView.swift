@@ -18,6 +18,7 @@ struct MainView: View {
     @State private var search = SearchFieldModel()
     @State private var toolbarCompact = false
     @State private var windowWidth: CGFloat = 780
+    @State private var photosGroupingOffset: CGFloat = 0
     @State private var navigation: PageNavigation
     @State private var submittedSearch = ""
     @State private var searchQuery = SearchQuery()
@@ -47,13 +48,21 @@ struct MainView: View {
                 if !viewerRoutes.contains(navigation.item) {
                     ToolbarItem(id: "windowHistory", placement: .navigation) { historyControls }
                         .customizationBehavior(.disabled)
-                    ToolbarItem(id: "windowAccount", placement: .primaryAction) {
-                        AccountMenu(services: session.services, compact: true)
-                            .traceMimmichFrame("windowAccount", immediately: true)
+                    if usesPhotosToolbar {
+                        mimmichWindowToolbarItem(id: "photosScope", placement: .navigation) {
+                            MimmichPhotosScope(supportsDateAdded: GridArrangement.supportsDateAdded(session.version),
+                                               height: MimmichChromeMetrics.primaryPillHeight,
+                                               labelWidth: MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
+                        }
+                    } else {
+                        ToolbarItem(id: "windowAccount", placement: .primaryAction) {
+                            AccountMenu(services: session.services, compact: true)
+                                .traceMimmichFrame("windowAccount", immediately: true)
+                        }
+                        .customizationBehavior(.disabled)
                     }
-                    .customizationBehavior(.disabled)
                 }
-                mimmichPrincipalItem(id: "windowTabs") { navigationBar(nativeWindowWidth: windowWidth) }
+                mimmichWindowToolbarItem(id: "windowTabs", placement: .principal) { navigationBar(nativeWindowWidth: windowWidth) }
             }
         }
         .toolbarBackgroundVisibility(usesPageControls ? .hidden : .automatic, for: .windowToolbar)
@@ -62,6 +71,7 @@ struct MainView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             windowWidth = width
             toolbarCompact = width < 980
+            if !usesPhotosToolbar { photosGroupingOffset = 0 }
         }
         .environment(search)
         .environment(\.toolbarCompact, toolbarCompact)
@@ -131,6 +141,8 @@ struct MainView: View {
         isPrimaryDestination(navigation.item) && navigation.path(for: navigation.item).isEmpty
     }
 
+    private var usesPhotosToolbar: Bool { usesPageControls && navigation.item == .library }
+
     private func isPrimaryDestination(_ item: SidebarItem) -> Bool {
         switch item {
         case .library, .videos, .albums, .explore(.map), .discovery, .search: return true
@@ -153,6 +165,7 @@ struct MainView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.top, timeline ? 0 : controlsTop + (map ? 0 : tabStyle.rowHeight))
                     .environment(\.mimmichPrimaryChromeHeight, tabStyle.rowHeight)
+                    .environment(\.mimmichPhotosGroupingOffset, photosGroupingOffset)
                     .environment(\.mimmichTimelineChromeTop, timeline ? controlsTop : nil)
                     .environment(\.mimmichSharesWindowControls, nativeControls && controlsTop == 0)
                     .environment(\.mimmichNativePrimaryToolbar, nativeControls)
@@ -181,8 +194,11 @@ struct MainView: View {
     }
 
     private func navigationBar(nativeWindowWidth: CGFloat? = nil) -> some View {
-        MimmichNavigationBar(navigation: navigation, search: search, choose: chooseTab, nativeWindowWidth: nativeWindowWidth,
-                             viewerPresented: viewerRoutes.contains(navigation.item)) {
+        let photosToolbar = nativeWindowWidth != nil && usesPhotosToolbar
+        let windowCenter = (nativeWindowWidth ?? windowWidth) / 2
+        let viewerPresented = viewerRoutes.contains(navigation.item)
+        return MimmichNavigationBar(navigation: navigation, search: search, choose: chooseTab, nativeWindowWidth: nativeWindowWidth,
+                             photosToolbar: photosToolbar, viewerPresented: viewerPresented) {
             historyControls
         } promoted: {
             switch navigation.item {
@@ -199,6 +215,13 @@ struct MainView: View {
             }
         }
         .environment(\.mimmichNavigationScroll, navigationScroll)
+        .onGeometryChange(for: CGFloat?.self) { proxy in
+            guard photosToolbar, !viewerPresented else { return nil }
+            let center = proxy.frame(in: .global).midX
+            return center > 0 ? center - windowCenter : nil
+        } action: { offset in
+            if let offset { photosGroupingOffset = offset }
+        }
     }
 
     private var historyControls: some View {

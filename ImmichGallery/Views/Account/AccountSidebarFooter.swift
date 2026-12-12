@@ -64,7 +64,7 @@ struct AccountMenu: View {
             Button("Sign Out", role: .destructive) { Task { await app.signOut() } }.disabled(app.switching)
         } label: {
             if compact {
-                AccountAvatar(services: services, size: 28)
+                AccountAvatar(services: services, size: MimmichChromeMetrics.primaryControlHeight)
                     .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
             } else {
                 AccountMenuLabel(services: services)

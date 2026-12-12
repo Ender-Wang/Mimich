@@ -81,6 +81,7 @@ enum MimmichTabStyle: String, CaseIterable, Identifiable {
 
 extension EnvironmentValues {
     @Entry var mimmichPrimaryChromeHeight: CGFloat = 0
+    @Entry var mimmichPhotosGroupingOffset: CGFloat = 0
 }
 
 struct MimmichNavigationBar<History: View, Promoted: View>: View {
@@ -92,6 +93,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     let search: SearchFieldModel
     let choose: (MimmichTab) -> Void
     var nativeWindowWidth: CGFloat?
+    var photosToolbar = false
     var viewerPresented = false
     @ViewBuilder let history: () -> History
     @ViewBuilder let promoted: () -> Promoted
@@ -108,7 +110,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
         Group {
             if let nativeWindowWidth {
                 tabIsland.frame(width: viewerPresented ? 1 : MimmichPrimaryPlacement.nativeSlotWidth(
-                    windowWidth: nativeWindowWidth, collapsed: collapsedWidth), height: 47)
+                    windowWidth: nativeWindowWidth, collapsed: collapsedWidth, photosToolbar: photosToolbar), height: 47)
             } else {
                 floatingIslands.padding(.horizontal, MimmichChromeMetrics.windowSideInset).frame(height: style.rowHeight)
             }
@@ -146,7 +148,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     private var tabIsland: some View {
         GeometryReader { proxy in
             let requestedSearchWidth = expanded ? SearchSlotMetrics.width - style.tabWidth : 0
-            let placement = nativeWindowWidth.map {
+            let placement = nativeWindowWidth.flatMap { photosToolbar ? nil : $0 }.map {
                 MimmichPrimaryPlacement(nativeWindowWidth: $0, collapsed: collapsedWidth, requestedSearchWidth: requestedSearchWidth)
             } ?? MimmichPrimaryPlacement(available: proxy.size.width, collapsed: collapsedWidth, requestedSearchWidth: requestedSearchWidth)
             ZStack {
@@ -159,7 +161,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                     .animation(reduceMotion ? nil : MimmichChromeMetrics.dockAnimation, value: docked)
                 if let nativeWindowWidth, docked, scroll?.toolbarDocked(for: navigation.item) == true {
                     promoted()
-                        .position(x: MimmichPrimaryPlacement.nativeSlotCenter(windowWidth: nativeWindowWidth, slotWidth: proxy.size.width),
+                        .position(x: photosToolbar ? proxy.size.width / 2 : MimmichPrimaryPlacement.nativeSlotCenter(windowWidth: nativeWindowWidth, slotWidth: proxy.size.width),
                                   y: proxy.size.height / 2)
                         .transition(.identity)
                 }

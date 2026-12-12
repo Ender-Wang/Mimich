@@ -14,10 +14,13 @@ enum MimmichChromeMetrics {
     static let pillClusterInset: CGFloat = 4
     static let pillLabelInset: CGFloat = 10
     static let windowSideInset: CGFloat = 16
+    // AppKit already gives a trailing item in the unified toolbar a 4 pt inset.
+    static let photosToolbarTrailingPadding: CGFloat = windowSideInset - 4
     static let dateRowInset: CGFloat = 8
 
     static let primaryControlHeight = primaryPillHeight - 2 * pillVerticalInset
     static let compactControlHeight = compactPillHeight - 2 * pillVerticalInset
+    static let secondaryPillTopInset = (secondaryRowHeight - compactPillHeight) / 2
 }
 
 struct MimmichWindowSurface<Page: View, Controls: View>: View {
@@ -221,14 +224,15 @@ private struct MimmichPinnedPageControl: ViewModifier {
 }
 
 @ToolbarContentBuilder
-func mimmichPrincipalItem<Content: View>(id: String, @ViewBuilder content: () -> Content) -> some CustomizableToolbarContent {
+func mimmichWindowToolbarItem<Content: View>(id: String, placement: ToolbarItemPlacement,
+                                             @ViewBuilder content: () -> Content) -> some CustomizableToolbarContent {
     let view = content()
     if #available(macOS 26, *) {
-        ToolbarItem(id: id, placement: .principal) { view }
+        ToolbarItem(id: id, placement: placement) { view }
             .sharedBackgroundVisibility(.hidden)
             .customizationBehavior(.disabled)
     } else {
-        ToolbarItem(id: id, placement: .principal) { view }
+        ToolbarItem(id: id, placement: placement) { view }
             .customizationBehavior(.disabled)
     }
 }

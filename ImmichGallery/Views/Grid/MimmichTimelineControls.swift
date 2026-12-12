@@ -25,91 +25,16 @@ private enum PhotosScope: String, CaseIterable, Identifiable {
     }
 }
 
-struct MimmichTimelineControls: View {
-    @Environment(\.mimmichNavigationScroll) private var navigationScroll
-    @Environment(\.mimmichBackdropRoute) private var route
-    let model: AssetGridModel
+struct MimmichPhotosScope: View {
     let supportsDateAdded: Bool
-    let utilities: AssetsUtilities
-    let onDelete: ([String]) -> Void
-    let onTags: ([String], Bool) -> Void
-    let selectMode: (LibraryMode) -> Void
-    @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
-    @AppStorage(GridMetrics.aspectRatioKey) private var aspect = false
+    let height: CGFloat
+    var labelWidth: CGFloat?
     @AppStorage(GridPage.library.key("show")) private var show = GridShow.all
     @AppStorage(GridPage.library.key("sortBy")) private var sortBy = GridSortBy.dateTaken
     @AppStorage(GridPage.library.key("order")) private var order = GridOrder.newestFirst
     @State private var scope = PhotosScope.all
-    @State private var showingOptions = false
 
     var body: some View {
-        Group {
-            if #available(macOS 26, *) {
-                GlassEffectContainer(spacing: 12) { controls }
-            } else {
-                controls
-            }
-        }
-        .padding(.horizontal, MimmichChromeMetrics.windowSideInset)
-        .frame(height: MimmichChromeMetrics.secondaryRowHeight)
-        .onChange(of: showingOptions) { _, showing in
-            navigationScroll?.hold(showing, for: route)
-            MimmichUITrace.state(.timelineOptions, "presented", showing)
-        }
-        .onChange(of: thumbnailSize) { MimmichUITrace.action(.thumbnailSize, "change") }
-        .onChange(of: aspect) { _, fit in MimmichUITrace.state(.thumbnailCrop, "fit", fit) }
-        .onDisappear { if showingOptions { navigationScroll?.hold(false, for: route) } }
-    }
-
-    private var controls: some View {
-        ZStack {
-            if model.source == .library {
-                MimmichTimelineGrouping(current: model.timelineMode, select: selectMode)
-                    .dockMimmichSecondaryBar()
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: MimmichChromeMetrics.compactPillHeight)
-        .overlay(alignment: .leading) {
-            if model.source == .library { photosScope }
-        }
-        .overlay(alignment: .trailing) {
-            trailingControl
-                .traceMimmichFrame("timelineOptions")
-                .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
-        }
-    }
-
-    @ViewBuilder private var trailingControl: some View {
-        if (model.source == .library || model.source == .videos),
-           (model.source != .library || model.timelineMode == .all || model.timelineMode == .days),
-           let first = model.selectedItems.first {
-            Menu {
-                AssetActionsMenu(model: model, asset: first, ids: model.selection.sorted(),
-                                 onDelete: onDelete, onTags: onTags, includesQuickActions: false)
-                Divider()
-                Button { showingOptions = true } label: { Label("View Options", systemImage: "line.3.horizontal.decrease") }
-            } label: { controlIcon("ellipsis") }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .frame(width: MimmichChromeMetrics.compactPillHeight, height: MimmichChromeMetrics.compactPillHeight)
-            .adaptiveGlass(in: Circle(), interactive: true).accessibilityLabel("More Actions")
-            .traceMimmichElement(.timelineOptions)
-        } else {
-            Button { showingOptions.toggle() } label: { controlIcon("line.3.horizontal.decrease") }
-                .buttonStyle(.plain)
-                .adaptiveGlass(in: Circle(), interactive: true).accessibilityLabel("View Options")
-                .traceMimmichElement(.timelineOptions)
-        }
-    }
-
-    private func controlIcon(_ name: String) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 17, weight: .medium))
-            .frame(width: MimmichChromeMetrics.compactPillHeight, height: MimmichChromeMetrics.compactPillHeight)
-            .contentShape(Circle())
-    }
-
-    private var photosScope: some View {
         Menu {
             ForEach(PhotosScope.allCases) { choice in
                 Button {
@@ -126,31 +51,99 @@ struct MimmichTimelineControls: View {
                 .disabled(choice == .recentlyAdded && !supportsDateAdded)
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: activeScope.symbol)
-                Text(activeScope.title)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+            if let labelWidth {
+                ViewThatFits(in: .horizontal) {
+                    scopeLabel(withTitle: true).fixedSize()
+                    scopeLabel(withTitle: false)
+                }
+                .frame(maxWidth: labelWidth)
+            } else {
+                scopeLabel(withTitle: true)
             }
-            .font(.callout)
-            .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
-            .frame(height: MimmichChromeMetrics.compactPillHeight)
-            .contentShape(Capsule())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .frame(height: MimmichChromeMetrics.compactPillHeight)
+        .frame(height: height)
         .adaptiveGlass(in: Capsule())
         .accessibilityLabel(Text(activeScope.title))
         .traceMimmichFrame("photosScope")
         .traceMimmichElement(.photosScope)
     }
 
+    private func scopeLabel(withTitle: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: activeScope.symbol)
+            if withTitle { Text(activeScope.title) }
+            Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+        }
+        .font(.callout)
+        .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+        .frame(height: height)
+        .contentShape(Capsule())
+    }
+
     private var activeScope: PhotosScope {
         if show == .favorites { return .favorites }
         if sortBy == .dateAdded && supportsDateAdded { return .recentlyAdded }
         return scope == .recentlyTaken ? .recentlyTaken : .all
+    }
+}
+
+struct MimmichTimelineViewOptions: View {
+    @Environment(\.mimmichNavigationScroll) private var navigationScroll
+    @Environment(\.mimmichBackdropRoute) private var route
+    let model: AssetGridModel
+    let supportsDateAdded: Bool
+    let utilities: AssetsUtilities
+    let onDelete: ([String]) -> Void
+    let onTags: ([String], Bool) -> Void
+    let height: CGFloat
+    @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
+    @AppStorage(GridMetrics.aspectRatioKey) private var aspect = false
+    @State private var showingOptions = false
+
+    var body: some View {
+        trailingControl
+            .traceMimmichFrame("timelineOptions")
+            .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
+            .onChange(of: showingOptions) { _, showing in
+                navigationScroll?.hold(showing, for: route)
+                MimmichUITrace.state(.timelineOptions, "presented", showing)
+            }
+            .onChange(of: thumbnailSize) { MimmichUITrace.action(.thumbnailSize, "change") }
+            .onChange(of: aspect) { _, fit in MimmichUITrace.state(.thumbnailCrop, "fit", fit) }
+            .onDisappear { if showingOptions { navigationScroll?.hold(false, for: route) } }
+    }
+
+    @ViewBuilder private var trailingControl: some View {
+        if (model.source == .library || model.source == .videos),
+           (model.source != .library || model.timelineMode == .all || model.timelineMode == .days),
+           let first = model.selectedItems.first {
+            Menu {
+                AssetActionsMenu(model: model, asset: first, ids: model.selection.sorted(),
+                                 onDelete: onDelete, onTags: onTags, includesQuickActions: false)
+                Divider()
+                Button { showingOptions = true } label: { Label("View Options", systemImage: "line.3.horizontal.decrease") }
+            } label: { controlIcon("ellipsis") }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .frame(width: height, height: height)
+            .adaptiveGlass(in: Circle(), interactive: true).accessibilityLabel("More Actions")
+            .traceMimmichElement(.timelineOptions)
+        } else {
+            Button { showingOptions.toggle() } label: { controlIcon("line.3.horizontal.decrease") }
+                .buttonStyle(.plain)
+                .adaptiveGlass(in: Circle(), interactive: true).accessibilityLabel("View Options")
+                .traceMimmichElement(.timelineOptions)
+        }
+    }
+
+    private func controlIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 17, weight: .medium))
+            .frame(width: height, height: height)
+            .contentShape(Circle())
     }
 
     private var viewOptions: some View {
@@ -309,7 +302,9 @@ extension View {
             }
         }
         var measured: ClosedRange<CGFloat>?
-        if let rail, rail.bounds.height > 0, let scrollbar, let window = rail.window, scrollbar.window === window {
+        // A timeline that fits in the viewport can still have an unloaded, zero-width scroller.
+        if let rail, rail.bounds.height > 0, let scrollbar, scrollbar.isEnabled, scrollbar.bounds.width > 0,
+           let window = rail.window, scrollbar.window === window {
             let slotRect = scrollbar.rect(for: .knobSlot)
             if slotRect.height > 0 {
                 let rect = rail.convert(slotRect, from: scrollbar)
@@ -396,8 +391,29 @@ private struct TimelineRailProbe: NSViewRepresentable {
     }
 }
 
-struct MimmichDateRail: View {
+struct TimelineDatePill: View {
     static let pillHeight: CGFloat = 24
+    static let highlightedScale: CGFloat = 1.06
+    private static let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+
+    let title: String
+    let isCurrent: Bool
+    var interactive = false
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 11, weight: isCurrent ? .semibold : .medium).monospacedDigit())
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .frame(height: Self.pillHeight)
+            .background {
+                if isCurrent && interactive { Self.shape.fill(.primary.opacity(0.14)) }
+            }
+            .adaptiveGlass(in: Self.shape, interactive: interactive)
+    }
+}
+
+struct MimmichDateRail: View {
     static let minimumStopGap: CGFloat = 8
 
     struct Stop: Identifiable {
@@ -410,13 +426,13 @@ struct MimmichDateRail: View {
     let sections: [GridSection]
     let current: String?
     let layout: MimmichTimelineRailLayout
-    let topContentMargin: CGFloat
+    let dateControlMargin: CGFloat
     let jump: (Stop) -> Void
 
     var body: some View {
         GeometryReader { geometry in
             let inset = MimmichChromeMetrics.dateRowInset
-            let top = layout.slot?.lowerBound ?? topContentMargin + inset
+            let top = layout.slot?.lowerBound ?? dateControlMargin + inset
             let bottom = layout.slot?.upperBound ?? geometry.size.height - inset
             let height = max(0, bottom - top)
             let all = stops
@@ -445,6 +461,7 @@ struct MimmichDateRail: View {
     }
 
     private static func visibleStops(_ all: [Stop], active: String?, height: CGFloat) -> [Stop] {
+        let pillHeight = TimelineDatePill.pillHeight
         guard height >= 2 * pillHeight + 10 else { return Array(all.prefix(1)) }
         let limit = Int((height + minimumStopGap) / (pillHeight + minimumStopGap))
         guard all.count > limit else { return all }
@@ -465,6 +482,7 @@ struct MimmichDateRail: View {
     }
 
     private static func positions(_ counts: [Int], height: CGFloat) -> [CGFloat] {
+        let pillHeight = TimelineDatePill.pillHeight
         let firstCenter = pillHeight / 2
         guard counts.count > 1 else { return counts.isEmpty ? [] : [firstCenter] }
         let minimum = pillHeight + minimumStopGap
@@ -496,7 +514,6 @@ private struct RailPills: View {
     @State private var pointerY: CGFloat?
     @State private var scrubbed: String?
     @FocusState private var focus: String?
-    private let pillShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
 
     var body: some View {
         GeometryReader { geometry in
@@ -515,15 +532,7 @@ private struct RailPills: View {
                     MimmichUITrace.action(.dateStop, "jump")
                     jump(label)
                 } label: {
-                    Text(label.title)
-                        .font(.system(size: 11, weight: label.id == selected ? .semibold : .medium).monospacedDigit())
-                        .lineLimit(1)
-                        .padding(.horizontal, 7)
-                        .frame(height: MimmichDateRail.pillHeight)
-                        .background {
-                            if label.id == selected { pillShape.fill(.primary.opacity(0.14)) }
-                        }
-                        .adaptiveGlass(in: pillShape, interactive: true)
+                    TimelineDatePill(title: label.title, isCurrent: label.id == selected, interactive: true)
                         .traceMimmichFrame(index == 0 ? "dateRail.latest" : isOldest ? "dateRail.oldest" : nil)
                         .scaleEffect(scale,
                                      anchor: index == 0 ? .topTrailing : isOldest ? .bottomTrailing : .trailing)
@@ -576,7 +585,9 @@ private struct RailPills: View {
 
     private func magnification(at index: Int, selected: String?) -> CGFloat {
         let scrubPosition = scrubbed.flatMap { id in labels.firstIndex(where: { $0.id == id }) }.map { positions[$0] }
-        guard let center = scrubPosition ?? pointerY else { return labels[index].id == selected ? 1.06 : 1 }
+        guard let center = scrubPosition ?? pointerY else {
+            return labels[index].id == selected ? TimelineDatePill.highlightedScale : 1
+        }
         let proximity = max(0, 1 - abs(center - positions[index]) / 72)
         return 1 + 0.24 * proximity * proximity * (3 - 2 * proximity)
     }
