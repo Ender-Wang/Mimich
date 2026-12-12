@@ -32,6 +32,8 @@ struct AssetsUtilitiesMenu: View {
     @Environment(LibrarySession.self) private var session
     let model: AssetGridModel
     let utilities: AssetsUtilities
+    var inline = false
+    var beforeAction: () -> Void = {}
 
     static func supportsLocation(_ source: GridSource) -> Bool {
         switch source {
@@ -42,27 +44,61 @@ struct AssetsUtilitiesMenu: View {
 
     /// Pages where the menu would be empty leave it out. An album's actions are in its own menu.
     static func hasItems(for source: GridSource) -> Bool {
-        source == .trash || supportsLocation(source) || SimilarPhotosMenuButton.isAvailable(source)
+        source == .trash || supportsLocation(source) || supportsSimilarPhotos(source)
+    }
+
+    private static func supportsSimilarPhotos(_ source: GridSource) -> Bool {
+        switch source {
+        case .library, .favorites, .archive, .person, .largeFiles, .geolocation: true
+        default: false
+        }
     }
 
     var body: some View {
-        Menu {
-            if model.source == .trash {
-                if let trashDays = utilities.trashDays { Text("Items are deleted after \(trashDays) days.") }
-                Button("Restore All…") { utilities.trashAction = "restore" }
-                Button("Empty Trash…", role: .destructive) { utilities.trashAction = "empty" }
+        Group {
+            if inline {
+                VStack(alignment: .leading, spacing: 4) { actions }
+                    .buttonStyle(.plain)
             } else {
-                if Self.supportsLocation(model.source) {
-                    Button("Assign Location…") { session.metadata.present(.location, ids: model.selection.sorted()) }.disabled(!model.canMutate(model.selection.sorted()))
+                Menu { actions } label: { Label("More", systemImage: "ellipsis") }
+                    .menuIndicator(.hidden)
+                    .help("More")
+            }
+        }
+        .disabled(utilities.busy)
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if model.source == .trash {
+            if let trashDays = utilities.trashDays { Text("Items are deleted after \(trashDays) days.") }
+            Button("Restore All…") { utilities.trashAction = "restore" }
+            Button("Empty Trash…", role: .destructive) { utilities.trashAction = "empty" }
+        } else {
+            if Self.supportsLocation(model.source) {
+                Button {
+                    beforeAction()
+                    session.metadata.present(.location, ids: model.selection.sorted())
+                } label: {
+                    actionLabel("Assign Location…", symbol: "mappin")
                 }
-                if SimilarPhotosMenuButton.isAvailable(model.source) {
-                    SimilarPhotosMenuButton(isPresented: Bindable(utilities).similarPhotos)
+                .disabled(!model.canMutate(model.selection.sorted()))
+            }
+            if Self.supportsSimilarPhotos(model.source) {
+                Button {
+                    beforeAction()
+                    utilities.similarPhotos = true
+                } label: {
+                    actionLabel("Find Similar Photos…", symbol: "square.on.square")
                 }
             }
-        } label: { Label("More", systemImage: "ellipsis") }
-        .menuIndicator(.hidden)
-        .help("More")
-        .disabled(utilities.busy)
+        }
+    }
+
+    private func actionLabel(_ title: LocalizedStringKey, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .frame(maxWidth: inline ? .infinity : nil, minHeight: inline ? 26 : nil, alignment: .leading)
+            .contentShape(Rectangle())
     }
 }
 

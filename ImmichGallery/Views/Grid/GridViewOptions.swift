@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Grid pages: the View Options menu (GridArrangement), with the options the page offers. Takes only
-/// stable inputs: on macOS 15 a toolbar item whose inputs change is rebuilt, which closes its menu.
+/// The page's saved grid options, shown directly inside the timeline popover.
 struct GridViewOptions: View {
     let page: GridPage
     let dateAddedAvailable: Bool
@@ -22,61 +21,88 @@ struct GridViewOptions: View {
     }
 
     var body: some View {
-        Menu {
+        VStack(alignment: .leading, spacing: 10) {
             if page.offersLocationFilter {
-                Picker("Show", selection: $location) {
-                    ForEach(GridLocation.allCases) { Text($0.title).tag($0) }
+                optionGroup("Location", symbol: "mappin.and.ellipse") {
+                    Picker("Location", selection: $location) {
+                        ForEach(GridLocation.allCases) { Text($0.title).tag($0) }
+                    }
                 }
-                .pickerStyle(.inline)
             }
-            if page.offersFavoritesFilter {
-                Picker("Show", selection: $show) {
-                    ForEach(GridShow.allCases) { Text($0.title).tag($0) }
+            if page.offersFavoritesFilter, page != .library {
+                Toggle(isOn: Binding(get: { show == .favorites }, set: { show = $0 ? .favorites : .all })) {
+                    Label("Favorites Only", systemImage: "heart").labelStyle(.titleAndIcon)
                 }
-                .pickerStyle(.inline)
             }
             if page.offersMediaTypeFilter {
-                Picker("Media Type", selection: $mediaType) {
-                    ForEach(GridMediaType.allCases) { Text($0.title).tag($0) }
+                VStack(alignment: .leading, spacing: 5) {
+                    optionHeading("Media Type", symbol: "photo.on.rectangle")
+                    Picker("Media Type", selection: $mediaType) {
+                        ForEach(GridMediaType.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
                 }
-                .pickerStyle(.inline)
             }
             if page.offersSortBy {
                 // Photos or videos only come from search, which can't order by upload date.
                 let dateAdded = dateAddedAvailable && mediaType == .all
-                Picker("Sort By", selection: Binding(get: { dateAdded ? sortBy : .dateTaken }, set: { sortBy = $0 })) {
-                    ForEach(GridSortBy.allCases) { option in
-                        Text(option.title).tag(option).disabled(option == .dateAdded && !dateAdded)
+                optionGroup("Sort By", symbol: "calendar") {
+                    Picker("Sort By", selection: Binding(get: { dateAdded ? sortBy : .dateTaken }, set: { sortBy = $0 })) {
+                        ForEach(GridSortBy.allCases) { option in
+                            Text(option.title).tag(option).disabled(option == .dateAdded && !dateAdded)
+                        }
                     }
+                    .help(dateAdded ? "Sort By" : "Date Added needs Immich v3 or later and Photos and Videos enabled.")
                 }
-                .pickerStyle(.inline)
             }
             if page.offersOrder {
-                Picker("Order", selection: $order) {
-                    ForEach(GridOrder.allCases) { Text($0.title).tag($0) }
+                optionGroup("Order", symbol: "arrow.up.arrow.down") {
+                    Picker("Order", selection: $order) {
+                        ForEach(GridOrder.allCases) { Text($0.title).tag($0) }
+                    }
                 }
-                .pickerStyle(.inline)
             }
-        } label: {
-            let filtered = (page.offersFavoritesFilter && show != .all) || (page.offersMediaTypeFilter && mediaType != .all)
-                || (page.offersLocationFilter && location != .all)
-            Label("View Options", systemImage: filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
-        .help(page.offersSortBy && !dateAddedAvailable ? "View Options. Sorting by Date Added needs Immich v3.0 or later." : "View Options")
+    }
+
+    private func optionHeading(_ title: LocalizedStringKey, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .labelStyle(.titleAndIcon)
+            .font(.callout.weight(.medium))
+    }
+
+    private func optionGroup<Options: View>(_ label: LocalizedStringKey, symbol: String,
+                                            @ViewBuilder options: () -> Options) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            optionHeading(label, symbol: symbol)
+            options().pickerStyle(.segmented).labelsHidden()
+        }
     }
 }
 
 /// Reloads a grid when its page's view options change, in this window or another.
 struct GridViewOptionsReloader: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(LibrarySession.self) private var session
+    let page: GridPage
     let model: AssetGridModel
+    @Binding var contentOpacity: Double
     @AppStorage private var show: GridShow
     @AppStorage private var mediaType: GridMediaType
     @AppStorage private var sortBy: GridSortBy
     @AppStorage private var order: GridOrder
     @AppStorage private var location: GridLocation
 
-    init(page: GridPage, model: AssetGridModel) {
+    private struct Request: Equatable {
+        let options: GridArrangement
+        let libraryRevision: Int
+    }
+
+    init(page: GridPage, model: AssetGridModel, contentOpacity: Binding<Double>) {
+        self.page = page
         self.model = model
+        _contentOpacity = contentOpacity
         _show = AppStorage(wrappedValue: .all, page.key("show"))
         _mediaType = AppStorage(wrappedValue: .all, page.key("mediaType"))
         _sortBy = AppStorage(wrappedValue: .dateTaken, page.key("sortBy"))
@@ -84,18 +110,59 @@ struct GridViewOptionsReloader: ViewModifier {
         _location = AppStorage(wrappedValue: page.defaultLocation, page.key("location"))
     }
 
+    private var request: Request {
+        let options = GridArrangement(show: page.offersFavoritesFilter ? show : .all,
+                                      mediaType: page.offersMediaTypeFilter ? mediaType : .all,
+                                      sortBy: page.offersSortBy ? sortBy : .dateTaken,
+                                      order: page.offersOrder ? order : .newestFirst,
+                                      location: page.offersLocationFilter ? location : .all)
+        return Request(options: options, libraryRevision: session.macGridRevision)
+    }
+
     func body(content: Content) -> some View {
-        content.onChange(of: GridArrangement(show: show, mediaType: mediaType, sortBy: sortBy, order: order, location: location)) {
-            Task { await model.reload() }
-        }
+        let request = request
+        content
+            .onChange(of: request) { restoreOpacity() }
+            .task(id: request) {
+                guard model.source.supportsDateGrouping, let applied = model.arrangement, applied != request.options else {
+                    await model.loadIfNeeded()
+                    return
+                }
+                let candidate = await model.prepareViewOptions(request.options)
+                guard !Task.isCancelled, session.macGridRevision == request.libraryRevision,
+                      GridArrangement(page: page) == request.options else { return }
+                guard let candidate else {
+                    guard model.arrangement != request.options else { return }
+                    show = applied.show
+                    mediaType = applied.mediaType
+                    sortBy = applied.sortBy
+                    order = applied.order
+                    location = applied.location
+                    model.lastError = String(localized: "Couldn’t load the requested timeline. Your previous view options were restored.")
+                    return
+                }
+                if !reduceMotion, model.viewerID == nil {
+                    withAnimation(.easeOut(duration: 0.10)) { contentOpacity = 0.62 }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                guard !Task.isCancelled else { return }
+                if session.macGridRevision == request.libraryRevision { model.applyPreparedViewOptions(candidate) }
+                restoreOpacity()
+            }
+            .onDisappear { contentOpacity = 1 }
+    }
+
+    private func restoreOpacity() {
+        guard contentOpacity != 1 else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { contentOpacity = 1 }
     }
 }
 
 extension View {
     @ViewBuilder
-    func gridViewOptionsReloader(_ model: AssetGridModel, enabled: Bool = true) -> some View {
+    func gridViewOptionsReloader(_ model: AssetGridModel, contentOpacity: Binding<Double>, enabled: Bool = true) -> some View {
         if enabled, let page = model.source.gridPage {
-            modifier(GridViewOptionsReloader(page: page, model: model))
+            modifier(GridViewOptionsReloader(page: page, model: model, contentOpacity: contentOpacity))
         } else {
             self
         }

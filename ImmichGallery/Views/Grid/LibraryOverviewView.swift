@@ -57,7 +57,7 @@ struct LibraryOverviewView: View {
                 guard let jump else { return }
                 model.timelineDate = ImmichDate.parse(String(jump.section.prefix(10)))
                 pendingDate = nil
-                scroll(to: jump.section, using: proxy, animate: true)
+                scroll(to: jump.section, using: proxy, animate: jump.animated)
                 model.timelineJump = nil
             }
             .onChange(of: startMonth.flatMap { month in model.sections.first { $0.id == month }?.assets != nil }) {

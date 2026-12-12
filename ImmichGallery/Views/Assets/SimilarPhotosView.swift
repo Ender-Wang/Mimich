@@ -1,19 +1,5 @@
 import SwiftUI
 
-/// Find Similar Photos (#41): the grid utilities entry. The caller owns `isPresented` and attaches `similarPhotosSheet`.
-struct SimilarPhotosMenuButton: View {
-    @Binding var isPresented: Bool
-    var body: some View { Button("Find Similar Photos…") { isPresented = true } }
-
-    /// Pages showing the user's own photos. A date-range scan always covers the whole library, whatever page opened it.
-    static func isAvailable(_ source: GridSource) -> Bool {
-        switch source {
-        case .library, .favorites, .archive, .person, .largeFiles, .geolocation: true
-        default: false
-        }
-    }
-}
-
 extension View {
     func similarPhotosSheet(isPresented: Binding<Bool>, model: AssetGridModel) -> some View {
         sheet(isPresented: isPresented) { SimilarPhotosSheet(grid: model) }

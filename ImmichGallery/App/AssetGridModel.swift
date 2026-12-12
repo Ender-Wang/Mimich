@@ -185,6 +185,7 @@ final class AssetGridModel {
     struct TimelineJump: Equatable {
         let section: String
         var latest = false
+        var animated = true
         private let ticket = UUID()
     }
     var timelineJump: TimelineJump?
@@ -211,7 +212,7 @@ final class AssetGridModel {
     }
 
     func groupingDate(for item: AssetItem) -> Date? {
-        source == .recentlyAdded || arrangement?.sortBy == .dateAdded ? item.addedDate : item.date
+        source == .recentlyAdded || arrangement?.sortsByDateAdded(dateAdded) == true ? item.addedDate : item.date
     }
 
     func dateGroups(in section: GridSection) -> [GridDateGroup] {
@@ -403,6 +404,54 @@ final class AssetGridModel {
         await reload()
     }
 
+    /// Prepare the next timeline without replacing any of the currently visible buckets.
+    func prepareViewOptions(_ options: GridArrangement) async -> AssetGridModel? {
+        guard let session, source.supportsDateGrouping, arrangement != options else { return nil }
+        let candidate = AssetGridModel(source: source, session: session)
+        return await withTaskCancellationHandler {
+            await candidate.loadIfNeeded()
+            for index in candidate.sections.indices.prefix(2) {
+                guard !Task.isCancelled else { return nil }
+                await candidate.viewerLoadSection(index)
+            }
+            guard !Task.isCancelled, candidate.state == .loaded, candidate.arrangement == options,
+                  candidate.sections.first.map({ $0.assets != nil }) != false else { return nil }
+            return candidate
+        } onCancel: {
+            Task { @MainActor in candidate.cancelLoading() }
+        }
+    }
+
+    func applyPreparedViewOptions(_ candidate: AssetGridModel) {
+        guard let session, let page = source.gridPage,
+              candidate.arrangement == GridArrangement(page: page), candidate.arrangement != arrangement else { return }
+        let previousSection = visibleSectionID
+        let changesScope = arrangement?.show != candidate.arrangement?.show
+            || arrangement?.sortBy != candidate.arrangement?.sortBy
+            || arrangement?.order != candidate.arrangement?.order
+        cancelLoading()
+        pageTask = nil
+        arrangement = candidate.arrangement
+        sections = candidate.sections
+        nextPage = candidate.nextPage
+        let hidden = session.services.hiddenAssetIDs
+        for i in sections.indices where sections[i].assets?.contains(where: { hidden.contains($0.id) }) == true {
+            sections[i].assets?.removeAll { hidden.contains($0.id) }
+            sections[i].count = sections[i].assets?.count ?? 0
+        }
+        rebuildIndex()
+        dayGroups.removeAll()
+        state = .loaded
+        isStale = false
+        pageFailed = false
+        selection.formIntersection(index.keys)
+        viewportAnchor = nil
+        let target = changesScope ? nil : sections.first { $0.id == previousSection }?.id
+        visibleSectionID = target ?? sections.first?.id
+        timelineDate = visibleSectionID.flatMap { ImmichDate.parse(String($0.prefix(10))) }
+        if let visibleSectionID { timelineJump = .init(section: visibleSectionID, latest: target == nil, animated: false) }
+    }
+
     // Explore: remove sensitive items immediately from every cached grid and viewer.
     func exploreRemove(_ ids: Set<String>) {
         keyboardMoveGeneration = UUID()
@@ -446,6 +495,7 @@ final class AssetGridModel {
 
     private func performReload() async {
         guard let session else { return }
+        let generation = loadGeneration
         isStale = false
         sortedSmartResults = nil
         dayGroups.removeAll()
@@ -466,6 +516,8 @@ final class AssetGridModel {
                 var buckets = try await source.albumID != nil
                     ? session.client.albumTimeBuckets(query, order: albumOrder)
                     : session.client.timeBuckets(query)
+                try Task.checkCancellation()
+                guard generation == loadGeneration else { return }
                 if case .explore(.map(let map)) = source {
                     buckets.removeAll { !map.includesMonth(start: ImmichDate.parse($0.timeBucket)) }
                 }
@@ -482,9 +534,11 @@ final class AssetGridModel {
                 nextPage = .init(page: 1)
                 rebuildIndex()
                 try await fetchNextPage()
+                guard generation == loadGeneration else { return }
                 state = .loaded
             }
         } catch {
+            guard generation == loadGeneration else { return }
             if error.isCancellation {
                 if sections.isEmpty { state = .idle }
                 return

@@ -198,6 +198,7 @@ extension FocusedValues {
     @Entry var librarySession: LibrarySession?
     @Entry var pageNavigation: PageNavigation?
     @Entry var gridModel: AssetGridModel?
+    @Entry var gridColumnZoom: GridMetrics.ColumnZoom?
     /// Library's Years, Months and All Photos, while Library is shown.
     @Entry var libraryMode: Binding<LibraryMode>?
     /// While a photo is open, on a server that finds faces.
@@ -211,6 +212,7 @@ struct AppCommands: Commands {
     @FocusedValue(\.searchActions) private var searchActions
     @FocusedValue(\.pageNavigation) private var pageNavigation
     @FocusedValue(\.gridModel) private var grid
+    @FocusedValue(\.gridColumnZoom) private var gridColumnZoom
     @FocusedValue(\.libraryMode) private var libraryMode
     @FocusedValue(\.faceNamesAvailable) private var faceNamesAvailable
     @FocusedValue(\.photoZoom) private var photoZoom
@@ -317,12 +319,14 @@ struct AppCommands: Commands {
             // The grid's size, so not while a photo hides the grid; the photo has its own buttons.
             // With a photo open, the photo zooms, as in Photos; the grid behind it doesn't. Not with a video open.
             Button("Zoom In") {
-                if let photoZoom { photoZoom.zoom(.zoomIn) } else { thumbnailSize = GridMetrics.zoomIn(thumbnailSize) }
+                if let photoZoom { photoZoom.zoom(.zoomIn) }
+                else { thumbnailSize = gridColumnZoom?.steppedSize(from: thumbnailSize, columnDelta: -1) ?? GridMetrics.zoomIn(thumbnailSize) }
             }
                 .keyboardShortcut("+", modifiers: .command)
                 .disabled(grid?.viewerID != nil && photoZoom == nil)
             Button("Zoom Out") {
-                if let photoZoom { photoZoom.zoom(.zoomOut) } else { thumbnailSize = GridMetrics.zoomOut(thumbnailSize) }
+                if let photoZoom { photoZoom.zoom(.zoomOut) }
+                else { thumbnailSize = gridColumnZoom?.steppedSize(from: thumbnailSize, columnDelta: 1) ?? GridMetrics.zoomOut(thumbnailSize) }
             }
                 .keyboardShortcut("-", modifiers: .command)
                 .disabled(grid?.viewerID != nil && photoZoom == nil)

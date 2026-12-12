@@ -138,6 +138,7 @@ struct MimmichTimelineViewOptions: View {
     let onDelete: ([String]) -> Void
     let onTags: ([String], Bool) -> Void
     let height: CGFloat
+    let columnZoom: GridMetrics.ColumnZoom
     @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage(GridMetrics.aspectRatioKey) private var aspect = false
     @State private var showingOptions = false
@@ -184,14 +185,21 @@ struct MimmichTimelineViewOptions: View {
     }
 
     private var viewOptions: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let columns = columnZoom.columnRange
+        let count = columnZoom.columns(at: thumbnailSize)
+        // More columns mean smaller thumbnails, so the column count falls as the slider moves right.
+        let offset = Binding(get: {
+            Double(-columnZoom.columns(at: thumbnailSize))
+        }, set: { value in
+            let target = -Int(value.rounded())
+            guard columns.contains(target), columnZoom.columns(at: thumbnailSize) != target else { return }
+            thumbnailSize = columnZoom.size(forColumns: target)
+        })
+        return VStack(alignment: .leading, spacing: 12) {
             Text("View Options").font(.headline)
             VStack(alignment: .leading, spacing: 5) {
                 Text("Thumbnail Size").font(.callout.weight(.medium))
-                Slider(value: Binding(get: {
-                    Double(GridMetrics.steps.firstIndex(of: GridMetrics.nearest(thumbnailSize)) ?? 4)
-                }, set: { thumbnailSize = GridMetrics.steps[Int($0)] }),
-                       in: 0...Double(GridMetrics.steps.count - 1), step: 1) {
+                Slider(value: offset, in: Double(-columns.upperBound)...Double(max(1 - columns.upperBound, -columns.lowerBound)), step: 1) {
                     Text("Thumbnail Size")
                 } minimumValueLabel: {
                     Image(systemName: "minus.magnifyingglass")
@@ -199,6 +207,8 @@ struct MimmichTimelineViewOptions: View {
                     Image(systemName: "plus.magnifyingglass")
                 }
                 .labelsHidden()
+                .disabled(columns.lowerBound == columns.upperBound)
+                .accessibilityValue(Text("\(count) per row"))
                 .traceMimmichElement(.thumbnailSize)
             }
             Picker("Crop", selection: $aspect) {
@@ -206,17 +216,18 @@ struct MimmichTimelineViewOptions: View {
                 Label("Natural Aspect", systemImage: "rectangle.ratio.3.to.2").tag(true)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .traceMimmichElement(.thumbnailCrop)
             if let page = model.source.gridPage {
                 GridViewOptions(page: page, dateAddedAvailable: supportsDateAdded)
             }
             if model.source == .library || model.source == .videos, AssetsUtilitiesMenu.hasItems(for: model.source) {
                 Divider()
-                AssetsUtilitiesMenu(model: model, utilities: utilities)
+                AssetsUtilitiesMenu(model: model, utilities: utilities, inline: true) { showingOptions = false }
             }
         }
-        .frame(width: 244)
-        .padding(14)
+        .frame(minWidth: 244, alignment: .leading)
+        .padding(timelinePopoverInset)
     }
 }
 

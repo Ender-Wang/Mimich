@@ -2,15 +2,41 @@ import SwiftUI
 
 enum GridMetrics {
     static let defaultSize = 150.0
+    static let minimumSize = 56.0
+    static let maximumSize = 420.0
     static let tileInset: CGFloat = 16
     static let tileSpacing: CGFloat = 4
     /// Square photos (false) or the Aspect Ratio grid (true), as Photos' toggle.
     static let aspectRatioKey = "gridAspectRatio"
-    static let steps: [Double] = [56, 72, 96, 120, 150, 190, 240, 320, 420]
+    private static let steps = [minimumSize, 72, 96, 120, defaultSize, 190, 240, 320, maximumSize]
 
     static func zoomIn(_ size: Double) -> Double { steps.first { $0 > size + 1 } ?? steps.last! }
     static func zoomOut(_ size: Double) -> Double { steps.last { $0 < size - 1 } ?? steps.first! }
-    static func nearest(_ size: Double) -> Double { steps.min { abs($0 - size) < abs($1 - size) }! }
+
+    struct ColumnZoom {
+        let viewportWidth: CGFloat
+
+        private var gridWidth: CGFloat { max(0, viewportWidth - tileInset * 2) }
+
+        var columnRange: ClosedRange<Int> { columns(at: maximumSize)...columns(at: minimumSize) }
+
+        func columns(at size: Double) -> Int {
+            GridColumns(width: gridWidth, size: size, spacing: tileSpacing).count
+        }
+
+        func size(forColumns count: Int) -> Double {
+            // Use the middle of the column's range to stay clear of the layout's rounding boundaries.
+            let size = (gridWidth + tileSpacing) / (CGFloat(count) + 0.5) - tileSpacing
+            return min(maximumSize, max(minimumSize, size))
+        }
+
+        func steppedSize(from size: Double, columnDelta: Int) -> Double {
+            let current = columns(at: size)
+            let range = columnRange
+            let next = min(range.upperBound, max(range.lowerBound, current + columnDelta))
+            return next == current ? size : self.size(forColumns: next)
+        }
+    }
 }
 
 /// Resolves the grid model for a source and hosts the grid, the viewer, toolbar and inspector.
@@ -80,6 +106,10 @@ struct AssetGridHost<Header: View>: View {
     @State private var flightAnimation = UUID()
     @State private var preparingReturn: Task<Void, Never>?
     @State private var timelineRail = MimmichTimelineRailLayout()
+    @State private var contentOpacity = 1.0
+    @State private var viewportWidth: CGFloat = 0
+
+    private var columnZoom: GridMetrics.ColumnZoom { .init(viewportWidth: viewportWidth) }
 
     private var overview: LibraryMode? {
         model.source.supportsDateGrouping && model.timelineMode != .days ? model.timelineMode : nil
@@ -148,7 +178,7 @@ struct AssetGridHost<Header: View>: View {
             }
             .id(overview ?? .days)
             .transition(.identity)
-            .opacity(model.viewerID == nil ? 1 : 0)
+            .opacity(model.viewerID == nil ? contentOpacity : 0)
             .allowsHitTesting(model.viewerID == nil)
             .environment(\.movingViewerAsset, flight?.assetID)
             if let item = viewerItem {
@@ -164,6 +194,7 @@ struct AssetGridHost<Header: View>: View {
                     .transition(.identity)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
         .overlayPreferenceValue(ViewerFrameAnchors.self) { anchors in
             GeometryReader { proxy in
                 let id = model.viewerID
@@ -234,7 +265,7 @@ struct AssetGridHost<Header: View>: View {
                                    onDelete: requestDelete, onTags: { ids, removing in
             guard model.canMutate(ids) else { return }
             tagRequest = ExploreTagRequest(ids: ids, removing: removing)
-        }, height: height)
+        }, height: height, columnZoom: columnZoom)
     }
 
     @ViewBuilder private var stageWithWindowToolbar: some View {
@@ -291,9 +322,9 @@ struct AssetGridHost<Header: View>: View {
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
         }
         .task(id: session.macGridRevision) {
-            if externalTileFrames == nil { await model.loadIfNeeded() }
+            if externalTileFrames == nil, model.source.gridPage == nil { await model.loadIfNeeded() }
         }
-        .gridViewOptionsReloader(model, enabled: externalTileFrames == nil)
+        .gridViewOptionsReloader(model, contentOpacity: $contentOpacity, enabled: externalTileFrames == nil)
     }
 
     var body: some View {
@@ -302,6 +333,7 @@ struct AssetGridHost<Header: View>: View {
             if externalTileFrames == nil { Task { await model.reload() } } // Upload
         }
         .focusedSceneValue(\.gridModel, model)
+        .focusedSceneValue(\.gridColumnZoom, viewportWidth > 0 && externalTileFrames == nil ? columnZoom : nil)
         .focusedSceneValue(\.faceNamesAvailable, canShowFaces ? true : nil)
         .focusedSceneValue(\.photoZoom, viewerItem?.isVideo == false ? PhotoZoomAction(zoom: zoomPhoto) : nil)
         // The open photo's faces, while its face names are shown.
@@ -516,11 +548,15 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private var zoomOutButton: some View {
-        Button { thumbnailSize = GridMetrics.zoomOut(thumbnailSize) } label: { Label("Zoom Out", systemImage: "minus") }
+        Button { thumbnailSize = columnZoom.steppedSize(from: thumbnailSize, columnDelta: 1) } label: {
+            Label("Zoom Out", systemImage: "minus")
+        }
     }
 
     private var zoomInButton: some View {
-        Button { thumbnailSize = GridMetrics.zoomIn(thumbnailSize) } label: { Label("Zoom In", systemImage: "plus") }
+        Button { thumbnailSize = columnZoom.steppedSize(from: thumbnailSize, columnDelta: -1) } label: {
+            Label("Zoom In", systemImage: "plus")
+        }
     }
 
     /// Grouped as Photos groups its toolbar: the grid's size, then its shape and what it shows, then what to do with
@@ -925,14 +961,15 @@ struct AssetGridView: View {
                 .onChanged { value in
                     let base = zoomBase ?? thumbnailSize
                     zoomBase = base
-                    thumbnailSize = min(GridMetrics.steps.last!, max(GridMetrics.steps.first!, base * value.magnification))
+                    thumbnailSize = min(GridMetrics.maximumSize, max(GridMetrics.minimumSize, base * value.magnification))
                 }
                 .onEnded { value in
                     // As Photos does, the pinch settles on the nearest zoom level.
                     let raw = (zoomBase ?? thumbnailSize) * value.magnification
                     zoomBase = nil
-                    thumbnailSize = GridMetrics.nearest(thumbnailSize)
-                    if raw < GridMetrics.steps[0] * 0.78 { zoomBeyondGrid?() }
+                    let zoom = GridMetrics.ColumnZoom(viewportWidth: gridWidth)
+                    thumbnailSize = zoom.size(forColumns: zoom.columns(at: thumbnailSize))
+                    if raw < GridMetrics.minimumSize * 0.78 { zoomBeyondGrid?() }
                 }
         )
         .focusable()
@@ -1026,7 +1063,7 @@ struct AssetGridView: View {
         guard let index = model.sections.firstIndex(where: { $0.id == id }) else { return }
         let section = model.sections[index]
         guard model.shownCount(section) > 0 else { return }
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) {
+        withAnimation(!jump.animated || reduceMotion ? nil : .smooth(duration: 0.28)) {
             if jump.latest, scrollHeader != nil, model.sections.first?.id == id {
                 proxy.scrollTo(GridTop.id, anchor: .top)
             } else {

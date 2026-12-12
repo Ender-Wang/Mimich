@@ -1014,6 +1014,9 @@
         }
       }
     },
+    "%lld per row" : {
+
+    },
     "%lld photos" : {
       "localizations" : {
         "en" : {
@@ -3673,6 +3676,9 @@
         }
       }
     },
+    "Couldn’t load the requested timeline. Your previous view options were restored." : {
+
+    },
     "Couldn't load the unedited preview." : {
       "localizations" : {
         "it" : {
@@ -3947,6 +3953,9 @@
           }
         }
       }
+    },
+    "Date Added needs Immich v3 or later and Photos and Videos enabled." : {
+
     },
     "Date and time" : {
       "localizations" : {
@@ -12458,6 +12467,7 @@
       }
     },
     "View Options. Sorting by Date Added needs Immich v3.0 or later." : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
