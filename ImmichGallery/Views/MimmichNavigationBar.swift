@@ -155,18 +155,18 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                     .frame(width: placement.width, alignment: .leading)
                     .traceMimmichFrame("tabCapsule", immediately: true)
                     .position(x: placement.leading + placement.width / 2, y: proxy.size.height / 2)
-                    .offset(y: docked ? -style.rowHeight : 0)
+                    .offset(y: docked ? -MimmichChromeMetrics.dockTravel : 0)
                     .allowsHitTesting(!docked)
                     .accessibilityHidden(docked)
-                if let nativeWindowWidth, docked {
+                    .animation(reduceMotion ? nil : MimmichChromeMetrics.dockAnimation, value: docked)
+                if let nativeWindowWidth, docked, scroll?.toolbarDocked(for: navigation.item) == true {
                     promoted()
                         .traceMimmichFrame("dockedOptions")
                         .position(x: MimmichPrimaryPlacement.nativeSlotCenter(windowWidth: nativeWindowWidth, slotWidth: proxy.size.width),
                                   y: proxy.size.height / 2)
-                        .transition(.asymmetric(insertion: .offset(y: style.rowHeight), removal: .identity))
+                        .transition(.identity)
                 }
             }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: docked)
         }
     }
 

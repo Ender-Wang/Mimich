@@ -185,22 +185,20 @@ struct MainView: View {
                              viewerPresented: viewerRoutes.contains(navigation.item)) {
             historyControls
         } promoted: {
-            if nativeWindowWidth != nil {
-                switch navigation.item {
-                case .library:
-                    let model = session.gridModel(for: .library)
-                    MimmichTimelineGrouping(current: model.timelineMode) { mode in
-                        MimmichUITrace.action(.timelineGrouping, "change")
-                        model.changeTimelineMode(mode)
-                    }
-                case .search:
-                    SearchFilterControls(query: $searchQuery, popover: search.filterPopover)
-                default:
-                    EmptyView()
+            switch navigation.item {
+            case .library:
+                let model = session.gridModel(for: .library)
+                MimmichTimelineGrouping(current: model.timelineMode, showsContent: false) { mode in
+                    MimmichUITrace.action(.timelineGrouping, "change")
+                    model.changeTimelineMode(mode)
                 }
+            case .search:
+                SearchFilterControls(query: $searchQuery, popover: search.filterPopover, showsContent: false)
+            default:
+                EmptyView()
             }
         }
-            .environment(\.mimmichNavigationScroll, navigationScroll)
+        .environment(\.mimmichNavigationScroll, navigationScroll)
     }
 
     private var historyControls: some View {

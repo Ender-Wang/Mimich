@@ -5,6 +5,9 @@ enum MimmichChromeMetrics {
     static let titlebarHeight: CGFloat = 52
     static let primaryRowHeight: CGFloat = 54
     static let secondaryRowHeight: CGFloat = 42
+    // Distance between the native principal item at y = 26 and the secondary row at y = 75.
+    static let dockTravel: CGFloat = 49
+    static let dockAnimation = Animation.smooth(duration: 0.24)
     static let primaryPillHeight: CGFloat = 38
     static let compactPillHeight: CGFloat = 34
     static let pillVerticalInset: CGFloat = 3

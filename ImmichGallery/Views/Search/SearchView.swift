@@ -18,10 +18,6 @@ struct SearchView: View {
     @State private var displayedResults: AssetGridModel?
     @State private var loadingQuery = false
 
-    private var nativeDocked: Bool {
-        usesNativeToolbar && !searchField.expanded && preview == nil && navigationScroll?.docked(for: route) == true
-    }
-
     private var filterPopover: SearchFilterPopoverState { searchField.filterPopover }
 
     private var supportsPathSearch: Bool {
@@ -119,11 +115,11 @@ struct SearchView: View {
     }
 
     private func searchControlRow(showsResultOptions: Bool = false) -> some View {
-        ZStack {
-            if !nativeDocked {
-                SearchFilterControls(query: $query, popover: filterPopover)
-                    .dockMimmichSecondaryBar(!usesNativeToolbar && !searchField.expanded && preview == nil)
-            }
+        let canDock = !searchField.expanded && preview == nil
+        let docksInTitlebar = canDock && usesNativeToolbar && navigationScroll?.docked(for: route) == true
+        return ZStack {
+            SearchFilterControls(query: $query, popover: filterPopover, canPresentPopover: !docksInTitlebar)
+                .dockMimmichSecondaryBar(canDock)
             HStack {
                 searchModeControl
                 Spacer()

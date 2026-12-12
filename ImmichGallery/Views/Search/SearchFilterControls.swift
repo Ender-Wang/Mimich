@@ -18,6 +18,8 @@ struct SearchFilterControls: View {
     @Environment(LibrarySession.self) private var session
     @Binding var query: SearchQuery
     @Bindable var popover: SearchFilterPopoverState
+    var canPresentPopover = true
+    var showsContent = true
 
     var body: some View {
         HStack(spacing: 8) {
@@ -29,7 +31,7 @@ struct SearchFilterControls: View {
     }
 
     private func filterButton(_ filter: SearchFilterCategory) -> some View {
-        Button {
+        let button = Button {
             MimmichUITrace.action(.searchFilter, "togglePicker")
             let active = popover.category
             if let active { popover.dismiss(active, applyingTo: $query) }
@@ -44,16 +46,20 @@ struct SearchFilterControls: View {
                 .background {
                     if filter.isActive(query) { Circle().fill(.primary.opacity(0.14)) }
                 }
+                .opacity(showsContent ? 1 : 0)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .adaptiveGlass(in: Circle(), interactive: true)
+        return Group {
+            if showsContent { button.adaptiveGlass(in: Circle(), interactive: true) }
+            else { button }
+        }
         .accessibilityLabel(Text(filter.title))
         .traceMimmichElement(.searchFilter)
         .accessibilityAddTraits(filter.isActive(query) ? .isSelected : [])
         .help(Text(filter.title))
-        .popover(isPresented: Binding(get: { popover.category == filter }, set: { showing in
-            if !showing { popover.dismiss(filter, applyingTo: $query) }
+        .popover(isPresented: Binding(get: { canPresentPopover && popover.category == filter }, set: { showing in
+            if canPresentPopover && !showing { popover.dismiss(filter, applyingTo: $query) }
         }), arrowEdge: .top) {
             SearchFiltersView(query: $popover.draft, ratingsEnabled: popover.ratingsEnabled, category: filter) {
                 popover.dismiss(filter, applyingTo: $query)

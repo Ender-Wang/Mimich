@@ -4,11 +4,20 @@ import SwiftUI
 final class MimmichNavigationScroll {
     // Per-event travel belongs to the gesture. Toolbar views only observe its settled docking value.
     @ObservationIgnored private var state = NavigationScrollState()
+    @ObservationIgnored private(set) var dockRevision = 0
     private var docked = false
+    private var toolbarDocked = false
     private(set) var route: SidebarItem?
     private var held = false
 
     func docked(for route: SidebarItem?) -> Bool { route == self.route && docked }
+
+    func toolbarDocked(for route: SidebarItem?) -> Bool { route == self.route && toolbarDocked }
+
+    func finishDocking(_ revision: Int, for route: SidebarItem?) {
+        guard docked(for: route), revision == dockRevision else { return }
+        toolbarDocked = true
+    }
 
     func changeRoute(_ route: SidebarItem) {
         self.route = route
@@ -29,8 +38,8 @@ final class MimmichNavigationScroll {
         }
     }
 
-    func gestureEnded(for route: SidebarItem?) {
-        if route == self.route { state.endGesture() }
+    func resetGesture(for route: SidebarItem?) {
+        if route == self.route { state.resetGesture() }
     }
 
     func reveal() {
@@ -40,6 +49,8 @@ final class MimmichNavigationScroll {
 
     @discardableResult private func updateDocking() -> Bool {
         guard docked != state.docked else { return false }
+        dockRevision += 1
+        toolbarDocked = false
         docked = state.docked
         return true
     }
@@ -89,7 +100,7 @@ private struct MimmichNavigationScrollTracking: ViewModifier {
                 case .animating: MimmichUITrace.changed("scroll.phase.animating")
                 @unknown default: break
                 }
-                if new == .idle || new == .animating { scroll?.gestureEnded(for: route) }
+                if new == .interacting || new == .idle || new == .animating { scroll?.resetGesture(for: route) }
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { old, new in
                 let work = route == .library ? MimmichPerformanceTrace.startPhotosWork(in: session?.macWindow) : nil
@@ -110,14 +121,35 @@ private struct MimmichSecondaryDock: ViewModifier {
     @Environment(\.mimmichNavigationScroll) private var scroll
     @Environment(\.mimmichBackdropRoute) private var route
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
+    @State private var offset: CGFloat = 0
     let enabled: Bool
 
     func body(content: Content) -> some View {
         let docked = enabled && scroll?.docked(for: route) == true
-        let offset = (MimmichChromeMetrics.primaryRowHeight + MimmichChromeMetrics.secondaryRowHeight) / 2
+        let docksInTitlebar = docked && usesNativeToolbar
         content
-            .offset(y: docked ? -offset : 0)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: docked)
+            .offset(y: offset)
+            // The page keeps drawing this row. The native toolbar takes over input after it arrives.
+            .allowsHitTesting(!docksInTitlebar)
+            .accessibilityHidden(docksInTitlebar)
+            .onChange(of: docked, initial: true) { _, docked in
+                let target = docked ? -MimmichChromeMetrics.dockTravel : 0
+                let revision = scroll?.dockRevision
+                let finish = {
+                    if docked, usesNativeToolbar, let revision { scroll?.finishDocking(revision, for: route) }
+                }
+                if reduceMotion || offset == target {
+                    offset = target
+                    finish()
+                } else {
+                    withAnimation(MimmichChromeMetrics.dockAnimation, completionCriteria: .logicallyComplete) {
+                        offset = target
+                    } completion: {
+                        finish()
+                    }
+                }
+            }
     }
 }
 

@@ -28,7 +28,6 @@ private enum PhotosScope: String, CaseIterable, Identifiable {
 struct MimmichTimelineControls: View {
     @Environment(\.mimmichNavigationScroll) private var navigationScroll
     @Environment(\.mimmichBackdropRoute) private var route
-    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     let model: AssetGridModel
     let supportsDateAdded: Bool
     let utilities: AssetsUtilities
@@ -42,10 +41,6 @@ struct MimmichTimelineControls: View {
     @AppStorage(GridPage.library.key("order")) private var order = GridOrder.newestFirst
     @State private var scope = PhotosScope.all
     @State private var showingOptions = false
-
-    private var nativeDocked: Bool {
-        usesNativeToolbar && model.source == .library && navigationScroll?.docked(for: route) == true
-    }
 
     var body: some View {
         Group {
@@ -68,10 +63,10 @@ struct MimmichTimelineControls: View {
 
     private var controls: some View {
         ZStack {
-            if model.source == .library && !nativeDocked {
+            if model.source == .library {
                 MimmichTimelineGrouping(current: model.timelineMode, select: selectMode)
                     .traceMimmichFrame("grouping.page")
-                    .dockMimmichSecondaryBar(!usesNativeToolbar)
+                    .dockMimmichSecondaryBar()
             }
         }
         .frame(maxWidth: .infinity)
@@ -198,9 +193,16 @@ struct MimmichTimelineControls: View {
 
 struct MimmichTimelineGrouping: View {
     let current: LibraryMode
+    var showsContent = true
     let select: (LibraryMode) -> Void
 
+    @ViewBuilder
     var body: some View {
+        if showsContent { buttons.adaptiveGlass(in: Capsule()) }
+        else { buttons }
+    }
+
+    private var buttons: some View {
         HStack(spacing: 2) {
             ForEach(LibraryMode.allCases) { mode in
                 Button { select(mode) } label: {
@@ -212,6 +214,7 @@ struct MimmichTimelineGrouping: View {
                         .background {
                             if current == mode { Capsule().fill(.primary.opacity(0.12)) }
                         }
+                        .opacity(showsContent ? 1 : 0)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -223,7 +226,6 @@ struct MimmichTimelineGrouping: View {
         .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
         .frame(height: MimmichChromeMetrics.compactPillHeight)
         .fixedSize(horizontal: true, vertical: false)
-        .adaptiveGlass(in: Capsule())
     }
 }
 
