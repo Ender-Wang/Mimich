@@ -118,8 +118,7 @@ struct MimmichTimelineViewOptions: View {
     }
 
     @ViewBuilder private var trailingControl: some View {
-        if (model.source == .library || model.source == .videos),
-           (model.source != .library || model.timelineMode == .all || model.timelineMode == .days),
+        if model.source.supportsDateGrouping, model.timelineMode == .days,
            let first = model.selectedItems.first {
             Menu {
                 AssetActionsMenu(model: model, asset: first, ids: model.selection.sorted(),

@@ -202,8 +202,8 @@ struct MainView: View {
             historyControls
         } promoted: {
             switch navigation.item {
-            case .library:
-                let model = session.gridModel(for: .library)
+            case .library, .videos:
+                let model = session.gridModel(for: navigation.item == .library ? .library : .videos)
                 MimmichTimelineGrouping(current: model.timelineMode, showsContent: false) { mode in
                     MimmichUITrace.action(.timelineGrouping, "change")
                     model.changeTimelineMode(mode)

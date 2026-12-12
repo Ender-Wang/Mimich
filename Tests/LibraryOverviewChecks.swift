@@ -33,6 +33,10 @@ import Foundation
         precondition(A.picks(many, limit: 0).isEmpty)
         // Photos without a date still show.
         precondition(A.picks([.init(id: "x", date: nil, isVideo: false)]) == [.init(id: "x", day: nil)])
-        print("Library overview checks passed: years, key months, day picks")
+        let timeline = Array<Date?>(repeating: date(20), count: 14) + [date(9, 18), date(9, 7), nil]
+        precondition(A.dayRanges(count: timeline.count) { timeline[$0] }.map(\.indices) == [0..<14, 14..<16, 16..<17])
+        precondition(A.dayRanges(count: timeline.count) { timeline[$0] }.last?.date == nil)
+        precondition(LibraryMode.allCases == [.days, .weeks, .months, .years])
+        print("Library overview checks passed: years, key months, day picks, and complete day ranges")
     }
 }

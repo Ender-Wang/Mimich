@@ -2,13 +2,12 @@ import Foundation
 
 /// Date detail from individual assets through year covers.
 enum LibraryMode: String, CaseIterable, Identifiable {
-    case all, days, weeks, months, years
+    case days, weeks, months, years
     var id: Self { self }
     var title: LocalizedStringResource {
         switch self {
         case .years: "Years"
         case .months: "Months"
-        case .all: "All"
         case .days: "Days"
         case .weeks: "Weeks"
         }
@@ -16,7 +15,6 @@ enum LibraryMode: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .all: "square.grid.2x2"
         case .days: "calendar.day.timeline.left"
         case .weeks: "7.circle"
         case .months: "calendar"
@@ -49,6 +47,28 @@ enum LibraryOverviewArrangement {
     struct Period: Identifiable, Equatable {
         let id: Date
         var photos: [Photo]
+    }
+
+    struct DayRange: Equatable {
+        let date: Date?
+        let indices: Range<Int>
+    }
+
+    /// Keep the grid's existing asset order and indices when adding day headers.
+    static func dayRanges(count: Int, dateAt: (Int) -> Date?) -> [DayRange] {
+        guard count > 0 else { return [] }
+        var ranges: [DayRange] = []
+        var start = 0
+        var day = dateAt(0).map { calendar.startOfDay(for: $0) }
+        for index in 1..<count {
+            let nextDay = dateAt(index).map { calendar.startOfDay(for: $0) }
+            guard nextDay != day else { continue }
+            ranges.append(DayRange(date: day, indices: start..<index))
+            start = index
+            day = nextDay
+        }
+        ranges.append(DayRange(date: day, indices: start..<count))
+        return ranges
     }
 
     static func periodStart(_ date: Date, mode: LibraryMode) -> Date {

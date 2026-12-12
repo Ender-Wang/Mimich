@@ -15,6 +15,7 @@ struct LibraryOverviewView: View {
     let dateControlMargin: CGFloat
     var timelineRail: MimmichTimelineRailLayout?
     @State private var pendingDate: Date?
+    @State private var loadingMore = false
     private let maximumPeriodTileWidth: CGFloat = 150
 
     var body: some View {
@@ -24,11 +25,22 @@ struct LibraryOverviewView: View {
                     switch mode {
                     case .years: years
                     case .months: months
-                    case .weeks, .days: periods
-                    case .all: EmptyView()
+                    case .weeks: periods
+                    case .days: EmptyView()
                     }
                 }
                 .readTimelineScroller(timelineRail)
+                if model.hasMoreTimelinePages, model.state == .loaded {
+                    Button("Load More") {
+                        loadingMore = true
+                        Task {
+                            await model.loadMoreTimelinePages()
+                            loadingMore = false
+                        }
+                    }
+                    .disabled(loadingMore)
+                    .padding(.bottom, 24)
+                }
             }
             .contentMargins(.top, topContentMargin, for: .scrollContent)
             .insetTimelineScrollbar(below: dateControlMargin, rail: timelineRail)
@@ -77,7 +89,7 @@ struct LibraryOverviewView: View {
     }
 
     private func restoreDate(in section: String, proxy: ScrollViewProxy) {
-        guard mode == .weeks || mode == .days, let pendingDate,
+        guard mode == .weeks, let pendingDate,
               let index = model.sections.firstIndex(where: { $0.id == section }),
               let periods = sectionPeriods(index), !periods.isEmpty else { return }
         let target = LibraryOverviewArrangement.periodStart(pendingDate, mode: mode)
@@ -143,7 +155,7 @@ struct LibraryOverviewView: View {
                             if !undated.isEmpty {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Button(section.title ?? String(localized: "Undated")) {
-                                        openPeriod(.all, section.id, nil)
+                                        openPeriod(.days, section.id, nil)
                                     }
                                     .font(.headline)
                                     .buttonStyle(.plain)
@@ -192,7 +204,7 @@ struct LibraryOverviewView: View {
     private func periodRow(_ period: LibraryOverviewArrangement.Period, section: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                openPeriod(mode == .weeks ? .days : .all, section, period.id)
+                openPeriod(.days, section, period.id)
             } label: {
                 HStack {
                     Text(periodTitle(period)).font(.headline)

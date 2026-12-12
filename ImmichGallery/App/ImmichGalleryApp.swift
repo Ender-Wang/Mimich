@@ -220,9 +220,9 @@ struct AppCommands: Commands {
     @AppStorage(GridMetrics.aspectRatioKey) private var aspectRatio = false
     @AppStorage("showInspector") private var showInspector = false
 
-    private var overviewShown: Bool { libraryMode.map { $0.wrappedValue != .all } ?? false }
+    private var overviewShown: Bool { libraryMode.map { $0.wrappedValue != .days } ?? false }
 
-    /// Library's Years, Months or All Photos, with Photos' ⌘1, ⌘2 and ⌘3.
+    /// Timeline grouping, with Photos' ⌘1, ⌘2 and ⌘3.
     private func libraryModeItem(_ mode: LibraryMode, key: KeyEquivalent) -> some View {
         Toggle(isOn: Binding(get: { libraryMode?.wrappedValue == mode }, set: { _ in libraryMode?.wrappedValue = mode })) {
             Text(mode.title)
@@ -310,9 +310,7 @@ struct AppCommands: Commands {
         CommandGroup(before: .sidebar) {
             libraryModeItem(.years, key: "1")
             libraryModeItem(.months, key: "2")
-            libraryModeItem(.all, key: "3")
-            Button("Days") { libraryMode?.wrappedValue = .days }
-                .disabled(libraryMode == nil || grid?.viewerID != nil)
+            libraryModeItem(.days, key: "3")
             Button("Weeks") { libraryMode?.wrappedValue = .weeks }
                 .disabled(libraryMode == nil || grid?.viewerID != nil)
             Divider()

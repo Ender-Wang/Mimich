@@ -82,7 +82,7 @@ struct AssetGridHost<Header: View>: View {
     @State private var timelineRail = MimmichTimelineRailLayout()
 
     private var overview: LibraryMode? {
-        model.source == .library && model.timelineMode != .all ? model.timelineMode : nil
+        model.source.supportsDateGrouping && model.timelineMode != .days ? model.timelineMode : nil
     }
 
     private var viewerItem: AssetItem? {
@@ -141,12 +141,12 @@ struct AssetGridHost<Header: View>: View {
                         guard model.canMutate(ids) else { return }
                         tagRequest = ExploreTagRequest(ids: ids, removing: removing)
                     }, onRemove: requestRemoval, scrollHeader: scrollingHeader,
-                                  zoomBeyondGrid: model.source == .library ? { changeMode(.days) } : nil,
+                                  zoomBeyondGrid: model.source.supportsDateGrouping ? { changeMode(.weeks) } : nil,
                                   topContentMargin: timelineDateMargin,
                                   timelineRail: model.showsSectionHeaders ? timelineRail : nil)
                 }
             }
-            .id(overview ?? .all)
+            .id(overview ?? .days)
             .transition(.identity)
             .opacity(model.viewerID == nil ? 1 : 0)
             .allowsHitTesting(model.viewerID == nil)
@@ -209,7 +209,7 @@ struct AssetGridHost<Header: View>: View {
 
     private var timelineControls: some View {
         ZStack {
-            if model.source == .library {
+            if model.source.supportsDateGrouping {
                 MimmichTimelineGrouping(current: model.timelineMode, select: { changeMode($0) })
                     .offset(x: usesTitlebarPhotosControls ? photosGroupingOffset : 0)
                     .dockMimmichSecondaryBar()
@@ -309,7 +309,7 @@ struct AssetGridHost<Header: View>: View {
             if canShowFaces && faceNamesShown, let id = viewerItem?.id { await photoFaces.load(id, session: session) }
         }
         .modifier(PhotoFacesSheets(faces: photoFaces, assetID: canShowFaces ? viewerItem?.id : nil, showingList: $showingFaceList))
-        .focusedSceneValue(\.libraryMode, model.source == .library
+        .focusedSceneValue(\.libraryMode, model.source.supportsDateGrouping
             ? Binding(get: { model.timelineMode }, set: { changeMode($0) }) : nil)
         .selectAllTarget(model, enabled: overview == nil)
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
@@ -377,10 +377,9 @@ struct AssetGridHost<Header: View>: View {
         let section = model.sections.first(where: { $0.id == model.visibleSectionID }) ?? model.sections.first
         let date = model.timelineDate ?? section.flatMap { ImmichDate.parse(String($0.id.prefix(10))) }
         switch mode {
-        case .all: return nil
         case .years: return section.map { String($0.id.prefix(4)) }
         case .months: return section?.title
-        case .days: return date.map(ImmichDate.day)
+        case .days: return nil
         case .weeks:
             guard let date, let end = Calendar.current.date(byAdding: .day, value: 6, to: date) else { return section?.title }
             return (date..<end).formatted(Date.IntervalFormatStyle(timeZone: .gmt).month(.abbreviated).day())
@@ -765,7 +764,7 @@ struct AssetGridView: View {
 
     private var canDockNavigation: Bool {
         guard model.viewerID == nil else { return false }
-        if model.source == .library { return true }
+        if model.source.supportsDateGrouping { return true }
         if case .filteredSearch = model.source { return backdropRoute == .search && !searchFieldExpanded }
         return false
     }
@@ -783,27 +782,8 @@ struct AssetGridView: View {
                 pinnedViews: model.showsSectionHeaders ? [.sectionHeaders] : []
             ) {
                 ForEach(Array(model.sections.enumerated()), id: \.element.id) { s, section in
-                    Section {
-                        // IDs must be unique across sections: they all live in one lazy container.
-                        ForEach((0..<model.shownCount(section)).map { CellKey(section: section.id, index: $0, asset: section.assets?[$0].id) }, id: \.self) { key in
-                            cell(s, key.index)
-                                .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
-                                    guard showsGridWash, key.index == model.shownCount(section) - 1,
-                                          let asset = model.asset(s, key.index), !session.services.hiddenAssetIDs.contains(asset.id),
-                                          let hash = asset.thumbhash else { return [:] }
-                                    return [section.id: .init(hash: hash, bounds: anchor)]
-                                }
-                        }
-                    } header: {
-                        if model.showsSectionHeaders, model.shownCount(section) > 0, let title = section.title {
-                            Group {
-                                if topContentMargin > 0 {
-                                    TimelineDateChip(title: title).mimmichPinnedPageControl()
-                                } else {
-                                    TimelineDateChip(title: title)
-                                }
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                    ForEach(model.dateGroups(in: section), id: \.indices.lowerBound) { group in
+                        gridDateGroup(group, section: section, index: s)
                     }
                 }
             }
@@ -961,6 +941,32 @@ struct AssetGridView: View {
         .onKeyPress(action: handleKey)
         // ⌫ is the key of the Edit menu's Delete, which takes it before the grid sees it.
         .onDeleteCommand { delete(Array(model.selection), command: false) }
+    }
+
+    private func gridDateGroup(_ group: GridDateGroup, section: GridSection, index: Int) -> some View {
+        Section {
+            // Keep the month and item IDs for paging, selection, and viewer scroll targets.
+            ForEach(group.indices.map { CellKey(section: section.id, index: $0, asset: section.assets?[$0].id) }, id: \.self) { key in
+                cell(index, key.index)
+                    .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
+                        guard showsGridWash, key.index == group.indices.upperBound - 1,
+                              let asset = model.asset(index, key.index), !session.services.hiddenAssetIDs.contains(asset.id),
+                              let hash = asset.thumbhash else { return [:] }
+                        return ["\(section.id)/\(group.indices.lowerBound)": .init(hash: hash, bounds: anchor)]
+                    }
+            }
+        } header: {
+            if model.showsSectionHeaders, let title = group.title {
+                Group {
+                    if topContentMargin > 0 {
+                        TimelineDateChip(title: title).mimmichPinnedPageControl()
+                    } else {
+                        TimelineDateChip(title: title)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 
     private func updateViewportPrefetch(first: CellKey, keys: [CellKey]) {

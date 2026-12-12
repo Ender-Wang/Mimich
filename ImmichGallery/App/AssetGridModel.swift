@@ -16,6 +16,7 @@ enum GridSource: Hashable {
     case explore(ExploreSource) // Explore
 
     var isPartner: Bool { if case .partner = self { true } else { false } }
+    var supportsDateGrouping: Bool { self == .library || self == .videos }
 
     var excludesArchived: Bool {
         switch self {
@@ -133,8 +134,17 @@ struct GridSection: Identifiable, Sendable {
     let id: String
     let title: String?
     var count: Int
+    let identity = UUID()
+    private(set) var assetRevision = 0
     /// `nil` until the bucket has been fetched.
-    var assets: [AssetItem]?
+    var assets: [AssetItem]? {
+        didSet { assetRevision &+= 1 }
+    }
+}
+
+struct GridDateGroup {
+    let title: String?
+    let indices: Range<Int>
 }
 
 @MainActor @Observable
@@ -162,9 +172,15 @@ final class AssetGridModel {
     var viewerScrollTarget: String? // Viewer
     var viewerDirection = 1
     @ObservationIgnored var viewportAnchor: (asset: String?, section: String, item: Int)?
-    var timelineMode = LibraryMode.all
+    var timelineMode = LibraryMode.days
     var timelineDate: Date?
     private(set) var overviewStart: String?
+    @ObservationIgnored private var dayGroups: [String: CachedDayGroups] = [:]
+    private struct CachedDayGroups {
+        let sectionIdentity: UUID
+        let assetRevision: Int
+        let groups: [GridDateGroup]
+    }
     private(set) var isTrashPreview = false
     struct TimelineJump: Equatable {
         let section: String
@@ -177,10 +193,10 @@ final class AssetGridModel {
         guard mode != timelineMode else { return }
         let desiredSection = section ?? visibleSectionID ?? viewportAnchor?.section
         let asset = viewportAnchor?.asset.flatMap(item)
-        let currentDate = timelineMode == .all ? asset.flatMap(groupingDate) : timelineDate
+        let currentDate = timelineMode == .days ? asset.flatMap(groupingDate) : timelineDate
         timelineDate = date ?? currentDate ?? desiredSection.flatMap { ImmichDate.parse(String($0.prefix(10))) }
         overviewStart = desiredSection
-        if mode == .all {
+        if mode == .days {
             if let target = timelineDate, let section = sections.first(where: { $0.id == desiredSection }),
                let nearest = section.assets?.min(by: {
                    abs((groupingDate(for: $0) ?? .distantFuture).timeIntervalSince(target)) <
@@ -196,6 +212,23 @@ final class AssetGridModel {
 
     func groupingDate(for item: AssetItem) -> Date? {
         source == .recentlyAdded || arrangement?.sortBy == .dateAdded ? item.addedDate : item.date
+    }
+
+    func dateGroups(in section: GridSection) -> [GridDateGroup] {
+        let count = shownCount(section)
+        guard count > 0 else { return [] }
+        guard source.supportsDateGrouping, let assets = section.assets else {
+            return [GridDateGroup(title: section.title, indices: 0..<count)]
+        }
+        if let cached = dayGroups[section.id],
+           cached.sectionIdentity == section.identity, cached.assetRevision == section.assetRevision {
+            return cached.groups
+        }
+        let groups = LibraryOverviewArrangement.dayRanges(count: assets.count) { groupingDate(for: assets[$0]) }.map {
+            GridDateGroup(title: $0.date.map(ImmichDate.day) ?? String(localized: "Undated"), indices: $0.indices)
+        }
+        dayGroups[section.id] = CachedDayGroups(sectionIdentity: section.identity, assetRevision: section.assetRevision, groups: groups)
+        return groups
     }
 
     convenience init(source: GridSource, session: LibrarySession, preview items: [AssetItem]) {
@@ -244,7 +277,7 @@ final class AssetGridModel {
     @ObservationIgnored private var isStale = false
     @ObservationIgnored private var loadGeneration = UUID()
     // Paged sources (search, videos)
-    @ObservationIgnored private var nextPage: ImmichClient.SearchPage?
+    private var nextPage: ImmichClient.SearchPage?
     @ObservationIgnored private var pageFailed = false
     @ObservationIgnored private var pageTask: Task<Void, Never>?
     @ObservationIgnored private var videoPageTask: Task<Void, Error>?
@@ -415,6 +448,7 @@ final class AssetGridModel {
         guard let session else { return }
         isStale = false
         sortedSmartResults = nil
+        dayGroups.removeAll()
         searchResultsLoaded = 0
         assignedLocations = [:] // A new generation fetches locations confirmed before its requests.
         pageFailed = false
@@ -541,6 +575,14 @@ final class AssetGridModel {
     func retryLocationCheck() {
         guard arrangement?.hidesLocated == true, state == .loaded, !checkingLocations, !isPaged else { return }
         loadAllSections()
+    }
+
+    var hasMoreTimelinePages: Bool { isPaged && nextPage != nil }
+
+    func loadMoreTimelinePages() async {
+        pageFailed = false
+        loadNextPage()
+        await pageTask?.value
     }
 
     private func loadNextPage() {
