@@ -99,7 +99,8 @@ struct AssetViewer: View {
 
     private var media: some View {
         ZStack {
-            if !isPresentation { Color(nsColor: .windowBackgroundColor).ignoresSafeArea() }
+            // Reserve the stage while the window material shows through around the media.
+            if !isPresentation { Color.clear.ignoresSafeArea() }
 
             mediaItem
                 .id("\(item.id)-\(session.metadata.imageRevision)")
@@ -134,11 +135,12 @@ struct AssetViewer: View {
     @ViewBuilder private var mediaItem: some View {
         ZStack {
             if viewer?.window != nil && !isPresentation {
-                Color(nsColor: .windowBackgroundColor)
+                Color.clear
             } else if item.isVideo {
                 AssetVideoPlayer(client: session.client, assetID: item.id,
                                 playing: isPresentation ? (viewer?.slideshow != true || viewer?.paused != true) : autoplay,
                                 posterPipeline: session.pipeline, posterRatio: item.ratio,
+                                fitsVideoFrame: !isPresentation,
                                 onFinished: videoFinished,
                                 onProgress: { viewer?.videoStalledElapsed = 0 },
                                 onFailed: { if viewer?.slideshow == true && viewer?.paused != true { viewer?.step(1) } })
@@ -153,6 +155,7 @@ struct AssetViewer: View {
                     AssetVideoPlayer(
                         client: session.client, assetID: videoID,
                         showsControls: false,
+                        posterRatio: item.ratio, fitsVideoFrame: !isPresentation,
                         onFinished: { playLive = false })
                         .id(videoID)
                         .allowsHitTesting(false)
@@ -629,11 +632,13 @@ struct AssetVideoPlayer: View {
     var playing = true
     var posterPipeline: ImagePipeline?
     var posterRatio = 1.0
+    var fitsVideoFrame = false
     var onFinished: (@MainActor @Sendable () -> Void)?
     var onProgress: (@MainActor @Sendable () -> Void)?
     var onFailed: (@MainActor @Sendable () -> Void)?
     @State private var error: String?
     @State private var displayReady = false
+    @State private var presentationRatio: CGFloat?
 
     var body: some View {
         if let error {
@@ -648,16 +653,32 @@ struct AssetVideoPlayer: View {
                         }
                         .accessibilityHidden(true)
                 }
-                VideoPlayerView(client: client, assetID: assetID, showsControls: showsControls, playing: playing,
-                                onFinished: onFinished, onProgress: onProgress, onFailed: { failure in
-                    if client.proxy != nil { error = failure?.localizedDescription ?? String(localized: "Couldn’t stream this video through the proxy.") }
-                    onFailed?()
-                }, onDisplayReady: { displayReady = true }, onLifecycle: { [weak session = self.session] phase in
-                    if let session { MimmichPerformanceTrace.memoryCheckpoint(phase, session: session) }
-                })
-                .opacity(posterPipeline == nil || displayReady ? 1 : 0)
+                if fitsVideoFrame {
+                    // AVPlayerView paints its letterbox black. Give it only the fitted picture area.
+                    Color.clear.overlay {
+                        player.aspectRatio(presentationRatio ?? max(0.2, min(5, posterRatio)), contentMode: .fit)
+                    }
+                } else {
+                    player
+                }
             }
         }
+    }
+
+    private var player: some View {
+        VideoPlayerView(client: client, assetID: assetID, showsControls: showsControls, playing: playing,
+                        onFinished: onFinished, onProgress: onProgress, onFailed: { failure in
+            if client.proxy != nil { error = failure?.localizedDescription ?? String(localized: "Couldn’t stream this video through the proxy.") }
+            onFailed?()
+        }, onDisplayReady: { size in
+            if fitsVideoFrame, size.width > 0, size.height > 0 {
+                presentationRatio = size.width / size.height
+            }
+            displayReady = true
+        }, onLifecycle: { [weak session = self.session] phase in
+            if let session { MimmichPerformanceTrace.memoryCheckpoint(phase, session: session) }
+        })
+        .opacity(displayReady || (!fitsVideoFrame && posterPipeline == nil) ? 1 : 0)
     }
 }
 
@@ -670,7 +691,7 @@ struct VideoPlayerView: NSViewRepresentable {
     var onFinished: (@MainActor @Sendable () -> Void)?
     var onProgress: (@MainActor @Sendable () -> Void)?
     var onFailed: (@MainActor @Sendable (Error?) -> Void)?
-    var onDisplayReady: (@MainActor @Sendable () -> Void)?
+    var onDisplayReady: (@MainActor @Sendable (CGSize) -> Void)?
     var onLifecycle: (@MainActor @Sendable (String) -> Void)?
     @AppStorage("viewer.videoLoop") private var loop = false
     @AppStorage("viewer.videoSpeed") private var speed = 1.0
@@ -738,7 +759,7 @@ struct VideoPlayerView: NSViewRepresentable {
         var onFinished: (@MainActor @Sendable () -> Void)?
         var onProgress: (@MainActor @Sendable () -> Void)?
         var onFailed: (@MainActor @Sendable (Error?) -> Void)?
-        var onDisplayReady: (@MainActor @Sendable () -> Void)?
+        var onDisplayReady: (@MainActor @Sendable (CGSize) -> Void)?
         var onLifecycle: (@MainActor @Sendable (String) -> Void)?
         var loader: ProxyVideoResourceLoader?
         private weak var player: AVPlayer?
@@ -766,7 +787,8 @@ struct VideoPlayerView: NSViewRepresentable {
                 Task { @MainActor [weak self, weak view, weak player, weak item] in
                     guard let self, let view, let player, let item, self.player === player,
                           view.player === player, player.currentItem === item, view.isReadyForDisplay else { return }
-                    self.onDisplayReady?()
+                    let size = item.presentationSize
+                    self.onDisplayReady?(size.width > 0 && size.height > 0 ? size : view.videoBounds.size)
                     #if DEBUG
                     if !self.didTraceFirstFrame {
                         self.didTraceFirstFrame = true
