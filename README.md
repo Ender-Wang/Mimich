@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/icon.png" width="128" alt="Immich Gallery icon">
+  <img src=".github/assets/icon.png" width="128" alt="Mimmich icon">
 </p>
 <h1 align="center">Immich Gallery</h1>
 <h3 align="center">A native macOS app for your <a href="https://immich.app">Immich</a> library, with an Apple Photos–style interface</h3>
