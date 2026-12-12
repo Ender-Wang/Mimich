@@ -88,10 +88,15 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
         let travel: CGFloat
     }
 
+    private struct Motion {
+        let id = UUID()
+        let endpoint: CGFloat
+    }
+
     @State private var current: Route
     @State private var push: Push?
     @State private var progress: CGFloat = 0
-    @State private var animationID: UUID?
+    @State private var motion: Motion?
     @State private var pending: (route: Route, backward: Bool)?
     @State private var performanceRun: UUID?
 
@@ -127,7 +132,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
                         if incoming { MimmichPerformanceTrace.destinationMounted(performanceRun) }
                     }
                     .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
-                        if size.width >= width - 1, size.height > 0, route == push?.target, animationID == nil {
+                        if size.width >= width - 1, size.height > 0, route == push?.target, motion == nil {
                             MimmichPerformanceTrace.destinationLaidOut(performanceRun)
                             animate(to: 1)
                         }
@@ -137,6 +142,13 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
         .onChange(of: destination) { _, route in select(route, backward: backward) }
         .onChange(of: width) { if push != nil { settle(on: destination) } }
         .onChange(of: reduceMotion) { if reduceMotion { settle(on: destination) } }
+        .task(id: motion?.id) {
+            guard let motion else { return }
+            // A missing SwiftUI completion must not trap later tab requests behind this push.
+            do { try await Task.sleep(for: .milliseconds(650)) }
+            catch { return }
+            complete(motion, trigger: "deadline")
+        }
         .onDisappear {
             MimmichPerformanceTrace.end(performanceRun, outcome: "hidden")
             performanceRun = nil
@@ -151,10 +163,10 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
             settle(on: route, outcome: "reducedMotion")
         } else if let push {
             if route == push.source {
-                if animationID == nil { settle(on: route) }
+                if motion == nil { settle(on: route) }
                 else if progress != 0 { animate(to: 0) }
             } else if route == push.target {
-                if animationID != nil, progress != 1 { animate(to: 1) }
+                if motion != nil, progress != 1 { animate(to: 1) }
             } else {
                 pending = (route, backward)
                 layoutTrace?.queued(route: performanceDestination(route) ?? "page")
@@ -177,20 +189,25 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
 
     private func animate(to endpoint: CGFloat) {
         guard let push else { return }
-        let id = UUID()
-        animationID = id
+        let motion = Motion(endpoint: endpoint)
+        self.motion = motion
         MimmichPerformanceTrace.motionStarted(performanceRun)
         layoutTrace?.motion(travel: push.travel, endpoint: endpoint)
         MimmichLayoutLog.event("pagePush started travel=\(Int(push.travel)) endpoint=\(Int(endpoint))")
         withAnimation(.easeInOut(duration: 0.36), completionCriteria: .logicallyComplete) {
             progress = endpoint
         } completion: {
-            guard animationID == id else { return }
-            let next = pending
-            settle(on: endpoint == 1 ? push.target : push.source, outcome: endpoint == 1 ? "settled" : "reversed")
-            MimmichLayoutLog.event("pagePush settled endpoint=\(Int(endpoint))")
-            if let next { select(next.route, backward: next.backward) }
+            complete(motion, trigger: "animation")
         }
+    }
+
+    private func complete(_ motion: Motion, trigger: String) {
+        guard self.motion?.id == motion.id, let push else { return }
+        let next = pending
+        let forward = motion.endpoint == 1
+        settle(on: forward ? push.target : push.source, outcome: forward ? "settled" : "reversed")
+        MimmichLayoutLog.event("pagePush settled endpoint=\(Int(motion.endpoint)) completion=\(trigger)")
+        if let next { select(next.route, backward: next.backward) }
     }
 
     private func settle(on route: Route, outcome: String = "interrupted") {
@@ -200,7 +217,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
         current = route
         push = nil
         progress = 0
-        animationID = nil
+        motion = nil
         pending = nil
     }
 }
