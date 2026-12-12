@@ -108,7 +108,8 @@ struct LibraryOverviewView: View {
                     .accessibilityLabel(Text(verbatim: year.id))
             }
         }
-        .padding(32)
+        .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+        .padding(.vertical, 32)
         .scrollTargetLayout()
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.3) { ids in
             let shown = Set(ids)
@@ -131,7 +132,8 @@ struct LibraryOverviewView: View {
                 .id(section.id)
             }
         }
-        .padding(.horizontal, 32).padding(.vertical, 24)
+        .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+        .padding(.vertical, 24)
         .scrollTargetLayout()
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.3) { ids in
             model.showing(sections: ids)
@@ -172,7 +174,7 @@ struct LibraryOverviewView: View {
             }
         }
         .scrollTargetLayout()
-        .padding(.horizontal, 24)
+        .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
         .padding(.vertical, 16)
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.1) { ids in
             model.showing(sections: ids)

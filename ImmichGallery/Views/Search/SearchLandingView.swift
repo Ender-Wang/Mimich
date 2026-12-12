@@ -21,9 +21,9 @@ struct SearchLandingView<Controls: View>: View {
                 if !places.isEmpty { placesRow }
                 if let recentAssets { recentAssets }
             }
-            .padding(24)
-            .frame(maxWidth: 1120, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+            .padding(.vertical, 24)
         }
         .trackMimmichNavigationScroll(canDockControls)
         .modifier(MimmichNavigationInset(slidesContent: true) {

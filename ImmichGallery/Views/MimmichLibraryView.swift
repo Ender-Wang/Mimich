@@ -56,9 +56,9 @@ struct MimmichLibraryView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Utilities")
             }
-            .frame(maxWidth: 1040, alignment: .leading)
-            .padding(24)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+            .padding(.vertical, 24)
         }
         .mimmichSlidingPageContent()
         .modifier(MimmichBrowsePresentation(preview: $preview))

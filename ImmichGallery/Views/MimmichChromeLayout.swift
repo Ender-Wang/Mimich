@@ -14,6 +14,7 @@ enum MimmichChromeMetrics {
     static let pillClusterInset: CGFloat = 4
     static let pillLabelInset: CGFloat = 10
     static let windowSideInset: CGFloat = 16
+    static let catalogSideInset: CGFloat = 20
     // AppKit already gives a trailing item in the unified toolbar a 4 pt inset.
     static let toolbarTrailingPadding: CGFloat = windowSideInset - 4
     static let dateRowInset: CGFloat = 8

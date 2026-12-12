@@ -24,8 +24,16 @@ enum GridMetrics {
     static func zoomIn(_ size: Double) -> Double { steps.first { $0 > size + 1 } ?? steps.last! }
     static func zoomOut(_ size: Double) -> Double { steps.last { $0 < size - 1 } ?? steps.first! }
 
+    static func tileInset(for source: GridSource) -> CGFloat {
+        switch source {
+        case .library, .videos, .search, .filteredSearch: MimmichChromeMetrics.catalogSideInset
+        default: tileInset
+        }
+    }
+
     struct ColumnZoom {
         let viewportWidth: CGFloat
+        var tileInset = GridMetrics.tileInset
 
         private var gridWidth: CGFloat { max(0, viewportWidth - tileInset * 2) }
 
@@ -123,7 +131,9 @@ struct AssetGridHost<Header: View>: View {
     @State private var contentOpacity = 1.0
     @State private var viewportWidth: CGFloat = 0
 
-    private var columnZoom: GridMetrics.ColumnZoom { .init(viewportWidth: viewportWidth) }
+    private var columnZoom: GridMetrics.ColumnZoom {
+        .init(viewportWidth: viewportWidth, tileInset: GridMetrics.tileInset(for: model.source))
+    }
 
     private var overview: LibraryMode? {
         model.source.supportsDateGrouping && model.timelineMode != .days ? model.timelineMode : nil
@@ -942,7 +952,7 @@ struct AssetGridView: View {
                 .allowsHitTesting(false)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: showsGridWash)
             }
-            .padding(.horizontal, GridMetrics.tileInset)
+            .padding(.horizontal, tileInset)
             .padding(.bottom, 20)
             .readTimelineScroller(timelineRail)
             .scrollTargetLayout()
@@ -1086,7 +1096,7 @@ struct AssetGridView: View {
                     // As Photos does, the pinch settles on the nearest zoom level.
                     let raw = (zoomBase ?? thumbnailSize) * value.magnification
                     zoomBase = nil
-                    let zoom = GridMetrics.ColumnZoom(viewportWidth: gridWidth)
+                    let zoom = GridMetrics.ColumnZoom(viewportWidth: gridWidth, tileInset: tileInset)
                     thumbnailSize = zoom.size(forColumns: zoom.columns(at: thumbnailSize))
                     if raw < GridMetrics.minimumSize * 0.78 { zoomBeyondGrid?() }
                 }
@@ -1160,8 +1170,10 @@ struct AssetGridView: View {
 
     private var isActiveRoute: Bool { backdropRoute == nil || navigation?.displayedItem == backdropRoute }
 
+    private var tileInset: CGFloat { GridMetrics.tileInset(for: model.source) }
+
     private var gridColumns: GridColumns {
-        GridColumns(width: max(0, gridWidth - GridMetrics.tileInset * 2), size: shownSize, spacing: GridMetrics.tileSpacing)
+        GridColumns(width: max(0, gridWidth - tileInset * 2), size: shownSize, spacing: GridMetrics.tileSpacing)
     }
 
     private var showsGridWash: Bool {

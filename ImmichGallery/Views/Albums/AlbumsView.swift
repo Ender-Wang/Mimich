@@ -111,7 +111,8 @@ struct AlbumsView: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(20)
+            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+            .padding(.vertical, 20)
             .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: groups.flatMap { $0.albums.map(\.id) })
             .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: viewMode)
         }
