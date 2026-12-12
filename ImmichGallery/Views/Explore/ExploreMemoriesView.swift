@@ -33,14 +33,12 @@ struct ExploreMemoriesView: View {
             }.padding()
             if hasMore { Button("Load More") { Task { await load() } }.disabled(busy) }
         }
-        .modifier(MimmichNavigationInset {
+        .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) {
             if showsSaved {
-                Picker("Memories", selection: $savedOnly) {
-                    Label("All", systemImage: "sparkles").tag(false)
-                    Label("Saved", systemImage: "heart").tag(true)
+                MimmichSecondaryPicker(options: [false, true], selection: savedOnly, select: { savedOnly = $0 }) { saved in
+                    if saved { Label("Saved", systemImage: "heart") }
+                    else { Label("All", systemImage: "sparkles") }
                 }
-                .pickerStyle(.segmented).labelsHidden()
-                .frame(width: 160).padding(3).adaptiveGlass(in: Capsule())
             }
         })
         .task(id: savedOnly) {

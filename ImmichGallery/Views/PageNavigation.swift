@@ -71,7 +71,11 @@ import SwiftUI
     }
 
     func openTimeline(_ route: GridRoute) {
-        openCard(.scopedTimeline(MimmichTab(item: item), route))
+        openPage(.scopedTimeline(MimmichTab(item: item), route))
+    }
+
+    func openPage(_ page: SidebarItem) {
+        openCard(page, inside: displayedItem == item ? nil : displayedItem)
     }
 
     func openLinkedPage(_ page: SidebarItem, ticket: CrosslinkNavigation.Ticket) {
@@ -96,6 +100,13 @@ import SwiftUI
         links.invalidate()
         isGoingBack = false
         changeSelection(to: selection)
+    }
+
+    func selectRoot(_ item: SidebarItem) {
+        let returning = self.item == item && displayedItem != item
+        links.invalidate()
+        linkShow(item)
+        isGoingBack = returning
     }
 
     /// Crosslink: a link shows a page from its start, staying current.

@@ -51,20 +51,23 @@ struct AssetsDuplicatesView: View {
         }
         .navigationTitle("Duplicates")
         .disabled(busy)
-        .pageToolbar("duplicates") {
-            ToolbarItem(id: "viewOptions") {
+        .mimmichPageToolbar {
+            MimmichToolbarButtonGroup {
+                Button { Task { await load() } } label: {
+                    MimmichToolbarIcon(title: "Reload", symbol: "arrow.clockwise")
+                }
                 Menu {
                     Picker("Sort By", selection: $sortBy.animation(.smooth(duration: 0.35))) {
                         ForEach(DuplicatesSortBy.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    Label("View Options", systemImage: "line.3.horizontal.decrease")
+                    MimmichToolbarIcon(title: "View Options", symbol: "line.3.horizontal.decrease")
                 }
+                .menuStyle(.button)
                 .menuIndicator(.hidden)
-                .help("View Options")
             }
-            ToolbarItem(id: "reload") { Button("Reload", systemImage: "arrow.clockwise") { Task { await load() } } }
+            .disabled(busy)
         }
         .task { await load() }
         .confirmationDialog(dismissGroup ? "Dismiss this duplicate group?" : (session.features.trash ? "Move unselected items to Recently Deleted?" : "Permanently delete unselected items?"),

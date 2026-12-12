@@ -7,8 +7,6 @@ struct ImmichWorkflowSummary: Decodable, Identifiable, Sendable {
     let enabled: Bool
 }
 
-struct WorkflowDirectoryRoute: Hashable {}
-
 struct ExploreWorkflowsView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.openURL) private var openURL
@@ -40,9 +38,11 @@ struct ExploreWorkflowsView: View {
             }
         }
         .navigationTitle("Workflows")
-        .pageToolbar("workflows") {
-            ToolbarItem(id: "openWeb") {
-                Button { openWeb(nil) } label: { Label("Open in Immich Web", systemImage: "arrow.up.right.square") }
+        .mimmichPageToolbar {
+            MimmichToolbarButtonGroup {
+                Button { openWeb(nil) } label: {
+                    MimmichToolbarIcon(title: "Open in Immich Web", symbol: "arrow.up.right.square")
+                }
             }
         }
     }

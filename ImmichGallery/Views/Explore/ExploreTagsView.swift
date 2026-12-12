@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ExploreTagsView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
     @State private var editing: ExploreTag?
     @State private var deleting: ExploreTag?
     @State private var name = ""
@@ -11,17 +12,20 @@ struct ExploreTagsView: View {
     var body: some View {
         List(ExploreTagNode.tree(session.exploreTags), children: \.children) { node in
             let tag = node.tag
-            NavigationLink(value: GridRoute(source: .explore(.tag(tag.id)), title: tag.value)) {
+            Button { navigation.openTimeline(GridRoute(source: .explore(.tag(tag.id)), title: tag.value)) } label: {
                 Label(tag.name, systemImage: "tag").foregroundStyle(tagColor(tag.color))
             }
+            .buttonStyle(.plain)
             .contextMenu {
                 Button("Edit Tag…") { editing = tag; name = tag.name; color = tag.color ?? ""; showingEditor = true }
                 Button("Delete Tag…", role: .destructive) { deleting = tag }
             }
         }
-        .pageToolbar("tags") {
-            ToolbarItem(id: "newTag") {
-                Button { editing = nil; name = ""; color = ""; showingEditor = true } label: { Label("New Tag", systemImage: "plus") }
+        .mimmichPageToolbar {
+            MimmichToolbarButtonGroup {
+                Button { editing = nil; name = ""; color = ""; showingEditor = true } label: {
+                    MimmichToolbarIcon(title: "New Tag", symbol: "plus")
+                }
             }
         }
         .task { await reload() }

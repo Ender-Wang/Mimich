@@ -198,6 +198,7 @@ extension FocusedValues {
     @Entry var librarySession: LibrarySession?
     @Entry var pageNavigation: PageNavigation?
     @Entry var gridModel: AssetGridModel?
+    @Entry var lockedFolderAction: LockedFolderAction?
     @Entry var gridColumnZoom: GridMetrics.ColumnZoom?
     /// Library's Years, Months and All Photos, while Library is shown.
     @Entry var libraryMode: Binding<LibraryMode>?
@@ -212,6 +213,7 @@ struct AppCommands: Commands {
     @FocusedValue(\.searchActions) private var searchActions
     @FocusedValue(\.pageNavigation) private var pageNavigation
     @FocusedValue(\.gridModel) private var grid
+    @FocusedValue(\.lockedFolderAction) private var lockFolder
     @FocusedValue(\.gridColumnZoom) private var gridColumnZoom
     @FocusedValue(\.libraryMode) private var libraryMode
     @FocusedValue(\.faceNamesAvailable) private var faceNamesAvailable
@@ -255,6 +257,9 @@ struct AppCommands: Commands {
                 Button("Large Files") { pageNavigation?.select(.largeFiles) }
                 Button("Assign Location") { pageNavigation?.select(.geolocation) }
                 Button("Locked Folder") { pageNavigation?.select(.explore(.locked)) }
+                Button("Lock Folder") { lockFolder?.lock() }
+                    .keyboardShortcut("l", modifiers: [.command, .control])
+                    .disabled(lockFolder == nil)
             }
             .disabled(pageNavigation == nil)
         }

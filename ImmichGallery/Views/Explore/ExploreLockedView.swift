@@ -2,12 +2,18 @@ import LocalAuthentication
 import LocalAuthenticationEmbeddedUI
 import SwiftUI
 
+struct LockedFolderAction {
+    let lock: () -> Void
+}
+
 /// Unlocks the Locked Folder with the account PIN and then shows it like any other grid. The grid runs in its
 /// own session whose media skips the disk cache; locking discards that session with its media and files.
 /// Like Immich, it stays unlocked while in use: it locks on leaving, on Lock, on screen lock or sleep, and when
 /// the server's unlock expires.
 struct ExploreLockedView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimmichTimelineChromeTop) private var chromeTop
     @State private var status: ExploreAuthStatus?
     @State private var unlocked: LibrarySession?
     @State private var pin = ""
@@ -37,25 +43,19 @@ struct ExploreLockedView: View {
         Group {
             if !session.client.exploreSupportsLockedFolder {
                 ContentUnavailableView("Session Login Required", systemImage: "lock", description: Text("Sign in with email and password, or with single sign-on, to use Locked Folder. API keys cannot unlock a session."))
-                    .pageToolbar("lockedUnavailable")
+                    .padding(.top, primaryChromeHeight + (chromeTop ?? 0))
+                    .mimmichSlidingPageContent()
             } else if let unlocked {
                 AssetGridContainer(source: .locked, title: Text("Locked Folder"))
                     .environment(unlocked)
-                    .toolbar(id: "locked") {
-                        // Beside the title, labelled and tinted, apart from the photo actions.
-                        ToolbarItem(id: "lock", placement: .navigation) {
-                            Button { lock() } label: { Label("Lock", systemImage: "lock.fill") }
-                                .labelStyle(.titleAndIcon)
-                                .buttonStyle(.borderedProminent)
-                                .keyboardShortcut("l", modifiers: [.command, .control])
-                                .help("Lock (⌃⌘L)")
-                        }
-                    }
+                    .environment(\.mimmichTimelineLeadingControl, AnyView(lockButton))
+                    .focusedSceneValue(\.lockedFolderAction, LockedFolderAction(lock: lock))
             } else {
                 Group {
                     if canUseTouchID && !usePIN { touchIDPrompt } else { pinForm }
                 }
-                .pageToolbar("lockedPIN")
+                .padding(.top, primaryChromeHeight + (chromeTop ?? 0))
+                .mimmichSlidingPageContent()
             }
         }
         .task {
@@ -80,6 +80,11 @@ struct ExploreLockedView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in lock() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in lock() }
         .alert("Locked Folder", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} } message: { Text(error ?? "") }
+    }
+
+    private var lockButton: some View {
+        Button { lock() } label: { MimmichToolbarIcon(title: "Lock", symbol: "lock.fill") }
+            .help("Lock (⌃⌘L)")
     }
 
     /// Status, unlock and lock requests skip the URL cache so a stale status is never reused.

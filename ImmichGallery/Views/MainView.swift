@@ -4,12 +4,15 @@ enum SidebarItem: Hashable {
     case library, discovery, favorites, videos, people, albums, archive, trash
     case album(String)
     case search
-    case sharedLinks // Sharing
+    case sharedLinks, sharedLinkAssets(String) // Sharing
     case partners // Sharing
     case partner(String) // Sharing
     case duplicates, largeFiles, geolocation // Assets
     case explore(ExplorePage) // Explore
     case scopedTimeline(MimmichTab, GridRoute)
+    case personTimeline(Person)
+    case folderTimeline(ExploreFolderNode)
+    case workflows
     case placeCard(PlaceCard)
 
     fileprivate var primaryTimelineSource: GridSource? {
@@ -22,14 +25,15 @@ enum SidebarItem: Hashable {
 
     var usesScopedTimelineChrome: Bool {
         switch self {
-        case .scopedTimeline: true
+        case .scopedTimeline, .personTimeline, .folderTimeline, .favorites, .archive, .trash, .partner,
+             .geolocation, .largeFiles, .explore(.locked): true
         default: false
         }
     }
 
     var isWindowPageDetail: Bool {
         switch self {
-        case .scopedTimeline: true
+        case .scopedTimeline, .personTimeline, .folderTimeline, .partner, .sharedLinkAssets, .workflows: true
         default: false
         }
     }
@@ -102,8 +106,8 @@ struct MainView: View {
         .focusedSceneValue(\.librarySession, session)
         .focusedSceneValue(\.pageNavigation, navigation)
         .focusedSceneValue(\.searchActions, SearchActions(
-            find: { revealSearchControls(); navigation.select(.search); search.focus() },
-            filters: { revealSearchControls(); navigation.select(.search); showSearchFilters = true }))
+            find: { revealSearchControls(); navigation.selectRoot(.search); search.focus() },
+            filters: { revealSearchControls(); navigation.selectRoot(.search); showSearchFilters = true }))
         .onReceive(NotificationCenter.default.publisher(for: .viewerShowLibrary, object: session)) { _ in navigation.select(.library) }
         .onReceive(NotificationCenter.default.publisher(for: .crosslinkShow, object: session)) { note in // Crosslink
             if let item = note.userInfo?["item"] as? Crosslink.Item { showCrosslink(item) }
@@ -114,12 +118,9 @@ struct MainView: View {
         .onDisappear { navigation.links.invalidate() }
         .onChange(of: search.submissions) {
             let query = search.text.trimmingCharacters(in: .whitespaces)
-            if query.isEmpty {
-                if selection == .search { submittedSearch = "" }
-                return
-            }
+            guard selection == .search || !query.isEmpty else { return }
             submittedSearch = query
-            navigation.select(.search)
+            navigation.selectRoot(.search)
         }
         .onChange(of: selection, initial: true) { _, newValue in
             if let newValue {
@@ -141,7 +142,9 @@ struct MainView: View {
             MimmichUITrace.changed("navigation.path")
         }
         .onChange(of: session.sharing.receivedPartners.map(\.id)) { _, ids in
-            if case .partner(let id) = selection, !ids.contains(id) { navigation.select(.partners) }
+            guard case .partner(let id) = displayedPage, !ids.contains(id) else { return }
+            if navigation.item == displayedPage { navigation.select(.partners) }
+            else { navigation.removeCard(displayedPage, from: navigation.item) }
         }
         .onChange(of: search.text) { _, text in
             if text.isEmpty, selection == .search { submittedSearch = "" }
@@ -158,7 +161,8 @@ struct MainView: View {
     private func isPrimaryDestination(_ item: SidebarItem) -> Bool {
         if item.usesScopedTimelineChrome { return true }
         switch item {
-        case .library, .videos, .albums, .discovery, .search, .explore(.map), .explore(.places): return true
+        case .library, .videos, .albums, .discovery, .search, .people, .explore,
+             .partners, .sharedLinks, .sharedLinkAssets, .duplicates, .workflows: return true
         default: return false
         }
     }
@@ -211,7 +215,7 @@ struct MainView: View {
                                          submittedSearch: $submittedSearch, searchQuery: $searchQuery,
                                          showSearchFilters: $showSearchFilters)
         switch item {
-        case .library, .videos, .albums, .search, .discovery, .explore(.map), .explore(.places):
+        case .library, .videos, .albums, .search, .discovery, .people, .explore(.map), .explore(.places), .explore(.memories):
             page // These pages slide their content below their own fixed controls.
         default:
             if item.usesScopedTimelineChrome { page }
@@ -269,6 +273,7 @@ struct MainView: View {
         let client = session.client
         navigation.showCrosslink(item, in: CrosslinkWindow(
             person: { try await client.person($0) },
+            personDestination: SidebarItem.personTimeline,
             reveal: { [openWindow, navigation] id, source, ticket in
                 session.crosslinkReveal(id, in: source, ticket: ticket, navigation: navigation.links,
                                         alone: { openWindow(id: "widget-photo", value: id) }) // as a widget photo opens
@@ -307,6 +312,7 @@ private struct WindowDestinationView: View {
         case .album(let id):
             AlbumDetailView(id: id, onClose: { navigation.select(.albums) }) // Albums
         case .sharedLinks: SharedLinksView() // Sharing
+        case .sharedLinkAssets(let id): SharedLinkAssetsView(linkID: id)
         case .partners: PartnersView() // Sharing
         case .partner(let id): AssetGridContainer(source: .partner(id), title: Text(session.sharing.receivedPartners.first { $0.id == id }?.name ?? "Partner Library")) // Sharing
         case .duplicates: AssetsDuplicatesView()
@@ -315,6 +321,12 @@ private struct WindowDestinationView: View {
         case .explore(let page): ExploreView(page: page) // Explore
         case .scopedTimeline(_, let route):
             AssetGridContainer(source: route.source, title: Text(verbatim: route.title))
+        case .personTimeline(let person):
+            PersonDetailView(person: person)
+        case .folderTimeline(let node):
+            ExploreFolderView(node: node)
+        case .workflows:
+            ExploreWorkflowsView(workflows: session.libraryWorkflows ?? [])
         case .placeCard:
             EmptyView() // Places renders these destinations inside its card reveal.
         case .search:

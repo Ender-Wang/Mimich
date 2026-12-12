@@ -267,19 +267,17 @@ private struct ExplorePlaceCell: View {
 
 struct ExploreFoldersView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
     @State private var roots: [ExploreFolderNode] = []
     @State private var error: String?
     var body: some View {
         List(roots, children: \.children) { node in
-            NavigationLink(value: node) {
+            Button { navigation.openPage(.folderTimeline(node)) } label: {
                 Label(node.name, systemImage: "folder")
-            }.help(node.id)
-        }
-        .navigationDestination(for: ExploreFolderNode.self) { node in
-            ExploreFolderView(node: node)
+            }
+            .buttonStyle(.plain).help(node.id)
         }
         .overlay { if let error { ContentUnavailableView("Folders Unavailable", systemImage: "folder", description: Text(error)) } }
-        .pageToolbar("folders")
         .task {
             do { roots = ExploreFolderNode.tree(try await session.client.explorePaths()) }
             catch { self.error = error.localizedDescription }
@@ -287,7 +285,7 @@ struct ExploreFoldersView: View {
     }
 }
 
-private struct ExploreFolderView: View {
+struct ExploreFolderView: View {
     let node: ExploreFolderNode
 
     var body: some View {
@@ -321,11 +319,12 @@ private struct ExploreFolderView: View {
 
 /// A subfolder, as Finder's icon view shows one: opening it shows its photos and its own subfolders.
 private struct ExploreSubfolderTile: View {
+    @Environment(PageNavigation.self) private var navigation
     let node: ExploreFolderNode
     @State private var hovering = false
 
     var body: some View {
-        NavigationLink(value: node) {
+        Button { navigation.openPage(.folderTimeline(node)) } label: {
             VStack(spacing: 6) {
                 Image(systemName: "folder.fill")
                     .symbolRenderingMode(.hierarchical)

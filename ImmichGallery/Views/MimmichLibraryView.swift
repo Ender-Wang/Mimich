@@ -4,7 +4,6 @@ struct MimmichLibraryView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @State private var preview: MimmichBrowsePreview?
-    @State private var workflows: [ImmichWorkflowSummary]?
 
     var body: some View {
         ScrollView {
@@ -13,11 +12,11 @@ struct MimmichLibraryView: View {
                 MimmichMemoriesRow()
                 if session.features.facialRecognition { MimmichPeopleBrowseRow() }
                 assetRow(.recentlyTaken, title: "Recently Taken", icon: "clock") {
-                    navigation.open(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
+                    navigation.openTimeline(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
                 }
                 if GridArrangement.supportsDateAdded(session.version) {
                     assetRow(.recentlyAdded, title: "Recently Added", icon: "arrow.down.to.line") {
-                        navigation.open(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
+                        navigation.openTimeline(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
                     }
                 }
                 assetRow(.archive, title: "Archive", icon: "archivebox") { navigation.select(.archive) }
@@ -36,7 +35,7 @@ struct MimmichLibraryView: View {
                         ForEach(session.sharing.links) { link in
                             Button {
                                 navigation.select(.sharedLinks)
-                                navigation.open(SharedLinkRoute(id: link.id))
+                                navigation.openPage(.sharedLinkAssets(link.id))
                             } label: {
                                 MimmichBrowseCard(assetID: link.album?.albumThumbnailAssetId
                                                   ?? link.assets.first(where: { $0.visibility != "locked" })?.id,
@@ -63,14 +62,13 @@ struct MimmichLibraryView: View {
         }
         .mimmichSlidingPageContent()
         .modifier(MimmichBrowsePresentation(preview: $preview))
-        .navigationDestination(for: WorkflowDirectoryRoute.self) { _ in ExploreWorkflowsView(workflows: workflows ?? []) }
         .task(id: session.version?.description) {
             guard let version = session.version, version.major >= 3 else { return }
             do {
                 let available: [ImmichWorkflowSummary] = try await session.client.get("workflows")
-                if !Task.isCancelled { workflows = available }
+                if !Task.isCancelled { session.libraryWorkflows = available }
             } catch ImmichError.http(403, _), ImmichError.http(404, _) {
-                workflows = nil
+                if !Task.isCancelled { session.libraryWorkflows = nil }
             } catch { if !Task.isCancelled { session.handle(error) } }
         }
     }
@@ -82,8 +80,8 @@ struct MimmichLibraryView: View {
         shortcut("Duplicates", symbol: "square.on.square", item: .duplicates)
         shortcut("Large Files", symbol: "externaldrive", item: .largeFiles)
         shortcut("Assign Location", symbol: "mappin", item: .geolocation)
-        if workflows != nil {
-            utilityButton("Workflows", symbol: "arrow.triangle.branch") { navigation.open(WorkflowDirectoryRoute()) }
+        if session.libraryWorkflows != nil {
+            utilityButton("Workflows", symbol: "arrow.triangle.branch") { navigation.openPage(.workflows) }
         }
         if session.client.exploreSupportsLockedFolder { shortcut("Locked Folder", symbol: "lock", item: .explore(.locked)) }
     }

@@ -72,8 +72,14 @@ struct AssetsUtilitiesMenu: View {
     private var actions: some View {
         if model.source == .trash {
             if let trashDays = utilities.trashDays { Text("Items are deleted after \(trashDays) days.") }
-            Button("Restore All…") { utilities.trashAction = "restore" }
-            Button("Empty Trash…", role: .destructive) { utilities.trashAction = "empty" }
+            Button("Restore All…") {
+                beforeAction()
+                utilities.trashAction = "restore"
+            }
+            Button("Empty Trash…", role: .destructive) {
+                beforeAction()
+                utilities.trashAction = "empty"
+            }
         } else {
             if Self.supportsLocation(model.source) {
                 Button {

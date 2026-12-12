@@ -8,6 +8,7 @@ import SwiftUI
 @MainActor struct CrosslinkWindow<Person: Hashable> {
     /// Fetches a person a link names.
     var person: (String) async throws -> Person
+    var personDestination: (Person) -> SidebarItem
     /// Shows an asset in the grid it was seen in, or alone (`CrosslinkNavigation.reveal`), while the link is current.
     var reveal: (_ id: String, _ source: GridSource, _ ticket: CrosslinkNavigation.Ticket) -> Void
     /// The person could not be fetched.
@@ -70,7 +71,7 @@ extension PageNavigation {
         links.run(ticket) {
             await links.fetchThenShow(ticket, fetch: { try await window.person(id) }, show: { person in
                 self.linkShow(.people)
-                self.linkOpen(person, ticket: ticket)
+                self.openLinkedPage(window.personDestination(person), ticket: ticket)
                 then()
             }, failed: window.cannotShow)
         }

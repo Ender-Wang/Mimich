@@ -8,6 +8,7 @@ import SwiftUI
     @MainActor static func main() async {
         ownPagesKeepLinkCurrent()
         restoresWindowHistory()
+        explicitRootSelectionClearsDetail()
         userMovesMakeLinkStale()
         await personOpensInOneGo()
         await personLinkGoesStale()
@@ -73,6 +74,17 @@ import SwiftUI
         check(navigation.item == .people, "forward restores the destination")
     }
 
+    @MainActor static func explicitRootSelectionClearsDetail() {
+        let navigation = PageNavigation(selection: .people)
+        let detail = SidebarItem.personTimeline("p")
+        navigation.openPage(detail)
+        navigation.select(.people)
+        check(navigation.displayedItem == detail, "selecting the active tab keeps its detail")
+        navigation.selectRoot(.people)
+        check(navigation.displayedItem == .people && navigation.isGoingBack, "explicit root selection returns from detail")
+        check(!navigation.canGoForward, "explicit root selection resets the detail's forward history")
+    }
+
     @MainActor static func userMovesMakeLinkStale() {
         let window = FakeWindow()
         window.show(.place(.init(city: "Rome", country: nil)))
@@ -111,7 +123,7 @@ import SwiftUI
         gate.release()
         await settle()
         check(window.selection == .people, "person: People chosen \(String(describing: window.selection))")
-        check(window.navigation.path(for: .people).count == 1, "person: pushed with the page, no wait")
+        check(window.navigation.card(for: .people) == .personTimeline("p"), "person: pushed with the page, no wait")
         check(window.reveals == ["a in person p, current"], "person: asset revealed while current \(window.reveals)")
         check(window.navigation.links.isCurrent(window.lastTicket), "person: still current after its own push")
     }
@@ -144,7 +156,7 @@ import SwiftUI
                 await settle()
                 let label = "\(name)\(failing ? ", fetch failed" : "")"
                 check(window.selection == selection, "\(label): selection kept \(String(describing: window.selection))")
-                check(window.navigation.path(for: .people).isEmpty, "\(label): no person pushed")
+                check(window.navigation.card(for: .people) == nil, "\(label): no person pushed")
                 check(window.reveals.isEmpty && window.alerts.isEmpty, "\(label): no reveal or alert \(window.reveals) \(window.alerts)")
             }
         }
@@ -168,7 +180,7 @@ import SwiftUI
         gate.release()
         await settle()
         check(window.selection == .album("b"), "newer link stays \(String(describing: window.selection))")
-        check(window.navigation.path(for: .people).isEmpty && window.alerts.isEmpty, "older link: no push, no alert")
+        check(window.navigation.card(for: .people) == nil && window.alerts.isEmpty, "older link: no push, no alert")
         check(window.navigation.links.isCurrent(window.lastTicket), "newer link current")
     }
 
@@ -220,6 +232,7 @@ struct FakePerson: Hashable { let id: String }
                 if personFails { throw URLError(.badServerResponse) }
                 return FakePerson(id: id)
             },
+            personDestination: { .personTimeline($0.id) },
             reveal: { [unowned self] id, source, ticket in
                 reveals.append("\(id) in \(source.label), \(navigation.links.isCurrent(ticket) ? "current" : "stale")")
             },
@@ -241,10 +254,11 @@ enum SidebarItem: Hashable {
     case album(String)
     case explore(ExplorePage)
     case scopedTimeline(MimmichTab, GridRoute)
+    case personTimeline(String)
 
     var isWindowPageDetail: Bool {
         switch self {
-        case .scopedTimeline: true
+        case .scopedTimeline, .personTimeline: true
         default: false
         }
     }

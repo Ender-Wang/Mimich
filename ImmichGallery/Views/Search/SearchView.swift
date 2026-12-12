@@ -151,11 +151,11 @@ struct SearchView: View {
     private var recentAssets: some View {
         VStack(alignment: .leading, spacing: 18) {
             MimmichAssetBrowseRow(source: .recentlyTaken, title: "Recently Taken", symbol: "clock", open: {
-                navigation.open(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
+                navigation.openTimeline(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
             }, showPreview: { preview = $0 })
             if GridArrangement.supportsDateAdded(session.version) {
                 MimmichAssetBrowseRow(source: .recentlyAdded, title: "Recently Added", symbol: "arrow.down.to.line", open: {
-                    navigation.open(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
+                    navigation.openTimeline(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
                 }, showPreview: { preview = $0 })
             }
         }

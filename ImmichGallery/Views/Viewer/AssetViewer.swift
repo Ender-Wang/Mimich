@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Single-asset viewer shown in place of the grid (like double-clicking in Photos).
 struct AssetViewer: View {
+    @Environment(\.mimmichTimelineLeadingControl) private var timelineLeadingControl
     @Environment(\.mimmichSharesWindowControls) private var sharesWindowControls
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
@@ -182,6 +183,11 @@ struct AssetViewer: View {
                         zoomButton("Zoom In", symbol: "plus", zoom: .zoomIn)
                     }
                     .padding(3).adaptiveGlass(in: Capsule())
+                }
+                if model.source == .locked, let timelineLeadingControl {
+                    timelineLeadingControl.padding(3)
+                        .buttonStyle(.plain)
+                        .adaptiveGlass(in: Circle(), interactive: true)
                 }
                 Spacer()
                 if model.isTrashPreview, let navigation {

@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var mimmichTimelineLeadingControl: AnyView?
+}
+
 struct TimelineViewport: Equatable {
     /// Nil represents the top edge. Other values use the scroll view's document coordinates.
     let offset: CGFloat?
@@ -83,6 +87,7 @@ struct AssetGridHost<Header: View>: View {
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(\.mimmichTimelineGroupingOffset) private var timelineGroupingOffset
     @Environment(\.mimmichTimelineChromeTop) private var timelineChromeTop
+    @Environment(\.mimmichTimelineLeadingControl) private var timelineLeadingControl
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @Environment(\.mimmichWindowWidth) private var windowWidth
     @Bindable var model: AssetGridModel
@@ -315,8 +320,15 @@ struct AssetGridHost<Header: View>: View {
     private var timelineSelectionTools: some View {
         let ids = Array(model.selection)
         return HStack(spacing: 2) {
-            rotateButton(ids, compact: true)
+            if let timelineLeadingControl { timelineLeadingControl }
+            if model.source == .trash {
+                restoreButton(ids, compact: true)
+            } else if !model.source.isPartner {
+                rotateButton(ids, compact: true)
+            }
+            if model.source == .geolocation { assignLocationButton(ids, compact: true) }
             downloadButton(ids, compact: true)
+            if model.source == .trash { deleteButton(ids, compact: true) }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 3)
@@ -615,9 +627,7 @@ struct AssetGridHost<Header: View>: View {
 
         if model.source == .trash {
             ToolbarItem(id: "restore") {
-                Button { Task { await model.restore(ids) } } label: { Label("Restore", systemImage: "arrow.uturn.backward") }
-                    .disabled(!model.canDelete(ids))
-                    .help("Restore")
+                restoreButton(ids)
             }
         } else if !model.source.isPartner {
             ToolbarItem(id: "rotate") { rotateButton(ids).disabled(!grid) }
@@ -635,21 +645,35 @@ struct AssetGridHost<Header: View>: View {
         if !model.source.isPartner {
             // Recently Deleted keeps its button: there it deletes for good.
             ToolbarItem(id: model.source == .trash ? "deletePermanently" : "delete", showsByDefault: model.source == .trash) {
-                Button { requestDelete(ids) } label: { Label("Delete", systemImage: "trash") }
-                    .disabled(!grid || !model.canDelete(ids))
-                    .help("Delete")
+                deleteButton(ids).disabled(!grid)
             }
         }
         SearchToolbarItem()
     }
 
     /// Assign Location… for the selection, as in the Image menu and the More menu.
-    private func assignLocationButton(_ ids: [String]) -> some View {
+    private func assignLocationButton(_ ids: [String], compact: Bool = false) -> some View {
         Button { session.metadata.present(.location, ids: ids.sorted()) } label: {
-            Label("Assign Location…", systemImage: "mappin.and.ellipse")
+            toolbarActionLabel("Assign Location…", symbol: "mappin.and.ellipse", compact: compact)
         }
         .disabled(ids.isEmpty || !model.canMutate(ids))
         .help("Assign Location…")
+    }
+
+    private func restoreButton(_ ids: [String], compact: Bool = false) -> some View {
+        Button { Task { await model.restore(ids) } } label: {
+            toolbarActionLabel("Restore", symbol: "arrow.uturn.backward", compact: compact)
+        }
+        .disabled(!model.canDelete(ids))
+        .help("Restore")
+    }
+
+    private func deleteButton(_ ids: [String], compact: Bool = false) -> some View {
+        Button { requestDelete(ids) } label: {
+            toolbarActionLabel("Delete", symbol: "trash", compact: compact)
+        }
+        .disabled(!model.canDelete(ids))
+        .help("Delete")
     }
 
     /// Photos' Rotate: to the left, or to the right with Option.

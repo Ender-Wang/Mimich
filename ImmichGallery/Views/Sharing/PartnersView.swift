@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PartnersView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
     @State private var users: [User] = []
     @State private var picking = false
     @State private var removing: SharingPartner?
@@ -16,7 +17,7 @@ struct PartnersView: View {
                 if sharing.receivedPartners.isEmpty { Text("No partners are sharing with you.").foregroundStyle(.secondary) }
                 ForEach(sharing.receivedPartners) { partner in
                     HStack {
-                        NavigationLink(partner.name, value: GridRoute(source: .partner(partner.id), title: partner.name))
+                        Button(partner.name) { navigation.openPage(.partner(partner.id)) }.buttonStyle(.link)
                         Toggle("Show in timeline", isOn: Binding(get: {
                             session.sharing.receivedPartners.first { $0.id == partner.id }?.inTimeline ?? false
                         }, set: { value in
@@ -40,14 +41,17 @@ struct PartnersView: View {
             }
         }
         .navigationTitle("Partner Sharing")
-        .pageToolbar("partners") {
-            ToolbarItem(id: "addPartner") {
-                Button("Add Partner…", systemImage: "person.badge.plus") {
+        .mimmichPageToolbar {
+            MimmichToolbarButtonGroup {
+                Button {
                     Task {
                         do { users = try await session.client.sharingUsers(); picking = true }
                         catch { sharing.error = error.localizedDescription }
                     }
-                }.disabled(sharing.busy || !sharing.partnersAvailable)
+                } label: {
+                    MimmichToolbarIcon(title: "Add Partner…", symbol: "person.badge.plus")
+                }
+                .disabled(sharing.busy || !sharing.partnersAvailable)
             }
         }
         .sheet(isPresented: $picking) {

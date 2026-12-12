@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PeopleView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
     @State private var people: [Person] = []
     // People: the Immich web app's favorite and hidden filters, as view options.
     @AppStorage("people.show") private var show = PeopleShow.all
@@ -37,7 +38,7 @@ struct PeopleView: View {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 16)], spacing: 20) {
                         ForEach(people) { person in
-                            NavigationLink(value: person) { PersonCell(person: person) }
+                            Button { navigation.openPage(.personTimeline(person)) } label: { PersonCell(person: person) }
                                 .buttonStyle(.plain)
                                 .contextMenu {
                                     Button("Rename…") { editing = person }
@@ -95,14 +96,13 @@ struct PeopleView: View {
             Text("All faces of \(mergePair?.source.displayName ?? "this person") will move to \(mergePair?.target.displayName ?? "the selected person"). This cannot be undone.")
         }
         .navigationTitle("People")
-        .navigationDestination(for: Person.self) { person in
-            PersonDetailView(person: person)
-        }
-        .pageToolbar("people") {
-            ToolbarItem(id: "show", placement: .principal) {
-                ToolbarModePicker(selection: $show, options: PeopleShow.allCases) { $0.title }
+        .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) {
+            MimmichSecondaryPicker(options: PeopleShow.allCases, selection: show, select: { show = $0 }) { option in
+                Text(option.title)
             }
-            ToolbarItem(id: "viewOptions") { viewOptions }
+        })
+        .mimmichPageToolbar {
+            MimmichToolbarButtonGroup { viewOptions }
         }
         .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { _ in revision += 1 }
         .task(id: "\(show.rawValue)-\(includeHidden)-\(revision)") {
@@ -119,8 +119,10 @@ struct PeopleView: View {
             Toggle("Include Hidden People", isOn: Binding(get: { arrangement.withHidden }, set: { includeHidden = $0 }))
                 .disabled(show == .hidden)
         } label: {
-            Label("View Options", systemImage: includeHidden && show != .hidden ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+            MimmichToolbarIcon(title: "View Options", symbol: includeHidden && show != .hidden
+                ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
+        .menuStyle(.button)
         .menuIndicator(.hidden)
         .help("View Options")
     }

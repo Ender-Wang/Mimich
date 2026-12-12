@@ -220,10 +220,7 @@ struct MimmichPeopleBrowseRow: View {
             ForEach(people) { person in
                 Button {
                     if let choose { choose(person) }
-                    else {
-                        navigation.select(.people)
-                        navigation.open(person)
-                    }
+                    else { navigation.openCard(.personTimeline(person)) }
                 } label: {
                     MimmichPersonCard(pipeline: session.pipeline, person: person)
                 }

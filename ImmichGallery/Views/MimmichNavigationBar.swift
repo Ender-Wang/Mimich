@@ -366,6 +366,64 @@ private struct MimmichSecondaryCapsuleMotion: ViewModifier, Animatable {
     }
 }
 
+struct MimmichSecondaryPicker<Option: Hashable, Title: View>: View {
+    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimmichTimelineGroupingOffset) private var offset
+    let options: [Option]
+    let selection: Option
+    let select: (Option) -> Void
+    @ViewBuilder let title: (Option) -> Title
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.self) { option in
+                Button { select(option) } label: {
+                    title(option)
+                        .font(.callout)
+                        .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+                        .frame(height: MimmichChromeMetrics.compactControlHeight)
+                        .background { if option == selection { Capsule().fill(.primary.opacity(0.12)) } }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(option == selection ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
+        .frame(height: MimmichChromeMetrics.compactPillHeight)
+        .fixedSize()
+        .mimmichSecondaryCapsule(inPageToolbar: nativeToolbar, selection: selection)
+        .offset(x: nativeToolbar ? offset : 0)
+        .frame(maxWidth: .infinity)
+        .frame(height: MimmichChromeMetrics.secondaryRowHeight)
+    }
+}
+
+struct MimmichToolbarButtonGroup<Controls: View>: View {
+    @ViewBuilder let controls: Controls
+
+    var body: some View {
+        HStack(spacing: 2) { controls }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 3)
+            .frame(height: MimmichChromeMetrics.primaryPillHeight)
+    }
+}
+
+struct MimmichToolbarIcon: View {
+    let title: LocalizedStringKey
+    let symbol: String
+
+    var body: some View {
+        Label(title, systemImage: symbol)
+            .labelStyle(.iconOnly)
+            .font(.system(size: 17, weight: .medium))
+            .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+            .contentShape(Circle())
+            .help(Text(title))
+    }
+}
+
 struct MimmichNavigationBar<History: View, Promoted: View>: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

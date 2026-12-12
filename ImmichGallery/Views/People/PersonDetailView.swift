@@ -7,6 +7,7 @@ extension Notification.Name {
 
 struct PersonDetailView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.mimmichTimelineChromeTop) private var timelineChromeTop
     @State var person: Person
     @State private var count: Int?
     @State private var editing = false
@@ -22,9 +23,12 @@ struct PersonDetailView: View {
         AssetGridContainer(source: .person(person.id), title: Text(verbatim: person.displayName), headerScrolls: true) {
             header
         }
+        .environment(\.mimmichTimelineLeadingControl, timelineChromeTop == nil ? nil : AnyView(
+            personMenu(compact: true).menuStyle(.button).buttonStyle(.plain)
+        ))
         .toolbar(id: "person") {
-            if grid.viewerID == nil {
-                ToolbarItem(id: "personMenu") { personMenu }
+            if timelineChromeTop == nil, grid.viewerID == nil {
+                ToolbarItem(id: "personMenu") { personMenu() }
             }
         }
         .task { await reload() }
@@ -94,7 +98,7 @@ struct PersonDetailView: View {
 
     /// The person's actions, in a toolbar menu of their own beside the photos' controls: what Immich puts in its
     /// person page's menu.
-    private var personMenu: some View {
+    private func personMenu(compact: Bool = false) -> some View {
         Menu {
             Button("Edit Name and Birthday…") { editing = true }
             Button("Use as Face Photo") { useAsFacePhoto() }
@@ -108,8 +112,16 @@ struct PersonDetailView: View {
             }
             Divider()
             Button("Merge with Another Person…") { merging = true }
-        } label: { Label("Person", systemImage: "person.crop.circle") }
+        } label: {
+            if compact {
+                Image(systemName: "person.crop.circle")
+                    .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+            } else {
+                Label("Person", systemImage: "person.crop.circle")
+            }
+        }
         .menuIndicator(.hidden)
+        .accessibilityLabel("Person")
         .help("Person")
         .disabled(busy)
     }
