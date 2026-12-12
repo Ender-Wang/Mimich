@@ -119,7 +119,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
         .accessibilityHidden(viewerPresented)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.19), value: viewerPresented)
         .clipped()
-        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: expanded)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: expanded)
     }
 
     private var floatingIslands: some View {
@@ -146,9 +146,10 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
 
     private var tabIsland: some View {
         GeometryReader { proxy in
+            let requestedSearchWidth = expanded ? SearchSlotMetrics.width - style.tabWidth : 0
             let placement = nativeWindowWidth.map {
-                MimmichPrimaryPlacement(nativeWindowWidth: $0, collapsed: collapsedWidth, searching: expanded)
-            } ?? MimmichPrimaryPlacement(available: proxy.size.width, collapsed: collapsedWidth, searching: expanded)
+                MimmichPrimaryPlacement(nativeWindowWidth: $0, collapsed: collapsedWidth, requestedSearchWidth: requestedSearchWidth)
+            } ?? MimmichPrimaryPlacement(available: proxy.size.width, collapsed: collapsedWidth, requestedSearchWidth: requestedSearchWidth)
             ZStack {
                 tabs(searchWidth: placement.searchWidth)
                     .frame(width: placement.width, alignment: .leading)
@@ -172,12 +173,8 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     private func tabs(searchWidth: CGFloat) -> some View {
         HStack(spacing: 3) {
             ForEach(MimmichTab.allCases) { tab in
-                if tab == .search && expanded {
-                    HStack(spacing: 2) {
-                        tabButton(tab, showSelection: false)
-                        searchField.frame(width: max(0, searchWidth - 2))
-                    }
-                    .background(.primary.opacity(0.12), in: Capsule())
+                if tab == .search {
+                    searchSlot(width: style.tabWidth + searchWidth)
                 } else {
                     tabButton(tab)
                 }
@@ -188,24 +185,60 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
         .adaptiveGlass(in: Capsule())
     }
 
-    private func tabButton(_ tab: MimmichTab, showSelection: Bool = true) -> some View {
+    private func searchSlot(width: CGFloat) -> some View {
+        ZStack(alignment: .leading) {
+            if expanded {
+                searchField
+                    .transition(.opacity)
+            } else {
+                tabButton(.search)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: width, height: MimmichChromeMetrics.primaryControlHeight, alignment: .leading)
+        .overlay {
+            // Keep one magnifier and title in the hierarchy as they move between the two controls.
+            SearchArtworkLayout(style: style, progress: expanded ? 1 : 0) {
+                Image(systemName: MimmichTab.search.symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .scaleEffect((expanded ? 12 : style.iconSize) / 16)
+                    .opacity(expanded ? 0.72 : (style == .textOnly ? 0 : 1))
+                Text(MimmichTab.search.title)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                    .scaleEffect(expanded ? 1 : style.searchCaptionScale)
+                    .opacity(expanded ? (search.text.isEmpty ? 0.62 : 0) : (style == .iconOnly ? 0 : 1))
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .traceMimmichFrame("navbarSearchSlot", immediately: true)
+    }
+
+    private func tabButton(_ tab: MimmichTab) -> some View {
         Button { choose(tab) } label: {
-            VStack(spacing: 1) {
-                if style != .textOnly {
-                    Image(systemName: tab.symbol)
-                        .font(.system(size: style == .iconAndText ? 16 : 18, weight: .semibold))
-                        .accessibilityHidden(true)
-                }
-                if style != .iconOnly {
-                    Text(tab.title)
-                        .font(style == .textOnly ? .callout : .caption2)
-                        .lineLimit(1)
+            Group {
+                if tab == .search {
+                    Color.clear
+                } else {
+                    VStack(spacing: 1) {
+                        if style != .textOnly {
+                            Image(systemName: tab.symbol)
+                                .font(.system(size: style.iconSize, weight: .semibold))
+                                .accessibilityHidden(true)
+                        }
+                        if style != .iconOnly {
+                            Text(tab.title)
+                                .font(.system(size: style.captionSize))
+                                .lineLimit(1)
+                        }
+                    }
                 }
             }
             .frame(width: style.tabWidth - 12, height: MimmichChromeMetrics.primaryControlHeight)
             .padding(.horizontal, 6)
             .background {
-                if showSelection, activeTab == tab { Capsule().fill(.primary.opacity(0.12)) }
+                if activeTab == tab { Capsule().fill(.primary.opacity(0.12)) }
             }
             .contentShape(Capsule())
         }
@@ -217,19 +250,42 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 6) {
-            NativeSearchField(model: search, prompt: String(localized: "Search"))
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Search")
-                .traceMimmichElement(.searchField)
+        HStack(spacing: SearchSlotMetrics.spacing) {
+            HStack(spacing: SearchSlotMetrics.clearSpacing) {
+                NativeSearchField(model: search, prompt: "", embeddedInNavigation: true)
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                    .frame(height: 18)
+                    .accessibilityLabel("Search")
+                    .traceMimmichElement(.searchField)
+                Button {
+                    search.submit("")
+                    search.focus()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .frame(width: SearchSlotMetrics.clearWidth, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(search.text.isEmpty ? 0 : 1)
+                .disabled(search.text.isEmpty)
+                .allowsHitTesting(!search.text.isEmpty)
+                .accessibilityHidden(search.text.isEmpty)
+                .accessibilityLabel("Clear Search Text")
+                .help("Clear Search Text")
+            }
+            .padding(.leading, SearchSlotMetrics.fieldInset)
+            .traceMimmichFrame("navbarSearchField", immediately: true)
             Button {
                 MimmichUITrace.action(.searchCollapse)
                 search.expanded = false
                 search.pendingFocus = false
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 28, height: 28)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: SearchSlotMetrics.collapseWidth, height: 28)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -237,7 +293,54 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
             .traceMimmichElement(.searchCollapse)
             .help("Collapse Search")
         }
-        .padding(.trailing, 6)
+        .padding(.trailing, SearchSlotMetrics.spacing)
+    }
+}
+
+private extension MimmichTabStyle {
+    var iconSize: CGFloat { self == .iconAndText ? 15 : 16 }
+    var captionSize: CGFloat { self == .textOnly ? 11 : 9.5 }
+    var searchCaptionScale: CGFloat { captionSize / 13 }
+}
+
+private enum SearchSlotMetrics {
+    static let fieldInset: CGFloat = 28
+    static let fieldWidth: CGFloat = 84
+    static let clearWidth: CGFloat = 24
+    static let collapseWidth: CGFloat = 28
+    static let clearSpacing: CGFloat = 6
+    static let spacing: CGFloat = 4
+    static let width = fieldInset + fieldWidth + clearSpacing + clearWidth + spacing + collapseWidth + spacing
+}
+
+private struct SearchArtworkLayout: Layout {
+    let style: MimmichTabStyle
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: style.tabWidth, height: MimmichChromeMetrics.primaryControlHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let icon = subviews[0].sizeThatFits(.unspecified)
+        let title = subviews[1].sizeThatFits(.unspecified)
+        let center = style.tabWidth / 2
+        let iconLift = style == .iconAndText ? (title.height * style.searchCaptionScale + 1) / 2 : 0
+        let titleDrop = style == .iconAndText ? (icon.height * style.iconSize / 16 + 1) / 2 : 0
+        // Give the stacked artwork room to separate before it settles on a shared centerline.
+        let horizontal = progress * (2 - progress)
+        let vertical = progress * progress
+
+        subviews[0].place(at: CGPoint(x: bounds.minX + center + (15 - center) * horizontal,
+                                      y: bounds.midY - iconLift * (1 - vertical)), anchor: .center, proposal: .unspecified)
+        let titleCenter = SearchSlotMetrics.fieldInset + title.width / 2
+        subviews[1].place(at: CGPoint(x: bounds.minX + center + (titleCenter - center) * horizontal,
+                                      y: bounds.midY + titleDrop * (1 - vertical)), anchor: .center, proposal: .unspecified)
     }
 }
 

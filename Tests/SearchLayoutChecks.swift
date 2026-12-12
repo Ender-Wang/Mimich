@@ -219,12 +219,20 @@ private struct SearchLayoutProbe: View {
 
     private static func checkPrincipalPlacement() {
         for window: CGFloat in [780, 1024, 1264] {
-            for collapsed: CGFloat in [311, 407] {
+            for tab: CGFloat in [48, 64] {
+                let collapsed = 6 * tab + 23
+                let requestedSearchWidth = 178 - tab
                 let slot = MimmichPrimaryPlacement.nativeSlotWidth(windowWidth: window, collapsed: collapsed)
-                let compact = MimmichPrimaryPlacement(nativeWindowWidth: window, collapsed: collapsed, searching: false)
-                let expanded = MimmichPrimaryPlacement(nativeWindowWidth: window, collapsed: collapsed, searching: true)
-                precondition(expanded.leading == compact.leading && expanded.searchWidth >= 120)
+                let compact = MimmichPrimaryPlacement(nativeWindowWidth: window, collapsed: collapsed, requestedSearchWidth: 0)
+                let expanded = MimmichPrimaryPlacement(nativeWindowWidth: window, collapsed: collapsed, requestedSearchWidth: requestedSearchWidth)
+                precondition(expanded.leading == compact.leading && expanded.searchWidth == requestedSearchWidth)
                 precondition(expanded.leading + expanded.width <= slot)
+                let floating = MimmichPrimaryPlacement(available: window, collapsed: collapsed, requestedSearchWidth: 0)
+                let floatingExpanded = MimmichPrimaryPlacement(available: window, collapsed: collapsed, requestedSearchWidth: requestedSearchWidth)
+                precondition(floating.leading == floatingExpanded.leading && floatingExpanded.searchWidth > 0)
+                precondition(floatingExpanded.searchWidth <= requestedSearchWidth)
+                if window > 780 { precondition(floatingExpanded.searchWidth == requestedSearchWidth) }
+                precondition(floatingExpanded.leading + floatingExpanded.width <= window - 80)
             }
         }
         print("Principal placement checks passed: Search expands with the other tabs anchored")

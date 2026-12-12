@@ -3309,6 +3309,9 @@
         }
       }
     },
+    "Clear Search Text" : {
+
+    },
     "Click the map to place a pin. Applies to %lld items." : {
       "localizations" : {
         "en" : {

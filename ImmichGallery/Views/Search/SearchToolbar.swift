@@ -56,39 +56,70 @@ private struct SearchToolbarField: View {
 struct NativeSearchField: NSViewRepresentable {
     let model: SearchFieldModel
     let prompt: String
+    var embeddedInNavigation = false
 
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
+    func makeNSView(context: Context) -> NSTextField {
+        let field: NSTextField
+        if embeddedInNavigation {
+            let inlineField = InlineField()
+            inlineField.searchCoordinator = context.coordinator
+            inlineField.isBezeled = false
+            inlineField.isBordered = false
+            inlineField.drawsBackground = false
+            inlineField.focusRingType = .none
+            inlineField.cell?.usesSingleLineMode = true
+            inlineField.cell?.isScrollable = true
+            field = inlineField
+        } else {
+            let searchField = NSSearchField()
+            searchField.sendsWholeSearchString = true
+            field = searchField
+        }
         field.placeholderString = prompt
-        field.sendsWholeSearchString = true
         field.delegate = context.coordinator
         field.target = context.coordinator
         field.action = #selector(Coordinator.submit(_:))
         return field
     }
 
-    func updateNSView(_ field: NSSearchField, context: Context) {
+    func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.model = model
         if field.stringValue != model.text { field.stringValue = model.text }
-        if field.placeholderString != prompt { field.placeholderString = prompt }
-        if model.pendingFocus {
-            DispatchQueue.main.async {
-                guard model.pendingFocus, let window = field.window else { return }
-                model.pendingFocus = false
-                window.makeFirstResponder(field)
-            }
+        if embeddedInNavigation, let editor = field.currentEditor(), editor.string != model.text {
+            editor.string = model.text
         }
+        if field.placeholderString != prompt { field.placeholderString = prompt }
+        context.coordinator.focusIfRequested(field)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
+
+    final class InlineField: NSTextField {
+        weak var searchCoordinator: Coordinator?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            searchCoordinator?.focusIfRequested(self)
+        }
+    }
 
     @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
         var model: SearchFieldModel
 
         init(model: SearchFieldModel) { self.model = model }
 
+        func focusIfRequested(_ field: NSTextField) {
+            let requestedModel = model
+            guard requestedModel.pendingFocus else { return }
+            DispatchQueue.main.async { [weak self, weak field] in
+                guard self?.model === requestedModel, requestedModel.pendingFocus,
+                      let field, let window = field.window else { return }
+                if window.makeFirstResponder(field) { requestedModel.pendingFocus = false }
+            }
+        }
+
         func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSSearchField else { return }
+            guard let field = notification.object as? NSTextField else { return }
             model.text = field.stringValue
         }
 
@@ -97,7 +128,7 @@ struct NativeSearchField: NSViewRepresentable {
             model.expanded = false
         }
 
-        @objc func submit(_ field: NSSearchField) {
+        @objc func submit(_ field: NSTextField) {
             model.submit(field.stringValue)
         }
     }
