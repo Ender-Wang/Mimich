@@ -3,8 +3,7 @@ import AppKit
 @MainActor
 enum MimmichUITrace {
     #if DEBUG
-    static let isEnabled = ProcessInfo.processInfo.environment["MIMMICH_TRACE_UI"].map { $0 == "1" }
-        ?? UserDefaults.standard.bool(forKey: "MimmichTraceUI")
+    static let isEnabled = ProcessInfo.processInfo.environment["MIMMICH_TRACE_UI"] == "1"
     #else
     static let isEnabled = false
     #endif

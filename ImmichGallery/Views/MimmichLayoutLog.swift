@@ -4,6 +4,8 @@ import SwiftUI
 enum MimmichLayoutLog {
     #if DEBUG
     private static let logger = Logger(subsystem: "dev.igol.Mimmich", category: "Layout")
+    // Keep geometry observers and per-frame logs out of ordinary scroll and animation runs.
+    static let tracesFrames = ProcessInfo.processInfo.environment["MIMMICH_TRACE_LAYOUT"] == "1"
     #endif
 
     static func event(_ description: String) {
@@ -17,7 +19,7 @@ extension View {
     @ViewBuilder
     func traceMimmichFrame(_ name: String?, immediately: Bool = false) -> some View {
         #if DEBUG
-        if let name {
+        if MimmichLayoutLog.tracesFrames, let name {
             modifier(MimmichFrameTrace(name: name, immediately: immediately))
         } else {
             self

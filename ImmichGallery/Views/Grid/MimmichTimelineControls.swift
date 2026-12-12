@@ -65,7 +65,6 @@ struct MimmichTimelineControls: View {
         ZStack {
             if model.source == .library {
                 MimmichTimelineGrouping(current: model.timelineMode, select: selectMode)
-                    .traceMimmichFrame("grouping.page")
                     .dockMimmichSecondaryBar()
             }
         }

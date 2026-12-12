@@ -32,10 +32,7 @@ final class MimmichNavigationScroll {
     func scroll(from previous: CGFloat, to current: CGFloat, phase: ScrollPhase, route: SidebarItem?) {
         guard route == self.route, !held, phase == .interacting || phase == .decelerating else { return }
         state.scroll(from: previous, to: current, userDriven: true)
-        if updateDocking() {
-            MimmichLayoutLog.event("navigation docked=\(docked) scrollY=\(Int(current))")
-            MimmichUITrace.state(.timelineGrouping, "docked", docked)
-        }
+        updateDocking()
     }
 
     func resetGesture(for route: SidebarItem?) {
@@ -47,12 +44,11 @@ final class MimmichNavigationScroll {
         updateDocking()
     }
 
-    @discardableResult private func updateDocking() -> Bool {
-        guard docked != state.docked else { return false }
+    private func updateDocking() {
+        guard docked != state.docked else { return }
         dockRevision += 1
         toolbarDocked = false
         docked = state.docked
-        return true
     }
 }
 
@@ -91,14 +87,6 @@ private struct MimmichNavigationScrollTracking: ViewModifier {
                         timelineSession?.timelineMemoryReport()
                     }
                     performanceRun = MimmichPerformanceTrace.begin(.scroll, in: session?.macWindow, source: source, timelineReport: report)
-                }
-                switch new {
-                case .idle: MimmichUITrace.changed("scroll.phase.idle")
-                case .tracking: MimmichUITrace.changed("scroll.phase.tracking")
-                case .interacting: MimmichUITrace.changed("scroll.phase.interacting")
-                case .decelerating: MimmichUITrace.changed("scroll.phase.decelerating")
-                case .animating: MimmichUITrace.changed("scroll.phase.animating")
-                @unknown default: break
                 }
                 if new == .interacting || new == .idle || new == .animating { scroll?.resetGesture(for: route) }
             }

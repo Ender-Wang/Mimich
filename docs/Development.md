@@ -36,7 +36,7 @@ Use only one source watcher per installed Dev app. Re-run the install command if
 
 Run `python3 Tests/DevelopmentAppChecks.py` for offline source-watcher, process-isolation and Dev/Release File Provider identity checks, plus the normal integration and localization checks.
 
-Debug builds record layout frames, tab changes, Search expansion, navigation docking, and viewer presentation in the macOS unified log. Watch the trace while reproducing a layout issue:
+Debug builds record tab changes, Search expansion, and viewer presentation in the macOS unified log. Set `MIMMICH_TRACE_LAYOUT=1` in the Xcode scheme’s Run environment to include view frames. Watch the trace while reproducing a layout issue:
 
 ```sh
 log stream --style compact --predicate 'subsystem == "dev.igol.Mimmich" AND category == "Layout" AND process == "Mimmich"'
@@ -46,7 +46,7 @@ Frame coordinates are reported in points relative to the SwiftUI window content.
 
 Set `MIMMICH_TRACE_UI=1` in the Xcode scheme’s Run environment for a more detailed local Debug trace. Add `category == "UITrace"` to the log filter in place of `category == "Layout"` to watch input, control actions, and idle snapshots. Scroll input is recorded as a single burst with total movement and momentum. Idle snapshots record changes to visible accessibility roles, frames, and enabled, selected, or focused states. A `limited=true` entry indicates the snapshot reached its discovery limit. Known Mimmich controls use fixed names. Labels, field values, file paths, and typed characters are excluded.
 
-For a media performance comparison, run the Debug app with `MIMMICH_TRACE_PERF=1` and `MIMMICH_TRACE_UI=0`. Run without the debugger when measuring frame cadence. Filter the unified log on the `Performance` category.
+For a media performance comparison, run the Debug app with `MIMMICH_TRACE_PERF=1`, `MIMMICH_TRACE_UI=0`, and view-frame tracing disabled. Run without the debugger when measuring frame cadence. Filter the unified log on the `Performance` category.
 
 ```sh
 log stream --style compact --predicate 'subsystem == "dev.igol.Mimmich" AND category == "Performance"'
@@ -64,7 +64,7 @@ Browsing thumbnails share one Nuke pipeline for grids, browse cards, album cover
 
 The same Debug setting records `routeMemory` for tab pushes and `surfaceMemory` for viewer, player, and inspector lifecycle events. Join `mediaOwners` and `modelOwners` by `trace`, `window`, and `phase`. `mediaOwners` includes the legacy decoded cache used for detail images, ThumbHash placeholders, inactive account transport caches, and bitmap references held by view state, including offscreen state. `modelOwners` includes the current window's other grid models, retained map data, and transfer activity. View references can share bitmaps with one another and with a cache, so their byte counts overlap. The operating system footprint and VM ledgers are separate measurements. The trace contains counts and sizes and omits asset identifiers and account details.
 
-The Debug Run scheme also enables `MIMMICH_TRACE_FOCUS=1`. For a Map memory capture, let Map load, switch to Library, and leave it open for three seconds. `mapVM` records the transition and subsequent memory samples, including the kernel's graphics and media ledger counters. `mapCanvas` marks view appearance, disappearance, and marker and cluster publication. In separate fresh launches, use `MIMMICH_TRACE_MAP_BASE_ONLY=1` to hide the cluster annotations and heatmap, or `MIMMICH_TRACE_MAP_PLACEHOLDER=1` to replace the live MapKit canvas. The surrounding page and navigation remain available in either run.
+Enable `MIMMICH_TRACE_FOCUS=1` alongside `MIMMICH_TRACE_PERF=1` for focused diagnostics. For a Map memory capture, let Map load, switch to Library, and leave it open for three seconds. `mapVM` records the transition and subsequent memory samples, including the kernel's graphics and media ledger counters. `mapCanvas` marks view appearance, disappearance, and marker and cluster publication. In separate fresh launches, use `MIMMICH_TRACE_MAP_BASE_ONLY=1` to hide the cluster annotations and heatmap, or `MIMMICH_TRACE_MAP_PLACEHOLDER=1` to replace the live MapKit canvas. The surrounding page and navigation remain available in either run.
 
 For a Photos scroll capture, repeat the same path at the same window size and speed. `photosScrollFocus` summarizes geometry callbacks, visibility changes, and final bitmap assignments. It includes the synchronous app work recorded between the callbacks with the largest gap. It cannot time SwiftUI layout or GPU composition. Its pipeline timings are process-wide and include prefetch and transport cache hits. In separate launches, `MIMMICH_TRACE_PHOTOS_NO_FADE=1` isolates thumbnail fades and `MIMMICH_TRACE_PHOTOS_FIXED_CHROME=1` isolates scroll-driven toolbar docking. The standard behavior is active with both variables unset.
 

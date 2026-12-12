@@ -113,7 +113,6 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                 floatingIslands.padding(.horizontal, MimmichChromeMetrics.windowSideInset).frame(height: style.rowHeight)
             }
         }
-        .traceMimmichFrame("primaryControls", immediately: true)
         .opacity(viewerPresented ? 0 : 1)
         .allowsHitTesting(!viewerPresented)
         .accessibilityHidden(viewerPresented)
@@ -153,7 +152,6 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
             ZStack {
                 tabs(searchWidth: placement.searchWidth)
                     .frame(width: placement.width, alignment: .leading)
-                    .traceMimmichFrame("tabCapsule", immediately: true)
                     .position(x: placement.leading + placement.width / 2, y: proxy.size.height / 2)
                     .offset(y: docked ? -MimmichChromeMetrics.dockTravel : 0)
                     .allowsHitTesting(!docked)
@@ -161,7 +159,6 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                     .animation(reduceMotion ? nil : MimmichChromeMetrics.dockAnimation, value: docked)
                 if let nativeWindowWidth, docked, scroll?.toolbarDocked(for: navigation.item) == true {
                     promoted()
-                        .traceMimmichFrame("dockedOptions")
                         .position(x: MimmichPrimaryPlacement.nativeSlotCenter(windowWidth: nativeWindowWidth, slotWidth: proxy.size.width),
                                   y: proxy.size.height / 2)
                         .transition(.identity)
@@ -212,7 +209,6 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
-        .traceMimmichFrame("navbarSearchSlot", immediately: true)
     }
 
     private func tabButton(_ tab: MimmichTab) -> some View {
@@ -276,7 +272,6 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                 .help("Clear Search Text")
             }
             .padding(.leading, SearchSlotMetrics.fieldInset)
-            .traceMimmichFrame("navbarSearchField", immediately: true)
             Button {
                 MimmichUITrace.action(.searchCollapse)
                 search.expanded = false
