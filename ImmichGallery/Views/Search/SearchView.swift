@@ -114,7 +114,7 @@ struct SearchView: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .adaptiveGlass(in: Circle(), interactive: true)
+        .mimmichPageToolGlass(interactive: true)
         .accessibilityLabel("Search Mode")
         .traceMimmichElement(.searchMode)
         .traceMimmichFrame("searchMode", duringPush: true)

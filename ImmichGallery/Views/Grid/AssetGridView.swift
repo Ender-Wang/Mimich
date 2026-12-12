@@ -233,7 +233,7 @@ struct AssetGridHost<Header: View>: View {
                     .accessibilityHidden(true)
             }
         }
-        .modifier(MimmichNavigationInset(overlayTop: timelineControlsTop) {
+        .modifier(MimmichNavigationInset(overlayTop: timelineControlsTop, fadesControls: !usesTitlebarTimelineControls) {
             if model.viewerID == nil, model.source != .locked, !hasSearchHeader, externalTileFrames == nil {
                 timelineControls
             }
@@ -243,9 +243,9 @@ struct AssetGridHost<Header: View>: View {
     private var timelineControls: some View {
         ZStack {
             if model.source.supportsDateGrouping {
-                MimmichTimelineGrouping(current: model.timelineMode, select: { changeMode($0) })
-                    .offset(x: usesTitlebarTimelineControls ? timelineGroupingOffset : 0)
-                    .dockMimmichSecondaryBar()
+                MimmichTimelineGrouping(current: model.timelineMode, usesPageCapsule: usesTitlebarTimelineControls,
+                                         select: { changeMode($0) })
+                    .dockMimmichSecondaryBar(titlebarOffset: timelineGroupingOffset)
                     .traceMimmichFrame("timelineGrouping", duringPush: true)
             }
         }
@@ -275,7 +275,8 @@ struct AssetGridHost<Header: View>: View {
         if usesInlineToolbar {
             stage
                 .mimmichPageToolbar(enabled: usesTitlebarTimelineControls && model.viewerID == nil,
-                                    showsLeading: model.source == .library) {
+                                    showsLeading: model.source == .library,
+                                    actionAppearance: model.timelineMode == .days && !model.selection.isEmpty ? nil : .timelineOptions) {
                     MimmichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimmichChromeMetrics.primaryPillHeight,
                                        labelWidth: MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
                 } actions: {

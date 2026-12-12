@@ -62,8 +62,8 @@ extension View {
         modifier(MimmichNavigationScrollTracking(enabled: enabled))
     }
 
-    func dockMimmichSecondaryBar(_ enabled: Bool = true) -> some View {
-        modifier(MimmichSecondaryDock(enabled: enabled))
+    func dockMimmichSecondaryBar(_ enabled: Bool = true, titlebarOffset: CGFloat = 0) -> some View {
+        modifier(MimmichSecondaryDock(enabled: enabled, titlebarOffset: titlebarOffset))
     }
 }
 
@@ -112,12 +112,14 @@ private struct MimmichSecondaryDock: ViewModifier {
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @State private var offset: CGFloat = 0
     let enabled: Bool
+    let titlebarOffset: CGFloat
 
     func body(content: Content) -> some View {
         let docked = enabled && scroll?.docked(for: route) == true
         let docksInTitlebar = docked && usesNativeToolbar
+        let horizontalOffset = usesNativeToolbar && offset != 0 ? titlebarOffset : 0
         content
-            .offset(y: offset)
+            .offset(x: horizontalOffset, y: offset)
             // The page keeps drawing this row. The native toolbar takes over input after it arrives.
             .allowsHitTesting(!docksInTitlebar)
             .accessibilityHidden(docksInTitlebar)

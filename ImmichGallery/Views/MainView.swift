@@ -150,7 +150,8 @@ struct MainView: View {
     private var windowSurface: some View {
         MimmichWindowSurface(sharesNativeTitlebar: usesPageControls) { controlsTop in
             MimmichPagePush(destination: navigation.item, backward: movingBack, width: windowWidth,
-                            reduceMotion: reduceMotion, performanceWindow: { [weak session = self.session] in session?.macWindow },
+                            reduceMotion: reduceMotion, showsPageToolbar: usesPageControls && !viewerRoutes.contains(navigation.item),
+                            performanceWindow: { [weak session = self.session] in session?.macWindow },
                             performanceDestination: { String(describing: MimmichTab(item: $0)) },
                             memoryReport: { [weak session = self.session] in session?.timelineMemoryReport() }) { item in
                 let isRoot = navigation.path(for: item).isEmpty
@@ -196,8 +197,11 @@ struct MainView: View {
         let timelineToolbar = nativeWindowWidth != nil && usesTimelineToolbar
         let windowCenter = (nativeWindowWidth ?? windowWidth) / 2
         let viewerPresented = viewerRoutes.contains(navigation.item)
+        let onTabCenter: ((CGFloat) -> Void)? = timelineToolbar && !viewerPresented ? { center in
+            timelineGroupingOffset = center - windowCenter
+        } : nil
         return MimmichNavigationBar(navigation: navigation, search: search, choose: chooseTab, nativeWindowWidth: nativeWindowWidth,
-                             timelineToolbar: timelineToolbar, viewerPresented: viewerPresented) {
+                             viewerPresented: viewerPresented, onTabCenter: onTabCenter) {
             historyControls
         } promoted: {
             if let source = navigation.item.primaryTimelineSource {
@@ -211,13 +215,6 @@ struct MainView: View {
             }
         }
         .environment(\.mimmichNavigationScroll, navigationScroll)
-        .onGeometryChange(for: CGFloat?.self) { proxy in
-            guard timelineToolbar, !viewerPresented else { return nil }
-            let center = proxy.frame(in: .global).midX
-            return center > 0 ? center - windowCenter : nil
-        } action: { offset in
-            if let offset { timelineGroupingOffset = offset }
-        }
     }
 
     private var historyControls: some View {
@@ -268,7 +265,7 @@ private struct WindowDestinationView: View {
         case .library:
             AssetGridContainer(source: .library, title: Text("Photos"))
         case .discovery:
-            MimmichLibraryView().mimmichPageToolbar { EmptyView() }
+            MimmichLibraryView()
         case .favorites:
             AssetGridContainer(source: .favorites, title: Text("Favorites"))
         case .videos:

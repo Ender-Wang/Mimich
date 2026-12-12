@@ -18,12 +18,18 @@ enum MimmichChromeMetrics {
     static let toolbarTrailingPadding: CGFloat = windowSideInset - 4
     static let dateRowInset: CGFloat = 8
     static let albumSearchTitle: LocalizedStringResource = "Search Albums"
+    static let pageActionWidth = 2 * (primaryControlHeight + 1) + 6
 
-    static var pageToolsClearance: CGFloat {
-        // The expanded Album Search and the two album actions need the most space.
+    static var albumSearchTextWidth: CGFloat {
         let title = String(localized: albumSearchTitle) as NSString
-        let fieldWidth = title.size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width
-        return max(470, 380 + ceil(fieldWidth))
+        return ceil(title.size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width)
+    }
+
+    static func pageLeadingWidth(windowWidth: CGFloat) -> CGFloat {
+        let mapTools = 3 * primaryControlHeight + 2 * 2 + 2 * 3
+        let expandedSearch = primaryPillHeight + 16 + albumSearchTextWidth
+        let preferredWidth = max(expandedSearch, MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
+        return min(max(mapTools, preferredWidth), mapTools + max(0, windowWidth - 780) / 2)
     }
 
     static let primaryControlHeight = primaryPillHeight - 2 * pillVerticalInset
@@ -63,10 +69,64 @@ extension EnvironmentValues {
     @Entry var mimmichNativePrimaryToolbar = false
     @Entry var mimmichWindowWidth: CGFloat = 780
     @Entry var mimmichPageViewerPresented = false
-    @Entry var mimmichOwnsPageToolbar = false
     @Entry var mimmichPageTransferOffset: CGFloat = 0
     @Entry var mimmichPageControlsOpacity = 1.0
     @Entry var mimmichPagePushInProgress = false
+    @Entry var mimmichPageRoute: AnyHashable?
+    @Entry var mimmichSecondaryHandoff: MimmichSecondaryHandoff?
+}
+
+struct MimmichSecondaryOptions: Equatable {
+    let width: CGFloat
+    let selection: AnyHashable?
+}
+
+struct MimmichPageLayout: Equatable {
+    var size: CGSize? = nil
+    var secondary: MimmichSecondaryOptions? = nil
+}
+
+struct MimmichPageLayoutKey: PreferenceKey {
+    static var defaultValue: [AnyHashable: MimmichPageLayout] { [:] }
+
+    static func reduce(value: inout [AnyHashable: MimmichPageLayout],
+                       nextValue: () -> [AnyHashable: MimmichPageLayout]) {
+        value.merge(nextValue()) { current, next in
+            MimmichPageLayout(size: next.size ?? current.size, secondary: next.secondary ?? current.secondary)
+        }
+    }
+}
+
+struct MimmichSecondaryHandoff {
+    let source: MimmichSecondaryOptions?
+    let target: MimmichSecondaryOptions?
+    var progress: CGFloat
+    let incoming: Bool
+
+    var drawsCapsule: Bool { !incoming || source == nil }
+
+    var capsuleOpacity: Double {
+        if incoming { return Double(progress) }
+        return target == nil ? Double(1 - progress) : 1
+    }
+
+    var controlsOpacity: Double {
+        if let source, let target {
+            if source.selection != nil, source == target { return incoming ? 0 : 1 }
+            // Clear the departing labels before revealing a different set in the same space.
+            let handoff = 0.45
+            let position = Double(progress)
+            if incoming { return min(1, max(0, (position - handoff) / (0.86 - handoff))) }
+            return max(0, 1 - position / handoff)
+        }
+        return Double(incoming ? progress : 1 - progress)
+    }
+
+    func width(fitting naturalWidth: CGFloat) -> CGFloat {
+        let start = source?.width ?? (incoming ? 0 : naturalWidth)
+        let end = target?.width ?? (incoming ? naturalWidth : 0)
+        return start + (end - start) * progress
+    }
 }
 
 /// Keep both routes mounted until the push finishes. The window toolbar sits outside these layers.
@@ -77,6 +137,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
     let backward: Bool
     let width: CGFloat
     let reduceMotion: Bool
+    let showsPageToolbar: Bool
     let performanceWindow: () -> NSWindow?
     let performanceDestination: (Route) -> String?
     let memoryReport: (() -> MemoryOwnershipReport?)?
@@ -99,14 +160,17 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
     @State private var motion: Motion?
     @State private var pending: (route: Route, backward: Bool)?
     @State private var performanceRun: UUID?
+    @State private var secondaryOptions: [AnyHashable: MimmichSecondaryOptions] = [:]
 
-    init(destination: Route, backward: Bool, width: CGFloat, reduceMotion: Bool, performanceWindow: @escaping () -> NSWindow? = { nil },
+    init(destination: Route, backward: Bool, width: CGFloat, reduceMotion: Bool, showsPageToolbar: Bool,
+         performanceWindow: @escaping () -> NSWindow? = { nil },
          performanceDestination: @escaping (Route) -> String? = { _ in nil }, memoryReport: (() -> MemoryOwnershipReport?)? = nil,
          @ViewBuilder page: @escaping (Route) -> Page) {
         self.destination = destination
         self.backward = backward
         self.width = width
         self.reduceMotion = reduceMotion
+        self.showsPageToolbar = showsPageToolbar
         self.performanceWindow = performanceWindow
         self.performanceDestination = performanceDestination
         self.memoryReport = memoryReport
@@ -122,21 +186,40 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
                 page(route)
                     .environment(\.mimmichPagePerformanceRun, incoming ? performanceRun : nil)
                     .environment(\.mimmichPagePushInProgress, push != nil)
-                    // Keep the native slots registered until the page that owns them is replaced.
-                    .environment(\.mimmichOwnsPageToolbar, route == current)
+                    .environment(\.mimmichPageRoute, AnyHashable(route))
+                    .environment(\.mimmichSecondaryHandoff, push.map {
+                        MimmichSecondaryHandoff(source: secondaryOptions[AnyHashable($0.source)],
+                                               target: secondaryOptions[AnyHashable($0.target)],
+                                               progress: progress, incoming: incoming)
+                    })
                     .environment(\.mimmichPageTransferOffset, (push?.travel ?? 0) * ((incoming ? 1 : 0) - progress))
                     .environment(\.mimmichPageControlsOpacity, incoming ? progress : 1 - progress)
                     .allowsHitTesting(interactive)
                     .accessibilityHidden(!interactive)
+                    .background {
+                        if incoming, motion == nil {
+                            GeometryReader { proxy in
+                                Color.clear.preference(key: MimmichPageLayoutKey.self,
+                                                       value: [AnyHashable(route): MimmichPageLayout(size: proxy.size)])
+                            }
+                        }
+                    }
                     .onAppear {
                         if incoming { MimmichPerformanceTrace.destinationMounted(performanceRun) }
                     }
-                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
-                        if size.width >= width - 1, size.height > 0, route == push?.target, motion == nil {
-                            MimmichPerformanceTrace.destinationLaidOut(performanceRun)
-                            animate(to: 1)
-                        }
-                    }
+            }
+        }
+        .backgroundPreferenceValue(MimmichPageToolbarKey.self) { controls in
+            MimmichPageToolbarHost(showsTools: showsPageToolbar, windowWidth: width, controls: controls,
+                                   current: AnyHashable(current), target: push.map { AnyHashable($0.target) }, progress: progress)
+        }
+        .onPreferenceChange(MimmichPageLayoutKey.self) { layout in
+            secondaryOptions = layout.compactMapValues(\.secondary)
+            // The page and its capsule report layout together, before motion fixes the target width.
+            if let push, motion == nil, let size = layout[AnyHashable(push.target)]?.size,
+               size.width >= width - 1, size.height > 0 {
+                MimmichPerformanceTrace.destinationLaidOut(performanceRun)
+                animate(to: 1)
             }
         }
         .onChange(of: destination) { _, route in select(route, backward: backward) }
@@ -282,6 +365,7 @@ func mimmichWindowToolbarItem<Content: View>(id: String, placement: ToolbarItemP
 struct MimmichNavigationInset<Bar: View>: ViewModifier {
     var overlayTop: CGFloat? = nil
     var slidesContent = false
+    var fadesControls = true
     @ViewBuilder let bar: () -> Bar
 
     @ViewBuilder
@@ -299,7 +383,9 @@ struct MimmichNavigationInset<Bar: View>: ViewModifier {
         }
     }
 
-    private var controls: some View {
-        bar().traceMimmichFrame("pageControls").mimmichPageControlsHandoff()
+    @ViewBuilder private var controls: some View {
+        let row = bar().traceMimmichFrame("pageControls")
+        if fadesControls { row.mimmichPageControlsHandoff() }
+        else { row }
     }
 }

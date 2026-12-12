@@ -54,7 +54,7 @@ struct MimmichPhotosScope: View {
         .buttonStyle(.plain)
         .fixedSize()
         .frame(height: height)
-        .adaptiveGlass(in: Capsule(), interactive: true)
+        .mimmichPageToolGlass(interactive: true)
         .accessibilityLabel(Text(activeScope.title))
         .traceMimmichFrame("photosScope", duringPush: true)
         .traceMimmichElement(.photosScope)
@@ -167,12 +167,12 @@ struct MimmichTimelineViewOptions: View {
             } label: { controlIcon("ellipsis") }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .frame(width: height, height: height)
-            .adaptiveGlass(in: Circle(), interactive: true).accessibilityLabel("More Actions")
+            .mimmichPageToolGlass(interactive: true).accessibilityLabel("More Actions")
             .traceMimmichElement(.timelineOptions)
         } else {
             Button { showingOptions.toggle() } label: { controlIcon("line.3.horizontal.decrease") }
                 .buttonStyle(.plain)
-                .adaptiveGlass(in: Circle(), interactive: true).accessibilityLabel("View Options")
+                .mimmichPageToolGlass(interactive: true).accessibilityLabel("View Options")
                 .traceMimmichElement(.timelineOptions)
         }
     }
@@ -234,11 +234,12 @@ struct MimmichTimelineViewOptions: View {
 struct MimmichTimelineGrouping: View {
     let current: LibraryMode
     var showsContent = true
+    var usesPageCapsule = false
     let select: (LibraryMode) -> Void
 
     @ViewBuilder
     var body: some View {
-        if showsContent { buttons.adaptiveGlass(in: Capsule()) }
+        if showsContent { buttons.mimmichSecondaryCapsule(inPageToolbar: usesPageCapsule, selection: current) }
         else { buttons }
     }
 

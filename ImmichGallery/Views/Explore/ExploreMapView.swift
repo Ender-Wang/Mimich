@@ -189,12 +189,12 @@ struct ExploreMapView: View {
         }
         .padding(.horizontal, 3)
         .frame(height: MimmichChromeMetrics.primaryPillHeight)
-        .adaptiveGlass(in: Capsule())
+        .mimmichPageToolGlass()
     }
 
     private var mapFiltersControl: some View {
         ExploreMapFiltersButton(filters: filters)
-            .adaptiveGlass(in: Circle(), interactive: true)
+            .mimmichPageToolGlass(interactive: true)
             .traceMimmichFrame("mapFilters", duringPush: true)
     }
 
