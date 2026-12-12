@@ -56,6 +56,7 @@ struct ExploreMapView: View {
     @State private var styleError: String?
     @State private var styles: ExploreMapStyles?
     @State private var placeError: String?
+    @State private var scrollOffset: CGFloat = 0
     @State private var clusterTask: Task<Void, Never>?
 
     private var state: ExploreMapWindowState { ExploreMapWindowState.forWindow(session) }
@@ -68,8 +69,24 @@ struct ExploreMapView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     map.frame(height: max(380, geometry.size.height - 86))
-                    placesRow.padding(.horizontal, 20).padding(.bottom, 18).mimmichSlidingPageContent()
+                    placesRow.padding(.horizontal, 20).padding(.bottom, 18)
                 }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
+                scrollOffset = offset
+            }
+            // Move the scroll host so a native map mounted mid-push shares its position.
+            .mimmichSlidingPageContent()
+            .overlay(alignment: .top) {
+                mapControls
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
+                    .traceMimmichFrame("mapControls")
+                    .padding(.top, primaryChromeHeight)
+                    .offset(y: -scrollOffset)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .clipped()
+                    .mimmichPageControlsHandoff()
             }
         }
         .task(id: filterKey) { await loadMarkers() }
@@ -142,15 +159,6 @@ struct ExploreMapView: View {
                 ContentUnavailableView("Map Unavailable", systemImage: "map", description: Text(error))
                     .allowsHitTesting(false)
             }
-        }
-        .mimmichSlidingPageContent()
-        .overlay(alignment: .top) {
-            mapControls
-                .padding(.horizontal, 16)
-                .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
-                .traceMimmichFrame("mapControls")
-                .padding(.top, primaryChromeHeight)
-                .mimmichPageControlsHandoff()
         }
     }
 
