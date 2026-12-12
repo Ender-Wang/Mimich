@@ -290,7 +290,7 @@ struct AssetGridHost<Header: View>: View {
     @ViewBuilder private var stageWithWindowToolbar: some View {
         if usesInlineToolbar || usesTitlebarTimelineControls {
             stage
-                .mimmichPageToolbar(enabled: usesTitlebarTimelineControls && model.viewerID == nil,
+                .mimmichPageToolbar(enabled: usesTitlebarTimelineControls,
                                     showsLeading: model.source != .videos,
                                     actionAppearance: model.source.supportsDateGrouping && model.timelineMode == .days
                                         && !model.selection.isEmpty ? nil : .timelineOptions) {
@@ -306,7 +306,7 @@ struct AssetGridHost<Header: View>: View {
                         .id(model.source)
                 }
         } else if model.source.albumID != nil, usesNativeToolbar {
-            stage.mimmichPageToolbar(enabled: model.viewerID == nil) {
+            stage.mimmichPageToolbar {
                 timelineSelectionTools
             }
         } else {
@@ -420,6 +420,7 @@ struct AssetGridHost<Header: View>: View {
             MimmichLayoutLog.event("viewer presented=\(id != nil)")
             MimmichUITrace.state(.viewer, "presented", id != nil)
             playLive = false
+            inspectorShown = false
             if id == nil {
                 preparingReturn?.cancel()
                 preparingReturn = nil
@@ -435,7 +436,8 @@ struct AssetGridHost<Header: View>: View {
         .onChange(of: flight?.assetID) { _, id in externalFlightDidChange?(id) }
         .onDisappear { showInspector = false; preparingReturn?.cancel(); externalFlightDidChange?(nil) }
         .onChange(of: showInspector) { _, shown in
-            guard inspectorShown != shown else { return }
+            // In the viewer, Info controls a popover. Keep the grid inspector closed until the grid owns Info again.
+            guard model.viewerID == nil, inspectorShown != shown else { return }
             withAnimation(.smooth(duration: 0.3)) { inspectorShown = shown }
         }
         .modifier(ViewerIntegration(model: model))

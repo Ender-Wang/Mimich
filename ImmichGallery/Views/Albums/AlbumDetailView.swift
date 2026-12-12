@@ -48,7 +48,7 @@ struct AlbumDetailView: View {
                 description: { Text(error) } actions: { Button("Try Again") { Task { await load() } } }
             } else { ProgressView() }
         }
-        .mimmichPageToolbar(enabled: nativeToolbar && model.viewerID == nil, showsActions: album == nil || removed) {
+        .mimmichPageToolbar(enabled: nativeToolbar, showsActions: album == nil || removed) {
             if let album, !removed {
                 albumMenu(album, compact: true)
                     .menuStyle(.button).buttonStyle(.plain)

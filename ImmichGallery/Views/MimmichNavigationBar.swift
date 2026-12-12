@@ -101,11 +101,32 @@ struct MimmichToolbarHandoff {
     var progress: CGFloat = 0
 
     var visibleRoute: AnyHashable { progress >= 0.5 ? target ?? current : current }
+
+    static func scale(progress: CGFloat, arriving: Bool, hasBoth: Bool = true) -> CGFloat {
+        let t = min(1, max(0, progress))
+        let amount = arriving ? t : 1 - t
+        return hasBoth ? max(0, 2 * amount - 1) : amount
+    }
+}
+
+struct MimmichViewerTools: Equatable {
+    let item: AssetItem
+    let place: String?
+    let isPrivate: Bool
+    let back: AnyView
+    let leading: AnyView?
+    let title: AnyView?
+    let actions: AnyView
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.item == rhs.item && lhs.place == rhs.place && lhs.isPrivate == rhs.isPrivate
+    }
 }
 
 struct MimmichPageToolbarContent {
     var tools: [AnyHashable: MimmichPageTools] = [:]
     var cardHandoffs: [AnyHashable: MimmichToolbarHandoff] = [:]
+    var viewers: [AnyHashable: MimmichViewerTools] = [:]
 
     func handoff(for route: AnyHashable) -> MimmichToolbarHandoff {
         guard let card = cardHandoffs[route] else { return MimmichToolbarHandoff(current: route) }
@@ -128,12 +149,12 @@ struct MimmichPageToolbarKey: PreferenceKey {
         let next = nextValue()
         value.mergeTools(next.tools)
         value.cardHandoffs.merge(next.cardHandoffs) { _, next in next }
+        value.viewers.merge(next.viewers) { _, next in next }
     }
 }
 
 private struct MimmichPageToolbar<Leading: View, Actions: View>: ViewModifier {
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
-    @Environment(\.mimmichPageViewerPresented) private var viewerPresented
     @Environment(\.mimmichPageRoute) private var page
     @Environment(\.mimmichCardToolbarRoute) private var cardRoute
     @Environment(\.mimmichBackdropRoute) private var route
@@ -145,7 +166,7 @@ private struct MimmichPageToolbar<Leading: View, Actions: View>: ViewModifier {
     let actions: () -> Actions
 
     func body(content: Content) -> some View {
-        let tools: [AnyHashable: MimmichPageTools] = if nativeToolbar, enabled, !viewerPresented, let key = cardRoute ?? page {
+        let tools: [AnyHashable: MimmichPageTools] = if nativeToolbar, enabled, let key = cardRoute ?? page {
             [key: MimmichPageTools(leading: showsLeading ? AnyView(leading().environment(\.mimmichBackdropRoute, route)) : nil,
                                    actions: showsActions ? AnyView(actions().environment(\.mimmichBackdropRoute, route)) : nil,
                                    actionAppearance: actionAppearance)]
@@ -158,39 +179,124 @@ private struct MimmichPageToolbar<Leading: View, Actions: View>: ViewModifier {
 
 struct MimmichPageToolbarHost: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let showsTools: Bool
     let windowWidth: CGFloat
     let controls: [AnyHashable: MimmichPageTools]
-    let current: AnyHashable
-    let target: AnyHashable?
-    let progress: CGFloat
+    let pageHandoff: MimmichToolbarHandoff
+    let viewer: MimmichViewerTools?
+    let history: AnyView
+    let principal: (AnyView?, CGFloat) -> AnyView
+
+    @State private var retainedViewer: MimmichViewerTools?
+    @State private var viewerProgress: CGFloat = 0
+    @State private var switchingViewer = false
+    @State private var viewerAnimation = UUID()
+
+    private enum SlotRoute: Hashable { case history, viewer }
+    private var viewerRoute: AnyHashable { AnyHashable(SlotRoute.viewer) }
+    private var historyRoute: AnyHashable { AnyHashable(SlotRoute.history) }
+    private var shownViewer: MimmichViewerTools? { viewer ?? retainedViewer.flatMap { $0.isPrivate ? nil : $0 } }
+    private var shownProgress: CGFloat { shownViewer == nil ? 0 : viewerProgress }
+    private var accountWidth: CGFloat { MimmichChromeMetrics.primaryPillHeight + 4 }
+
+    private var toolHandoff: MimmichToolbarHandoff {
+        if switchingViewer, shownViewer != nil {
+            return MimmichToolbarHandoff(current: pageHandoff.visibleRoute, target: viewerRoute, progress: viewerProgress)
+        }
+        if viewerProgress == 1, shownViewer != nil { return MimmichToolbarHandoff(current: viewerRoute) }
+        return pageHandoff
+    }
 
     var body: some View {
         Color.clear.frame(width: 0, height: 0).toolbar(id: "mimmichWindow") {
             if showsTools {
+                ToolbarItem(id: "windowHistory", placement: .navigation) { historySlot }
+                    .customizationBehavior(.disabled)
+                mimmichWindowToolbarItem(id: "windowTabs", placement: .principal) {
+                    principal(shownViewer?.title, shownProgress)
+                        .allowsHitTesting(!switchingViewer)
+                        .accessibilityHidden(switchingViewer)
+                }
                 mimmichWindowToolbarItem(id: "pageLeading", placement: .navigation) {
                     slot(leading: true, width: MimmichChromeMetrics.pageLeadingWidth(windowWidth: windowWidth))
                 }
                 mimmichWindowToolbarItem(id: "pageActions", placement: .primaryAction) {
-                    HStack(spacing: 4) {
-                        slot(leading: false, width: MimmichChromeMetrics.pageActionWidth)
+                    ZStack(alignment: .trailing) {
+                        slot(leading: false, width: MimmichChromeMetrics.pageActionWidth + accountWidth)
                         AccountMenu(services: session.services, compact: true)
                             .adaptiveGlass(in: Circle(), interactive: true)
                             .traceMimmichFrame("windowAccount", immediately: true, duringPush: true)
+                            .modifier(MimmichToolbarItemMorph(progress: shownProgress, arriving: false, hasBoth: false))
+                            .allowsHitTesting(!switchingViewer && shownProgress == 0)
+                            .accessibilityHidden(switchingViewer || shownProgress != 0)
                     }
                     .fixedSize()
                     .padding(.trailing, MimmichChromeMetrics.toolbarTrailingPadding)
                 }
             }
         }
+        .onChange(of: viewer, initial: true) { _, next in updateViewer(next) }
+        .onChange(of: reduceMotion) { if reduceMotion { updateViewer(viewer, immediately: true) } }
+        .task(id: viewerAnimation) {
+            guard switchingViewer else { return }
+            let id = viewerAnimation
+            do { try await Task.sleep(for: .milliseconds(650)) }
+            catch { return }
+            finishViewerAnimation(id)
+        }
+    }
+
+    private var historySlot: some View {
+        let tools: [AnyHashable: MimmichPageTools] = [historyRoute: MimmichPageTools(leading: history, actions: nil, actionAppearance: nil),
+            viewerRoute: MimmichPageTools(leading: shownViewer?.back, actions: nil, actionAppearance: nil)]
+        let handoff = toolHandoff
+        return MimmichPageToolSlot(controls: tools, current: handoff.current == viewerRoute ? viewerRoute : historyRoute,
+                                   target: switchingViewer && shownViewer != nil ? viewerRoute : nil, progress: viewerProgress,
+                                   leading: true, width: MimmichChromeMetrics.historyWidth, keepsSource: false, drawsGlass: false)
     }
 
     private func slot(leading: Bool, width: CGFloat) -> some View {
-        let source = controls[current]
-        let destination = target.flatMap { controls[$0] }
+        let handoff = toolHandoff
+        var tools = controls
+        if let shownViewer {
+            tools[viewerRoute] = MimmichPageTools(leading: shownViewer.leading, actions: shownViewer.actions, actionAppearance: nil)
+        }
+        let source = tools[handoff.current]
+        let destination = handoff.target.flatMap { tools[$0] }
         let sameAction = !leading && source?.actionAppearance != nil && source?.actionAppearance == destination?.actionAppearance
-        return MimmichPageToolSlot(controls: controls, current: current, target: target, progress: progress,
-                                   leading: leading, width: width, keepsSource: sameAction)
+        return MimmichPageToolSlot(controls: tools, current: handoff.current, target: handoff.target, progress: handoff.progress,
+                                   leading: leading, width: width, keepsSource: sameAction,
+                                   sourceInset: leading || handoff.current == viewerRoute ? 0 : accountWidth,
+                                   targetInset: leading || handoff.target == viewerRoute ? 0 : accountWidth)
+    }
+
+    private func updateViewer(_ next: MimmichViewerTools?, immediately: Bool = false) {
+        if let next { retainedViewer = next }
+        let endpoint: CGFloat = next == nil ? 0 : 1
+        if immediately || reduceMotion || (next == nil && retainedViewer?.isPrivate == true) {
+            viewerAnimation = UUID()
+            viewerProgress = endpoint
+            switchingViewer = false
+            if next == nil { retainedViewer = nil }
+        } else if viewerProgress != endpoint {
+            let id = UUID()
+            viewerAnimation = id
+            switchingViewer = true
+            MimmichLayoutLog.event("viewer toolbar open=\(endpoint == 1) phase=start")
+            withAnimation(.smooth(duration: next == nil ? 0.24 : 0.30)) {
+                viewerProgress = endpoint
+            } completion: {
+                finishViewerAnimation(id)
+            }
+        }
+    }
+
+    private func finishViewerAnimation(_ id: UUID) {
+        guard viewerAnimation == id, switchingViewer else { return }
+        switchingViewer = false
+        if viewerProgress == 0 { retainedViewer = nil }
+        MimmichLayoutLog.event("viewer toolbar open=\(viewerProgress == 1) phase=settled")
     }
 }
 
@@ -207,6 +313,9 @@ private struct MimmichPageToolSlot: View, Animatable {
     let leading: Bool
     let width: CGFloat
     let keepsSource: Bool
+    var sourceInset: CGFloat = 0
+    var targetInset: CGFloat = 0
+    var drawsGlass = true
 
     nonisolated var animatableData: CGFloat {
         get { progress }
@@ -220,8 +329,7 @@ private struct MimmichPageToolSlot: View, Animatable {
     private func scale(at progress: CGFloat, arriving: Bool, hasBoth: Bool) -> CGFloat {
         if target == nil { return 1 }
         if keepsSource { return arriving ? 0 : 1 }
-        let amount = arriving ? progress : 1 - progress
-        return hasBoth ? max(0, 2 * amount - 1) : amount
+        return MimmichToolbarHandoff.scale(progress: progress, arriving: arriving, hasBoth: hasBoth)
     }
 
     var body: some View {
@@ -231,11 +339,14 @@ private struct MimmichPageToolSlot: View, Animatable {
         let routes: [AnyHashable] = target.map { [current, $0] } ?? [current]
         let hasBoth = source != nil && incoming != nil
         let shellOpacity = hasBoth || target == nil ? 1 : Double(source == nil ? t : 1 - t)
-        MimmichPageToolLayout(width: width, leading: leading, progress: t, isTransitioning: target != nil) {
-            Color.clear.adaptiveGlass(in: Capsule())
-                .traceMimmichFrame(leading ? "pageLeading.glass" : "pageActions.glass", duringPush: true)
-                .opacity(shellOpacity)
-                .allowsHitTesting(false)
+        MimmichPageToolLayout(width: width, leading: leading, progress: t, isTransitioning: target != nil,
+                             sourceInset: sourceInset, targetInset: targetInset) {
+            if drawsGlass {
+                Color.clear.adaptiveGlass(in: Capsule())
+                    .traceMimmichFrame(leading ? "pageLeading.glass" : "pageActions.glass", duringPush: true)
+                    .opacity(shellOpacity)
+                    .allowsHitTesting(false)
+            }
             ForEach(routes, id: \.self) { (route: AnyHashable) in
                 if let control = tool(for: route) {
                     let arriving = route == target
@@ -250,7 +361,8 @@ private struct MimmichPageToolSlot: View, Animatable {
                 }
             }
         }
-        .traceMimmichFrame(leading ? "pageToolbar.leading" : "pageToolbar.actions", duringPush: true)
+        .traceMimmichFrame(drawsGlass ? (leading ? "pageToolbar.leading" : "pageToolbar.actions") : "pageToolbar.history",
+                           duringPush: true)
     }
 }
 
@@ -259,6 +371,8 @@ private struct MimmichPageToolLayout: Layout {
     let leading: Bool
     let progress: CGFloat
     let isTransitioning: Bool
+    let sourceInset: CGFloat
+    let targetInset: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         CGSize(width: width, height: MimmichChromeMetrics.primaryPillHeight)
@@ -269,17 +383,34 @@ private struct MimmichPageToolLayout: Layout {
         let target = subviews.first { $0[MimmichPageToolLayer.self] == .target }
         let from = source?.sizeThatFits(.unspecified).width ?? 0
         let to = target?.sizeThatFits(.unspecified).width ?? 0
-        func place(_ view: LayoutSubview?, centerOf fullWidth: CGFloat, size: ProposedViewSize) {
-            let x = leading ? bounds.minX + fullWidth / 2 : bounds.maxX - fullWidth / 2
+        func place(_ view: LayoutSubview?, centerOf fullWidth: CGFloat, inset: CGFloat, size: ProposedViewSize) {
+            let x = leading ? bounds.minX + fullWidth / 2 : bounds.maxX - fullWidth / 2 - inset
             view?.place(at: CGPoint(x: x, y: bounds.midY), anchor: .center, proposal: size)
         }
         let fraction = isTransitioning ? (from == 0 ? progress : (to == 0 ? 1 - progress : 1)) : 1
         let shellWidth = isTransitioning ? from + (to - from) * progress : from
         let centerWidth = from > 0 && to > 0 ? shellWidth : max(from, to)
         let shell = subviews.first { $0[MimmichPageToolLayer.self] == .shell }
-        place(shell, centerOf: centerWidth, size: ProposedViewSize(width: shellWidth, height: bounds.height * fraction))
-        place(source, centerOf: from, size: .unspecified)
-        place(target, centerOf: to, size: .unspecified)
+        let shellInset = isTransitioning ? sourceInset + (targetInset - sourceInset) * progress : sourceInset
+        place(shell, centerOf: centerWidth, inset: shellInset, size: ProposedViewSize(width: shellWidth, height: bounds.height * fraction))
+        place(source, centerOf: from, inset: sourceInset, size: .unspecified)
+        place(target, centerOf: to, inset: targetInset, size: .unspecified)
+    }
+}
+
+private struct MimmichToolbarItemMorph: ViewModifier, Animatable {
+    nonisolated var progress: CGFloat
+    let arriving: Bool
+    var hasBoth = true
+
+    nonisolated var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let scale = MimmichToolbarHandoff.scale(progress: progress, arriving: arriving, hasBoth: hasBoth)
+        content.scaleEffect(max(0.06, scale)).opacity(min(1, Double(scale) * 3))
     }
 }
 
@@ -434,6 +565,8 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     let choose: (MimmichTab) -> Void
     var nativeWindowWidth: CGFloat?
     var viewerPresented = false
+    var viewerTitle: AnyView?
+    var viewerProgress: CGFloat = 0
     var onTabCenter: ((CGFloat) -> Void)?
     @ViewBuilder let history: () -> History
     @ViewBuilder let promoted: () -> Promoted
@@ -512,12 +645,20 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
             ZStack {
                 tabs(searchWidth: placement.searchWidth)
                     .frame(width: placement.width, alignment: .leading)
+                    .modifier(MimmichToolbarItemMorph(progress: viewerProgress, arriving: false, hasBoth: viewerTitle != nil))
                     .traceMimmichFrame("primaryTabs", duringPush: true)
                     .position(x: placement.leading + placement.width / 2, y: proxy.size.height / 2)
                     .offset(y: docked ? -MimmichChromeMetrics.dockTravel : 0)
-                    .allowsHitTesting(!docked)
-                    .accessibilityHidden(docked)
+                    .allowsHitTesting(!docked && viewerProgress == 0)
+                    .accessibilityHidden(docked || viewerProgress != 0)
                     .animation(reduceMotion ? nil : MimmichChromeMetrics.dockAnimation, value: docked)
+                if let viewerTitle {
+                    viewerTitle
+                        .modifier(MimmichToolbarItemMorph(progress: viewerProgress, arriving: true))
+                        .position(x: placement.leading + collapsedWidth / 2, y: proxy.size.height / 2)
+                        .accessibilityHidden(viewerProgress != 1)
+                        .allowsHitTesting(false)
+                }
                 if let onTabCenter {
                     Color.clear.frame(width: 1, height: 1)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { center in
@@ -528,7 +669,10 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                 }
                 if nativeWindowWidth != nil, docked, scroll?.toolbarDocked(for: navigation.item) == true {
                     promoted()
+                        .modifier(MimmichToolbarItemMorph(progress: viewerProgress, arriving: false, hasBoth: viewerTitle != nil))
                         .position(x: placement.leading + collapsedWidth / 2, y: proxy.size.height / 2)
+                        .allowsHitTesting(viewerProgress == 0)
+                        .accessibilityHidden(viewerProgress != 0)
                         .transition(.identity)
                 }
             }
@@ -732,7 +876,7 @@ struct MimmichHistoryControls: View {
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
-                .frame(width: 30, height: MimmichChromeMetrics.primaryControlHeight)
+                .frame(width: MimmichChromeMetrics.historyControlWidth, height: MimmichChromeMetrics.primaryControlHeight)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

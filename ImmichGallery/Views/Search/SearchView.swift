@@ -42,7 +42,7 @@ struct SearchView: View {
             }
         }
         .modifier(MimmichBrowsePresentation(preview: $preview))
-        .mimmichPageToolbar(enabled: preview?.model.viewerID == nil && displayedResults?.viewerID == nil) {
+        .mimmichPageToolbar {
             searchModeControl
         }
         .onChange(of: showFilters) { _, showing in if showing { draft = query } }

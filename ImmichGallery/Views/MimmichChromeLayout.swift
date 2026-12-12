@@ -18,6 +18,8 @@ enum MimmichChromeMetrics {
     static let toolbarTrailingPadding: CGFloat = windowSideInset - 4
     static let dateRowInset: CGFloat = 8
     static let albumSearchTitle: LocalizedStringResource = "Search Albums"
+    static let historyWidth = 2 * historyControlWidth + 3 + 2 * pillClusterInset
+    static let historyControlWidth: CGFloat = 30
     static let pageActionWidth = 2 * (primaryControlHeight + 1) + 6
 
     static var albumSearchTextWidth: CGFloat {
@@ -65,10 +67,8 @@ struct MimmichWindowSurface<Page: View, Controls: View>: View {
 
 extension EnvironmentValues {
     @Entry var mimmichTimelineChromeTop: CGFloat?
-    @Entry var mimmichSharesWindowControls = false
     @Entry var mimmichNativePrimaryToolbar = false
     @Entry var mimmichWindowWidth: CGFloat = 780
-    @Entry var mimmichPageViewerPresented = false
     @Entry var mimmichPageTransferOffset: CGFloat = 0
     @Entry var mimmichPageControlsOpacity = 1.0
     @Entry var mimmichPagePushInProgress = false
@@ -138,6 +138,8 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
     let width: CGFloat
     let reduceMotion: Bool
     let showsPageToolbar: Bool
+    let history: AnyView
+    let principal: (AnyView?, CGFloat) -> AnyView
     let performanceWindow: () -> NSWindow?
     let performanceDestination: (Route) -> String?
     let memoryReport: (() -> MemoryOwnershipReport?)?
@@ -163,6 +165,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
     @State private var secondaryOptions: [AnyHashable: MimmichSecondaryOptions] = [:]
 
     init(destination: Route, isBackward: @escaping (Route, Route) -> Bool, width: CGFloat, reduceMotion: Bool, showsPageToolbar: Bool,
+         history: AnyView, principal: @escaping (AnyView?, CGFloat) -> AnyView,
          performanceWindow: @escaping () -> NSWindow? = { nil },
          performanceDestination: @escaping (Route) -> String? = { _ in nil }, memoryReport: (() -> MemoryOwnershipReport?)? = nil,
          @ViewBuilder page: @escaping (Route) -> Page) {
@@ -171,6 +174,8 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
         self.width = width
         self.reduceMotion = reduceMotion
         self.showsPageToolbar = showsPageToolbar
+        self.history = history
+        self.principal = principal
         self.performanceWindow = performanceWindow
         self.performanceDestination = performanceDestination
         self.memoryReport = memoryReport
@@ -219,7 +224,8 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
                 toolbar.handoff(for: current)
             }
             MimmichPageToolbarHost(showsTools: showsPageToolbar, windowWidth: width, controls: toolbar.tools,
-                                   current: handoff.current, target: handoff.target, progress: handoff.progress)
+                                   pageHandoff: handoff, viewer: toolbar.viewers[handoff.visibleRoute],
+                                   history: history, principal: principal)
         }
         .onPreferenceChange(MimmichPageLayoutKey.self) { layout in
             secondaryOptions = layout.compactMapValues(\.secondary)

@@ -73,15 +73,6 @@ struct MainView: View {
     var body: some View {
         windowSurface
         .toolbar(removing: .title)
-        .toolbar(id: "mimmichWindow") {
-            if usesPageControls {
-                if !viewerRoutes.contains(displayedPage) {
-                    ToolbarItem(id: "windowHistory", placement: .navigation) { historyControls }
-                        .customizationBehavior(.disabled)
-                }
-                mimmichWindowToolbarItem(id: "windowTabs", placement: .principal) { navigationBar(nativeWindowWidth: windowWidth) }
-            }
-        }
         .toolbarBackgroundVisibility(usesPageControls ? .hidden : .automatic, for: .windowToolbar)
         .environment(\.mimmichNavigationScroll, navigationScroll)
         .environment(\.mimmichPushLayoutTrace, pushLayoutTrace)
@@ -170,7 +161,10 @@ struct MainView: View {
     private var windowSurface: some View {
         MimmichWindowSurface(sharesNativeTitlebar: usesPageControls) { controlsTop in
             MimmichPagePush(destination: displayedPage, isBackward: pushesBackward, width: windowWidth,
-                            reduceMotion: reduceMotion, showsPageToolbar: usesPageControls && !viewerRoutes.contains(displayedPage),
+                            reduceMotion: reduceMotion, showsPageToolbar: usesPageControls, history: AnyView(historyControls),
+                            principal: { title, progress in
+                                AnyView(navigationBar(nativeWindowWidth: windowWidth, viewerTitle: title, viewerProgress: progress))
+                            },
                             performanceWindow: { [weak session = self.session] in session?.macWindow },
                             performanceDestination: { String(describing: MimmichTab(item: $0)) },
                             memoryReport: { [weak session = self.session] in session?.timelineMemoryReport() }) { item in
@@ -185,10 +179,8 @@ struct MainView: View {
                     .environment(\.mimmichPrimaryChromeHeight, tabStyle.rowHeight)
                     .environment(\.mimmichTimelineGroupingOffset, timelineGroupingOffset)
                     .environment(\.mimmichTimelineChromeTop, timeline ? controlsTop : (map ? 0 : nil))
-                    .environment(\.mimmichSharesWindowControls, nativeControls && controlsTop == 0)
                     .environment(\.mimmichNativePrimaryToolbar, nativeControls)
                     .environment(\.mimmichWindowWidth, windowWidth)
-                    .environment(\.mimmichPageViewerPresented, viewerRoutes.contains(item))
                     .environment(\.mimmichBackdropRoute, item)
                     .traceMimmichFrame("page")
             }
@@ -223,15 +215,15 @@ struct MainView: View {
         }
     }
 
-    private func navigationBar(nativeWindowWidth: CGFloat? = nil) -> some View {
+    private func navigationBar(nativeWindowWidth: CGFloat? = nil, viewerTitle: AnyView? = nil, viewerProgress: CGFloat = 0) -> some View {
         let alignsSecondary = nativeWindowWidth != nil
         let windowCenter = (nativeWindowWidth ?? windowWidth) / 2
-        let viewerPresented = viewerRoutes.contains(displayedPage)
+        let viewerPresented = !alignsSecondary && viewerRoutes.contains(displayedPage)
         let onTabCenter: ((CGFloat) -> Void)? = alignsSecondary && !viewerPresented ? { center in
             timelineGroupingOffset = center - windowCenter
         } : nil
         return MimmichNavigationBar(navigation: navigation, search: search, choose: chooseTab, nativeWindowWidth: nativeWindowWidth,
-                             viewerPresented: viewerPresented, onTabCenter: onTabCenter) {
+                             viewerPresented: viewerPresented, viewerTitle: viewerTitle, viewerProgress: viewerProgress, onTabCenter: onTabCenter) {
             historyControls
         } promoted: {
             if let source = navigation.item.primaryTimelineSource {

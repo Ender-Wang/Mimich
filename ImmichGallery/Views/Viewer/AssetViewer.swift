@@ -4,7 +4,10 @@ import SwiftUI
 /// Single-asset viewer shown in place of the grid (like double-clicking in Photos).
 struct AssetViewer: View {
     @Environment(\.mimmichTimelineLeadingControl) private var timelineLeadingControl
-    @Environment(\.mimmichSharesWindowControls) private var sharesWindowControls
+    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimmichPageRoute) private var page
+    @Environment(\.mimmichCardToolbarRoute) private var cardRoute
+    @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
     @Bindable var model: AssetGridModel
@@ -42,7 +45,15 @@ struct AssetViewer: View {
             isPresentation ? [:] : [ViewerFrameAnchors.stageKey: anchor]
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if !isPresentation { header }
+            if !isPresentation {
+                if nativeToolbar { Color.clear.frame(height: primaryChromeHeight) }
+                else { header }
+            }
+        }
+        .transformPreference(MimmichPageToolbarKey.self) { toolbar in
+            if !isPresentation, nativeToolbar, let route = cardRoute ?? page {
+                toolbar.viewers[route] = viewerTools
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isPresentation { filmstrip }
@@ -168,63 +179,90 @@ struct AssetViewer: View {
     private var header: some View {
         ZStack {
             HStack {
-                Button(action: dismissAsset) {
-                    Label("Back", systemImage: "chevron.left")
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 30)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .adaptiveGlass(in: Capsule(), interactive: true)
-                .traceMimmichElement(.viewerBack)
-                if !item.isVideo {
-                    HStack(spacing: 2) {
-                        zoomButton("Zoom Out", symbol: "minus", zoom: .zoomOut)
-                        zoomButton("Zoom In", symbol: "plus", zoom: .zoomIn)
-                    }
-                    .padding(3).adaptiveGlass(in: Capsule())
-                }
-                if model.source == .locked, let timelineLeadingControl {
-                    timelineLeadingControl.padding(3)
-                        .buttonStyle(.plain)
-                        .adaptiveGlass(in: Circle(), interactive: true)
-                }
+                viewerBack.adaptiveGlass(in: Capsule(), interactive: true)
+                if hasLeadingTools { viewerLeading.adaptiveGlass(in: Capsule(), interactive: true) }
                 Spacer()
-                if model.isTrashPreview, let navigation {
-                    Button { navigation.select(.trash) } label: {
-                        Label("Open Trash", systemImage: "trash")
-                            .padding(.horizontal, 10).frame(minHeight: 30)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain).adaptiveGlass(in: Capsule(), interactive: true)
-                } else {
-                    viewerActions
-                }
+                viewerActions.adaptiveGlass(in: Capsule(), interactive: true)
             }
-            .padding(.leading, sharesWindowControls ? 64 : 0)
-            if let date = item.date {
-                VStack(spacing: 3) {
-                    let place = model.isTrashPreview ? nil : placeTitle
-                    if let place { Label(place, systemImage: "mappin").font(.headline) }
-                    Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
-                        .font(place == nil ? .headline : .caption)
-                }
-                .lineLimit(1)
-                .frame(idealWidth: 180, maxWidth: 240)
-                .padding(.horizontal, 12).padding(.vertical, 5)
-                .adaptiveGlass(in: Capsule())
-                .allowsHitTesting(false)
-            }
+            viewerTitle.allowsHitTesting(false)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 7)
         .traceMimmichFrame("viewerControls")
     }
 
-    private var viewerActions: some View {
-        HStack(spacing: 8) {
+    private var viewerTools: MimmichViewerTools {
+        MimmichViewerTools(item: item, place: placeTitle, isPrivate: model.source == .locked,
+                          back: AnyView(viewerBack.frame(width: MimmichChromeMetrics.historyWidth)),
+                          leading: hasLeadingTools ? AnyView(viewerLeading) : nil,
+                          title: item.date == nil ? nil : AnyView(viewerTitle),
+                          actions: AnyView(viewerActions.environment(session)))
+    }
+
+    private var viewerBack: some View {
+        Button(action: dismissAsset) {
+            Label("Back", systemImage: "chevron.left")
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 8)
+                .frame(height: nativeToolbar ? MimmichChromeMetrics.primaryPillHeight : 30)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .traceMimmichElement(.viewerBack)
+    }
+
+    private var hasLeadingTools: Bool { !item.isVideo || model.source == .locked && timelineLeadingControl != nil }
+
+    private var viewerLeading: some View {
+        MimmichToolbarButtonGroup {
+            if !item.isVideo {
+                zoomButton("Zoom Out", symbol: "minus", zoom: .zoomOut)
+                zoomButton("Zoom In", symbol: "plus", zoom: .zoomIn)
+            }
+            if model.source == .locked, let timelineLeadingControl { timelineLeadingControl }
+        }
+        .traceMimmichFrame("viewerLeading", duringPush: true)
+    }
+
+    @ViewBuilder private var viewerTitle: some View {
+        if let date = item.date {
+            let place = model.isTrashPreview ? nil : placeTitle
+            VStack(spacing: 1) {
+                if let place { Label(place, systemImage: "mappin").font(.headline) }
+                Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
+                    .font(place == nil ? .headline : .caption)
+            }
+            .lineLimit(1)
+            .frame(idealWidth: 180, maxWidth: 240)
+            .padding(.horizontal, 12)
+            .frame(height: MimmichChromeMetrics.primaryPillHeight)
+            .adaptiveGlass(in: Capsule())
+            .traceMimmichFrame("viewerTitle", duringPush: true)
+        }
+    }
+
+    @ViewBuilder private var viewerActions: some View {
+        if model.isTrashPreview, let navigation {
+            Button { navigation.select(.trash) } label: {
+                Label("Open Trash", systemImage: "trash")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 8).frame(height: MimmichChromeMetrics.primaryPillHeight)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        } else {
+            viewerActionButtons
+        }
+    }
+
+    private var viewerActionButtonWidth: CGFloat { nativeToolbar ? 26 : 28 }
+
+    private var viewerActionButtons: some View {
+        HStack(spacing: nativeToolbar ? 1 : 8) {
                     Button { showInfo.toggle() } label: {
-                        Image(systemName: "info.circle").frame(width: 28, height: 28)
+                        Image(systemName: "info.circle").frame(width: viewerActionButtonWidth, height: 28)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Info")
@@ -239,12 +277,12 @@ struct AssetViewer: View {
                             .menuStyle(.borderlessButton)
                             .menuIndicator(.hidden)
                             .fixedSize()
-                            .frame(width: 28, height: 28)
+                            .frame(width: viewerActionButtonWidth, height: 28)
                             .traceMimmichElement(.viewerShare)
                     }
                     if model.canMutate([item.id]) {
                         Button { Task { await model.toggleFavorite([item.id]) } } label: {
-                            Image(systemName: item.isFavorite ? "heart.fill" : "heart").frame(width: 28, height: 28)
+                            Image(systemName: item.isFavorite ? "heart.fill" : "heart").frame(width: viewerActionButtonWidth, height: 28)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
@@ -271,12 +309,12 @@ struct AssetViewer: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .frame(width: 28, height: 28)
+                    .frame(width: viewerActionButtonWidth, height: 28)
                     .traceMimmichElement(.viewerMore)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .adaptiveGlass(in: Capsule())
+        .padding(.horizontal, nativeToolbar ? 3 : 6)
+        .frame(height: MimmichChromeMetrics.primaryPillHeight)
+        .traceMimmichFrame("viewerActions", duringPush: true)
     }
 
     private func openStack() {
