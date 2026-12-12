@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+private let timelinePopoverInset: CGFloat = 14
+
 private enum PhotosScope: String, CaseIterable, Identifiable {
     case all, favorites, recentlyAdded, recentlyTaken
 
@@ -26,31 +28,19 @@ private enum PhotosScope: String, CaseIterable, Identifiable {
 }
 
 struct MimmichPhotosScope: View {
+    @Environment(\.mimmichNavigationScroll) private var navigationScroll
     let supportsDateAdded: Bool
     let height: CGFloat
     var labelWidth: CGFloat?
     @AppStorage(GridPage.library.key("show")) private var show = GridShow.all
+    @AppStorage(GridPage.library.key("mediaType")) private var mediaType = GridMediaType.all
     @AppStorage(GridPage.library.key("sortBy")) private var sortBy = GridSortBy.dateTaken
     @AppStorage(GridPage.library.key("order")) private var order = GridOrder.newestFirst
     @State private var scope = PhotosScope.all
+    @State private var showingScopes = false
 
     var body: some View {
-        Menu {
-            ForEach(PhotosScope.allCases) { choice in
-                Button {
-                    MimmichUITrace.action(.photosScope, "change")
-                    scope = choice
-                    show = choice == .favorites ? .favorites : .all
-                    sortBy = choice == .recentlyAdded ? .dateAdded : .dateTaken
-                    order = .newestFirst
-                } label: {
-                    Label { Text(choice.title) } icon: {
-                        Image(systemName: choice == activeScope ? "checkmark" : choice.symbol)
-                    }
-                }
-                .disabled(choice == .recentlyAdded && !supportsDateAdded)
-            }
-        } label: {
+        Button { showingScopes.toggle() } label: {
             if let labelWidth {
                 ViewThatFits(in: .horizontal) {
                     scopeLabel(withTitle: true).fixedSize()
@@ -61,15 +51,61 @@ struct MimmichPhotosScope: View {
                 scopeLabel(withTitle: true)
             }
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
         .frame(height: height)
-        .adaptiveGlass(in: Capsule())
+        .adaptiveGlass(in: Capsule(), interactive: true)
         .accessibilityLabel(Text(activeScope.title))
         .traceMimmichFrame("photosScope")
         .traceMimmichElement(.photosScope)
+        .popover(isPresented: $showingScopes, arrowEdge: .top) { scopeOptions }
+        .onChange(of: showingScopes) { _, showing in
+            navigationScroll?.hold(showing, for: .library)
+            MimmichUITrace.state(.photosScope, "presented", showing)
+        }
+        .onDisappear { if showingScopes { navigationScroll?.hold(false, for: .library) } }
+    }
+
+    private var scopeOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Photos Scope").font(.headline)
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(PhotosScope.allCases) { choice in
+                    let selected = activeScope == choice
+                    Button { selectScope(choice) } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: choice.symbol).frame(width: 16)
+                            Text(choice.title)
+                            Spacer(minLength: 12)
+                            Image(systemName: "checkmark")
+                                .fontWeight(.semibold)
+                                .opacity(selected ? 1 : 0)
+                        }
+                        .font(.callout)
+                        .padding(.horizontal, 6)
+                        .frame(minHeight: 27)
+                        .background(.primary.opacity(selected ? 0.10 : 0), in: .rect(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(choice.title))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .disabled(choice == .recentlyAdded && !dateAddedAvailable)
+                }
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(timelinePopoverInset)
+    }
+
+    private func selectScope(_ choice: PhotosScope) {
+        showingScopes = false
+        guard activeScope != choice else { return }
+        MimmichUITrace.action(.photosScope, "change")
+        if choice == .all || choice == .recentlyTaken { scope = choice }
+        show = choice == .favorites ? .favorites : .all
+        sortBy = choice == .recentlyAdded ? .dateAdded : .dateTaken
+        order = .newestFirst
     }
 
     private func scopeLabel(withTitle: Bool) -> some View {
@@ -84,9 +120,11 @@ struct MimmichPhotosScope: View {
         .contentShape(Capsule())
     }
 
+    private var dateAddedAvailable: Bool { supportsDateAdded && mediaType == .all }
+
     private var activeScope: PhotosScope {
         if show == .favorites { return .favorites }
-        if sortBy == .dateAdded && supportsDateAdded { return .recentlyAdded }
+        if sortBy == .dateAdded && dateAddedAvailable { return .recentlyAdded }
         return scope == .recentlyTaken ? .recentlyTaken : .all
     }
 }
