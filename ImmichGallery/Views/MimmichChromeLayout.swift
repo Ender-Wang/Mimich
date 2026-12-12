@@ -209,9 +209,17 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
                     }
             }
         }
-        .backgroundPreferenceValue(MimmichPageToolbarKey.self) { controls in
-            MimmichPageToolbarHost(showsTools: showsPageToolbar, windowWidth: width, controls: controls,
-                                   current: AnyHashable(current), target: push.map { AnyHashable($0.target) }, progress: progress)
+        .backgroundPreferenceValue(MimmichPageToolbarKey.self) { toolbar in
+            let current = AnyHashable(current)
+            let handoff: MimmichToolbarHandoff = if let push {
+                MimmichToolbarHandoff(current: toolbar.cardHandoffs[current]?.visibleRoute ?? current,
+                                      target: toolbar.cardHandoffs[AnyHashable(push.target)]?.visibleRoute ?? AnyHashable(push.target),
+                                      progress: progress)
+            } else {
+                toolbar.cardHandoffs[current] ?? MimmichToolbarHandoff(current: current)
+            }
+            MimmichPageToolbarHost(showsTools: showsPageToolbar, windowWidth: width, controls: toolbar.tools,
+                                   current: handoff.current, target: handoff.target, progress: handoff.progress)
         }
         .onPreferenceChange(MimmichPageLayoutKey.self) { layout in
             secondaryOptions = layout.compactMapValues(\.secondary)

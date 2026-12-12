@@ -83,6 +83,7 @@ extension EnvironmentValues {
     @Entry var mimmichPrimaryChromeHeight: CGFloat = 0
     @Entry var mimmichTimelineGroupingOffset: CGFloat = 0
     @Entry var mimmichSharesPageToolGlass = false
+    @Entry var mimmichCardToolbarRoute: AnyHashable?
 }
 
 struct MimmichPageTools {
@@ -93,11 +94,33 @@ struct MimmichPageTools {
     let actionAppearance: Appearance?
 }
 
-struct MimmichPageToolbarKey: PreferenceKey {
-    static var defaultValue: [AnyHashable: MimmichPageTools] { [:] }
+struct MimmichToolbarHandoff {
+    let current: AnyHashable
+    var target: AnyHashable? = nil
+    var progress: CGFloat = 0
 
-    static func reduce(value: inout [AnyHashable: MimmichPageTools], nextValue: () -> [AnyHashable: MimmichPageTools]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    var visibleRoute: AnyHashable { progress >= 0.5 ? target ?? current : current }
+}
+
+struct MimmichPageToolbarContent {
+    var tools: [AnyHashable: MimmichPageTools] = [:]
+    var cardHandoffs: [AnyHashable: MimmichToolbarHandoff] = [:]
+
+    mutating func mergeTools(_ tools: [AnyHashable: MimmichPageTools]) {
+        self.tools.merge(tools) { current, next in
+            MimmichPageTools(leading: next.leading ?? current.leading, actions: next.actions ?? current.actions,
+                             actionAppearance: next.actions == nil ? current.actionAppearance : next.actionAppearance)
+        }
+    }
+}
+
+struct MimmichPageToolbarKey: PreferenceKey {
+    static var defaultValue: MimmichPageToolbarContent { .init() }
+
+    static func reduce(value: inout MimmichPageToolbarContent, nextValue: () -> MimmichPageToolbarContent) {
+        let next = nextValue()
+        value.mergeTools(next.tools)
+        value.cardHandoffs.merge(next.cardHandoffs) { _, next in next }
     }
 }
 
@@ -105,20 +128,24 @@ private struct MimmichPageToolbar<Leading: View, Actions: View>: ViewModifier {
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     @Environment(\.mimmichPageViewerPresented) private var viewerPresented
     @Environment(\.mimmichPageRoute) private var page
+    @Environment(\.mimmichCardToolbarRoute) private var cardRoute
     @Environment(\.mimmichBackdropRoute) private var route
     let enabled: Bool
     let showsLeading: Bool
+    let showsActions: Bool
     let actionAppearance: MimmichPageTools.Appearance?
     let leading: () -> Leading
     let actions: () -> Actions
 
     func body(content: Content) -> some View {
-        let tools: [AnyHashable: MimmichPageTools] = if nativeToolbar, enabled, !viewerPresented, let page {
-            [page: MimmichPageTools(leading: showsLeading ? AnyView(leading().environment(\.mimmichBackdropRoute, route)) : nil,
-                                    actions: AnyView(actions().environment(\.mimmichBackdropRoute, route)),
-                                    actionAppearance: actionAppearance)]
+        let tools: [AnyHashable: MimmichPageTools] = if nativeToolbar, enabled, !viewerPresented, let key = cardRoute ?? page {
+            [key: MimmichPageTools(leading: showsLeading ? AnyView(leading().environment(\.mimmichBackdropRoute, route)) : nil,
+                                   actions: showsActions ? AnyView(actions().environment(\.mimmichBackdropRoute, route)) : nil,
+                                   actionAppearance: actionAppearance)]
         } else { [:] }
-        content.preference(key: MimmichPageToolbarKey.self, value: tools)
+        content.transformPreference(MimmichPageToolbarKey.self) { value in
+            value.mergeTools(tools)
+        }
     }
 }
 
@@ -261,10 +288,11 @@ extension View {
     }
 
     func mimmichPageToolbar<Leading: View, Actions: View>(
-        enabled: Bool = true, showsLeading: Bool = true, actionAppearance: MimmichPageTools.Appearance? = nil,
+        enabled: Bool = true, showsLeading: Bool = true, showsActions: Bool = true,
+        actionAppearance: MimmichPageTools.Appearance? = nil,
         @ViewBuilder leading: @escaping () -> Leading, @ViewBuilder actions: @escaping () -> Actions
     ) -> some View {
-        modifier(MimmichPageToolbar(enabled: enabled, showsLeading: showsLeading,
+        modifier(MimmichPageToolbar(enabled: enabled, showsLeading: showsLeading, showsActions: showsActions,
                                     actionAppearance: actionAppearance, leading: leading, actions: actions))
     }
 

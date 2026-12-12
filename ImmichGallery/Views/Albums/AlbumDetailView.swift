@@ -3,6 +3,7 @@ import SwiftUI
 struct AlbumDetailView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.mimmichCardDetailInteractive) private var cardInteractive
     let id: String
     var onClose: (() -> Void)?
     @State private var album: AlbumDetails?
@@ -38,7 +39,7 @@ struct AlbumDetailView: View {
                     }
                 }
                 .toolbar(id: "album") {
-                    if model.viewerID == nil {
+                    if cardInteractive == nil, model.viewerID == nil {
                         ToolbarItem(id: "albumMenu") { albumMenu(album) }
                     }
                 }
@@ -48,7 +49,30 @@ struct AlbumDetailView: View {
                 .pageToolbar("albumError")
             } else { ProgressView().pageToolbar("albumLoading") }
         }
-        .task(id: id) { await load() }
+        .mimmichPageToolbar(enabled: cardInteractive != nil && model.viewerID == nil, showsActions: album == nil || removed) {
+            if let album, !removed {
+                albumMenu(album, compact: true)
+                    .menuStyle(.button).buttonStyle(.plain)
+            } else {
+                Image(systemName: "rectangle.stack")
+                    .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+                    .opacity(0.35)
+                    .accessibilityHidden(true)
+            }
+        } actions: {
+            // Keep both slot endpoints available while the album information loads.
+            HStack(spacing: 2) {
+                Image(systemName: "rotate.left").frame(width: MimmichChromeMetrics.primaryControlHeight)
+                Image(systemName: "arrow.down.to.line").frame(width: MimmichChromeMetrics.primaryControlHeight)
+            }
+            .frame(width: MimmichChromeMetrics.pageActionWidth, height: MimmichChromeMetrics.primaryPillHeight)
+            .opacity(0.35)
+            .accessibilityHidden(true)
+        }
+        .task(id: id) {
+            if album == nil { album = session.albumActions.details[id] }
+            await load()
+        }
         .onChange(of: session.albumActions.revisions[id, default: 0]) {
             guard !removed else { return }
             Task { await load(); await model.reload() }
@@ -78,7 +102,7 @@ struct AlbumDetailView: View {
 
     /// The album's actions, in a toolbar menu of their own beside the photos' controls: what Immich puts in its
     /// album page's menu.
-    private func albumMenu(_ album: AlbumDetails) -> some View {
+    private func albumMenu(_ album: AlbumDetails, compact: Bool = false) -> some View {
         let isOwner = album.isOwner(session.user?.id)
         let isMember = album.albumUsers?.contains(where: { $0.id == session.user?.id }) == true
         return Menu {
@@ -117,9 +141,17 @@ struct AlbumDetailView: View {
                     Button("Leave Album…", role: .destructive) { leaving = true }
                 }
             }
-        } label: { Label("Album", systemImage: "rectangle.stack") }
+        } label: {
+            if compact {
+                Image(systemName: "rectangle.stack")
+                    .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+            } else {
+                Label("Album", systemImage: "rectangle.stack")
+            }
+        }
         .menuIndicator(.hidden)
         .help("Album")
+        .accessibilityLabel("Album")
     }
 
     /// Immich's album header: the name and description, edited in place by the owner, the dates and count, and who

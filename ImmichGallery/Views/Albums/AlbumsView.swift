@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AlbumsView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @Environment(\.mimmichWindowWidth) private var windowWidth
@@ -14,15 +15,40 @@ struct AlbumsView: View {
     @AppStorage("albums.collapsedGroups") private var collapsedGroups = "{}"
     @State private var searchExpanded = false
     @State private var query = ""
+    @FocusState private var focusedAlbum: String?
 
     private var arrangement: AlbumsArrangement {
         AlbumsArrangement(filter: filter, groupBy: groupBy, groupOrder: groupOrder, sortBy: sortBy, sortOrder: sortOrder)
     }
 
     var body: some View {
+        MimmichCardReveal(destination: navigation.card(for: .albums), cover: cover, onReturn: { route in
+            if case .album(let id) = route { focusedAlbum = id }
+        }) { active in
+            catalog(active: active)
+                .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: !usesNativeToolbar) { albumControls })
+                .mimmichPageToolbar { albumSearch } actions: { albumActions }
+        } detail: { route in
+            if case .album(let id) = route {
+                AlbumDetailView(id: id, onClose: { navigation.removeCard(route, from: .albums) })
+            }
+        }
+        .task { await session.reloadAlbums() }
+    }
+
+    private func cover(_ route: SidebarItem) -> CGImage? {
+        guard case .album(let id) = route,
+              let assetID = session.albums.first(where: { $0.id == id })?.albumThumbnailAssetId else { return nil }
+        return session.pipeline.cachedDisplayThumbnailForTransition(assetID, surface: .albumCover)
+            ?? session.pipeline.cachedDisplayThumbnailForTransition(assetID)
+            ?? session.pipeline.cachedThumbnail(assetID, size: .preview)
+            ?? session.pipeline.cachedThumbnail(assetID, size: .thumbnail)
+    }
+
+    private func catalog(active: Bool) -> some View {
         let matches = session.albums.filter { query.isEmpty || $0.albumName.localizedCaseInsensitiveContains(query) }
         let groups = arrangement.groups(matches, userID: session.user?.id)
-        Group {
+        return Group {
             if groups.isEmpty && !session.albums.isEmpty {
                 ContentUnavailableView {
                     Label("No Matching Albums", systemImage: "line.3.horizontal.decrease.circle")
@@ -35,24 +61,14 @@ struct AlbumsView: View {
                 ContentUnavailableView("No Albums", systemImage: "rectangle.stack",
                                        description: Text("Albums you create or that are shared with you appear here."))
             } else {
-                albumGrid(groups)
+                albumGrid(groups, active: active)
             }
         }
-        .navigationDestination(for: Album.self) { album in
-            AlbumDetailView(id: album.id)
-        }
-        .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: !usesNativeToolbar) { albumControls })
-        .mimmichPageToolbar {
-            albumSearch
-        } actions: {
-            albumActions
-        }
-        .task { await session.reloadAlbums() }
     }
 
     private var collapsed: CollapsedGroups { CollapsedGroups(stored: collapsedGroups) }
 
-    private func albumGrid(_ groups: [AlbumsGroup]) -> some View {
+    private func albumGrid(_ groups: [AlbumsGroup], active: Bool) -> some View {
         let groupBy = arrangement.effectiveGroupBy
         return ScrollView {
             LazyVGrid(columns: [GridItem(viewMode == .list ? .flexible() : .adaptive(minimum: 170, maximum: 270), spacing: 16)],
@@ -62,10 +78,11 @@ struct AlbumsView: View {
                     Section {
                         if !isCollapsed {
                             ForEach(group.albums) { album in
-                                NavigationLink(value: album) {
+                                Button { navigation.openCard(.album(album.id)) } label: {
                                     AlbumCell(album: album, pipeline: session.pipeline, sortBy: sortBy, list: viewMode == .list)
                                 }
                                     .buttonStyle(.plain)
+                                    .focused($focusedAlbum, equals: album.id)
                                     .traceMimmichElement(.albumCover)
                                     .id(album.id)
                                     .contextMenu {
@@ -99,7 +116,7 @@ struct AlbumsView: View {
             .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: viewMode)
         }
         .scrollPosition(id: Binding(get: { session.albumViewportID }, set: { session.albumViewportID = $0 }), anchor: .top)
-        .fastWheelScrolling()
+        .fastWheelScrolling(active)
     }
 
     private var albumControls: some View {
@@ -302,6 +319,7 @@ private struct AlbumCell: View {
                 }
                 .clipShape(.rect(cornerRadius: list ? 6 : 10))
                 .frame(width: list ? 88 : nil)
+                .mimmichCardSource(SidebarItem.album(album.id), cornerRadius: list ? 6 : 10)
             labels.frame(maxWidth: .infinity, alignment: list ? .leading : .center)
             if list { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
         }

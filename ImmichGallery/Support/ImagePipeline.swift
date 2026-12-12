@@ -96,8 +96,8 @@ final class ImagePipeline: Sendable {
         return entry.image
     }
 
-    func cachedDisplayThumbnailForTransition(_ id: String) -> CGImage? {
-        for surface in [DisplayThumbnail.Surface.timeline, .grid, .browse] {
+    func cachedDisplayThumbnailForTransition(_ id: String, surface: DisplayThumbnail.Surface? = nil) -> CGImage? {
+        for surface in surface.map({ [$0] }) ?? [.timeline, .grid, .browse] {
             if let bitmap = displayBitmap(key: displayKey(id, size: .preview, surface: surface))
                 ?? displayBitmap(key: displayKey(id, size: .thumbnail, surface: surface)) { return bitmap.image }
         }

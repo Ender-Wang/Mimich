@@ -75,6 +75,7 @@ extension AssetGridContainer where Header == EmptyView {
 }
 
 struct AssetGridHost<Header: View>: View {
+    @Environment(\.mimmichCardDetailInteractive) private var cardInteractive
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -291,6 +292,17 @@ struct AssetGridHost<Header: View>: View {
                     timelineOptions(height: MimmichChromeMetrics.primaryPillHeight)
                         .id(model.source)
                 }
+        } else if cardInteractive != nil, usesNativeToolbar {
+            stage.mimmichPageToolbar(enabled: model.viewerID == nil) {
+                let ids = Array(model.selection)
+                HStack(spacing: 2) {
+                    rotateButton(ids, compact: true)
+                    downloadButton(ids, compact: true)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 3)
+                .frame(height: MimmichChromeMetrics.primaryPillHeight)
+            }
         } else {
             stage
                 .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? (headerNamesPage ? Text(verbatim: "") : title))
@@ -604,13 +616,7 @@ struct AssetGridHost<Header: View>: View {
             ToolbarItem(id: "assignLocation", showsByDefault: false) { assignLocationButton(ids).disabled(!grid) }
         }
         ToolbarItem(id: "download") {
-            Button {
-                Exporter.exportOriginals(ids, session: session)
-            } label: {
-                Label("Download", systemImage: "arrow.down.to.line")
-            }
-            .disabled(!grid || ids.isEmpty)
-            .help("Export Unmodified Original…")
+            downloadButton(ids).disabled(!grid)
         }
         if !model.source.isPartner {
             // Recently Deleted keeps its button: there it deletes for good.
@@ -633,7 +639,15 @@ struct AssetGridHost<Header: View>: View {
     }
 
     /// Photos' Rotate: to the left, or to the right with Option.
-    private func rotateButton(_ ids: [String]) -> some View {
+    private func downloadButton(_ ids: [String], compact: Bool = false) -> some View {
+        Button { Exporter.exportOriginals(ids, session: session) } label: {
+            toolbarActionLabel("Download", symbol: "arrow.down.to.line", compact: compact)
+        }
+        .disabled(ids.isEmpty)
+        .help("Export Unmodified Original…")
+    }
+
+    private func rotateButton(_ ids: [String], compact: Bool = false) -> some View {
         let id = ids.count == 1 ? ids.first : nil
         let canRotate = id.map { session.metadata.imageEligibility[$0] == true } == true
             && !session.metadata.unavailableEdits && session.version?.supportsMetadataEdits == true && model.canMutate(ids)
@@ -642,14 +656,25 @@ struct AssetGridHost<Header: View>: View {
             let clockwise = NSEvent.modifierFlags.contains(.option)
             Task { await session.metadata.rotate(id, clockwise: clockwise, session: session) }
         } label: {
-            Label("Rotate", systemImage: "rotate.left")
+            toolbarActionLabel("Rotate", symbol: "rotate.left", compact: compact)
         }
         .disabled(!canRotate)
         .help("Rotate left, or right with Option")
     }
+
+    @ViewBuilder private func toolbarActionLabel(_ title: LocalizedStringKey, symbol: String, compact: Bool) -> some View {
+        if compact {
+            Label(title, systemImage: symbol).labelStyle(.iconOnly)
+                .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+                .contentShape(Circle())
+        } else {
+            Label(title, systemImage: symbol)
+        }
+    }
 }
 
 struct AssetGridView: View {
+    @Environment(\.mimmichCardDetailInteractive) private var cardInteractive
     @Environment(LibrarySession.self) private var session
     @Environment(\.displayScale) private var displayScale
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
@@ -1005,7 +1030,7 @@ struct AssetGridView: View {
         .onDisappear { viewportPrefetch.cancel() }
         }
         .macOriginalDragContainer(model: model, client: session.client)
-        .fastWheelScrolling()
+        .fastWheelScrolling(cardInteractive != false)
         .background {
             // Clicking empty space clears the selection, like Photos.
             Color.clear.contentShape(Rectangle()).onTapGesture { model.selection = [] }

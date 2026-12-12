@@ -9,18 +9,21 @@ enum WheelScroll {
 extension View {
     /// Makes classic mouse wheels scroll faster over this view, the way Photos does.
     /// Trackpads and Magic Mouse send precise deltas and are left untouched.
-    func fastWheelScrolling() -> some View {
-        background(WheelScrollBooster())
+    func fastWheelScrolling(_ enabled: Bool = true) -> some View {
+        background(WheelScrollBooster(enabled: enabled))
     }
 }
 
 private struct WheelScrollBooster: NSViewRepresentable {
+    let enabled: Bool
+
     func makeNSView(context: Context) -> BoosterView { BoosterView() }
-    func updateNSView(_ nsView: BoosterView, context: Context) {}
+    func updateNSView(_ nsView: BoosterView, context: Context) { nsView.enabled = enabled }
 }
 
 private final class BoosterView: NSView {
     private var monitor: Any?
+    var enabled = true
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -36,7 +39,7 @@ private final class BoosterView: NSView {
 
     private func boost(_ event: NSEvent) -> NSEvent {
         let multiplier = UserDefaults.standard.object(forKey: WheelScroll.multiplierKey) as? Double ?? WheelScroll.defaultMultiplier
-        guard multiplier != 1,
+        guard enabled, multiplier != 1,
               !event.hasPreciseScrollingDeltas,
               event.window === window,
               bounds.contains(convert(event.locationInWindow, from: nil)),
