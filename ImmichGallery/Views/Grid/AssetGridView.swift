@@ -1,5 +1,12 @@
 import SwiftUI
 
+struct TimelineViewport: Equatable {
+    /// Nil represents the top edge. Other values use the scroll view's document coordinates.
+    let offset: CGFloat?
+    let width: CGFloat
+    let thumbnailSize: Double
+}
+
 enum GridMetrics {
     static let defaultSize = 150.0
     static let minimumSize = 56.0
@@ -174,7 +181,8 @@ struct AssetGridHost<Header: View>: View {
                     }, onRemove: requestRemoval, scrollHeader: scrollingHeader,
                                   zoomBeyondGrid: model.source.supportsDateGrouping ? { changeMode(.weeks) } : nil,
                                   topContentMargin: timelineDateMargin,
-                                  timelineRail: model.showsSectionHeaders ? timelineRail : nil)
+                                  timelineRail: model.showsSectionHeaders ? timelineRail : nil,
+                                  timelineViewportWidth: usesTitlebarTimelineControls ? windowWidth : nil)
                 }
             }
             .id(overview ?? .days)
@@ -660,6 +668,7 @@ struct AssetGridView: View {
     var zoomBeyondGrid: (() -> Void)?
     var topContentMargin: CGFloat = 0
     var timelineRail: MimmichTimelineRailLayout?
+    let timelineViewportWidth: CGFloat?
     /// A quieter message for a page whose header already holds what there is, such as a folder of subfolders.
     @Environment(\.gridEmptyNote) private var emptyNote
 
@@ -674,8 +683,38 @@ struct AssetGridView: View {
     @State private var shownFit = UserDefaults.standard.bool(forKey: GridMetrics.aspectRatioKey)
     @State private var visibleCells = VisibleCells()
     @State private var viewportPrefetch = ViewportThumbnailPrefetch()
+    @State private var scrollPosition: ScrollPosition
+    @State private var restoresAnchorByPosition: Bool
     @State private var emptyHeaderHeight: CGFloat = 0
     @FocusState private var gridFocused: Bool
+
+    init(model: AssetGridModel, onDelete: @escaping ([String]) -> Void, onTags: @escaping ([String], Bool) -> Void,
+         onRemove: @escaping ([String]) -> Void, scrollHeader: AnyView?, zoomBeyondGrid: (() -> Void)?,
+         topContentMargin: CGFloat, timelineRail: MimmichTimelineRailLayout?, timelineViewportWidth: CGFloat?) {
+        self.model = model
+        self.onDelete = onDelete
+        self.onTags = onTags
+        self.onRemove = onRemove
+        self.scrollHeader = scrollHeader
+        self.zoomBeyondGrid = zoomBeyondGrid
+        self.topContentMargin = topContentMargin
+        self.timelineRail = timelineRail
+        self.timelineViewportWidth = timelineViewportWidth
+
+        var position = ScrollPosition()
+        var restoresPosition = false
+        if let width = timelineViewportWidth, let saved = model.timelineViewport {
+            let size = UserDefaults.standard.object(forKey: "gridThumbnailSize") as? Double ?? GridMetrics.defaultSize
+            if saved.offset == nil || (abs(saved.width - width) < 1 && saved.thumbnailSize == size) {
+                restoresPosition = true
+                if let offset = saved.offset, model.viewerScrollTarget == nil, model.timelineJump == nil {
+                    position.scrollTo(point: CGPoint(x: 0, y: offset))
+                }
+            }
+        }
+        _scrollPosition = State(initialValue: position)
+        _restoresAnchorByPosition = State(initialValue: restoresPosition)
+    }
 
     var body: some View {
         Group {
@@ -847,6 +886,20 @@ struct AssetGridView: View {
         }
         .contentMargins(.top, topContentMargin, for: .scrollContent)
         .insetTimelineScrollbar(below: topContentMargin, rail: timelineRail)
+        .scrollPosition($scrollPosition)
+        .onScrollGeometryChange(for: TimelineViewport?.self) { geometry in
+            guard let width = timelineViewportWidth, geometry.containerSize.width >= width - 1 else { return nil }
+            let offset = geometry.contentOffset.y
+            return TimelineViewport(offset: offset + geometry.contentInsets.top > 0.5 ? offset : nil,
+                                    width: width, thumbnailSize: shownSize)
+        } action: { _, viewport in
+            visibleCells.timelineViewport = viewport
+            // The restored position is a one-time request. Let the native scroll view own subsequent input.
+            if let point = scrollPosition.point, let offset = viewport?.offset, abs(point.y - offset) < 1 {
+                scrollPosition = ScrollPosition()
+            }
+            saveTimelineViewport()
+        }
         .traceMimmichFrame("timelineViewport")
         .trackMimmichNavigationScroll(canDockNavigation)
         .onScrollTargetVisibilityChange(idType: CellKey.self, threshold: 0.3) { keys in
@@ -856,7 +909,7 @@ struct AssetGridView: View {
             model.showing(sections: keys.map(\.section))
             if model.viewerID == nil, let key = visibleCells.first(in: model.sections) {
                 updateViewportPrefetch(first: key, keys: keys)
-                model.viewportAnchor = (key.asset, key.section, key.index)
+                if !pagePushInProgress, isActiveRoute { model.viewportAnchor = (key.asset, key.section, key.index) }
             } else {
                 viewportPrefetch.cancel()
             }
@@ -904,8 +957,9 @@ struct AssetGridView: View {
             } else if let jump = model.timelineJump {
                 jumpToSection(jump, proxy: proxy)
                 model.timelineJump = nil
-            } else if let anchor = model.viewportAnchor {
-                proxy.scrollTo(CellKey(section: anchor.section, index: anchor.item, asset: anchor.asset), anchor: .topLeading)
+            } else if !restoresAnchorByPosition, let anchor = model.viewportAnchor {
+                proxy.scrollTo(CellKey(section: anchor.section, index: anchor.item, asset: anchor.asset),
+                               anchor: timelineViewportWidth == nil ? .topLeading : .top)
             }
         }
         .onChange(of: model.timelineJump) { _, jump in
@@ -943,6 +997,8 @@ struct AssetGridView: View {
             if pushing { viewportPrefetch.cancel() }
             else if model.viewerID == nil, let first = visibleCells.first(in: model.sections) {
                 updateViewportPrefetch(first: first, keys: visibleCells.keys)
+                model.viewportAnchor = (first.asset, first.section, first.index)
+                saveTimelineViewport()
             }
         }
         .onChange(of: session.services.hiddenAssetIDs) { viewportPrefetch.cancel() }
@@ -1030,6 +1086,14 @@ struct AssetGridView: View {
             MimmichPerformanceTrace.prefetchDelivered(in: session?.macWindow)
         }
     }
+
+    private func saveTimelineViewport() {
+        guard !pagePushInProgress, isActiveRoute, model.viewerID == nil,
+              let viewport = visibleCells.timelineViewport else { return }
+        model.timelineViewport = viewport
+    }
+
+    private var isActiveRoute: Bool { backdropRoute == nil || navigation?.item == backdropRoute }
 
     private var gridColumns: GridColumns {
         GridColumns(width: max(0, gridWidth - GridMetrics.tileInset * 2), size: shownSize, spacing: GridMetrics.tileSpacing)
@@ -1253,6 +1317,7 @@ private struct CellKey: Hashable {
 private final class VisibleCells {
     var keys: [CellKey] = []
     var prefetchBackwards = false
+    var timelineViewport: TimelineViewport?
 
     /// The first cell in the grid's order.
     func first(in sections: [GridSection]) -> CellKey? {

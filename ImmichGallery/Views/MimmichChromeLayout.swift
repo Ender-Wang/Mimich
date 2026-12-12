@@ -322,10 +322,18 @@ private struct MimmichSlidingPageContent: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if enabled {
-            content.offset(x: offset)
+            content.modifier(MimmichSlidingOffset(animatableData: offset))
         } else {
             content
         }
+    }
+}
+
+private struct MimmichSlidingOffset: ViewModifier, Animatable {
+    var animatableData: CGFloat
+
+    func body(content: Content) -> some View {
+        content.offset(x: animatableData)
     }
 }
 

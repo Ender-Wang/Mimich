@@ -172,6 +172,7 @@ final class AssetGridModel {
     var viewerScrollTarget: String? // Viewer
     var viewerDirection = 1
     @ObservationIgnored var viewportAnchor: (asset: String?, section: String, item: Int)?
+    @ObservationIgnored var timelineViewport: TimelineViewport?
     var timelineMode = LibraryMode.days
     var timelineDate: Date?
     private(set) var overviewStart: String?
@@ -446,6 +447,7 @@ final class AssetGridModel {
         pageFailed = false
         selection.formIntersection(index.keys)
         viewportAnchor = nil
+        timelineViewport = nil
         let target = changesScope ? nil : sections.first { $0.id == previousSection }?.id
         visibleSectionID = target ?? sections.first?.id
         timelineDate = visibleSectionID.flatMap { ImmichDate.parse(String($0.prefix(10))) }
