@@ -4837,6 +4837,9 @@
         }
       }
     },
+    "Eligible partners" : {
+
+    },
     "Email" : {
       "localizations" : {
         "it" : {
@@ -6461,6 +6464,9 @@
         }
       }
     },
+    "Loading partners" : {
+
+    },
     "Loading Public URL…" : {
       "localizations" : {
         "it" : {
@@ -7446,6 +7452,9 @@
         }
       }
     },
+    "No Eligible Partners" : {
+
+    },
     "No external libraries." : {
       "localizations" : {
         "it" : {
@@ -8074,6 +8083,9 @@
     "Open Location in Maps" : {
 
     },
+    "Open Partner Library" : {
+
+    },
     "Open photos, albums, people and places in Immich's web app in your browser, or copy their address." : {
       "localizations" : {
         "it" : {
@@ -8296,6 +8308,9 @@
           }
         }
       }
+    },
+    "Partner Sharing Unavailable" : {
+
     },
     "Password" : {
       "localizations" : {
@@ -10102,6 +10117,9 @@
         }
       }
     },
+    "Share Library" : {
+
+    },
     "Share Original Files" : {
       "localizations" : {
         "it" : {
@@ -11428,7 +11446,11 @@
         }
       }
     },
+    "The selected user will be able to view and download your photos and their metadata, including locations." : {
+
+    },
     "The selected user will be able to view and download your photos and their metadata." : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -11757,6 +11779,9 @@
           }
         }
       }
+    },
+    "This server doesn’t offer partner sharing." : {
+
     },
     "This server is older than Immich 2.0 and may not work correctly." : {
       "localizations" : {
