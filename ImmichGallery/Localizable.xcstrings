@@ -6175,6 +6175,12 @@
         }
       }
     },
+    "Jump to the newest assets" : {
+
+    },
+    "Jump to this year" : {
+
+    },
     "Keep" : {
       "localizations" : {
         "it" : {
@@ -6291,9 +6297,6 @@
 
     },
     "Last Year" : {
-
-    },
-    "Latest" : {
 
     },
     "Learn more…" : {

@@ -12,8 +12,6 @@ enum MimmichChromeMetrics {
     static let pillLabelInset: CGFloat = 10
     static let windowSideInset: CGFloat = 16
     static let dateRowInset: CGFloat = 8
-    // Reserve 8 pt of visible space even when the nearby date pills magnify.
-    static let latestPillGap: CGFloat = 12
 
     static let primaryControlHeight = primaryPillHeight - 2 * pillVerticalInset
     static let compactControlHeight = compactPillHeight - 2 * pillVerticalInset

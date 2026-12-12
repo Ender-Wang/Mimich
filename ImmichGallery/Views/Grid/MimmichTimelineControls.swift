@@ -337,13 +337,15 @@ private struct TimelineRailProbe: NSViewRepresentable {
 
     let layout: MimmichTimelineRailLayout
     let region: Region
+    var pointerMoved: ((CGFloat?) -> Void)?
 
     func makeNSView(context: Context) -> Probe {
         Probe(layout: layout, region: region)
     }
 
     func updateNSView(_ nsView: Probe, context: Context) {
-        layout.scheduleMeasurement()
+        nsView.pointerMoved = pointerMoved
+        if region == .scrollContent { layout.scheduleMeasurement() }
     }
 
     static func dismantleNSView(_ nsView: Probe, coordinator: ()) {
@@ -353,15 +355,23 @@ private struct TimelineRailProbe: NSViewRepresentable {
     final class Probe: NSView {
         let layoutModel: MimmichTimelineRailLayout
         let region: Region
+        var pointerMoved: ((CGFloat?) -> Void)?
         override var isFlipped: Bool { true }
 
         init(layout: MimmichTimelineRailLayout, region: Region) {
             layoutModel = layout
             self.region = region
             super.init(frame: .zero)
+            if region == .rail {
+                addTrackingArea(NSTrackingArea(rect: .zero,
+                                               options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
+                                               owner: self))
+            }
         }
 
         required init?(coder: NSCoder) { nil }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -373,13 +383,21 @@ private struct TimelineRailProbe: NSViewRepresentable {
             super.layout()
             layoutModel.scheduleMeasurement()
         }
+
+        override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+
+        override func mouseMoved(with event: NSEvent) {
+            let point = convert(event.locationInWindow, from: nil)
+            pointerMoved?(point.x >= bounds.maxX - 84 ? point.y : nil)
+        }
+
+        override func mouseExited(with event: NSEvent) { pointerMoved?(nil) }
     }
 }
 
 struct MimmichDateRail: View {
-    private static let minimumStopGap: CGFloat = 4
-    // The last pill grows inward so its bottom edge stays aligned with the scrollbar.
-    private static let oldestStopGap: CGFloat = 6
+    static let pillHeight: CGFloat = 24
+    static let minimumStopGap: CGFloat = 8
 
     struct Stop: Identifiable {
         let id: String
@@ -393,10 +411,6 @@ struct MimmichDateRail: View {
     let layout: MimmichTimelineRailLayout
     let topContentMargin: CGFloat
     let jump: (Stop) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovered: String?
-    @State private var scrubbed: String?
-    @FocusState private var focus: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -405,9 +419,87 @@ struct MimmichDateRail: View {
             let bottom = layout.slot?.upperBound ?? geometry.size.height - inset
             let height = max(0, bottom - top)
             let all = stops
-            let labels = visibleStops(all, height: height)
+            let newest = all.first?.section
+            let active = current == newest || current == nil ? "latest" : current.map { String($0.prefix(4)) }
+            let labels = Self.visibleStops(all, active: active, height: height)
             let positions = Self.positions(labels.map(\.count), height: height).map { $0 + top }
-            let active = scrubbed ?? activeStop(in: labels)
+            RailPills(labels: labels, positions: positions, active: active, layout: layout, jump: jump)
+        }
+        .frame(width: 110)
+        .traceMimmichFrame("dateRail")
+        .padding(.trailing, MimmichChromeMetrics.windowSideInset)
+    }
+
+    private var stops: [Stop] {
+        let dated = sections.filter { $0.count > 0 && ImmichDate.parse(String($0.id.prefix(10))) != nil }
+        guard let newest = dated.max(by: { $0.id < $1.id }),
+              let date = ImmichDate.parse(String(newest.id.prefix(10))) else { return [] }
+        let month = date.formatted(Date.FormatStyle(timeZone: TimeZone(secondsFromGMT: 0)!).month(.abbreviated).year())
+        let latest = Stop(id: "latest", section: newest.id, title: month, count: 0)
+        let years = Dictionary(grouping: dated) { String($0.id.prefix(4)) }
+        return [latest] + years.keys.sorted(by: >).compactMap { year in
+            guard let months = years[year], let first = months.max(by: { $0.id < $1.id }) else { return nil }
+            return Stop(id: year, section: first.id, title: year, count: months.reduce(0) { $0 + $1.count })
+        }
+    }
+
+    private static func visibleStops(_ all: [Stop], active: String?, height: CGFloat) -> [Stop] {
+        guard height >= 2 * pillHeight + 10 else { return Array(all.prefix(1)) }
+        let limit = Int((height + minimumStopGap) / (pillHeight + minimumStopGap))
+        guard all.count > limit else { return all }
+        let last = all.count - 1
+        var indices = (0..<limit).map { $0 * last / (limit - 1) }
+        if limit > 2, let activeIndex = all.firstIndex(where: { $0.id == active }), !indices.contains(activeIndex),
+           let closest = (1..<(limit - 1)).min(by: { abs(indices[$0] - activeIndex) < abs(indices[$1] - activeIndex) }) {
+            indices[closest] = activeIndex
+            indices.sort()
+        }
+        // Carry the volume of omitted years into the next visible interval.
+        return zip(indices, [0] + indices).map { index, previous in
+            let stop = all[index]
+            guard index > previous else { return stop }
+            let count = all[(previous + 1)...index].reduce(0) { $0 + $1.count }
+            return Stop(id: stop.id, section: stop.section, title: stop.title, count: count)
+        }
+    }
+
+    private static func positions(_ counts: [Int], height: CGFloat) -> [CGFloat] {
+        let firstCenter = pillHeight / 2
+        guard counts.count > 1 else { return counts.isEmpty ? [] : [firstCenter] }
+        let minimum = pillHeight + minimumStopGap
+        let weights = Array(counts.dropFirst()).map { CGFloat($0) }
+        var remainingSpace = height - pillHeight
+        var remainingWeight = weights.reduce(0, +)
+        // Reserve space only for labels that would otherwise collide, then keep the rest proportional.
+        for weight in weights.sorted() {
+            guard remainingWeight > 0, weight * remainingSpace / remainingWeight < minimum else { break }
+            remainingSpace -= minimum
+            remainingWeight -= weight
+        }
+        let unit = remainingWeight > 0 ? remainingSpace / remainingWeight : 0
+        var center = firstCenter
+        return [firstCenter] + weights.enumerated().map { index, weight in
+            center += max(minimum, weight * unit)
+            return index == weights.count - 1 ? height - firstCenter : center
+        }
+    }
+}
+
+private struct RailPills: View {
+    let labels: [MimmichDateRail.Stop]
+    let positions: [CGFloat]
+    let active: String?
+    let layout: MimmichTimelineRailLayout
+    let jump: (MimmichDateRail.Stop) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pointerY: CGFloat?
+    @State private var scrubbed: String?
+    @FocusState private var focus: String?
+    private let pillShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+
+    var body: some View {
+        GeometryReader { geometry in
+            let selected = scrubbed ?? active
             let entries = labels.enumerated().map { index, label in
                 // The endpoint keeps its layout identity when a compact rail swaps the date it displays.
                 let id = index > 0 && index == labels.count - 1 ? "oldest" : label.id
@@ -417,35 +509,32 @@ struct MimmichDateRail: View {
                 let index = entry.index
                 let label = entry.label
                 let isOldest = index > 0 && index == labels.count - 1
+                let scale = reduceMotion ? 1 : magnification(at: index, selected: selected)
                 Button {
                     MimmichUITrace.action(.dateStop, "jump")
                     jump(label)
                 } label: {
                     Text(label.title)
-                        .font(.caption.weight(label.id == active ? .semibold : .medium))
+                        .font(.system(size: 11, weight: label.id == selected ? .semibold : .medium).monospacedDigit())
                         .lineLimit(1)
-                        .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
-                        .frame(minWidth: 42)
-                        .frame(height: MimmichChromeMetrics.compactPillHeight)
+                        .padding(.horizontal, 7)
+                        .frame(height: MimmichDateRail.pillHeight)
                         .background {
-                            if label.id == active { Capsule().fill(.primary.opacity(0.14)) }
+                            if label.id == selected { pillShape.fill(.primary.opacity(0.14)) }
                         }
-                        .adaptiveGlass(in: Capsule(), interactive: true)
+                        .adaptiveGlass(in: pillShape, interactive: true)
                         .traceMimmichFrame(index == 0 ? "dateRail.latest" : isOldest ? "dateRail.oldest" : nil)
-                        .scaleEffect(reduceMotion ? 1 : scale(for: index, in: labels, active: active),
+                        .scaleEffect(scale,
                                      anchor: index == 0 ? .topTrailing : isOldest ? .bottomTrailing : .trailing)
-                        .contentShape(Capsule())
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: hovered)
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: scale)
+                        .frame(height: 28)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .traceMimmichElement(.dateStop)
                 .focused($focus, equals: label.id)
-                .accessibilityAddTraits(label.id == active ? .isSelected : [])
-                .onHover { inside in
-                    if inside { hovered = label.id }
-                    else if hovered == label.id { hovered = nil }
-                }
+                .accessibilityAddTraits(label.id == selected ? .isSelected : [])
+                .accessibilityHint(label.id == "latest" ? Text("Jump to the newest assets") : Text("Jump to this year"))
                 .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("timeline-rail"))
                     .onChanged { value in
                         if let nearest = positions.indices.min(by: { abs(positions[$0] - value.location.y) < abs(positions[$1] - value.location.y) }) {
@@ -462,94 +551,32 @@ struct MimmichDateRail: View {
                 .frame(width: geometry.size.width, alignment: .trailing)
                 .position(x: geometry.size.width / 2, y: positions[index])
             }
-            .onKeyPress(.upArrow) { shiftFocus(in: labels, by: -1) }
-            .onKeyPress(.downArrow) { shiftFocus(in: labels, by: 1) }
+            .onKeyPress(.upArrow) { shiftFocus(by: -1) }
+            .onKeyPress(.downArrow) { shiftFocus(by: 1) }
         }
-        .frame(width: 110)
         .background {
-            TimelineRailProbe(layout: layout, region: .rail)
+            TimelineRailProbe(layout: layout, region: .rail) { position in
+                pointerY = position
+            }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .traceMimmichFrame("dateRail")
         .coordinateSpace(name: "timeline-rail")
-        .padding(.trailing, MimmichChromeMetrics.windowSideInset)
         .accessibilityLabel("Timeline date navigator")
         .onExitCommand { scrubbed = nil; focus = nil }
     }
 
-    private var stops: [Stop] {
-        let dated = sections.filter { $0.count > 0 && ImmichDate.parse(String($0.id.prefix(10))) != nil }.sorted { $0.id > $1.id }
-        guard let first = dated.first else { return [] }
-        let recent = dated.prefix(2)
-        var stops = [Stop(id: "latest", section: first.id, title: String(localized: "Latest"), count: 1)]
-        stops += recent.map { section in
-            let month = ImmichDate.parse(String(section.id.prefix(10)))
-            let title = month?.formatted(Date.FormatStyle(timeZone: TimeZone(secondsFromGMT: 0)!).month(.abbreviated).year())
-                ?? section.title ?? section.id
-            return Stop(id: section.id, section: section.id, title: title, count: section.count)
-        }
-        let later = Array(dated.dropFirst(recent.count))
-        for year in LibraryOverviewArrangement.years(later.map { ($0.id, $0.count) }) {
-            guard let first = year.months.first else { continue }
-            let count = later.lazy.filter { $0.id.hasPrefix(year.id) }.reduce(0) { $0 + $1.count }
-            stops.append(Stop(id: year.id, section: first, title: year.id, count: count))
-        }
-        return stops
-    }
-
-    private func shiftFocus(in labels: [Stop], by delta: Int) -> KeyPress.Result {
+    private func shiftFocus(by delta: Int) -> KeyPress.Result {
         guard let current = labels.firstIndex(where: { $0.id == focus }) else { return .ignored }
         let target = current + delta
         if labels.indices.contains(target) { focus = labels[target].id }
         return .handled
     }
 
-    private func activeStop(in labels: [Stop]) -> String? {
-        guard let current else { return labels.first?.id }
-        return labels.first { $0.id != "latest" && $0.section == current }?.id
-            ?? labels.first { $0.id.count == 4 && current.hasPrefix($0.id) }?.id
-    }
-
-    private func visibleStops(_ all: [Stop], height: CGFloat) -> [Stop] {
-        let pill = MimmichChromeMetrics.compactPillHeight
-        guard height >= 2 * pill + MimmichChromeMetrics.latestPillGap else { return Array(all.prefix(1)) }
-        let extraEndGaps = MimmichChromeMetrics.latestPillGap + Self.oldestStopGap - 2 * Self.minimumStopGap
-        let limit = max(2, Int((height + Self.minimumStopGap - extraEndGaps) / (pill + Self.minimumStopGap)))
-        guard all.count > limit else { return all }
-        let focus = activeStop(in: all).flatMap { id in all.firstIndex { $0.id == id } } ?? 0
-        let start = min(max(1, focus - (limit - 1) / 2), all.count - limit + 1)
-        return [all[0]] + Array(all[start..<(start + limit - 1)])
-    }
-
-    private static func positions(_ weights: [Int], height: CGFloat) -> [CGFloat] {
-        let pill = MimmichChromeMetrics.compactPillHeight
-        let firstCenter = pill / 2
-        guard weights.count > 1 else { return weights.isEmpty ? [] : [firstCenter] }
-        let gaps = Array(weights.dropFirst()).map { CGFloat(max($0, 1)) }
-        let minimumGaps = gaps.indices.map { index in
-            if index == 0 { return MimmichChromeMetrics.latestPillGap }
-            return index == gaps.count - 1 ? oldestStopGap : minimumStopGap
-        }
-        let extra = max(0, height - pill * CGFloat(weights.count) - minimumGaps.reduce(0, +))
-        let sum = gaps.reduce(0, +)
-        var output = [firstCenter]
-        var center = firstCenter
-        for (index, weight) in gaps.enumerated() {
-            center += pill + minimumGaps[index] + extra * weight / sum
-            output.append(index == gaps.count - 1 ? height - firstCenter : center)
-        }
-        return output
-    }
-
-    private func scale(for index: Int, in labels: [Stop], active: String?) -> CGFloat {
-        if index == 0, scrubbed == nil, hovered == nil { return 1 }
-        let focus = scrubbed ?? hovered ?? active
-        guard let focus, let center = labels.firstIndex(where: { $0.id == focus }) else { return 1 }
-        switch abs(index - center) {
-        case 0: return 1.15
-        case 1: return 1.05
-        default: return 1
-        }
+    private func magnification(at index: Int, selected: String?) -> CGFloat {
+        let scrubPosition = scrubbed.flatMap { id in labels.firstIndex(where: { $0.id == id }) }.map { positions[$0] }
+        guard let center = scrubPosition ?? pointerY else { return labels[index].id == selected ? 1.06 : 1 }
+        let proximity = max(0, 1 - abs(center - positions[index]) / 72)
+        return 1 + 0.24 * proximity * proximity * (3 - 2 * proximity)
     }
 }
