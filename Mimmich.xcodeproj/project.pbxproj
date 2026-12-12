@@ -33,17 +33,6 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		E7771CB0467B413AA5050009 /* Embed Frameworks */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 10;
-			files = (
-				E7771CB0467B413AA5050008 /* MapLibre.xcframework in Embed Frameworks */,
-			);
-			name = "Embed Frameworks";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		1A000000000000000000002A /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -56,10 +45,20 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E7771CB0467B413AA5050009 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				E7771CB0467B413AA5050008 /* MapLibre.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		E7771CB0467B413AA5050007 /* MapLibre.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = MapLibre.xcframework; path = Vendor/MapLibre/MapLibre.xcframework; sourceTree = SOURCE_ROOT; };
 		1A0000000000000000000001 /* Mimmich.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mimmich.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A0000000000000000000011 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		1A0000000000000000000012 /* ImmichGallery.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ImmichGallery.entitlements; sourceTree = "<group>"; };
@@ -69,6 +68,7 @@
 		1A0000000000000000000040 /* ImmichGalleryFileProvider.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ImmichGalleryFileProvider.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A000000000000000000004E /* ImmichGalleryFileProvider-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "ImmichGalleryFileProvider-Info.plist"; sourceTree = "<group>"; };
 		1A000000000000000000004F /* ImmichGalleryFileProvider.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ImmichGalleryFileProvider.entitlements; sourceTree = "<group>"; };
+		E7771CB0467B413AA5050007 /* MapLibre.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = MapLibre.xcframework; path = Vendor/MapLibre/MapLibre.xcframework; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -160,14 +160,6 @@
 			);
 			sourceTree = "<group>";
 		};
-		E7771CB0467B413AA505000A /* Frameworks */ = {
-			isa = PBXGroup;
-			children = (
-				E7771CB0467B413AA5050007 /* MapLibre.xcframework */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
 		1A0000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -189,6 +181,14 @@
 				1A000000000000000000004F /* ImmichGalleryFileProvider.entitlements */,
 			);
 			path = Config;
+			sourceTree = "<group>";
+		};
+		E7771CB0467B413AA505000A /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				E7771CB0467B413AA5050007 /* MapLibre.xcframework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
