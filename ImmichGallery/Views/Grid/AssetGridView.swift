@@ -142,7 +142,7 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private var usesTitlebarTimelineControls: Bool {
-        model.source.supportsDateGrouping && usesNativeToolbar && timelineChromeTop != nil
+        usesNativeToolbar && timelineChromeTop != nil
     }
 
     private var supportsDateAdded: Bool { GridArrangement.supportsDateAdded(session.version) }
@@ -243,7 +243,8 @@ struct AssetGridHost<Header: View>: View {
             }
         }
         .modifier(MimmichNavigationInset(overlayTop: timelineControlsTop, fadesControls: !usesTitlebarTimelineControls) {
-            if model.viewerID == nil, model.source != .locked, !hasSearchHeader, externalTileFrames == nil {
+            if model.viewerID == nil, model.source != .locked, !hasSearchHeader, externalTileFrames == nil,
+               !usesTitlebarTimelineControls || model.source.supportsDateGrouping {
                 timelineControls
             }
         })
@@ -273,7 +274,8 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private func timelineOptions(height: CGFloat) -> some View {
-        MimmichTimelineViewOptions(model: model, supportsDateAdded: supportsDateAdded, utilities: utilities,
+        MimmichTimelineViewOptions(model: model, supportsDateAdded: supportsDateAdded,
+                                   showsUtilities: usesTitlebarTimelineControls, utilities: utilities,
                                    onDelete: requestDelete, onTags: { ids, removing in
             guard model.canMutate(ids) else { return }
             tagRequest = ExploreTagRequest(ids: ids, removing: removing)
@@ -281,27 +283,26 @@ struct AssetGridHost<Header: View>: View {
     }
 
     @ViewBuilder private var stageWithWindowToolbar: some View {
-        if usesInlineToolbar {
+        if usesInlineToolbar || usesTitlebarTimelineControls {
             stage
                 .mimmichPageToolbar(enabled: usesTitlebarTimelineControls && model.viewerID == nil,
-                                    showsLeading: model.source == .library,
-                                    actionAppearance: model.timelineMode == .days && !model.selection.isEmpty ? nil : .timelineOptions) {
-                    MimmichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimmichChromeMetrics.primaryPillHeight,
-                                       labelWidth: MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
+                                    showsLeading: model.source != .videos,
+                                    actionAppearance: model.source.supportsDateGrouping && model.timelineMode == .days
+                                        && !model.selection.isEmpty ? nil : .timelineOptions) {
+                    if model.source == .library {
+                        MimmichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimmichChromeMetrics.primaryPillHeight,
+                                           labelWidth: MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
+                    } else {
+                        timelineSelectionTools
+                            .traceMimmichFrame("timelineSelection", duringPush: true)
+                    }
                 } actions: {
                     timelineOptions(height: MimmichChromeMetrics.primaryPillHeight)
                         .id(model.source)
                 }
         } else if cardInteractive != nil, usesNativeToolbar {
             stage.mimmichPageToolbar(enabled: model.viewerID == nil) {
-                let ids = Array(model.selection)
-                HStack(spacing: 2) {
-                    rotateButton(ids, compact: true)
-                    downloadButton(ids, compact: true)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 3)
-                .frame(height: MimmichChromeMetrics.primaryPillHeight)
+                timelineSelectionTools
             }
         } else {
             stage
@@ -309,6 +310,17 @@ struct AssetGridHost<Header: View>: View {
                 .navigationSubtitle(headerNamesPage && viewerItem == nil ? "" : subtitle)
                 .toolbar(id: "assetGrid") { toolbar }
         }
+    }
+
+    private var timelineSelectionTools: some View {
+        let ids = Array(model.selection)
+        return HStack(spacing: 2) {
+            rotateButton(ids, compact: true)
+            downloadButton(ids, compact: true)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 3)
+        .frame(height: MimmichChromeMetrics.primaryPillHeight)
     }
 
     private var configuredStage: some View {
@@ -335,6 +347,8 @@ struct AssetGridHost<Header: View>: View {
         .sharingPresentation() // Sharing
         .modifier(AssetsGridUtilities(model: model, utilities: utilities))
         .gridHeader(header, shown: !headerScrolls && viewerItem == nil)
+        // The inspector's content host reapplies the title-bar inset when a card settles.
+        .ignoresSafeArea(.container, edges: cardInteractive != nil && timelineChromeTop == 0 ? .top : [])
         .inspector(isPresented: Binding(get: { inspectorShown && viewerItem == nil }, set: { showInspector = $0 })) {
             AssetInspector(assetID: inspectedID)
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
@@ -1017,7 +1031,7 @@ struct AssetGridView: View {
         .onChange(of: model.selection) {
             MacQuickLook.shared.follow(model.macOrderedSelection, ahead: model.quickLookAhead)
         }
-        .onChange(of: navigation?.item) { if navigation?.item != backdropRoute { viewportPrefetch.cancel() } }
+        .onChange(of: navigation?.displayedItem) { if navigation?.displayedItem != backdropRoute { viewportPrefetch.cancel() } }
         .onChange(of: pagePushInProgress) { _, pushing in
             if pushing { viewportPrefetch.cancel() }
             else if model.viewerID == nil, let first = visibleCells.first(in: model.sections) {
@@ -1089,7 +1103,7 @@ struct AssetGridView: View {
         guard ViewportThumbnailPrefetch.enabled,
               model.source == .library || model.source == .videos,
               !pagePushInProgress,
-              navigation?.item == backdropRoute,
+              navigation?.displayedItem == backdropRoute,
               let leading = model.sections.firstIndex(where: { $0.id == first.section }) else { return }
         if let previous = model.viewportAnchor,
            let previousSection = model.sections.firstIndex(where: { $0.id == previous.section }),
@@ -1118,7 +1132,7 @@ struct AssetGridView: View {
         model.timelineViewport = viewport
     }
 
-    private var isActiveRoute: Bool { backdropRoute == nil || navigation?.item == backdropRoute }
+    private var isActiveRoute: Bool { backdropRoute == nil || navigation?.displayedItem == backdropRoute }
 
     private var gridColumns: GridColumns {
         GridColumns(width: max(0, gridWidth - GridMetrics.tileInset * 2), size: shownSize, spacing: GridMetrics.tileSpacing)

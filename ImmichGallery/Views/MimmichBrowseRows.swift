@@ -52,6 +52,7 @@ struct MimmichBrowseCard: View {
     var circle = false
     var width = 144.0
     var thumbnailSurface: DisplayThumbnail.Surface?
+    var cardRevealID: SidebarItem?
     private var visibleAssetID: String? {
         assetID.flatMap { session.services.hiddenAssetIDs.contains($0) ? nil : $0 }
     }
@@ -70,6 +71,7 @@ struct MimmichBrowseCard: View {
                 thumbnail.clipShape(Circle())
             } else {
                 thumbnail.clipShape(.rect(cornerRadius: 7))
+                    .mimmichCardSource(cardRevealID, cornerRadius: 7)
             }
             if let title { Text(title).font(.callout.weight(.medium)).lineLimit(1) }
             if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }

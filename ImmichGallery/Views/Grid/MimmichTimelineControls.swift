@@ -134,6 +134,7 @@ struct MimmichTimelineViewOptions: View {
     @Environment(\.mimmichBackdropRoute) private var route
     let model: AssetGridModel
     let supportsDateAdded: Bool
+    let showsUtilities: Bool
     let utilities: AssetsUtilities
     let onDelete: ([String]) -> Void
     let onTags: ([String], Bool) -> Void
@@ -221,7 +222,7 @@ struct MimmichTimelineViewOptions: View {
             if let page = model.source.gridPage {
                 GridViewOptions(page: page, dateAddedAvailable: supportsDateAdded)
             }
-            if model.source == .library || model.source == .videos, AssetsUtilitiesMenu.hasItems(for: model.source) {
+            if showsUtilities, AssetsUtilitiesMenu.hasItems(for: model.source) {
                 Divider()
                 AssetsUtilitiesMenu(model: model, utilities: utilities, inline: true) { showingOptions = false }
             }

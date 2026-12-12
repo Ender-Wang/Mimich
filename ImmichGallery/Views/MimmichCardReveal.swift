@@ -27,14 +27,20 @@ private struct CardRevealSources: PreferenceKey {
 }
 
 extension View {
-    func mimmichCardSource<ID: Hashable>(_ id: ID, cornerRadius: CGFloat) -> some View {
+    func mimmichCardSource<ID: Hashable>(_ id: ID?, cornerRadius: CGFloat) -> some View {
         background {
-            GeometryReader { geometry in
-                Color.clear.preference(key: CardRevealSources.self, value: [AnyHashable(id):
-                    CardRevealSource(frame: geometry.frame(in: .named(CardRevealCoordinates.name)), cornerRadius: cornerRadius)])
+            if let id {
+                GeometryReader { geometry in
+                    Color.clear.preference(key: CardRevealSources.self, value: [AnyHashable(id):
+                        CardRevealSource(frame: geometry.frame(in: .named(CardRevealCoordinates.name)), cornerRadius: cornerRadius)])
+                }
             }
         }
     }
+}
+
+enum MimmichCardCatalogPhase {
+    case interactive, revealing, covered
 }
 
 /// Retain the catalog while the active card owns the part of the pane that its reveal covers.
@@ -44,7 +50,7 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
     let destination: Route?
     let cover: (Route) -> CGImage?
     let onReturn: (Route) -> Void
-    let catalog: (Bool) -> Catalog
+    let catalog: (MimmichCardCatalogPhase) -> Catalog
     let detail: (Route) -> Detail
 
     @State private var presented: Route?
@@ -56,7 +62,7 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
     @State private var transition: UUID?
 
     init(destination: Route?, cover: @escaping (Route) -> CGImage? = { _ in nil },
-         onReturn: @escaping (Route) -> Void = { _ in }, @ViewBuilder catalog: @escaping (Bool) -> Catalog,
+         onReturn: @escaping (Route) -> Void = { _ in }, @ViewBuilder catalog: @escaping (MimmichCardCatalogPhase) -> Catalog,
          @ViewBuilder detail: @escaping (Route) -> Detail) {
         self.destination = destination
         self.cover = cover
@@ -68,8 +74,12 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
     }
 
     var body: some View {
+        let phase: MimmichCardCatalogPhase = presented == nil ? .interactive : (transition == nil ? .covered : .revealing)
         ZStack {
-            catalog(presented == nil)
+            catalog(phase)
+                .transformPreference(MimmichPageLayoutKey.self) { layout in
+                    if phase == .covered, let page { layout[page]?.secondary = nil }
+                }
                 .clipShape(CardRevealMask(source: origin, progress: progress, outside: true), style: FillStyle(eoFill: true))
                 .modifier(CardRevealHandoff(progress: progress, isDetail: false))
                 .allowsHitTesting(presented == nil)
@@ -144,7 +154,7 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
 
     private func visibleSource(for route: Route) -> CardRevealSource? {
         guard let source = sources[AnyHashable(route)],
-              CGRect(origin: .zero, size: paneSize).contains(CGPoint(x: source.frame.midX, y: source.frame.midY)) else { return nil }
+              source.frame.intersects(CGRect(origin: .zero, size: paneSize)) else { return nil }
         return source
     }
 

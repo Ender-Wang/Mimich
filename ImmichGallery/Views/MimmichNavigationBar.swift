@@ -22,8 +22,9 @@ enum MimmichTab: Int, CaseIterable, Identifiable {
         case .library: self = .photos
         case .videos: self = .videos
         case .albums, .album: self = .albums
-        case .explore(.map), .explore(.places): self = .map
+        case .explore(.map), .explore(.places), .placeCard: self = .map
         case .search: self = .search
+        case .scopedTimeline(let tab, _): self = tab
         default: self = .library
         }
     }

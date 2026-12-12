@@ -45,6 +45,18 @@ struct ExploreView: View {
     }
 }
 
+enum PlaceCard: Hashable {
+    case city(id: String, name: String)
+}
+
+struct ExplorePlaceTimeline: View {
+    let city: String
+
+    var body: some View {
+        AssetGridContainer(source: .explore(.city(city)), title: Text(verbatim: city))
+    }
+}
+
 struct ExplorePlacesView: View {
     @Environment(LibrarySession.self) private var session
     @State private var cities: [AssetResponse] = []

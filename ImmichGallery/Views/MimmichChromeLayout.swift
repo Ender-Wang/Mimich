@@ -134,7 +134,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.mimmichPushLayoutTrace) private var layoutTrace
     let destination: Route
-    let backward: Bool
+    let isBackward: (Route, Route) -> Bool
     let width: CGFloat
     let reduceMotion: Bool
     let showsPageToolbar: Bool
@@ -162,12 +162,12 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
     @State private var performanceRun: UUID?
     @State private var secondaryOptions: [AnyHashable: MimmichSecondaryOptions] = [:]
 
-    init(destination: Route, backward: Bool, width: CGFloat, reduceMotion: Bool, showsPageToolbar: Bool,
+    init(destination: Route, isBackward: @escaping (Route, Route) -> Bool, width: CGFloat, reduceMotion: Bool, showsPageToolbar: Bool,
          performanceWindow: @escaping () -> NSWindow? = { nil },
          performanceDestination: @escaping (Route) -> String? = { _ in nil }, memoryReport: (() -> MemoryOwnershipReport?)? = nil,
          @ViewBuilder page: @escaping (Route) -> Page) {
         self.destination = destination
-        self.backward = backward
+        self.isBackward = isBackward
         self.width = width
         self.reduceMotion = reduceMotion
         self.showsPageToolbar = showsPageToolbar
@@ -230,7 +230,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
                 animate(to: 1)
             }
         }
-        .onChange(of: destination) { _, route in select(route, backward: backward) }
+        .onChange(of: destination) { _, route in select(route, backward: isBackward(current, route)) }
         .onChange(of: width) { if push != nil { settle(on: destination) } }
         .onChange(of: reduceMotion) { if reduceMotion { settle(on: destination) } }
         .task(id: motion?.id) {

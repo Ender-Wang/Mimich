@@ -230,10 +230,23 @@ struct FakePerson: Hashable { let id: String }
 
 enum ExplorePage: Hashable { case places }
 
+enum MimmichTab: Hashable {
+    case map, library
+    init(item: SidebarItem) { self = item == .explore(.places) ? .map : .library }
+}
+
 enum SidebarItem: Hashable {
     case library, favorites, people, albums, archive
     case album(String)
     case explore(ExplorePage)
+    case scopedTimeline(MimmichTab, GridRoute)
+
+    var isWindowPageDetail: Bool {
+        switch self {
+        case .scopedTimeline: true
+        default: false
+        }
+    }
 }
 
 struct SearchQuery: Hashable {

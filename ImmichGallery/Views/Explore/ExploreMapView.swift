@@ -59,46 +59,24 @@ struct ExploreMapView: View {
     @State private var placeError: String?
     @State private var scrollOffset: CGFloat = 0
     @State private var clusterTask: Task<Void, Never>?
+    @FocusState private var focusedPlace: SidebarItem?
 
     private var state: ExploreMapWindowState { ExploreMapWindowState.forWindow(session) }
     private var filters: ExploreMapFilters { state.filters }
     private var histogramKey: String { "\(filters.favorites)-\(filters.archived)-\(filters.partners)-\(session.macGridRevision)" }
     private var filterKey: String { "\(histogramKey)-\(String(describing: filters.afterDay))-\(String(describing: filters.beforeDay))" }
 
+    private var placeCard: SidebarItem? {
+        guard let card = navigation.card(for: .explore(.map)), case .placeCard(.city) = card else { return nil }
+        return card
+    }
+
     var body: some View {
-        GeometryReader { geometry in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    map.frame(height: max(380, geometry.size.height - 86))
-                    placesRow.padding(.horizontal, 20).padding(.bottom, 18)
-                }
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
-                if !usesNativeToolbar { scrollOffset = offset }
-            }
-            // Move the scroll host so a native map mounted mid-push shares its position.
-            .mimmichSlidingPageContent()
-            .overlay(alignment: .top) {
-                if !usesNativeToolbar {
-                    HStack {
-                        mapZoomControls
-                        Spacer()
-                        mapFiltersControl
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
-                    .padding(.top, primaryChromeHeight)
-                    .offset(y: -scrollOffset)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .clipped()
-                    .mimmichPageControlsHandoff()
-                }
-            }
-        }
-        .mimmichPageToolbar {
-            mapZoomControls
-        } actions: {
-            mapFiltersControl
+        MimmichCardReveal(destination: placeCard, cover: placeCover, onReturn: { focusedPlace = $0 }) { phase in
+            catalog(phase)
+                .mimmichPageToolbar { mapZoomControls } actions: { mapFiltersControl }
+        } detail: { card in
+            if case .placeCard(.city(_, let city)) = card { ExplorePlaceTimeline(city: city) }
         }
         .task(id: filterKey) { await loadMarkers() }
         .task(id: histogramKey) { await loadHistogram() }
@@ -124,6 +102,48 @@ struct ExploreMapView: View {
         .alert("Couldn’t Look Up Place", isPresented: Binding(get: { placeError != nil }, set: { if !$0 { placeError = nil } })) {
             Button("OK") { placeError = nil }
         } message: { Text(placeError ?? "") }
+    }
+
+    private func catalog(_ phase: MimmichCardCatalogPhase) -> some View {
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Group {
+                        // Keep the row's scroll position while releasing the renderer behind a settled timeline.
+                        if phase == .covered { Color.clear }
+                        else { map }
+                    }
+                    .frame(height: max(380, geometry.size.height - 86))
+                    placesRow.padding(.horizontal, 20).padding(.bottom, 18)
+                }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
+                if !usesNativeToolbar { scrollOffset = offset }
+            }
+            // Move the scroll host so a native map mounted mid-push shares its position.
+            .mimmichSlidingPageContent()
+            .overlay(alignment: .top) {
+                if !usesNativeToolbar {
+                    HStack {
+                        mapZoomControls
+                        Spacer()
+                        mapFiltersControl
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
+                    .padding(.top, primaryChromeHeight)
+                    .offset(y: -scrollOffset)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .clipped()
+                    .mimmichPageControlsHandoff()
+                }
+            }
+        }
+    }
+
+    private func placeCover(_ route: SidebarItem) -> CGImage? {
+        guard case .placeCard(.city(let id, _)) = route else { return nil }
+        return session.pipeline.cachedDisplayThumbnailForTransition(id, surface: .mapPlace)
     }
 
     @ViewBuilder private var mapCanvas: some View {
@@ -202,12 +222,14 @@ struct ExploreMapView: View {
         MimmichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: { navigation.select(.explore(.places)) }) {
             ForEach(state.places.filter { !session.services.hiddenAssetIDs.contains($0.id) }) { place in
                 if let city = place.city {
+                    let card = SidebarItem.placeCard(.city(id: place.id, name: city))
                     Button {
-                        navigation.open(GridRoute(source: .explore(.city(city)), title: city))
+                        navigation.openCard(card)
                     } label: {
-                        MimmichBrowseCard(assetID: place.id, title: city, icon: "mappin", thumbnailSurface: .mapPlace)
+                        MimmichBrowseCard(assetID: place.id, title: city, icon: "mappin", thumbnailSurface: .mapPlace, cardRevealID: card)
                     }
                     .buttonStyle(.plain)
+                    .focused($focusedPlace, equals: card)
                 }
             }
         }
@@ -247,7 +269,7 @@ struct ExploreMapView: View {
     }
 
     private func open(bbox: String) {
-        navigation.open(GridRoute(source: .explore(.map(ExploreMapQuery(bbox: bbox, favorites: filters.favorites,
+        navigation.openTimeline(GridRoute(source: .explore(.map(ExploreMapQuery(bbox: bbox, favorites: filters.favorites,
             archived: filters.archived, partners: filters.partners, after: filters.afterDay, before: filters.beforeDay))),
             title: String(localized: "Map Photos")))
     }

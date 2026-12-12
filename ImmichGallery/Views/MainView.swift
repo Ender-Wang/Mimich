@@ -9,12 +9,28 @@ enum SidebarItem: Hashable {
     case partner(String) // Sharing
     case duplicates, largeFiles, geolocation // Assets
     case explore(ExplorePage) // Explore
+    case scopedTimeline(MimmichTab, GridRoute)
+    case placeCard(PlaceCard)
 
     fileprivate var primaryTimelineSource: GridSource? {
         switch self {
         case .library: .library
         case .videos: .videos
         default: nil
+        }
+    }
+
+    var usesScopedTimelineChrome: Bool {
+        switch self {
+        case .scopedTimeline: true
+        default: false
+        }
+    }
+
+    var isWindowPageDetail: Bool {
+        switch self {
+        case .scopedTimeline: true
+        default: false
         }
     }
 }
@@ -39,6 +55,7 @@ struct MainView: View {
     @State private var pushLayoutTrace = MimmichPushLayoutTrace.make()
     @Environment(\.openWindow) private var openWindow
     private var selection: SidebarItem? { navigation.selection }
+    private var displayedPage: SidebarItem { navigation.displayedItem }
 
     init(initialAlbumID: String? = nil, initialSearch: String? = nil) {
         let destination = initialAlbumID.map(SidebarItem.album) ?? (initialSearch == nil ? .library : .search)
@@ -54,7 +71,7 @@ struct MainView: View {
         .toolbar(removing: .title)
         .toolbar(id: "mimmichWindow") {
             if usesPageControls {
-                if !viewerRoutes.contains(navigation.item) {
+                if !viewerRoutes.contains(displayedPage) {
                     ToolbarItem(id: "windowHistory", placement: .navigation) { historyControls }
                         .customizationBehavior(.disabled)
                 }
@@ -68,7 +85,7 @@ struct MainView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             windowWidth = width
             toolbarCompact = width < 980
-            if !usesTimelineToolbar { timelineGroupingOffset = 0 }
+            if !usesPageControls { timelineGroupingOffset = 0 }
         }
         .environment(search)
         .environment(\.toolbarCompact, toolbarCompact)
@@ -109,11 +126,11 @@ struct MainView: View {
                 let tab = MimmichTab(item: newValue)
                 MimmichLayoutLog.event("route tab=\(tab)")
                 MimmichUITrace.state(tab.traceElement, "selected", true)
-                navigationScroll.changeRoute(newValue)
                 tabDestinations[tab] = newValue
             }
             if newValue != .search { showSearchFilters = false }
         }
+        .onChange(of: displayedPage, initial: true) { _, page in navigationScroll.changeRoute(page) }
         .onChange(of: search.expanded) { _, expanded in
             if expanded { revealSearchControls() }
             MimmichLayoutLog.event("search fieldExpanded=\(expanded)")
@@ -135,27 +152,26 @@ struct MainView: View {
     }
 
     private var usesPageControls: Bool {
-        isPrimaryDestination(navigation.item) && navigation.path(for: navigation.item).isEmpty
+        isPrimaryDestination(displayedPage) && navigation.path(for: displayedPage).isEmpty
     }
 
-    private var usesTimelineToolbar: Bool { usesPageControls && navigation.item.primaryTimelineSource != nil }
-
     private func isPrimaryDestination(_ item: SidebarItem) -> Bool {
+        if item.usesScopedTimelineChrome { return true }
         switch item {
-        case .library, .videos, .albums, .explore(.map), .discovery, .search: return true
+        case .library, .videos, .albums, .discovery, .search, .explore(.map): return true
         default: return false
         }
     }
 
     private var windowSurface: some View {
         MimmichWindowSurface(sharesNativeTitlebar: usesPageControls) { controlsTop in
-            MimmichPagePush(destination: navigation.item, backward: movingBack, width: windowWidth,
-                            reduceMotion: reduceMotion, showsPageToolbar: usesPageControls && !viewerRoutes.contains(navigation.item),
+            MimmichPagePush(destination: displayedPage, isBackward: pushesBackward, width: windowWidth,
+                            reduceMotion: reduceMotion, showsPageToolbar: usesPageControls && !viewerRoutes.contains(displayedPage),
                             performanceWindow: { [weak session = self.session] in session?.macWindow },
                             performanceDestination: { String(describing: MimmichTab(item: $0)) },
                             memoryReport: { [weak session = self.session] in session?.timelineMemoryReport() }) { item in
                 let isRoot = navigation.path(for: item).isEmpty
-                let timeline = isRoot && item.primaryTimelineSource != nil
+                let timeline = isRoot && (item.primaryTimelineSource != nil || item.usesScopedTimelineChrome)
                 let map = isRoot && item == .explore(.map)
                 let nativeControls = isRoot && isPrimaryDestination(item)
                 destination(item)
@@ -164,7 +180,7 @@ struct MainView: View {
                     .padding(.top, timeline ? 0 : controlsTop + (map ? 0 : tabStyle.rowHeight))
                     .environment(\.mimmichPrimaryChromeHeight, tabStyle.rowHeight)
                     .environment(\.mimmichTimelineGroupingOffset, timelineGroupingOffset)
-                    .environment(\.mimmichTimelineChromeTop, timeline ? controlsTop : nil)
+                    .environment(\.mimmichTimelineChromeTop, timeline ? controlsTop : (map ? 0 : nil))
                     .environment(\.mimmichSharesWindowControls, nativeControls && controlsTop == 0)
                     .environment(\.mimmichNativePrimaryToolbar, nativeControls)
                     .environment(\.mimmichWindowWidth, windowWidth)
@@ -179,25 +195,35 @@ struct MainView: View {
             if !usesPageControls { navigationBar() }
         }
         .background {
-            MimmichBackdrop(selection: backdropSelections.last { $0.route == navigation.item })
+            MimmichBackdrop(selection: backdropSelections.last { $0.route == displayedPage })
         }
         .onPreferenceChange(MimmichBackdropSelections.self) { backdropSelections = $0 }
         .onPreferenceChange(MimmichViewerRoutes.self) { viewerRoutes = $0 }
+    }
+
+    private func pushesBackward(from source: SidebarItem, to target: SidebarItem) -> Bool {
+        if MimmichTab(item: source) == MimmichTab(item: target) { return navigation.isGoingBack }
+        return movingBack
     }
 
     @ViewBuilder private func destination(_ item: SidebarItem) -> some View {
         let page = WindowDestinationView(item: item, search: search,
                                          submittedSearch: $submittedSearch, searchQuery: $searchQuery,
                                          showSearchFilters: $showSearchFilters)
-        if isPrimaryDestination(item) { page }
-        else { page.mimmichSlidingPageContent() }
+        switch item {
+        case .library, .videos, .albums, .search, .discovery, .explore(.map):
+            page // These pages slide their content below their own fixed controls.
+        default:
+            if item.usesScopedTimelineChrome { page }
+            else { page.mimmichSlidingPageContent() }
+        }
     }
 
     private func navigationBar(nativeWindowWidth: CGFloat? = nil) -> some View {
-        let timelineToolbar = nativeWindowWidth != nil && usesTimelineToolbar
+        let alignsSecondary = nativeWindowWidth != nil
         let windowCenter = (nativeWindowWidth ?? windowWidth) / 2
-        let viewerPresented = viewerRoutes.contains(navigation.item)
-        let onTabCenter: ((CGFloat) -> Void)? = timelineToolbar && !viewerPresented ? { center in
+        let viewerPresented = viewerRoutes.contains(displayedPage)
+        let onTabCenter: ((CGFloat) -> Void)? = alignsSecondary && !viewerPresented ? { center in
             timelineGroupingOffset = center - windowCenter
         } : nil
         return MimmichNavigationBar(navigation: navigation, search: search, choose: chooseTab, nativeWindowWidth: nativeWindowWidth,
@@ -287,6 +313,10 @@ private struct WindowDestinationView: View {
         case .largeFiles: AssetGridContainer(source: .largeFiles, title: Text("Large Files"))
         case .geolocation: AssetGridContainer(source: .geolocation, title: Text("Assign Location"))
         case .explore(let page): ExploreView(page: page) // Explore
+        case .scopedTimeline(_, let route):
+            AssetGridContainer(source: route.source, title: Text(verbatim: route.title))
+        case .placeCard:
+            EmptyView() // Map renders its place cards inside the card reveal.
         case .search:
             SearchView(text: submittedSearch, chooseText: { search.text = $0; submittedSearch = $0 },
                        query: $searchQuery, showFilters: $showSearchFilters)

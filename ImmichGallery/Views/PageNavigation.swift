@@ -4,13 +4,18 @@ import SwiftUI
 @MainActor @Observable final class PageNavigation {
     /// Each destination keeps its stack when another destination is active.
     private var paths: [SidebarItem: NavigationPath] = [:]
-    private var cards: [SidebarItem: SidebarItem] = [:]
-    private var forwardCards: [SidebarItem: SidebarItem] = [:]
+    private var cards: [SidebarItem: [SidebarItem]] = [:]
+    private var forwardCards: [SidebarItem: [SidebarItem]] = [:]
     private var previous: [SidebarItem] = []
     private var following: [SidebarItem] = []
     private var forwardPaths: [SidebarItem: [NavigationPath]] = [:]
     private(set) var selection: SidebarItem?
+    private(set) var isGoingBack = false
     var item: SidebarItem { selection ?? .library }
+    var displayedItem: SidebarItem {
+        if let stack = cards[item], stack.first?.isWindowPageDetail == true, let page = stack.last { return page }
+        return item
+    }
     /// Crosslink: what a link is still doing in this window (fetching a person, loading a grid as far as a photo).
     /// The user moving (choosing a page, pushing, going back) makes it stale; the link's own pages do not.
     @ObservationIgnored let links = CrosslinkNavigation()
@@ -20,10 +25,15 @@ import SwiftUI
     }
 
     func path(for item: SidebarItem) -> NavigationPath { paths[item] ?? NavigationPath() }
-    func card(for item: SidebarItem) -> SidebarItem? { cards[item] }
+    func card(for item: SidebarItem, inside parent: SidebarItem? = nil) -> SidebarItem? {
+        guard let stack = cards[item] else { return nil }
+        guard let parent else { return stack.first }
+        guard let index = stack.firstIndex(of: parent) else { return nil }
+        return stack.dropFirst(index + 1).first
+    }
 
-    var canGoBack: Bool { !path(for: item).isEmpty || cards[item] != nil || !previous.isEmpty }
-    var canGoForward: Bool { !(forwardPaths[item]?.isEmpty ?? true) || forwardCards[item] != nil || !following.isEmpty }
+    var canGoBack: Bool { !path(for: item).isEmpty || cards[item]?.last != nil || !previous.isEmpty }
+    var canGoForward: Bool { !(forwardPaths[item]?.isEmpty ?? true) || forwardCards[item]?.last != nil || !following.isEmpty }
 
     /// The stack's own changes: the user pushing or going back on the page shown.
     func setPath(_ path: NavigationPath, for item: SidebarItem) {
@@ -48,21 +58,28 @@ import SwiftUI
         push(value)
     }
 
-    func openCard(_ destination: SidebarItem) {
-        guard paths[item]?.isEmpty != false, cards[item] != destination else { return }
+    func openCard(_ destination: SidebarItem, inside parent: SidebarItem? = nil) {
+        let stack = cards[item] ?? []
+        guard paths[item]?.isEmpty != false, !stack.contains(destination) else { return }
+        if let parent, stack.last != parent { return }
         links.invalidate()
+        isGoingBack = false
         forwardCards[item] = nil
         forwardPaths[item] = nil
         following.removeAll()
-        cards[item] = destination
+        cards[item] = parent == nil ? [destination] : stack + [destination]
+    }
+
+    func openTimeline(_ route: GridRoute) {
+        openCard(.scopedTimeline(MimmichTab(item: item), route))
     }
 
     func removeCard(_ destination: SidebarItem, from root: SidebarItem) {
-        if forwardCards[root] == destination {
+        if forwardCards[root]?.contains(destination) == true {
             forwardCards[root] = nil
             forwardPaths[root] = nil
         }
-        guard cards[root] == destination else { return }
+        guard cards[root]?.first == destination else { return }
         cards[root] = nil
         paths[root] = nil
         forwardPaths[root] = nil
@@ -72,11 +89,13 @@ import SwiftUI
     func select(_ selection: SidebarItem?) {
         guard self.selection != selection else { return }
         links.invalidate()
+        isGoingBack = false
         changeSelection(to: selection)
     }
 
     /// Crosslink: a link shows a page from its start, staying current.
     func linkShow(_ item: SidebarItem) {
+        isGoingBack = false
         changeSelection(to: item)
         paths[item] = nil
         forwardPaths[item] = nil
@@ -87,13 +106,14 @@ import SwiftUI
     func goBack() {
         guard canGoBack else { return }
         links.invalidate()
+        isGoingBack = true
         var path = path(for: item)
         if !path.isEmpty {
             forwardPaths[item, default: []].append(path)
             path.removeLast()
             paths[item] = path
-        } else if let card = cards.removeValue(forKey: item) {
-            forwardCards[item] = card
+        } else if let card = cards[item]?.popLast() {
+            forwardCards[item, default: []].append(card)
         } else if let destination = previous.popLast() {
             following.append(item)
             selection = destination
@@ -103,8 +123,9 @@ import SwiftUI
     func goForward() {
         guard canGoForward else { return }
         links.invalidate()
-        if let card = forwardCards.removeValue(forKey: item) {
-            cards[item] = card
+        isGoingBack = false
+        if let card = forwardCards[item]?.popLast() {
+            cards[item, default: []].append(card)
         } else if let path = forwardPaths[item]?.popLast() {
             paths[item] = path
         } else if let destination = following.popLast() {

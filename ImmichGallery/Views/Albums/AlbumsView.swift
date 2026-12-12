@@ -24,8 +24,8 @@ struct AlbumsView: View {
     var body: some View {
         MimmichCardReveal(destination: navigation.card(for: .albums), cover: cover, onReturn: { route in
             if case .album(let id) = route { focusedAlbum = id }
-        }) { active in
-            catalog(active: active)
+        }) { phase in
+            catalog(active: phase == .interactive)
                 .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: !usesNativeToolbar) { albumControls })
                 .mimmichPageToolbar { albumSearch } actions: { albumActions }
         } detail: { route in
