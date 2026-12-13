@@ -74,8 +74,8 @@ struct AlbumsView: View {
     private func albumGrid(_ groups: [AlbumsGroup], active: Bool) -> some View {
         let groupBy = arrangement.effectiveGroupBy
         return ScrollView {
-            LazyVGrid(columns: [GridItem(viewMode == .list ? .flexible() : .adaptive(minimum: 170, maximum: 270), spacing: 16)],
-                      spacing: viewMode == .list ? 8 : 20, pinnedViews: [.sectionHeaders]) {
+            LazyVGrid(columns: viewMode == .list ? [GridItem(.flexible())] : MimmichCoverGrid.columns,
+                      spacing: viewMode == .list ? 8 : MimmichCoverGrid.rowSpacing, pinnedViews: [.sectionHeaders]) {
                 ForEach(groups) { group in
                     let isCollapsed = collapsed.isCollapsed(group.id, in: groupBy.collapsingKey)
                     Section {
@@ -316,14 +316,10 @@ private struct AlbumCell: View {
     var body: some View {
         let layout = list ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 6))
         layout {
-            Color.clear.aspectRatio(4 / 3.0, contentMode: .fit)
-                .overlay {
-                    RemoteThumbnail(pipeline: pipeline, assetID: album.albumThumbnailAssetId,
-                                    size: list ? .thumbnail : .preview, traceAlbumCover: true)
-                }
-                .clipShape(.rect(cornerRadius: list ? 6 : 10))
-                .frame(width: list ? 88 : nil)
-                .mimmichCardSource(SidebarItem.album(album.id), cornerRadius: list ? 6 : 10)
+            MimmichCatalogCover(route: .album(album.id), compact: list) {
+                RemoteThumbnail(pipeline: pipeline, assetID: album.albumThumbnailAssetId,
+                                size: list ? .thumbnail : .preview, traceAlbumCover: true)
+            }
             labels.frame(maxWidth: .infinity, alignment: list ? .leading : .center)
             if list { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
         }

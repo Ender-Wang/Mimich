@@ -109,13 +109,14 @@ struct ExploreMapView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Group {
-                        // Keep the row's scroll position while releasing the renderer behind a settled timeline.
+                        // Keep the list's scroll position while releasing the renderer behind a settled timeline.
                         if phase == .covered { Color.clear }
                         else { map }
                     }
                     .frame(height: max(380, geometry.size.height - 86))
-                    placesRow.padding(.horizontal, 20).padding(.bottom, 18)
+                    placesList.padding(.horizontal, MimmichChromeMetrics.catalogSideInset).padding(.bottom, 18)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                 if !usesNativeToolbar { scrollOffset = offset }
@@ -218,21 +219,37 @@ struct ExploreMapView: View {
             .traceMimmichFrame("mapFilters", duringPush: true)
     }
 
-    private var placesRow: some View {
-        MimmichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: { navigation.select(.explore(.places)) }) {
+    private var placesList: some View {
+        MimmichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: { navigation.select(.explore(.places)) }, showsCoverGrid: true) {
             ForEach(state.places.filter { !session.services.hiddenAssetIDs.contains($0.id) }) { place in
                 if let city = place.city {
-                    let card = SidebarItem.placeCard(.city(id: place.id, name: city))
-                    Button {
-                        navigation.openCard(card)
-                    } label: {
-                        MimmichBrowseCard(assetID: place.id, title: city, icon: "mappin", thumbnailSurface: .mapPlace, cardRevealID: card)
-                    }
-                    .buttonStyle(.plain)
-                    .focused($focusedPlace, equals: card)
+                    placeCard(id: place.id, city: city)
                 }
             }
         }
+    }
+
+    private func placeCard(id: String, city: String) -> some View {
+        let card = SidebarItem.placeCard(.city(id: id, name: city))
+        return Button {
+            navigation.openCard(card)
+        } label: {
+            VStack(spacing: 6) {
+                MimmichCatalogCover(route: card) {
+                    RemoteThumbnail(pipeline: session.pipeline, assetID: id, size: .preview,
+                                    placeholderSystemImage: "mappin", sizedSurface: .mapPlace)
+                }
+                .accessibilityHidden(true)
+                Text(verbatim: city)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .traceMimmichElement(.libraryCard)
+        .focused($focusedPlace, equals: card)
     }
 
     private func mapButton(_ symbol: String, title: LocalizedStringKey, element: MimmichUIElement,

@@ -4,6 +4,7 @@ struct MimmichBrowseRow<Cards: View>: View {
     let title: LocalizedStringResource
     let symbol: String
     let open: () -> Void
+    var showsCoverGrid = false
     var returnTarget: String?
     var measureViewport: ((CGRect) -> Void)?
     @ViewBuilder let cards: Cards
@@ -26,19 +27,43 @@ struct MimmichBrowseRow<Cards: View>: View {
             .traceMimmichElement(.libraryRow)
             .accessibilityAddTraits(.isHeader)
 
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 10) { cards }
-                        .padding(.bottom, 3)
+            if showsCoverGrid {
+                LazyVGrid(columns: MimmichCoverGrid.columns, spacing: MimmichCoverGrid.rowSpacing) { cards }
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 10) { cards }
+                            .padding(.bottom, 3)
+                    }
+                    .scrollIndicators(.automatic)
+                    .accessibilityLabel(Text(title))
+                    .onChange(of: returnTarget) { _, target in
+                        if let target { proxy.scrollTo(target, anchor: .center) }
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measureViewport?($0) }
                 }
-                .scrollIndicators(.automatic)
-                .accessibilityLabel(Text(title))
-                .onChange(of: returnTarget) { _, target in
-                    if let target { proxy.scrollTo(target, anchor: .center) }
-                }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measureViewport?($0) }
             }
         }
+    }
+}
+
+enum MimmichCoverGrid {
+    static let columns = [GridItem(.adaptive(minimum: 170, maximum: 270), spacing: 16)]
+    static let rowSpacing: CGFloat = 20
+}
+
+struct MimmichCatalogCover<Artwork: View>: View {
+    let route: SidebarItem
+    var compact = false
+    @ViewBuilder let artwork: Artwork
+
+    var body: some View {
+        let cornerRadius: CGFloat = compact ? 6 : 10
+        Color.clear.aspectRatio(4 / 3.0, contentMode: .fit)
+            .overlay { artwork }
+            .clipShape(.rect(cornerRadius: cornerRadius))
+            .frame(width: compact ? 88 : nil)
+            .mimmichCardSource(route, cornerRadius: cornerRadius)
     }
 }
 
