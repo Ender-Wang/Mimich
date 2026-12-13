@@ -182,21 +182,23 @@ struct MimmichAssetBrowseRow: View {
     private func load() async {
         do {
             let client = session.client
+            let limit = 12
             let result: [AssetItem]
-            if source == .recentlyAdded, let query = source.timelineQuery {
+            if source == .trash, let query = source.timelineQuery {
+                result = try await loadTrashPreview(query, limit: limit)
+            } else if source == .recentlyAdded, let query = source.timelineQuery {
                 let buckets = try await client.timeBuckets(query)
                 if let first = buckets.first {
                     let columns = try await client.timeBucket(first.timeBucket, query)
-                    result = Array(AssetItem.from(columns).prefix(12))
+                    result = Array(AssetItem.from(columns).prefix(limit))
                 } else {
                     result = []
                 }
             } else {
                 let page = try await client.metadataSearch(
-                    visibility: source == .archive ? "archive" : source == .favorites || source == .trash ? nil : "timeline",
+                    visibility: source == .archive ? "archive" : source == .favorites ? nil : "timeline",
                     isFavorite: source == .favorites ? true : nil,
-                    isTrashed: source == .trash ? true : nil,
-                    page: .init(page: 1), size: 12)
+                    page: .init(page: 1), size: limit)
                 result = page.items.filter { $0.visibility != "locked" }.map(AssetItem.init)
             }
             guard !Task.isCancelled else { return }
@@ -206,6 +208,21 @@ struct MimmichAssetBrowseRow: View {
         } catch {
             if !Task.isCancelled { session.handle(error) }
         }
+    }
+
+    private func loadTrashPreview(_ query: TimelineQuery, limit: Int) async throws -> [AssetItem] {
+        let client = session.client
+        let buckets = try await client.timeBuckets(query)
+        var preview: [AssetItem] = []
+        for bucket in buckets {
+            try Task.checkCancellation()
+            let columns = try await client.timeBucket(bucket.timeBucket, query)
+            let hidden = session.services.hiddenAssetIDs
+            let items = AssetItem.from(columns).lazy.filter { $0.isTrashed && !hidden.contains($0.id) }
+            preview.append(contentsOf: items.prefix(limit - preview.count))
+            if preview.count == limit { break }
+        }
+        return preview
     }
 }
 
