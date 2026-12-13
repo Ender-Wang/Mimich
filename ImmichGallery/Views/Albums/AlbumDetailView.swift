@@ -5,6 +5,7 @@ struct AlbumDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
+    @Environment(\.mimmichWindowWidth) private var windowWidth
     let id: String
     var onClose: (() -> Void)?
     @State private var album: AlbumDetails?
@@ -63,11 +64,14 @@ struct AlbumDetailView: View {
             }
         } actions: {
             // Keep both slot endpoints available while the album information loads.
-            HStack(spacing: 2) {
-                Image(systemName: "rotate.left").frame(width: MimmichChromeMetrics.primaryControlHeight)
-                Image(systemName: "arrow.down.to.line").frame(width: MimmichChromeMetrics.primaryControlHeight)
+            let compact = MimmichChromeMetrics.usesCompactPageActions(windowWidth: windowWidth)
+            let controlWidth = compact ? MimmichChromeMetrics.compactPageActionControlWidth : MimmichChromeMetrics.primaryControlHeight
+            HStack(spacing: compact ? 0 : 2) {
+                Image(systemName: "rotate.left").frame(width: controlWidth)
+                Image(systemName: "arrow.down.to.line").frame(width: controlWidth)
+                Image(systemName: "line.3.horizontal.decrease").frame(width: controlWidth)
             }
-            .frame(width: MimmichChromeMetrics.pageActionWidth, height: MimmichChromeMetrics.primaryPillHeight)
+            .frame(width: MimmichChromeMetrics.pageActionWidth(windowWidth: windowWidth), height: MimmichChromeMetrics.primaryPillHeight)
             .opacity(0.35)
             .accessibilityHidden(true)
         }

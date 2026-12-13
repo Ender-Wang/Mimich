@@ -21,7 +21,16 @@ enum MimmichChromeMetrics {
     static let albumSearchTitle: LocalizedStringResource = "Search Albums"
     static let historyWidth = 2 * historyControlWidth + 3 + 2 * pillClusterInset
     static let historyControlWidth: CGFloat = 30
-    static let pageActionWidth = 2 * (primaryControlHeight + 1) + 6
+    static let compactPageActionControlWidth: CGFloat = 24
+
+    static func usesCompactPageActions(windowWidth: CGFloat) -> Bool {
+        // Keep space for the expanded Search field near the minimum window width.
+        windowWidth < 850
+    }
+
+    static func pageActionWidth(windowWidth: CGFloat) -> CGFloat {
+        usesCompactPageActions(windowWidth: windowWidth) ? 3 * compactPageActionControlWidth : 3 * primaryControlHeight + 10
+    }
 
     static var albumSearchTextWidth: CGFloat {
         let title = String(localized: albumSearchTitle) as NSString

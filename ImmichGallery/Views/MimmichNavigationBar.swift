@@ -223,7 +223,7 @@ struct MimmichPageToolbarHost: View {
                 }
                 mimmichWindowToolbarItem(id: "pageActions", placement: .primaryAction) {
                     ZStack(alignment: .trailing) {
-                        slot(leading: false, width: MimmichChromeMetrics.pageActionWidth + accountWidth)
+                        slot(leading: false, width: MimmichChromeMetrics.pageActionWidth(windowWidth: windowWidth) + accountWidth)
                         AccountMenu(services: session.services, compact: true)
                             .adaptiveGlass(in: Circle(), interactive: true)
                             .traceMimmichFrame("windowAccount", immediately: true, duringPush: true)
@@ -592,7 +592,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     private var toolsLeadingExtra: CGFloat {
         MimmichChromeMetrics.pageLeadingWidth(windowWidth: nativeWindowWidth ?? 0) + 4
     }
-    private var toolsTrailingExtra: CGFloat { MimmichChromeMetrics.pageActionWidth + 4 }
+    private var toolsTrailingExtra: CGFloat { MimmichChromeMetrics.pageActionWidth(windowWidth: nativeWindowWidth ?? 0) + 4 }
 
     var body: some View {
         Group {

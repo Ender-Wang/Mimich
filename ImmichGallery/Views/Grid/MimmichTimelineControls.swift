@@ -139,6 +139,7 @@ struct MimmichTimelineViewOptions: View {
     let onDelete: ([String]) -> Void
     let onTags: ([String], Bool) -> Void
     let height: CGFloat
+    var width: CGFloat? = nil
     let columnZoom: GridMetrics.ColumnZoom
     @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage(GridMetrics.aspectRatioKey) private var aspect = false
@@ -167,7 +168,7 @@ struct MimmichTimelineViewOptions: View {
                 Button { showingOptions = true } label: { Label("View Options", systemImage: "line.3.horizontal.decrease") }
             } label: { controlIcon("ellipsis") }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .frame(width: height, height: height)
+            .frame(width: width ?? height, height: height)
             .mimmichPageToolGlass(interactive: true).accessibilityLabel("More Actions")
             .traceMimmichElement(.timelineOptions)
         } else {
@@ -181,7 +182,7 @@ struct MimmichTimelineViewOptions: View {
     private func controlIcon(_ name: String) -> some View {
         Image(systemName: name)
             .font(.system(size: 17, weight: .medium))
-            .frame(width: height, height: height)
+            .frame(width: width ?? height, height: height)
             .contentShape(Circle())
     }
 

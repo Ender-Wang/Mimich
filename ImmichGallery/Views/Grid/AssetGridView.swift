@@ -151,6 +151,9 @@ struct AssetGridHost<Header: View>: View {
         usesNativeToolbar && timelineChromeTop != nil
     }
 
+    private var usesAlbumToolbar: Bool { usesNativeToolbar && model.source.albumID != nil }
+    private var usesToolbarViewOptions: Bool { usesTitlebarTimelineControls || usesAlbumToolbar }
+
     private var supportsDateAdded: Bool { GridArrangement.supportsDateAdded(session.version) }
 
     private var timelineControlsTop: CGFloat? { timelineChromeTop.map { $0 + primaryChromeHeight } }
@@ -251,7 +254,7 @@ struct AssetGridHost<Header: View>: View {
         }
         .modifier(MimmichNavigationInset(overlayTop: timelineControlsTop, fadesControls: !usesTitlebarTimelineControls) {
             if model.viewerID == nil, model.source != .locked, !hasSearchHeader, externalTileFrames == nil,
-               !usesTitlebarTimelineControls || model.source.supportsDateGrouping {
+               !usesToolbarViewOptions || model.source.supportsDateGrouping {
                 timelineControls
             }
         })
@@ -274,19 +277,19 @@ struct AssetGridHost<Header: View>: View {
             }
         }
         .overlay(alignment: .trailing) {
-            if !usesTitlebarTimelineControls { timelineOptions(height: MimmichChromeMetrics.compactPillHeight) }
+            if !usesToolbarViewOptions { timelineOptions(height: MimmichChromeMetrics.compactPillHeight) }
         }
         .padding(.horizontal, MimmichChromeMetrics.windowSideInset)
         .frame(height: MimmichChromeMetrics.secondaryRowHeight)
     }
 
-    private func timelineOptions(height: CGFloat) -> some View {
+    private func timelineOptions(height: CGFloat, width: CGFloat? = nil) -> some View {
         MimmichTimelineViewOptions(model: model, supportsDateAdded: supportsDateAdded,
                                    showsUtilities: usesTitlebarTimelineControls, utilities: utilities,
                                    onDelete: requestDelete, onTags: { ids, removing in
             guard model.canMutate(ids) else { return }
             tagRequest = ExploreTagRequest(ids: ids, removing: removing)
-        }, height: height, columnZoom: columnZoom)
+        }, height: height, width: width, columnZoom: columnZoom)
     }
 
     @ViewBuilder private var stageWithWindowToolbar: some View {
@@ -307,7 +310,7 @@ struct AssetGridHost<Header: View>: View {
                     timelineOptions(height: MimmichChromeMetrics.primaryPillHeight)
                         .id(model.source)
                 }
-        } else if model.source.albumID != nil, usesNativeToolbar {
+        } else if usesAlbumToolbar {
             stage.mimmichPageToolbar {
                 timelineSelectionTools
             }
@@ -321,19 +324,22 @@ struct AssetGridHost<Header: View>: View {
 
     private var timelineSelectionTools: some View {
         let ids = Array(model.selection)
-        return HStack(spacing: 2) {
+        let compactAlbumTools = usesAlbumToolbar && MimmichChromeMetrics.usesCompactPageActions(windowWidth: windowWidth)
+        let controlWidth = compactAlbumTools ? MimmichChromeMetrics.compactPageActionControlWidth : MimmichChromeMetrics.primaryControlHeight
+        return HStack(spacing: compactAlbumTools ? 0 : 2) {
             if let timelineLeadingControl { timelineLeadingControl }
             if model.source == .trash {
                 restoreButton(ids, compact: true)
             } else if !model.source.isPartner {
-                rotateButton(ids, compact: true)
+                rotateButton(ids, compact: true, controlWidth: controlWidth)
             }
             if model.source == .geolocation { assignLocationButton(ids, compact: true) }
-            downloadButton(ids, compact: true)
+            downloadButton(ids, compact: true, controlWidth: controlWidth)
             if model.source == .trash { deleteButton(ids, compact: true) }
+            if usesAlbumToolbar { timelineOptions(height: MimmichChromeMetrics.primaryControlHeight, width: controlWidth) }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 3)
+        .padding(.horizontal, compactAlbumTools ? 0 : 3)
         .frame(height: MimmichChromeMetrics.primaryPillHeight)
     }
 
@@ -683,15 +689,17 @@ struct AssetGridHost<Header: View>: View {
     }
 
     /// Photos' Rotate: to the left, or to the right with Option.
-    private func downloadButton(_ ids: [String], compact: Bool = false) -> some View {
+    private func downloadButton(_ ids: [String], compact: Bool = false,
+                                controlWidth: CGFloat = MimmichChromeMetrics.primaryControlHeight) -> some View {
         Button { Exporter.exportOriginals(ids, session: session) } label: {
-            toolbarActionLabel("Download", symbol: "arrow.down.to.line", compact: compact)
+            toolbarActionLabel("Download", symbol: "arrow.down.to.line", compact: compact, controlWidth: controlWidth)
         }
         .disabled(ids.isEmpty)
         .help("Export Unmodified Original…")
     }
 
-    private func rotateButton(_ ids: [String], compact: Bool = false) -> some View {
+    private func rotateButton(_ ids: [String], compact: Bool = false,
+                              controlWidth: CGFloat = MimmichChromeMetrics.primaryControlHeight) -> some View {
         let id = ids.count == 1 ? ids.first : nil
         let canRotate = id.map { session.metadata.imageEligibility[$0] == true } == true
             && !session.metadata.unavailableEdits && session.version?.supportsMetadataEdits == true && model.canMutate(ids)
@@ -700,16 +708,17 @@ struct AssetGridHost<Header: View>: View {
             let clockwise = NSEvent.modifierFlags.contains(.option)
             Task { await session.metadata.rotate(id, clockwise: clockwise, session: session) }
         } label: {
-            toolbarActionLabel("Rotate", symbol: "rotate.left", compact: compact)
+            toolbarActionLabel("Rotate", symbol: "rotate.left", compact: compact, controlWidth: controlWidth)
         }
         .disabled(!canRotate)
         .help("Rotate left, or right with Option")
     }
 
-    @ViewBuilder private func toolbarActionLabel(_ title: LocalizedStringKey, symbol: String, compact: Bool) -> some View {
+    @ViewBuilder private func toolbarActionLabel(_ title: LocalizedStringKey, symbol: String, compact: Bool,
+                                                 controlWidth: CGFloat = MimmichChromeMetrics.primaryControlHeight) -> some View {
         if compact {
             Label(title, systemImage: symbol).labelStyle(.iconOnly)
-                .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+                .frame(width: controlWidth, height: MimmichChromeMetrics.primaryControlHeight)
                 .contentShape(Circle())
         } else {
             Label(title, systemImage: symbol)
