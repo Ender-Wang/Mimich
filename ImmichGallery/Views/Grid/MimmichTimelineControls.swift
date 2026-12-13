@@ -226,20 +226,44 @@ private struct TimelineThumbnailSizeControl: View {
 
     var body: some View {
         let columns = columnZoom.columnRange
+        let rowCount = Text("\(count) per row")
         VStack(alignment: .leading, spacing: 5) {
-            Text("Thumbnail Size").font(.callout.weight(.medium))
-            Slider(value: sliderValue, in: Double(-columns.upperBound)...Double(max(1 - columns.upperBound, -columns.lowerBound)), step: 1) {
-                Text("Thumbnail Size")
-            } minimumValueLabel: {
-                Image(systemName: "minus.magnifyingglass")
-            } maximumValueLabel: {
-                Image(systemName: "plus.magnifyingglass")
+            HStack {
+                Text("Thumbnail Size").font(.callout.weight(.medium))
+                Spacer()
+                rowCount.font(.caption.monospacedDigit()).foregroundStyle(.secondary).accessibilityHidden(true)
             }
-            .labelsHidden()
-            .disabled(columns.lowerBound == columns.upperBound)
-            .accessibilityValue(Text("\(count) per row"))
-            .traceMimmichElement(.thumbnailSize)
+            HStack(spacing: 4) {
+                stepButton(.zoomOut, title: "Zoom Out", symbol: "minus.magnifyingglass")
+                Slider(value: sliderValue, in: Double(-columns.upperBound)...Double(max(1 - columns.upperBound, -columns.lowerBound)), step: 1) {
+                    Text("Thumbnail Size")
+                }
+                .labelsHidden()
+                .disabled(columns.lowerBound == columns.upperBound)
+                .accessibilityValue(rowCount)
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: thumbnailSize = columnZoom.steppedSize(.zoomIn, from: thumbnailSize)
+                    case .decrement: thumbnailSize = columnZoom.steppedSize(.zoomOut, from: thumbnailSize)
+                    @unknown default: break
+                    }
+                }
+                .traceMimmichElement(.thumbnailSize)
+                stepButton(.zoomIn, title: "Zoom In", symbol: "plus.magnifyingglass")
+            }
         }
+    }
+
+    private func stepButton(_ step: GridMetrics.ColumnZoom.Step, title: LocalizedStringKey, symbol: String) -> some View {
+        Button { thumbnailSize = columnZoom.steppedSize(step, from: thumbnailSize) } label: {
+            Label(title, systemImage: symbol)
+                .labelStyle(.iconOnly)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(Text(title))
+        .disabled(columnZoom.steppedSize(step, from: thumbnailSize) == thumbnailSize)
     }
 }
 

@@ -322,16 +322,16 @@ struct AppCommands: Commands {
             // With a photo open, the photo zooms, as in Photos; the grid behind it doesn't. Not with a video open.
             Button("Zoom In") {
                 if let photoZoom { photoZoom.zoom(.zoomIn) }
-                else { thumbnailSize = gridColumnZoom?.steppedSize(.zoomIn, from: thumbnailSize) ?? GridMetrics.zoomIn(thumbnailSize) }
+                else if let gridColumnZoom { thumbnailSize = gridColumnZoom.steppedSize(.zoomIn, from: thumbnailSize) }
             }
                 .keyboardShortcut("+", modifiers: .command)
-                .disabled(grid?.viewerID != nil && photoZoom == nil)
+                .disabled(photoZoom == nil && (grid?.viewerID != nil || gridColumnZoom == nil))
             Button("Zoom Out") {
                 if let photoZoom { photoZoom.zoom(.zoomOut) }
-                else { thumbnailSize = gridColumnZoom?.steppedSize(.zoomOut, from: thumbnailSize) ?? GridMetrics.zoomOut(thumbnailSize) }
+                else if let gridColumnZoom { thumbnailSize = gridColumnZoom.steppedSize(.zoomOut, from: thumbnailSize) }
             }
                 .keyboardShortcut("-", modifiers: .command)
-                .disabled(grid?.viewerID != nil && photoZoom == nil)
+                .disabled(photoZoom == nil && (grid?.viewerID != nil || gridColumnZoom == nil))
             Button(aspectRatio ? "Show Square Photos" : "Show Aspect Ratio") { aspectRatio.toggle() }
             Divider()
             Button("Refresh") {

@@ -20,11 +20,6 @@ enum GridMetrics {
     static let thumbnailSizeKey = "gridThumbnailSize"
     /// Square photos (false) or the Aspect Ratio grid (true), as Photos' toggle.
     static let aspectRatioKey = "gridAspectRatio"
-    private static let steps = [minimumSize, 72, 96, 120, defaultSize, 190, 240, 320, maximumSize]
-
-    static func zoomIn(_ size: Double) -> Double { steps.first { $0 > size + 1 } ?? steps.last! }
-    static func zoomOut(_ size: Double) -> Double { steps.last { $0 < size - 1 } ?? steps.first! }
-
     static func tileColumn(size: CGFloat) -> GridItem {
         GridItem(.adaptive(minimum: size, maximum: size * 1.8), spacing: tileSpacing)
     }
@@ -619,12 +614,14 @@ struct AssetGridHost<Header: View>: View {
         Button { thumbnailSize = columnZoom.steppedSize(.zoomOut, from: thumbnailSize) } label: {
             Label("Zoom Out", systemImage: "minus")
         }
+        .disabled(columnZoom.steppedSize(.zoomOut, from: thumbnailSize) == thumbnailSize)
     }
 
     private var zoomInButton: some View {
         Button { thumbnailSize = columnZoom.steppedSize(.zoomIn, from: thumbnailSize) } label: {
             Label("Zoom In", systemImage: "plus")
         }
+        .disabled(columnZoom.steppedSize(.zoomIn, from: thumbnailSize) == thumbnailSize)
     }
 
     /// Grouped as Photos groups its toolbar: the grid's size, then its shape and what it shows, then what to do with
