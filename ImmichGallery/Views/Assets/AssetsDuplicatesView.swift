@@ -10,6 +10,8 @@ struct AssetsDuplicatesView: View {
     @State private var pending: AssetsDuplicate?
     @State private var dismissGroup = false
     @AppStorage("duplicates.sortBy") private var sortBy = DuplicatesSortBy.server
+    private let contentInset: CGFloat = 24
+
     var body: some View {
         Group {
             if loading { ProgressView() }
@@ -45,7 +47,9 @@ struct AssetsDuplicatesView: View {
                             }
                             Divider()
                         }
-                    }.padding(24)
+                    }
+                    .safeAreaPadding(.horizontal, contentInset)
+                    .padding(.vertical, contentInset)
                 }
             }
         }

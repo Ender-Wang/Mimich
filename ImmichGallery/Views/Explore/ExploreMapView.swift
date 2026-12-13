@@ -114,7 +114,7 @@ struct ExploreMapView: View {
                         else { map }
                     }
                     .frame(height: max(380, geometry.size.height - 86))
-                    placesList.padding(.horizontal, MimmichChromeMetrics.catalogSideInset).padding(.bottom, 18)
+                    placesList.padding(.bottom, 18)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

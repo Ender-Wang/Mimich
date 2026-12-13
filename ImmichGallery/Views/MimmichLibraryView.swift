@@ -52,7 +52,6 @@ struct MimmichLibraryView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
             .padding(.vertical, 24)
         }
         .modifier(MimmichNavigationInset(fadesControls: false) { utilitiesBar })

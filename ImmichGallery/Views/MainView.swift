@@ -182,7 +182,7 @@ struct MainView: View {
                     .safeAreaPadding(.top, pageOwnsInset ? 0 : windowToolbarInset ?? 0)
                     .pageNavigation(navigation, item: item)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.top, windowToolbarInset == nil ? top : 0)
+                    .safeAreaPadding(.top, windowToolbarInset == nil ? top : 0)
                     .environment(\.mimmichPrimaryChromeHeight, tabStyle.rowHeight)
                     .environment(\.mimmichSecondaryBarOffset, secondaryBarOffset)
                     .environment(\.mimmichTimelineChromeTop, timeline ? controlsTop : (map ? 0 : nil))

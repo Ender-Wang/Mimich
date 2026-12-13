@@ -42,6 +42,8 @@ struct AssetsStackBrowser: View {
     @State private var busy = false
     @State private var unstack = false
     @State private var trashOthers = false
+    private let contentInset: CGFloat = 20
+
     var body: some View {
         VStack(spacing: 16) {
             HStack {
@@ -77,7 +79,9 @@ struct AssetsStackBrowser: View {
             } else if error == nil { ProgressView() }
             if let error { Text(error).foregroundStyle(.red) }
         }
-        .padding(20).frame(minWidth: 700, idealWidth: 900, minHeight: 550, idealHeight: 700)
+        .safeAreaPadding(.horizontal, contentInset)
+        .padding(.vertical, contentInset)
+        .frame(minWidth: 700, idealWidth: 900, minHeight: 550, idealHeight: 700)
         .task { await load() }
         .onDisappear {
             isPresented = false

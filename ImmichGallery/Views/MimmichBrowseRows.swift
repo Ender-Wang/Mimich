@@ -31,9 +31,11 @@ struct MimmichBrowseRow<Cards: View>: View {
             .buttonStyle(.plain)
             .traceMimmichElement(.libraryRow)
             .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
 
             if showsCoverGrid {
                 LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) { cards }
+                    .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
             } else {
                 MimmichBrowseRail(title: title, returnTarget: returnTarget, measureViewport: measureViewport) {
                     cards.padding(.bottom, 3)
@@ -54,7 +56,8 @@ private struct MimmichBrowseRail<Cards: View>: View {
 
     private var cardWidth: CGFloat {
         guard let viewportWidth else { return thumbnailSize }
-        let layout = GridMetrics.layout(contentWidth: viewportWidth, thumbnailSize: thumbnailSize)
+        let contentWidth = max(0, viewportWidth - 2 * GridMetrics.tileInset)
+        let layout = GridMetrics.layout(contentWidth: contentWidth, thumbnailSize: thumbnailSize)
         return min(layout.tileSide, thumbnailSize * 1.8)
     }
 
@@ -64,6 +67,7 @@ private struct MimmichBrowseRail<Cards: View>: View {
                 LazyHStack(alignment: .top, spacing: GridMetrics.tileSpacing) { cards }
                     .environment(\.mimmichBrowseCardWidth, cardWidth)
             }
+            .contentMargins(.horizontal, GridMetrics.tileInset, for: .scrollContent)
             .scrollIndicators(indicators)
             .accessibilityLabel(Text(title))
             .onChange(of: returnTarget) { _, target in
@@ -378,8 +382,7 @@ struct MimmichMemoriesRow: View {
                                      open: { navigation.select(.explore(.memories)) }) { cards }
                 } else {
                     MimmichBrowseRail(title: "Memories", indicators: .hidden) { cards }
-                    .padding(.horizontal, GridMetrics.tileInset)
-                    .padding(.vertical, 8)
+                        .padding(.vertical, 8)
                 }
             } else if showHeading {
                 MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",

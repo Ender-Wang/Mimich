@@ -829,6 +829,7 @@ struct AssetGridView: View {
                             emptyContent.containerRelativeFrame(.vertical) { height, _ in max(160, height - emptyHeaderHeight) }
                         }
                     }
+                    .contentMargins(.top, topContentMargin, for: .scrollContent)
                 } else {
                     emptyContent.padding(.top, topContentMargin)
                 }
@@ -1397,7 +1398,6 @@ struct SectionHeader: View {
                 .adaptiveGlass(in: .capsule)
             Spacer()
         }
-        .padding(.horizontal, 10)
         .padding(.vertical, 8)
     }
 }

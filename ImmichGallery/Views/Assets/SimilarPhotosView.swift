@@ -209,6 +209,7 @@ struct SimilarPhotosSheet: View {
 
     private func groupRow(_ group: SimilarPhotosModel.Group, model: SimilarPhotosModel) -> some View {
         let editable = group.status == .pending && model.phase == .ready
+        let inset: CGFloat = 12
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Toggle(isOn: Binding(get: { group.included }, set: { model.setIncluded($0, groupID: group.id) })) {
@@ -234,7 +235,8 @@ struct SimilarPhotosSheet: View {
                 Text("A stack needs at least two photos.").font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(12)
+        .safeAreaPadding(.horizontal, inset)
+        .padding(.vertical, inset)
         .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 10))
         .opacity(group.included || !editable ? 1 : 0.55)
     }

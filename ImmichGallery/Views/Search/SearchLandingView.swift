@@ -22,7 +22,6 @@ struct SearchLandingView<Controls: View>: View {
                 if let recentAssets { recentAssets }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
             .padding(.vertical, 24)
         }
         .trackMimmichNavigationScroll(canDockControls)
@@ -50,6 +49,7 @@ struct SearchLandingView<Controls: View>: View {
             }
             .containerRelativeFrame(.horizontal) { length, _ in max(length, 320) }
         }
+        .contentMargins(.horizontal, MimmichChromeMetrics.catalogSideInset, for: .scrollContent)
         .accessibilityLabel("Recent Searches")
     }
 

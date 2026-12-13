@@ -384,7 +384,6 @@ func mimmichWindowToolbarItem<Content: View>(id: String, placement: ToolbarItemP
 }
 
 struct MimmichNavigationInset<Bar: View>: ViewModifier {
-    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     var overlayTop: CGFloat? = nil
     var slidesContent = false
     var fadesControls = true
@@ -396,17 +395,11 @@ struct MimmichNavigationInset<Bar: View>: ViewModifier {
             content.overlay(alignment: .top) {
                 controls.padding(.top, overlayTop)
             }
-        } else if nativeToolbar {
-            // An inset gives the scroll document a resting margin while its viewport stays behind the controls.
+        } else {
+            // Keep the resting margin inside the scroll viewport so content can pass behind the controls.
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .mimmichSlidingPageContent(slidesContent)
                 .safeAreaInset(edge: .top, spacing: 0) { controls }
-        } else {
-            VStack(spacing: 0) {
-                controls.zIndex(1)
-                content.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .mimmichSlidingPageContent(slidesContent)
-            }
         }
     }
 
