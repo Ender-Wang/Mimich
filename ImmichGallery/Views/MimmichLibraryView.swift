@@ -3,6 +3,8 @@ import SwiftUI
 struct MimmichLibraryView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
+    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimmichSecondaryBarOffset) private var secondaryBarOffset
     @State private var preview: MimmichBrowsePreview?
 
     var body: some View {
@@ -48,18 +50,12 @@ struct MimmichLibraryView: View {
                 if session.features.trash {
                     assetRow(.trash, title: "Trash", icon: "trash") { navigation.select(.trash) }
                 }
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { utilities }
-                    VStack(alignment: .leading, spacing: 8) { utilities }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Utilities")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
             .padding(.vertical, 24)
         }
+        .modifier(MimmichNavigationInset(fadesControls: false) { utilitiesBar })
         .mimmichSlidingPageContent()
         .modifier(MimmichBrowsePresentation(preview: $preview))
         .task(id: session.version?.description) {
@@ -71,6 +67,22 @@ struct MimmichLibraryView: View {
                 if !Task.isCancelled { session.libraryWorkflows = nil }
             } catch { if !Task.isCancelled { session.handle(error) } }
         }
+    }
+
+    private var utilitiesBar: some View {
+        let inset = MimmichChromeMetrics.windowSideInset + (usesNativeToolbar ? abs(secondaryBarOffset) : 0)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { utilities }
+                .fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: 8) { utilities }
+                .labelStyle(.iconOnly)
+        }
+        .alignMimmichSecondaryBar()
+        .frame(maxWidth: .infinity)
+        .frame(height: MimmichChromeMetrics.secondaryRowHeight)
+        .padding(.horizontal, inset)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Utilities")
     }
 
     @ViewBuilder
@@ -98,12 +110,14 @@ struct MimmichLibraryView: View {
     private func utilityButton(_ title: LocalizedStringResource, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label { Text(title) } icon: { Image(systemName: symbol) }
+                .lineLimit(1)
                 .padding(.horizontal, 10)
                 .frame(minHeight: 28)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .adaptiveGlass(in: Capsule(), interactive: true)
+        .help(Text(title))
         .traceMimmichElement(.libraryShortcut)
     }
 }
