@@ -32,7 +32,7 @@ struct SearchView: View {
                     .id(displayedResults.source)
             } else {
                 SearchLandingView(
-                    pipeline: session.pipeline, query: query,
+                    query: query,
                     recent: history.entries, places: Array(explore.flatMap(\.items).filter { $0.data.visibility != "locked" }.prefix(12)),
                     controls: searchControlRow(), select: selectQuery, clearHistory: history.clear,
                     peopleRow: session.features.facialRecognition ? AnyView(peopleRow) : nil,

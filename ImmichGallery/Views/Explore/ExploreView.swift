@@ -67,6 +67,7 @@ struct ExplorePlacesView: View {
     @State private var cities: [AssetResponse] = []
     @State private var error: String?
     @FocusState private var focusedCard: SidebarItem?
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage("places.groupBy") private var groupBy = PlacesGroupBy.none
 
     private let route = SidebarItem.explore(.places)
@@ -136,8 +137,8 @@ struct ExplorePlacesView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 240), spacing: 20)], spacing: 20, content: cards)
-                .padding(20)
+            LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing, content: cards)
+                .padding(MimmichChromeMetrics.catalogSideInset)
         }
     }
 
@@ -284,6 +285,7 @@ struct ExploreFoldersView: View {
 }
 
 struct ExploreFolderView: View {
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     let node: ExploreFolderNode
 
     var body: some View {
@@ -304,14 +306,14 @@ struct ExploreFolderView: View {
             Text(verbatim: node.id).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 .textSelection(.enabled)
             if let children = node.children {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 140), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: 8) {
                     ForEach(children) { ExploreSubfolderTile(node: $0) }
                 }
                 .padding(.top, 12)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+        .padding(.horizontal, MimmichChromeMetrics.catalogSideInset).padding(.top, 16).padding(.bottom, 12)
     }
 }
 

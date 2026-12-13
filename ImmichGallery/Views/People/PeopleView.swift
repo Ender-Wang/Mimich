@@ -3,6 +3,7 @@ import SwiftUI
 struct PeopleView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var people: [Person] = []
     // People: the Immich web app's favorite and hidden filters, as view options.
     @AppStorage("people.show") private var show = PeopleShow.all
@@ -36,7 +37,7 @@ struct PeopleView: View {
                                        description: Text(error ?? String(localized: "People recognized by Immich appear here.")))
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 16)], spacing: 20) {
+                    LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) {
                         ForEach(people) { person in
                             Button { navigation.openPage(.personTimeline(person)) } label: { PersonCell(person: person) }
                                 .buttonStyle(.plain)
@@ -55,7 +56,7 @@ struct PeopleView: View {
                                 .onAppear { if person.id == people.last?.id { Task { await loadMore() } } }
                         }
                     }
-                    .padding(20)
+                    .padding(MimmichChromeMetrics.catalogSideInset)
                 }
                 .fastWheelScrolling()
             }

@@ -1,6 +1,11 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry fileprivate var mimmichBrowseCardWidth: CGFloat?
+}
+
 struct MimmichBrowseRow<Cards: View>: View {
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     let title: LocalizedStringResource
     let symbol: String
     let open: () -> Void
@@ -28,28 +33,56 @@ struct MimmichBrowseRow<Cards: View>: View {
             .accessibilityAddTraits(.isHeader)
 
             if showsCoverGrid {
-                LazyVGrid(columns: MimmichCoverGrid.columns, spacing: MimmichCoverGrid.rowSpacing) { cards }
+                LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) { cards }
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 10) { cards }
-                            .padding(.bottom, 3)
-                    }
-                    .scrollIndicators(.automatic)
-                    .accessibilityLabel(Text(title))
-                    .onChange(of: returnTarget) { _, target in
-                        if let target { proxy.scrollTo(target, anchor: .center) }
-                    }
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measureViewport?($0) }
+                MimmichBrowseRail(title: title, returnTarget: returnTarget, measureViewport: measureViewport) {
+                    cards.padding(.bottom, 3)
                 }
             }
         }
     }
 }
 
+private struct MimmichBrowseRail<Cards: View>: View {
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
+    @State private var viewportWidth: CGFloat?
+    let title: LocalizedStringResource
+    var indicators: ScrollIndicatorVisibility = .automatic
+    var returnTarget: String?
+    var measureViewport: ((CGRect) -> Void)?
+    @ViewBuilder let cards: Cards
+
+    private var cardWidth: CGFloat {
+        guard let viewportWidth else { return thumbnailSize }
+        let layout = GridMetrics.layout(contentWidth: viewportWidth, thumbnailSize: thumbnailSize)
+        return min(layout.tileSide, thumbnailSize * 1.8)
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: GridMetrics.tileSpacing) { cards }
+                    .environment(\.mimmichBrowseCardWidth, cardWidth)
+            }
+            .scrollIndicators(indicators)
+            .accessibilityLabel(Text(title))
+            .onChange(of: returnTarget) { _, target in
+                if let target { proxy.scrollTo(target, anchor: .center) }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                if frame.width > 0, viewportWidth != frame.width { viewportWidth = frame.width }
+                measureViewport?(frame)
+            }
+        }
+    }
+}
+
 enum MimmichCoverGrid {
-    static let columns = [GridItem(.adaptive(minimum: 170, maximum: 270), spacing: 16)]
     static let rowSpacing: CGFloat = 20
+
+    static func columns(at thumbnailSize: Double) -> [GridItem] {
+        [GridMetrics.tileColumn(size: thumbnailSize)]
+    }
 }
 
 struct MimmichCatalogCover<Artwork: View>: View {
@@ -70,6 +103,7 @@ struct MimmichCatalogCover<Artwork: View>: View {
 struct MimmichBrowseCard: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.mimmichBrowseCardWidth) private var alignedWidth
     var assetID: String?
     let title: String?
     var subtitle: String?
@@ -83,7 +117,10 @@ struct MimmichBrowseCard: View {
     }
 
     var body: some View {
-        let size = circle ? CGSize(width: 64, height: 64) : CGSize(width: width, height: 90)
+        let naturalWidth = circle ? 82 : width
+        let cardWidth = alignedWidth ?? naturalWidth
+        let scale = cardWidth / naturalWidth
+        let size = circle ? CGSize(width: 64 * scale, height: 64 * scale) : CGSize(width: cardWidth, height: 90 * scale)
         let rendition = thumbnailSurface.map {
             DisplayThumbnail(size: .thumbnail, pixelWidth: size.width * displayScale,
                              pixelHeight: size.height * displayScale, surface: $0)
@@ -101,7 +138,7 @@ struct MimmichBrowseCard: View {
             if let title { Text(title).font(.callout.weight(.medium)).lineLimit(1) }
             if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }
-        .frame(width: circle ? 82 : width, alignment: circle ? .center : .leading)
+        .frame(width: cardWidth, alignment: circle ? .center : .leading)
         .contentShape(Rectangle())
         .traceMimmichElement(.libraryCard)
     }
@@ -295,28 +332,31 @@ struct MimmichPeopleBrowseRow: View {
 }
 
 private struct MimmichPersonCard: View {
+    @Environment(\.mimmichBrowseCardWidth) private var alignedWidth
     let pipeline: ImagePipeline
     let person: Person
     @State private var picture: CGImage?
 
     var body: some View {
+        let cardWidth = alignedWidth ?? 82
+        let diameter = cardWidth * (64.0 / 82)
         VStack(spacing: 5) {
             Group {
                 if let picture {
                     Image(decorative: picture, scale: 1).resizable().scaledToFill()
                 } else {
                     Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: 58))
+                        .font(.system(size: diameter * (58.0 / 64)))
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 64, height: 64)
+            .frame(width: diameter, height: diameter)
             .clipShape(Circle())
             .accessibilityHidden(true)
             Text(person.name.isEmpty ? String(localized: "Unnamed") : person.name)
                 .font(.callout.weight(.medium)).lineLimit(1)
         }
-        .frame(width: 82)
+        .frame(width: cardWidth)
         .task(id: person.id) {
             picture = await pipeline.personThumbnail(person.id)
         }
@@ -337,12 +377,8 @@ struct MimmichMemoriesRow: View {
                     MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
                                      open: { navigation.select(.explore(.memories)) }) { cards }
                 } else {
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 10) { cards }
-                    }
-                    .scrollIndicators(.hidden)
-                    .accessibilityLabel("Memories")
-                    .padding(.horizontal, 16)
+                    MimmichBrowseRail(title: "Memories", indicators: .hidden) { cards }
+                    .padding(.horizontal, GridMetrics.tileInset)
                     .padding(.vertical, 8)
                 }
             } else if showHeading {

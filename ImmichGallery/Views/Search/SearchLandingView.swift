@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SearchLandingView<Controls: View>: View {
     @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
-    let pipeline: ImagePipeline
     let query: SearchQuery
     let recent: [SearchQuery]
     let places: [SearchExploreGroup.Item]
@@ -11,7 +10,7 @@ struct SearchLandingView<Controls: View>: View {
     let clearHistory: () -> Void
     var peopleRow: AnyView?
     var recentAssets: AnyView?
-    var openPlaces: (() -> Void)?
+    let openPlaces: () -> Void
     var canDockControls = false
 
     var body: some View {
@@ -55,44 +54,18 @@ struct SearchLandingView<Controls: View>: View {
     }
 
     private var placesRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let openPlaces {
-                Button(action: openPlaces) {
-                    HStack(spacing: 8) {
-                        Label("Places", systemImage: "globe.europe.africa")
-                        Image(systemName: "chevron.right").font(.caption)
-                    }
-                    .font(.headline)
-                    .frame(minHeight: 28)
+        MimmichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: openPlaces) {
+            ForEach(Array(places.enumerated()), id: \.offset) { _, place in
+                Button {
+                    var next = query
+                    next.city = place.value
+                    select(next)
+                } label: {
+                    MimmichBrowseCard(assetID: place.data.id, title: place.value)
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(.isHeader)
-            } else {
-                Text("Places").font(.headline).accessibilityAddTraits(.isHeader)
+                .help(place.value)
             }
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 10) {
-                    ForEach(Array(places.enumerated()), id: \.offset) { _, place in
-                        Button {
-                            var next = query
-                            next.city = place.value
-                            select(next)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                RemoteThumbnail(pipeline: pipeline, assetID: place.data.id)
-                                    .frame(width: 144, height: 90)
-                                    .clipShape(.rect(cornerRadius: 7))
-                                Text(place.value).font(.callout.weight(.medium)).lineLimit(1)
-                            }
-                            .frame(width: 144, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(place.value)
-                    }
-                }
-            }
-            .accessibilityLabel("Places")
         }
     }
 }

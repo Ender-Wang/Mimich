@@ -24,6 +24,10 @@ enum GridMetrics {
         GridItem(.adaptive(minimum: size, maximum: size * 1.8), spacing: tileSpacing)
     }
 
+    static func layout(contentWidth: CGFloat, thumbnailSize: Double) -> GridColumns {
+        GridColumns(width: contentWidth, size: thumbnailSize, spacing: tileSpacing)
+    }
+
     struct ColumnZoom {
         enum Step { case zoomIn, zoomOut }
 
@@ -38,7 +42,7 @@ enum GridMetrics {
         }
 
         func layout(at size: Double) -> GridColumns {
-            GridColumns(width: gridWidth, size: size, spacing: tileSpacing)
+            GridMetrics.layout(contentWidth: gridWidth, thumbnailSize: size)
         }
 
         func size(forColumns count: Int) -> Double {

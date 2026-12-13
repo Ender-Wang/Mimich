@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ExploreMemoriesView: View {
     @Environment(LibrarySession.self) private var session
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var memories: [ExploreMemory] = []
     @Environment(\.openWindow) private var openWindow
     @State private var error: String?
@@ -15,7 +16,7 @@ struct ExploreMemoriesView: View {
     @State private var token = UUID()
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240, maximum: 340))]) {
+            LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) {
                 ForEach(memories) { memory in
                     Button { openWindow(id: "explore-memory", value: memory.id) } label: {
                         VStack(alignment: .leading) {
@@ -30,7 +31,9 @@ struct ExploreMemoriesView: View {
                         Button("Delete Memory…", role: .destructive) { deleting = memory }
                     }
                 }
-            }.padding()
+            }
+            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+            .padding(.vertical)
             if hasMore { Button("Load More") { Task { await load() } }.disabled(busy) }
         }
         .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) {

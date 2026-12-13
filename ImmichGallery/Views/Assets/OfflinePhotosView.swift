@@ -4,6 +4,7 @@ import SwiftUI
 
 struct OfflinePhotosView: View {
     @Environment(AppModel.self) private var app
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     let launch: OfflineLaunch
     @State private var scope = OfflinePhotoStore.Scope.photos
     @State private var photos: [OfflinePhoto]
@@ -20,11 +21,13 @@ struct OfflinePhotosView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 5)], spacing: 5) {
+            LazyVGrid(columns: [GridMetrics.tileColumn(size: thumbnailSize)], spacing: GridMetrics.tileSpacing) {
                 ForEach(photos) { photo in
                     Button { selected = photo } label: {
-                        OfflineArtwork(url: launch.snapshot.file(photo.imageName), maxPixelSize: 300, fills: true)
-                            .frame(height: 130)
+                        Color.clear.aspectRatio(1, contentMode: .fit)
+                            .overlay {
+                                OfflineArtwork(url: launch.snapshot.file(photo.imageName), maxPixelSize: 300, fills: true)
+                            }
                             .clipped()
                             .overlay(alignment: .bottomTrailing) {
                                 if photo.isVideo {
@@ -36,7 +39,8 @@ struct OfflinePhotosView: View {
                     .accessibilityLabel(photo.isVideo ? "Open cached video" : "Open cached photo")
                 }
             }
-            .padding(15)
+            .padding(.horizontal, GridMetrics.tileInset)
+            .padding(.vertical, 15)
             if hasMore {
                 Button("Show More") {
                     loadingPage = true

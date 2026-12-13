@@ -7,6 +7,7 @@ struct AlbumsView: View {
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
     @Environment(\.mimmichWindowWidth) private var windowWidth
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage("albums.filter") private var filter = AlbumsFilter.all
     @AppStorage("albums.groupBy") private var groupBy = AlbumsGroupBy.none
     @AppStorage("albums.groupOrder") private var groupOrder = AlbumsSortOrder.descending
@@ -74,7 +75,7 @@ struct AlbumsView: View {
     private func albumGrid(_ groups: [AlbumsGroup], active: Bool) -> some View {
         let groupBy = arrangement.effectiveGroupBy
         return ScrollView {
-            LazyVGrid(columns: viewMode == .list ? [GridItem(.flexible())] : MimmichCoverGrid.columns,
+            LazyVGrid(columns: viewMode == .list ? [GridItem(.flexible())] : MimmichCoverGrid.columns(at: thumbnailSize),
                       spacing: viewMode == .list ? 8 : MimmichCoverGrid.rowSpacing, pinnedViews: [.sectionHeaders]) {
                 ForEach(groups) { group in
                     let isCollapsed = collapsed.isCollapsed(group.id, in: groupBy.collapsingKey)
