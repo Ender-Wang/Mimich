@@ -5,7 +5,7 @@ struct LibraryOverviewView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
-    @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage(GridMetrics.aspectRatioKey) private var aspectRatio = false
     let model: AssetGridModel
     let mode: LibraryMode
@@ -23,7 +23,7 @@ struct LibraryOverviewView: View {
     @State private var loadingMore = false
 
     private var gridColumns: GridColumns {
-        GridColumns(width: max(0, viewportWidth - 2 * GridMetrics.tileInset), size: thumbnailSize, spacing: GridMetrics.tileSpacing)
+        GridMetrics.ColumnZoom(viewportWidth: viewportWidth).layout(at: thumbnailSize)
     }
 
     private var weekPreviewLimit: Int { max(12, gridColumns.count) }

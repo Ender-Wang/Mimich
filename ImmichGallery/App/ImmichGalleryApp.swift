@@ -220,7 +220,7 @@ struct AppCommands: Commands {
     @FocusedValue(\.photoZoom) private var photoZoom
     @AppStorage(PhotoFaces.shownKey) private var faceNamesShown = false
     @FocusedValue(\.librarySession) private var session
-    @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage(GridMetrics.aspectRatioKey) private var aspectRatio = false
     @AppStorage("showInspector") private var showInspector = false
 
@@ -322,13 +322,13 @@ struct AppCommands: Commands {
             // With a photo open, the photo zooms, as in Photos; the grid behind it doesn't. Not with a video open.
             Button("Zoom In") {
                 if let photoZoom { photoZoom.zoom(.zoomIn) }
-                else { thumbnailSize = gridColumnZoom?.steppedSize(from: thumbnailSize, columnDelta: -1) ?? GridMetrics.zoomIn(thumbnailSize) }
+                else { thumbnailSize = gridColumnZoom?.steppedSize(.zoomIn, from: thumbnailSize) ?? GridMetrics.zoomIn(thumbnailSize) }
             }
                 .keyboardShortcut("+", modifiers: .command)
                 .disabled(grid?.viewerID != nil && photoZoom == nil)
             Button("Zoom Out") {
                 if let photoZoom { photoZoom.zoom(.zoomOut) }
-                else { thumbnailSize = gridColumnZoom?.steppedSize(from: thumbnailSize, columnDelta: 1) ?? GridMetrics.zoomOut(thumbnailSize) }
+                else { thumbnailSize = gridColumnZoom?.steppedSize(.zoomOut, from: thumbnailSize) ?? GridMetrics.zoomOut(thumbnailSize) }
             }
                 .keyboardShortcut("-", modifiers: .command)
                 .disabled(grid?.viewerID != nil && photoZoom == nil)

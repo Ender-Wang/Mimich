@@ -141,7 +141,7 @@ struct MimmichTimelineViewOptions: View {
     let height: CGFloat
     var width: CGFloat? = nil
     let columnZoom: GridMetrics.ColumnZoom
-    @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage(GridMetrics.aspectRatioKey) private var aspect = false
     @State private var showingOptions = false
 
@@ -186,32 +186,9 @@ struct MimmichTimelineViewOptions: View {
     }
 
     private var viewOptions: some View {
-        let columns = columnZoom.columnRange
-        let count = columnZoom.columns(at: thumbnailSize)
-        // More columns mean smaller thumbnails, so the column count falls as the slider moves right.
-        let offset = Binding(get: {
-            Double(-columnZoom.columns(at: thumbnailSize))
-        }, set: { value in
-            let target = -Int(value.rounded())
-            guard columns.contains(target), columnZoom.columns(at: thumbnailSize) != target else { return }
-            thumbnailSize = columnZoom.size(forColumns: target)
-        })
-        return VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("View Options").font(.headline)
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Thumbnail Size").font(.callout.weight(.medium))
-                Slider(value: offset, in: Double(-columns.upperBound)...Double(max(1 - columns.upperBound, -columns.lowerBound)), step: 1) {
-                    Text("Thumbnail Size")
-                } minimumValueLabel: {
-                    Image(systemName: "minus.magnifyingglass")
-                } maximumValueLabel: {
-                    Image(systemName: "plus.magnifyingglass")
-                }
-                .labelsHidden()
-                .disabled(columns.lowerBound == columns.upperBound)
-                .accessibilityValue(Text("\(count) per row"))
-                .traceMimmichElement(.thumbnailSize)
-            }
+            TimelineThumbnailSizeControl(thumbnailSize: $thumbnailSize, columnZoom: columnZoom)
             Picker("Crop", selection: $aspect) {
                 Label("Square", systemImage: "square").tag(false)
                 Label("Natural Aspect", systemImage: "rectangle.ratio.3.to.2").tag(true)
@@ -229,6 +206,40 @@ struct MimmichTimelineViewOptions: View {
         }
         .frame(minWidth: 244, alignment: .leading)
         .padding(timelinePopoverInset)
+    }
+}
+
+private struct TimelineThumbnailSizeControl: View {
+    @Binding var thumbnailSize: Double
+    let columnZoom: GridMetrics.ColumnZoom
+
+    private var count: Int { columnZoom.columns(at: thumbnailSize) }
+
+    // More columns mean smaller thumbnails, so the count falls as the slider moves right.
+    private var sliderValue: Binding<Double> {
+        Binding(get: { Double(-count) }, set: { value in
+            let target = -Int(value.rounded())
+            guard columnZoom.columnRange.contains(target), count != target else { return }
+            thumbnailSize = columnZoom.size(forColumns: target)
+        })
+    }
+
+    var body: some View {
+        let columns = columnZoom.columnRange
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Thumbnail Size").font(.callout.weight(.medium))
+            Slider(value: sliderValue, in: Double(-columns.upperBound)...Double(max(1 - columns.upperBound, -columns.lowerBound)), step: 1) {
+                Text("Thumbnail Size")
+            } minimumValueLabel: {
+                Image(systemName: "minus.magnifyingglass")
+            } maximumValueLabel: {
+                Image(systemName: "plus.magnifyingglass")
+            }
+            .labelsHidden()
+            .disabled(columns.lowerBound == columns.upperBound)
+            .accessibilityValue(Text("\(count) per row"))
+            .traceMimmichElement(.thumbnailSize)
+        }
     }
 }
 

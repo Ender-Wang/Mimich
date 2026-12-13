@@ -17,6 +17,7 @@ enum GridMetrics {
     static let maximumSize = 420.0
     static let tileInset = MimmichChromeMetrics.catalogSideInset
     static let tileSpacing: CGFloat = 4
+    static let thumbnailSizeKey = "gridThumbnailSize"
     /// Square photos (false) or the Aspect Ratio grid (true), as Photos' toggle.
     static let aspectRatioKey = "gridAspectRatio"
     private static let steps = [minimumSize, 72, 96, 120, defaultSize, 190, 240, 320, maximumSize]
@@ -29,6 +30,8 @@ enum GridMetrics {
     }
 
     struct ColumnZoom {
+        enum Step { case zoomIn, zoomOut }
+
         let viewportWidth: CGFloat
 
         private var gridWidth: CGFloat { max(0, viewportWidth - tileInset * 2) }
@@ -36,7 +39,11 @@ enum GridMetrics {
         var columnRange: ClosedRange<Int> { columns(at: maximumSize)...columns(at: minimumSize) }
 
         func columns(at size: Double) -> Int {
-            GridColumns(width: gridWidth, size: size, spacing: tileSpacing).count
+            layout(at: size).count
+        }
+
+        func layout(at size: Double) -> GridColumns {
+            GridColumns(width: gridWidth, size: size, spacing: tileSpacing)
         }
 
         func size(forColumns count: Int) -> Double {
@@ -45,9 +52,10 @@ enum GridMetrics {
             return min(maximumSize, max(minimumSize, size))
         }
 
-        func steppedSize(from size: Double, columnDelta: Int) -> Double {
+        func steppedSize(_ step: Step, from size: Double) -> Double {
             let current = columns(at: size)
             let range = columnRange
+            let columnDelta = step == .zoomIn ? -1 : 1
             let next = min(range.upperBound, max(range.lowerBound, current + columnDelta))
             return next == current ? size : self.size(forColumns: next)
         }
@@ -107,7 +115,7 @@ struct AssetGridHost<Header: View>: View {
     @AppStorage("showInspector") private var showInspector = false
     /// Follows `showInspector`, which menu commands also change, so the panel slides in and out as Photos' Info does.
     @State private var inspectorShown = UserDefaults.standard.bool(forKey: "showInspector")
-    @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage(GridMetrics.aspectRatioKey) private var aspectRatio = false
     @State private var pendingDelete: [String]?
     @State private var pendingRemoval: [String]?
@@ -608,13 +616,13 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private var zoomOutButton: some View {
-        Button { thumbnailSize = columnZoom.steppedSize(from: thumbnailSize, columnDelta: 1) } label: {
+        Button { thumbnailSize = columnZoom.steppedSize(.zoomOut, from: thumbnailSize) } label: {
             Label("Zoom Out", systemImage: "minus")
         }
     }
 
     private var zoomInButton: some View {
-        Button { thumbnailSize = columnZoom.steppedSize(from: thumbnailSize, columnDelta: -1) } label: {
+        Button { thumbnailSize = columnZoom.steppedSize(.zoomIn, from: thumbnailSize) } label: {
             Label("Zoom In", systemImage: "plus")
         }
     }
@@ -754,14 +762,14 @@ struct AssetGridView: View {
     /// A quieter message for a page whose header already holds what there is, such as a folder of subfolders.
     @Environment(\.gridEmptyNote) private var emptyNote
 
-    @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var zoomBase: Double?
     @State private var gridWidth: CGFloat = 0
     @State private var gridHeight: CGFloat = 0
     /// Whole photos in their own shape, rather than cropped to squares, as Photos' Aspect Ratio grid.
     @AppStorage(GridMetrics.aspectRatioKey) private var aspectRatio = false
     /// The size and shape the grid shows, which follow the saved ones with Photos' transition.
-    @State private var shownSize = UserDefaults.standard.object(forKey: "gridThumbnailSize") as? Double ?? GridMetrics.defaultSize
+    @State private var shownSize = UserDefaults.standard.object(forKey: GridMetrics.thumbnailSizeKey) as? Double ?? GridMetrics.defaultSize
     @State private var shownFit = UserDefaults.standard.bool(forKey: GridMetrics.aspectRatioKey)
     @State private var visibleCells = VisibleCells()
     @State private var viewportPrefetch = ViewportThumbnailPrefetch()
@@ -786,7 +794,7 @@ struct AssetGridView: View {
         var position = ScrollPosition()
         var restoresPosition = false
         if let width = timelineViewportWidth, let saved = model.timelineViewport {
-            let size = UserDefaults.standard.object(forKey: "gridThumbnailSize") as? Double ?? GridMetrics.defaultSize
+            let size = UserDefaults.standard.object(forKey: GridMetrics.thumbnailSizeKey) as? Double ?? GridMetrics.defaultSize
             if saved.offset == nil || (abs(saved.width - width) < 1 && saved.thumbnailSize == size) {
                 restoresPosition = true
                 if let offset = saved.offset, model.viewerScrollTarget == nil, model.timelineJump == nil {
@@ -1172,7 +1180,7 @@ struct AssetGridView: View {
     private var isActiveRoute: Bool { backdropRoute == nil || navigation?.displayedItem == backdropRoute }
 
     private var gridColumns: GridColumns {
-        GridColumns(width: max(0, gridWidth - GridMetrics.tileInset * 2), size: shownSize, spacing: GridMetrics.tileSpacing)
+        GridMetrics.ColumnZoom(viewportWidth: gridWidth).layout(at: shownSize)
     }
 
     private var showsGridWash: Bool {
