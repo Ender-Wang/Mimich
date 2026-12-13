@@ -737,7 +737,10 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
         }
         .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
         .frame(height: MimmichChromeMetrics.primaryPillHeight)
-        .adaptiveGlass(in: Capsule())
+        .background {
+            // Keep the selection above the glass, as in the secondary navigation bar.
+            Color.clear.adaptiveGlass(in: Capsule()).allowsHitTesting(false)
+        }
     }
 
     private func searchSlot(width: CGFloat) -> some View {
