@@ -240,9 +240,6 @@ struct AppCommands: Commands {
             Button("Back") { pageNavigation?.goBack() }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
                 .disabled(pageNavigation?.canGoBack != true || grid?.viewerID != nil)
-            Button("Forward") { pageNavigation?.goForward() }
-                .keyboardShortcut(.rightArrow, modifiers: .command)
-                .disabled(pageNavigation?.canGoForward != true || grid?.viewerID != nil)
             Divider()
             ForEach(MimmichTab.allCases) { tab in
                 Button { pageNavigation?.select(tab.destination) } label: {

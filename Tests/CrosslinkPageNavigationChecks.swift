@@ -7,7 +7,7 @@ import SwiftUI
 @main struct CrosslinkPageNavigationChecks {
     @MainActor static func main() async {
         ownPagesKeepLinkCurrent()
-        restoresWindowHistory()
+        backStaysInActiveTab()
         explicitRootSelectionClearsDetail()
         userMovesMakeLinkStale()
         await personOpensInOneGo()
@@ -58,20 +58,40 @@ import SwiftUI
         check(window.navigation.path(for: .people).isEmpty, "stale link: no push")
     }
 
-    @MainActor static func restoresWindowHistory() {
-        let window = FakeWindow()
-        let navigation = window.navigation
-        window.userSelects(.albums)
+    @MainActor static func backStaysInActiveTab() {
+        let navigation = PageNavigation(selection: .albums)
+        let album = SidebarItem.album("cover")
+        navigation.openCard(album)
         navigation.open(GridRoute(source: .favorites, title: "Album items"))
+
+        navigation.select(.library)
+        check(!navigation.canGoBack, "switching tabs does not create Back history")
         navigation.goBack()
-        check(navigation.item == .albums && navigation.path(for: .albums).isEmpty, "back pops the active detail")
-        navigation.goForward()
-        check(navigation.path(for: .albums).count == 1, "forward restores the popped detail")
-        window.userSelects(.people)
+        check(navigation.item == .library, "Back at home leaves the current tab selected")
+
+        navigation.select(.albums)
+        check(navigation.path(for: .albums).count == 1, "the other tab retains its detail")
         navigation.goBack()
-        check(navigation.item == .albums && navigation.path(for: .albums).count == 1, "back restores the destination path")
-        navigation.goForward()
-        check(navigation.item == .people, "forward restores the destination")
+        check(navigation.path(for: .albums).isEmpty && navigation.card(for: .albums) == album, "Back pops the pushed path first")
+        navigation.goBack()
+        check(navigation.item == .albums && !navigation.canGoBack, "Back closes the album card and stops at Albums")
+
+        navigation.openCard(album)
+        navigation.select(.album("direct"))
+        navigation.goBack()
+        check(navigation.item == .albums && !navigation.canGoBack, "Back from a direct album opens the Albums catalog")
+
+        navigation.select(.explore(.places))
+        let place = SidebarItem.scopedTimeline(.map, GridRoute(source: .library, title: "Country"))
+        let city = SidebarItem.scopedTimeline(.map, GridRoute(source: .library, title: "City"))
+        navigation.openCard(place)
+        navigation.openCard(city, inside: place)
+        navigation.goBack()
+        check(navigation.displayedItem == place, "Back from a nested timeline returns to its parent")
+        navigation.goBack()
+        check(navigation.displayedItem == .explore(.places), "Back from the parent timeline returns to Places")
+        navigation.goBack()
+        check(navigation.item == .explore(.map) && !navigation.canGoBack, "Back from Places stops at Map")
     }
 
     @MainActor static func explicitRootSelectionClearsDetail() {
@@ -82,7 +102,7 @@ import SwiftUI
         check(navigation.displayedItem == detail, "selecting the active tab keeps its detail")
         navigation.selectRoot(.people)
         check(navigation.displayedItem == .people && navigation.isGoingBack, "explicit root selection returns from detail")
-        check(!navigation.canGoForward, "explicit root selection resets the detail's forward history")
+        check(navigation.card(for: .people) == nil, "explicit root selection clears the detail")
     }
 
     @MainActor static func userMovesMakeLinkStale() {
@@ -242,15 +262,33 @@ struct FakePerson: Hashable { let id: String }
 
 // Stand-ins for the app's types that the navigation names.
 
-enum ExplorePage: Hashable { case places }
+enum ExplorePage: Hashable { case map, places }
 
 enum MimmichTab: Hashable {
-    case map, library
-    init(item: SidebarItem) { self = item == .explore(.places) ? .map : .library }
+    case photos, albums, map, library
+
+    init(item: SidebarItem) {
+        switch item {
+        case .library: self = .photos
+        case .album, .albums: self = .albums
+        case .explore: self = .map
+        case .scopedTimeline(let tab, _): self = tab
+        default: self = .library
+        }
+    }
+
+    var destination: SidebarItem {
+        switch self {
+        case .photos: .library
+        case .albums: .albums
+        case .map: .explore(.map)
+        case .library: .discovery
+        }
+    }
 }
 
 enum SidebarItem: Hashable {
-    case library, favorites, people, albums, archive
+    case library, discovery, favorites, people, albums, archive
     case album(String)
     case explore(ExplorePage)
     case scopedTimeline(MimmichTab, GridRoute)

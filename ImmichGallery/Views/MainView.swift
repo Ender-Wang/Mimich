@@ -248,9 +248,7 @@ struct MainView: View {
     }
 
     private var historyControls: some View {
-        MimmichHistoryControls(navigation: navigation,
-                              back: { movingBack = true; navigation.goBack() },
-                              forward: { movingBack = false; navigation.goForward() })
+        MimmichBackControl(isAvailable: navigation.canGoBack, action: navigation.goBack)
     }
 
     private func chooseTab(_ tab: MimmichTab) {

@@ -5,10 +5,6 @@ import SwiftUI
     /// Each destination keeps its stack when another destination is active.
     private var paths: [SidebarItem: NavigationPath] = [:]
     private var cards: [SidebarItem: [SidebarItem]] = [:]
-    private var forwardCards: [SidebarItem: [SidebarItem]] = [:]
-    private var previous: [SidebarItem] = []
-    private var following: [SidebarItem] = []
-    private var forwardPaths: [SidebarItem: [NavigationPath]] = [:]
     private(set) var selection: SidebarItem?
     private(set) var isGoingBack = false
     var item: SidebarItem { selection ?? .library }
@@ -32,29 +28,19 @@ import SwiftUI
         return stack.dropFirst(index + 1).first
     }
 
-    var canGoBack: Bool { !path(for: item).isEmpty || cards[item]?.last != nil || !previous.isEmpty }
-    var canGoForward: Bool { !(forwardPaths[item]?.isEmpty ?? true) || forwardCards[item]?.last != nil || !following.isEmpty }
+    private var tabHome: SidebarItem { MimmichTab(item: item).destination }
+
+    var canGoBack: Bool { !path(for: item).isEmpty || cards[item]?.last != nil || item != tabHome }
 
     /// The stack's own changes: the user pushing or going back on the page shown.
     func setPath(_ path: NavigationPath, for item: SidebarItem) {
-        let old = self.path(for: item)
-        guard item == self.item, path != old else { return }
+        guard item == self.item, path != self.path(for: item) else { return }
         links.invalidate()
-        if path.count < old.count {
-            forwardPaths[item, default: []].append(old)
-        } else {
-            forwardPaths[item] = nil
-            forwardCards[item] = nil
-            following.removeAll()
-        }
         paths[item] = path
     }
 
     func open<Value: Hashable>(_ value: Value) {
         links.invalidate()
-        forwardPaths[item] = nil
-        forwardCards[item] = nil
-        following.removeAll()
         push(value)
     }
 
@@ -64,9 +50,6 @@ import SwiftUI
         if let parent, stack.last != parent { return }
         links.invalidate()
         isGoingBack = false
-        forwardCards[item] = nil
-        forwardPaths[item] = nil
-        following.removeAll()
         cards[item] = parent == nil ? [destination] : stack + [destination]
     }
 
@@ -84,14 +67,9 @@ import SwiftUI
     }
 
     func removeCard(_ destination: SidebarItem, from root: SidebarItem) {
-        if forwardCards[root]?.contains(destination) == true {
-            forwardCards[root] = nil
-            forwardPaths[root] = nil
-        }
         guard cards[root]?.first == destination else { return }
         cards[root] = nil
         paths[root] = nil
-        forwardPaths[root] = nil
         if item == root { links.invalidate() }
     }
 
@@ -99,7 +77,7 @@ import SwiftUI
         guard self.selection != selection else { return }
         links.invalidate()
         isGoingBack = false
-        changeSelection(to: selection)
+        self.selection = selection
     }
 
     func selectRoot(_ item: SidebarItem) {
@@ -112,51 +90,24 @@ import SwiftUI
     /// Crosslink: a link shows a page from its start, staying current.
     func linkShow(_ item: SidebarItem) {
         isGoingBack = false
-        changeSelection(to: item)
+        selection = item
         paths[item] = nil
-        forwardPaths[item] = nil
         cards[item] = nil
-        forwardCards[item] = nil
     }
 
     func goBack() {
         guard canGoBack else { return }
         links.invalidate()
-        isGoingBack = true
         var path = path(for: item)
         if !path.isEmpty {
-            forwardPaths[item, default: []].append(path)
             path.removeLast()
             paths[item] = path
-        } else if let card = cards[item]?.popLast() {
-            forwardCards[item, default: []].append(card)
-        } else if let destination = previous.popLast() {
-            following.append(item)
-            selection = destination
+        } else if cards[item]?.isEmpty == false {
+            cards[item]?.removeLast()
+        } else {
+            linkShow(tabHome)
         }
-    }
-
-    func goForward() {
-        guard canGoForward else { return }
-        links.invalidate()
-        isGoingBack = false
-        if let card = forwardCards[item]?.popLast() {
-            cards[item, default: []].append(card)
-        } else if let path = forwardPaths[item]?.popLast() {
-            paths[item] = path
-        } else if let destination = following.popLast() {
-            previous.append(item)
-            selection = destination
-        }
-    }
-
-    private func changeSelection(to selection: SidebarItem?) {
-        if item != (selection ?? .library) {
-            previous.append(item)
-            if previous.count > 64 { previous.removeFirst() }
-            following.removeAll()
-        }
-        self.selection = selection
+        isGoingBack = true
     }
 
     /// Crosslink: a link pushes onto the page it shows, at once, if it is still current.

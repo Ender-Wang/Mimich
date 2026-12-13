@@ -2,7 +2,7 @@ import SwiftUI
 
 enum MimmichUIElement: String, CaseIterable {
     case photosTab, videosTab, albumsTab, mapTab, libraryTab, searchTab
-    case historyBack, historyForward, account, thumbnail, favorite, dateStop
+    case historyBack, account, thumbnail, favorite, dateStop
     case photosScope, timelineGrouping, timelineOptions, thumbnailSize, thumbnailCrop
     case searchField, searchCollapse, searchMode, searchFilter, searchPicker, searchResults
     case albumScope, albumSearch, albumOptions, albumCover, newAlbum

@@ -179,6 +179,7 @@ private struct MimmichPageToolbar<Leading: View, Actions: View>: ViewModifier {
 
 struct MimmichPageToolbarHost: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(PageNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let showsTools: Bool
     let windowWidth: CGFloat
@@ -192,6 +193,7 @@ struct MimmichPageToolbarHost: View {
     @State private var viewerProgress: CGFloat = 0
     @State private var switchingViewer = false
     @State private var viewerAnimation = UUID()
+    @State private var backInset: CGFloat?
 
     private enum SlotRoute: Hashable { case history, viewer }
     private var viewerRoute: AnyHashable { AnyHashable(SlotRoute.viewer) }
@@ -199,6 +201,9 @@ struct MimmichPageToolbarHost: View {
     private var shownViewer: MimmichViewerTools? { viewer ?? retainedViewer.flatMap { $0.isPrivate ? nil : $0 } }
     private var shownProgress: CGFloat { shownViewer == nil ? 0 : viewerProgress }
     private var accountWidth: CGFloat { MimmichChromeMetrics.primaryPillHeight + 4 }
+    private var pageBackInset: CGFloat {
+        navigation.canGoBack ? MimmichChromeMetrics.primaryPillHeight + MimmichChromeMetrics.pillClusterInset : 0
+    }
 
     private var toolHandoff: MimmichToolbarHandoff {
         if switchingViewer, shownViewer != nil {
@@ -211,15 +216,13 @@ struct MimmichPageToolbarHost: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0).toolbar(id: "mimmichWindow") {
             if showsTools {
-                ToolbarItem(id: "windowHistory", placement: .navigation) { historySlot }
-                    .customizationBehavior(.disabled)
                 mimmichWindowToolbarItem(id: "windowTabs", placement: .principal) {
                     principal(shownViewer?.title, shownProgress)
                         .allowsHitTesting(!switchingViewer)
                         .accessibilityHidden(switchingViewer)
                 }
                 mimmichWindowToolbarItem(id: "pageLeading", placement: .navigation) {
-                    slot(leading: true, width: MimmichChromeMetrics.pageLeadingWidth(windowWidth: windowWidth))
+                    leadingTools
                 }
                 mimmichWindowToolbarItem(id: "pageActions", placement: .primaryAction) {
                     ZStack(alignment: .trailing) {
@@ -236,6 +239,11 @@ struct MimmichPageToolbarHost: View {
                 }
             }
         }
+        .onChange(of: pageBackInset, initial: true) { _, inset in
+            withAnimation(backInset == nil || reduceMotion ? nil : MimmichChromeMetrics.backAnimation) {
+                backInset = inset
+            }
+        }
         .onChange(of: viewer, initial: true) { _, next in updateViewer(next) }
         .onChange(of: reduceMotion) { if reduceMotion { updateViewer(viewer, immediately: true) } }
         .task(id: viewerAnimation) {
@@ -245,6 +253,20 @@ struct MimmichPageToolbarHost: View {
             catch { return }
             finishViewerAnimation(id)
         }
+    }
+
+    private var leadingTools: some View {
+        let width = MimmichChromeMetrics.pageLeadingWidth(windowWidth: windowWidth)
+        let viewerInset = MimmichChromeMetrics.historyWidth
+        let pageInset = backInset ?? pageBackInset
+        let inset = pageInset + (viewerInset - pageInset) * shownProgress
+        // Keep the native item stable so the tab strip stays put while its leading controls move.
+        return ZStack(alignment: .leading) {
+            historySlot
+            slot(leading: true, width: width)
+                .modifier(MimmichToolbarLeadingInset(inset: inset))
+        }
+        .frame(width: width + viewerInset, alignment: .leading)
     }
 
     private var historySlot: some View {
@@ -297,6 +319,19 @@ struct MimmichPageToolbarHost: View {
         switchingViewer = false
         if viewerProgress == 0 { retainedViewer = nil }
         MimmichLayoutLog.event("viewer toolbar open=\(viewerProgress == 1) phase=settled")
+    }
+}
+
+private struct MimmichToolbarLeadingInset: ViewModifier, Animatable {
+    nonisolated var inset: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { inset }
+        set { inset = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.padding(.leading, inset)
     }
 }
 
@@ -626,7 +661,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
         ZStack {
             tabIsland
             HStack {
-                history().adaptiveGlass(in: Capsule())
+                history()
                 Spacer(minLength: 0)
                 AccountMenu(services: session.services, compact: true)
                     .adaptiveGlass(in: Circle())
@@ -853,37 +888,38 @@ private struct SearchArtworkLayout: Layout {
     }
 }
 
-struct MimmichHistoryControls: View {
-    let navigation: PageNavigation
-    let back: () -> Void
-    let forward: () -> Void
+struct MimmichBackControl: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isAvailable: Bool
+    let action: () -> Void
 
     var body: some View {
-        HStack(spacing: 3) {
-            historyButton("Back", symbol: "chevron.left", element: .historyBack, enabled: navigation.canGoBack, action: back)
-            historyButton("Forward", symbol: "chevron.right", element: .historyForward, enabled: navigation.canGoForward, action: forward)
+        ZStack {
+            if isAvailable {
+                button.transition(.scale(scale: 0.06).combined(with: .opacity))
+            }
         }
-        .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
-        .frame(height: MimmichChromeMetrics.primaryPillHeight)
-        .traceMimmichFrame("windowHistory", immediately: true, duringPush: true)
+        .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+        .animation(reduceMotion ? nil : MimmichChromeMetrics.backAnimation, value: isAvailable)
+        .allowsHitTesting(isAvailable)
+        .accessibilityHidden(!isAvailable)
     }
 
-    private func historyButton(_ title: LocalizedStringResource, symbol: String, element: MimmichUIElement, enabled: Bool,
-                               action: @escaping () -> Void) -> some View {
+    private var button: some View {
         Button {
-            MimmichUITrace.action(element)
+            MimmichUITrace.action(.historyBack)
             action()
         } label: {
-            Image(systemName: symbol)
+            Image(systemName: "chevron.left")
                 .font(.system(size: 16, weight: .semibold))
-                .frame(width: MimmichChromeMetrics.historyControlWidth, height: MimmichChromeMetrics.primaryControlHeight)
+                .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(enabled ? .primary : .tertiary)
-        .disabled(!enabled)
-        .accessibilityLabel(Text(title))
-        .traceMimmichElement(element)
-        .help(Text(title))
+        .adaptiveGlass(in: Circle(), interactive: true)
+        .accessibilityLabel("Back")
+        .traceMimmichElement(.historyBack)
+        .help("Back")
+        .traceMimmichFrame("windowHistory", immediately: true, duringPush: true)
     }
 }

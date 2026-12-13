@@ -124,7 +124,7 @@ final class MimmichPushLayoutTrace {
     private func snapshotToolbar(force: Bool = false) {
         guard let window else { return }
         let top = window.contentView.map { $0.convert($0.bounds, to: nil).maxY } ?? window.frame.height
-        let names = ["windowHistory", "pageLeading", "windowTabs", "pageActions"]
+        let names = ["pageLeading", "windowTabs", "pageActions"]
         let items = window.toolbar?.visibleItems ?? []
         let snapshot = names.map { name -> String in
             guard let view = items.first(where: { $0.itemIdentifier.rawValue == name })?.view else {

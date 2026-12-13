@@ -193,7 +193,8 @@ struct AssetViewer: View {
 
     private var viewerTools: MimmichViewerTools {
         MimmichViewerTools(item: item, place: placeTitle, isPrivate: model.source == .locked,
-                          back: AnyView(viewerBack.frame(width: MimmichChromeMetrics.historyWidth)),
+                          back: AnyView(viewerBack.frame(width: MimmichChromeMetrics.historyWidth)
+                              .adaptiveGlass(in: Capsule(), interactive: true)),
                           leading: hasLeadingTools ? AnyView(viewerLeading) : nil,
                           title: item.date == nil ? nil : AnyView(viewerTitle),
                           actions: AnyView(viewerActions.environment(session)))

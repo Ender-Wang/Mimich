@@ -12,7 +12,7 @@ import AppKit
         tab.frame = CGRect(x: 24, y: 180, width: 180, height: 28)
         let disabled = NSButton(title: "Disabled", target: nil, action: nil)
         disabled.isEnabled = false
-        disabled.cell?.setAccessibilityIdentifier(MimmichUIElement.historyForward.traceIdentifier)
+        disabled.cell?.setAccessibilityIdentifier(MimmichUIElement.historyBack.traceIdentifier)
         disabled.frame = CGRect(x: 24, y: 142, width: 180, height: 28)
         let password = NSSecureTextField(string: "PRIVATE_PASSWORD_VALUE")
         password.cell?.setAccessibilityLabel("PRIVATE_ACCOUNT_LABEL")
@@ -27,7 +27,7 @@ import AppKit
         precondition(!snapshot.limited)
         precondition(elements.contains { $0.name == "photosTab" && $0.role == "AXButton" && $0.selected && $0.enabled },
                      "Button tags and selected state must reach the idle snapshot")
-        precondition(elements.contains { $0.name == "historyForward" && !$0.enabled },
+        precondition(elements.contains { $0.name == "historyBack" && !$0.enabled },
                      "Disabled controls must be described as disabled")
         precondition(elements.contains { $0.role == "AXTextField" || $0.role == "AXSecureTextField" },
                      "Protected input must be represented by role alone")
