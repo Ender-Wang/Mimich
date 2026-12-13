@@ -230,6 +230,15 @@ struct AssetGridHost<Header: View>: View {
                 .onChange(of: frames, initial: true) { _, frames in updateViewerFrames(frames) }
             }
         }
+        .overlay(alignment: .topLeading) {
+            if model.viewerID == nil, let overview, let title = overviewDateTitle(overview) {
+                TimelineDateChip(title: title)
+                    .padding(.leading, MimmichChromeMetrics.windowSideInset)
+                    .padding(.top, timelineDateMargin)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .mimmichSlidingPageContent(timelineChromeTop != nil || hasSearchHeader)
         .overlay(alignment: .trailing) {
             if model.viewerID == nil, model.showsSectionHeaders {
@@ -238,17 +247,6 @@ struct AssetGridHost<Header: View>: View {
                     model.timelineJump = .init(section: stop.section, atStart: stop.isStart)
                 }
                 .mimmichPageControlsHandoff()
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if model.viewerID == nil, let overview, let title = overviewDateTitle(overview) {
-                TimelineDateChip(title: title)
-                    .traceMimmichFrame("timelineDate.pinned", duringPush: true)
-                    .padding(.leading, MimmichChromeMetrics.windowSideInset)
-                    .padding(.top, timelineDateMargin)
-                    .mimmichPageControlsHandoff()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
         }
         .modifier(MimmichNavigationInset(overlayTop: timelineControlsTop, fadesControls: !usesTitlebarTimelineControls) {
@@ -1119,14 +1117,8 @@ struct AssetGridView: View {
             }
         } header: {
             if model.showsSectionHeaders, let title = group.title {
-                Group {
-                    if topContentMargin > 0 {
-                        TimelineDateChip(title: title).mimmichPinnedPageControl()
-                    } else {
-                        TimelineDateChip(title: title)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                TimelineDateChip(title: title)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -1408,6 +1400,7 @@ struct TimelineDateChip: View {
             .scaleEffect(reduceMotion ? 1 : TimelineDatePill.highlightedScale, anchor: .leading)
             .frame(height: MimmichChromeMetrics.compactPillHeight)
             .padding(.vertical, MimmichChromeMetrics.dateRowInset)
+            .traceMimmichFrame("timelineDate.pinned", duringPush: true)
     }
 }
 

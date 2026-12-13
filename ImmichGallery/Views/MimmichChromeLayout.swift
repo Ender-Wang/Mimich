@@ -327,8 +327,6 @@ extension View {
     }
 
     func mimmichPageControlsHandoff() -> some View { modifier(MimmichPageControlsHandoff()) }
-
-    func mimmichPinnedPageControl() -> some View { modifier(MimmichPinnedPageControl()) }
 }
 
 private struct MimmichSlidingPageContent: ViewModifier {
@@ -358,17 +356,6 @@ private struct MimmichPageControlsHandoff: ViewModifier {
 
     func body(content: Content) -> some View {
         content.opacity(opacity)
-    }
-}
-
-private struct MimmichPinnedPageControl: ViewModifier {
-    @Environment(\.mimmichPageTransferOffset) private var offset
-
-    func body(content: Content) -> some View {
-        // The date chip belongs to its scroll section for pinning, but to the window for tab switches.
-        content.offset(x: -offset)
-            .traceMimmichFrame("timelineDate.pinned", duringPush: true)
-            .mimmichPageControlsHandoff()
     }
 }
 
