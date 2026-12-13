@@ -29,7 +29,6 @@ enum GridSource: Hashable {
     var timelineQuery: TimelineQuery? {
         switch self {
         case .library: TimelineQuery(withPartners: true)
-        case .recentlyTaken: TimelineQuery(withPartners: true)
         case .recentlyAdded: TimelineQuery(withPartners: true, orderBy: "createdAt")
         case .geolocation: TimelineQuery(withPartners: false, withCoordinates: true)
         case .favorites: TimelineQuery(visibility: nil, isFavorite: true)
@@ -42,7 +41,7 @@ enum GridSource: Hashable {
         case .explore(.tag(let id)): TimelineQuery(visibility: nil, tagId: id)
         case .explore(.map(let query)): query.timeline
         case .explore: nil
-        case .videos, .search, .filteredSearch, .largeFiles: nil
+        case .videos, .search, .filteredSearch, .largeFiles, .recentlyTaken: nil
         }
     }
 }
@@ -367,7 +366,9 @@ final class AssetGridModel {
     /// A timeline page showing photos or videos only, through the search API.
     private var searchesTimeline: Bool { source.timelineQuery != nil && arrangement?.searchesTimeline == true }
 
-    var isPaged: Bool { source.timelineQuery == nil || searchesTimeline }
+    private var filtersByCameraMetadata: Bool { source == .recentlyTaken || arrangement?.filtersByCameraMetadata == true }
+
+    var isPaged: Bool { source.timelineQuery == nil || searchesTimeline || filtersByCameraMetadata }
     var showsSectionHeaders: Bool {
         switch source { case .search, .filteredSearch, .largeFiles: false; default: true }
     }
@@ -430,6 +431,7 @@ final class AssetGridModel {
         let changesScope = arrangement?.show != candidate.arrangement?.show
             || arrangement?.sortBy != candidate.arrangement?.sortBy
             || arrangement?.order != candidate.arrangement?.order
+            || arrangement?.filtersByCameraMetadata != candidate.arrangement?.filtersByCameraMetadata
         cancelLoading()
         pageTask = nil
         arrangement = candidate.arrangement
@@ -514,7 +516,7 @@ final class AssetGridModel {
         if sections.isEmpty { state = .loading }
         arrangement = source.gridPage.map { GridArrangement(page: $0) }
         do {
-            if let query = timelineQuery, !searchesTimeline {
+            if let query = timelineQuery, !isPaged {
                 var buckets = try await source.albumID != nil
                     ? session.client.albumTimeBuckets(query, order: albumOrder)
                     : session.client.timeBuckets(query)
@@ -673,6 +675,10 @@ final class AssetGridModel {
         }
         let result: SearchResponse.Assets
         switch source {
+        case _ where filtersByCameraMetadata:
+            result = try await session.client.searchRecentCameraAssets(
+                page: page, type: arrangement?.assetType.flatMap(AssetType.init),
+                order: (arrangement?.order ?? .newestFirst).rawValue, serverVersion: session.version)
         case _ where searchesTimeline:
             // Photos or videos only on a timeline page: the timeline API has no type filter, search does.
             guard let query = source.timelineQuery, let arrangement else { return }
@@ -713,7 +719,7 @@ final class AssetGridModel {
         try Task.checkCancellation()
         guard generation == loadGeneration else { throw CancellationError() }
         let commit = MimmichPerformanceTrace.startWork(in: session.macWindow)
-        nextPage = Self.followingPage(result)
+        nextPage = result.followingPage
         // Search without a visibility also finds Live Photos' hidden video parts.
         let keepsLocked = source == .locked
         let visibleItems = result.items.filter {
@@ -726,11 +732,6 @@ final class AssetGridModel {
         if visibleItems.isEmpty, nextPage != nil {
             try await fetchNextPage()
         }
-    }
-
-    private static func followingPage(_ result: SearchResponse.Assets) -> ImmichClient.SearchPage? {
-        if let cursor = result.nextCursor { return .init(cursor: cursor) }
-        return result.nextPage.flatMap(Int.init).map { .init(page: $0) }
     }
 
     private func fetchVideoPages(in session: LibrarySession, startingAt page: ImmichClient.SearchPage, generation: UUID) async throws {
@@ -760,7 +761,7 @@ final class AssetGridModel {
             guard revision == sectionsRevision, hidden == session.services.hiddenAssetIDs else { continue }
 
             let commit = MimmichPerformanceTrace.startWork(in: session.macWindow)
-            nextPage = Self.followingPage(result)
+            nextPage = result.followingPage
             if !prepared.positions.isEmpty {
                 index.merge(prepared.positions) { _, new in new }
                 sections = prepared.sections

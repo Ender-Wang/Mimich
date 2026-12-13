@@ -93,6 +93,7 @@ struct GridViewOptionsReloader: ViewModifier {
     @AppStorage private var sortBy: GridSortBy
     @AppStorage private var order: GridOrder
     @AppStorage private var location: GridLocation
+    @AppStorage(GridPage.libraryCameraFilterKey) private var cameraMetadataOnly = false
 
     private struct Request: Equatable {
         let options: GridArrangement
@@ -115,7 +116,8 @@ struct GridViewOptionsReloader: ViewModifier {
                                       mediaType: page.offersMediaTypeFilter ? mediaType : .all,
                                       sortBy: page.offersSortBy ? sortBy : .dateTaken,
                                       order: page.offersOrder ? order : .newestFirst,
-                                      location: page.offersLocationFilter ? location : .all)
+                                      location: page.offersLocationFilter ? location : .all,
+                                      cameraMetadataOnly: page == .library && cameraMetadataOnly)
         return Request(options: options, libraryRevision: session.macGridRevision)
     }
 
@@ -138,6 +140,7 @@ struct GridViewOptionsReloader: ViewModifier {
                     sortBy = applied.sortBy
                     order = applied.order
                     location = applied.location
+                    if page == .library { cameraMetadataOnly = applied.cameraMetadataOnly }
                     model.lastError = String(localized: "Couldn’t load the requested timeline. Your previous view options were restored.")
                     return
                 }
@@ -175,5 +178,6 @@ extension GridPage {
         defaults.set(GridShow.all.rawValue, forKey: key("show"))
         defaults.set(GridMediaType.all.rawValue, forKey: key("mediaType"))
         defaults.set(GridLocation.all.rawValue, forKey: key("location"))
+        if self == .library { defaults.set(false, forKey: Self.libraryCameraFilterKey) }
     }
 }

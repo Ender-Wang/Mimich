@@ -184,7 +184,9 @@ struct MimmichAssetBrowseRow: View {
             let client = session.client
             let limit = 12
             let result: [AssetItem]
-            if source == .trash, let query = source.timelineQuery {
+            if source == .recentlyTaken {
+                result = try await loadRecentCameraPreview(limit: limit)
+            } else if source == .trash, let query = source.timelineQuery {
                 result = try await loadTrashPreview(query, limit: limit)
             } else if source == .recentlyAdded, let query = source.timelineQuery {
                 let buckets = try await client.timeBuckets(query)
@@ -208,6 +210,20 @@ struct MimmichAssetBrowseRow: View {
         } catch {
             if !Task.isCancelled { session.handle(error) }
         }
+    }
+
+    private func loadRecentCameraPreview(limit: Int) async throws -> [AssetItem] {
+        var preview: [AssetItem] = []
+        var page: ImmichClient.SearchPage? = .init(page: 1)
+        let version = session.version
+        while let current = page, preview.count < limit {
+            let result = try await session.client.searchRecentCameraAssets(page: current, serverVersion: version)
+            let hidden = session.services.hiddenAssetIDs
+            let visible = result.items.lazy.filter { !hidden.contains($0.id) }
+            preview.append(contentsOf: visible.prefix(limit - preview.count).map(AssetItem.init))
+            page = result.followingPage
+        }
+        return preview
     }
 
     private func loadTrashPreview(_ query: TimelineQuery, limit: Int) async throws -> [AssetItem] {

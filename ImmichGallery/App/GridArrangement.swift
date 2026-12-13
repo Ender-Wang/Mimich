@@ -9,6 +9,8 @@ enum GridPage: String {
     case library, favorites, archive, partner, person, tag, locked
     case videos, largeFiles, geolocation
 
+    static let libraryCameraFilterKey = library.key("cameraModelOnly")
+
     /// A Favorites filter adds nothing on Favorites, and partners' favorites are their own.
     /// Assign Location filters by location instead.
     var offersFavoritesFilter: Bool { ![.favorites, .partner, .geolocation].contains(self) }
@@ -71,14 +73,16 @@ struct GridArrangement: Equatable {
     var sortBy = GridSortBy.dateTaken
     var order = GridOrder.newestFirst
     var location = GridLocation.all
+    var cameraMetadataOnly = false
 
     init(show: GridShow = .all, mediaType: GridMediaType = .all, sortBy: GridSortBy = .dateTaken, order: GridOrder = .newestFirst,
-         location: GridLocation = .all) {
+         location: GridLocation = .all, cameraMetadataOnly: Bool = false) {
         self.show = show
         self.mediaType = mediaType
         self.sortBy = sortBy
         self.order = order
         self.location = location
+        self.cameraMetadataOnly = cameraMetadataOnly
     }
 
     /// The settings a page saved with `@AppStorage`, limited to the options it offers.
@@ -89,9 +93,12 @@ struct GridArrangement: Equatable {
         sortBy = page.offersSortBy ? value("sortBy").flatMap(GridSortBy.init) ?? .dateTaken : .dateTaken
         order = page.offersOrder ? value("order").flatMap(GridOrder.init) ?? .newestFirst : .newestFirst
         location = page.offersLocationFilter ? value("location").flatMap(GridLocation.init) ?? page.defaultLocation : .all
+        cameraMetadataOnly = page == .library && defaults.bool(forKey: GridPage.libraryCameraFilterKey)
     }
 
-    var isFiltered: Bool { show != .all || mediaType != .all || location != .all }
+    var isFiltered: Bool { show != .all || mediaType != .all || location != .all || filtersByCameraMetadata }
+
+    var filtersByCameraMetadata: Bool { cameraMetadataOnly && show == .all && (sortBy == .dateTaken || mediaType != .all) }
 
     /// Assign Location: the timeline API can't filter by location, so the grid drops located items itself.
     /// Like Immich's map, an item has a location when it has both a latitude and a longitude.

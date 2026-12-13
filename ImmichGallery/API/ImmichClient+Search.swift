@@ -1,6 +1,51 @@
 import Foundation
 
 extension ImmichClient {
+    func searchRecentCameraAssets(page: SearchPage, type: AssetType? = nil, order: String = "desc",
+                                  serverVersion: ServerVersion?) async throws -> SearchResponse.Assets {
+        struct Filter: Encodable {
+            let type: [String: String]?
+            let visibility = ["eq": "timeline"]
+            let or = [["make": ["ne": ""]], ["model": ["ne": ""]]]
+            let trashedAt: [String: String?] = ["eq": nil]
+        }
+        struct Body: Encodable {
+            let filter: Filter
+            let cursor: String?
+            let orderBy: [String: String]
+            let size = 250
+            let withExif = true
+            let withStacked = true
+        }
+
+        let supportsFilter = serverVersion.map { $0.major > 3 || ($0.major == 3 && $0.minor >= 2) } ?? false
+        var current = page
+        while true {
+            try Task.checkCancellation()
+            let result: SearchResponse.Assets
+            if current.cursor != nil || (supportsFilter && (current.page ?? 1) == 1) {
+                let body = Body(filter: Filter(type: type.map { ["eq": $0.rawValue] }), cursor: current.cursor,
+                                orderBy: ["field": "localDateTime", "direction": order])
+                let response: SearchResponse = try await send("POST", "search/metadata", body: body)
+                result = response.assets
+            } else {
+                result = try await metadataSearch(type: type, visibility: "timeline", order: order,
+                                                  withExif: true, page: current)
+            }
+            try Task.checkCancellation()
+            let matches = result.items.filter { asset in
+                let hasCameraMetadata = [asset.exifInfo?.make, asset.exifInfo?.model].contains {
+                    $0?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                }
+                return hasCameraMetadata && !asset.isTrashed && (asset.visibility == nil || asset.visibility == "timeline")
+            }
+            guard let next = result.followingPage else { return .init(items: matches) }
+            guard next != current else { throw ImmichError.http(502, String(localized: "Invalid search pagination")) }
+            if !matches.isEmpty { return .init(items: matches, nextPage: result.nextPage, nextCursor: result.nextCursor) }
+            current = next
+        }
+    }
+
     func searchPeople(named name: String) async throws -> [Person] {
         try await get("search/person", query: ["name": name, "withHidden": "false"])
     }
@@ -78,4 +123,11 @@ extension ImmichClient {
     }
     func searchPreferences() async throws -> SearchPreferences { try await get("users/me/preferences") }
     func searchExplore() async throws -> [SearchExploreGroup] { try await get("search/explore") }
+}
+
+extension SearchResponse.Assets {
+    var followingPage: ImmichClient.SearchPage? {
+        if let nextCursor { return .init(cursor: nextCursor) }
+        return nextPage.flatMap(Int.init).map { .init(page: $0) }
+    }
 }

@@ -36,7 +36,7 @@ struct MimmichPhotosScope: View {
     @AppStorage(GridPage.library.key("mediaType")) private var mediaType = GridMediaType.all
     @AppStorage(GridPage.library.key("sortBy")) private var sortBy = GridSortBy.dateTaken
     @AppStorage(GridPage.library.key("order")) private var order = GridOrder.newestFirst
-    @State private var scope = PhotosScope.all
+    @AppStorage(GridPage.libraryCameraFilterKey) private var cameraMetadataOnly = false
     @State private var showingScopes = false
 
     var body: some View {
@@ -102,7 +102,7 @@ struct MimmichPhotosScope: View {
         showingScopes = false
         guard activeScope != choice else { return }
         MimmichUITrace.action(.photosScope, "change")
-        if choice == .all || choice == .recentlyTaken { scope = choice }
+        cameraMetadataOnly = choice == .recentlyTaken
         show = choice == .favorites ? .favorites : .all
         sortBy = choice == .recentlyAdded ? .dateAdded : .dateTaken
         order = .newestFirst
@@ -125,7 +125,7 @@ struct MimmichPhotosScope: View {
     private var activeScope: PhotosScope {
         if show == .favorites { return .favorites }
         if sortBy == .dateAdded && dateAddedAvailable { return .recentlyAdded }
-        return scope == .recentlyTaken ? .recentlyTaken : .all
+        return cameraMetadataOnly ? .recentlyTaken : .all
     }
 }
 
