@@ -2,46 +2,63 @@ import SwiftUI
 
 /// Date covers and grouped thumbnails use the grid's existing timeline source.
 struct LibraryOverviewView: View {
+    @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
+    @AppStorage("gridThumbnailSize") private var thumbnailSize = GridMetrics.defaultSize
+    @AppStorage(GridMetrics.aspectRatioKey) private var aspectRatio = false
     let model: AssetGridModel
     let mode: LibraryMode
     /// Where Months starts: the month a year card opened.
     let startMonth: String?
     let openYear: (LibraryOverviewArrangement.Year) -> Void
     let openPeriod: (LibraryMode, String, Date?) -> Void
-    let openPhoto: (String) -> Void
+    let onDelete: ([String]) -> Void
+    let onTags: ([String], Bool) -> Void
+    let viewportWidth: CGFloat
     let topContentMargin: CGFloat
     let dateControlMargin: CGFloat
     var timelineRail: MimmichTimelineRailLayout?
     @State private var pendingDate: Date?
     @State private var loadingMore = false
-    private let maximumPeriodTileWidth: CGFloat = 150
+
+    private var gridColumns: GridColumns {
+        GridColumns(width: max(0, viewportWidth - 2 * GridMetrics.tileInset), size: thumbnailSize, spacing: GridMetrics.tileSpacing)
+    }
+
+    private var weekPreviewLimit: Int { max(12, gridColumns.count) }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                Group {
-                    switch mode {
-                    case .years: years
-                    case .months: months
-                    case .weeks: periods
-                    case .days: EmptyView()
-                    }
-                }
-                .readTimelineScroller(timelineRail)
-                if model.hasMoreTimelinePages, model.state == .loaded {
-                    Button("Load More") {
-                        loadingMore = true
-                        Task {
-                            await model.loadMoreTimelinePages()
-                            loadingMore = false
+                AssetSelectionCanvas(model: model) {
+                    VStack {
+                        Group {
+                            switch mode {
+                            case .years: years
+                            case .months: months
+                            case .weeks: periods
+                            case .days: EmptyView()
+                            }
+                        }
+                        .readTimelineScroller(timelineRail)
+                        if model.hasMoreTimelinePages, model.state == .loaded {
+                            Button("Load More") {
+                                loadingMore = true
+                                Task {
+                                    await model.loadMoreTimelinePages()
+                                    loadingMore = false
+                                }
+                            }
+                            .disabled(loadingMore)
+                            .padding(.bottom, 24)
                         }
                     }
-                    .disabled(loadingMore)
-                    .padding(.bottom, 24)
                 }
+                .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: gridColumns.count)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: aspectRatio)
             }
+            .macOriginalDragContainer(model: model, client: session.client)
             .contentMargins(.top, topContentMargin, for: .scrollContent)
             .insetTimelineScrollbar(below: dateControlMargin, rail: timelineRail)
             .traceMimmichFrame("timelineViewport")
@@ -101,20 +118,34 @@ struct LibraryOverviewView: View {
 
     private var years: some View {
         let years = LibraryOverviewArrangement.years(model.sections.map { ($0.id, $0.count) })
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 240, maximum: 420), spacing: 28)], spacing: 28) {
+        return LazyVGrid(columns: [GridMetrics.tileColumn(size: thumbnailSize)], alignment: .leading, spacing: 16) {
             ForEach(years) { year in
-                Button { openYear(year) } label: { LibraryYearCard(model: model, year: year) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: year.id))
+                yearTile(year)
             }
         }
-        .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+        .padding(.horizontal, GridMetrics.tileInset)
         .padding(.vertical, 32)
         .scrollTargetLayout()
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.3) { ids in
             let shown = Set(ids)
             model.showing(sections: years.filter { shown.contains($0.id) }.flatMap(\.months))
         }
+    }
+
+    private func yearTile(_ year: LibraryOverviewArrangement.Year) -> some View {
+        let index = model.sections.firstIndex { $0.id == year.keyMonth }
+        let cover = index.flatMap { model.sections[$0].assets }
+            .flatMap { LibraryOverviewArrangement.picks($0.map(photo), limit: 1).first?.id }
+        return VStack(alignment: .leading, spacing: 8) {
+            Button { openYear(year) } label: {
+                Label { Text(verbatim: year.id) } icon: { Image(systemName: "chevron.right") }
+                    .font(.headline)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            assetTile(cover)
+        }
+        .onAppear { if let index { model.ensureLoaded(index) } }
     }
 
     private var months: some View {
@@ -127,12 +158,14 @@ struct LibraryOverviewView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(.isHeader)
-                    LibraryMonthMosaic(model: model, index: index, openPhoto: openPhoto)
+                    let picks = section.assets.map { LibraryOverviewArrangement.picks($0.map(photo), limit: max(4, gridColumns.count)) }
+                    periodTiles(picks?.map(\.id) ?? [])
                 }
                 .id(section.id)
+                .onAppear { model.ensureLoaded(index) }
             }
         }
-        .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+        .padding(.horizontal, GridMetrics.tileInset)
         .padding(.vertical, 24)
         .scrollTargetLayout()
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.3) { ids in
@@ -153,7 +186,7 @@ struct LibraryOverviewView: View {
                                 }
                         }
                         if let assets = section.assets {
-                            let undated = assets.filter { model.groupingDate(for: $0) == nil }.map(photo)
+                            let undated = assets.filter { model.groupingDate(for: $0) == nil }
                             if !undated.isEmpty {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Button(section.title ?? String(localized: "Undated")) {
@@ -161,7 +194,7 @@ struct LibraryOverviewView: View {
                                     }
                                     .font(.headline)
                                     .buttonStyle(.plain)
-                                    periodTiles(undated)
+                                    periodTiles(undated.prefix(weekPreviewLimit).map(\.id))
                                 }
                             }
                         }
@@ -174,7 +207,7 @@ struct LibraryOverviewView: View {
             }
         }
         .scrollTargetLayout()
-        .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+        .padding(.horizontal, GridMetrics.tileInset)
         .padding(.vertical, 16)
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.1) { ids in
             model.showing(sections: ids)
@@ -215,22 +248,26 @@ struct LibraryOverviewView: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
-            periodTiles(period.photos)
+            periodTiles(period.photos.prefix(weekPreviewLimit).map(\.id))
         }
     }
 
-    private func periodTiles(_ photos: [LibraryOverviewArrangement.Photo]) -> some View {
-        let edge = maximumPeriodTileWidth * displayScale
-        let rendition = DisplayThumbnail(size: .thumbnail, pixelWidth: edge, pixelHeight: edge, surface: .timeline)
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: maximumPeriodTileWidth), spacing: 5)], spacing: 5) {
-            ForEach(photos.prefix(12), id: \.id) { asset in
-                Button { openPhoto(asset.id) } label: {
-                    ThumbnailCell(asset: model.item(asset.id), isSelected: model.selection.contains(asset.id), size: .thumbnail,
-                                  rendition: rendition)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
+    private func periodTiles(_ ids: [String]) -> some View {
+        LazyVGrid(columns: [GridMetrics.tileColumn(size: thumbnailSize)], spacing: GridMetrics.tileSpacing) {
+            if ids.isEmpty {
+                assetTile(nil)
+            } else {
+                ForEach(ids, id: \.self) { id in assetTile(id) }
             }
+        }
+    }
+
+    private func assetTile(_ id: String?) -> some View {
+        let asset = id.flatMap(model.item)
+        let rendition = gridColumns.thumbnailRendition(for: asset, size: thumbnailSize, fit: aspectRatio, scale: displayScale,
+                                                      surface: .timeline)
+        return gridCell {
+            AssetGridTile(model: model, asset: asset, rendition: rendition, fit: aspectRatio, onDelete: onDelete, onTags: onTags)
         }
     }
 
@@ -239,85 +276,5 @@ struct LibraryOverviewView: View {
             return ImmichDate.day(period.id)
         }
         return (period.id..<end).formatted(Date.IntervalFormatStyle(timeZone: TimeZone(secondsFromGMT: 0)!).month(.abbreviated).day())
-    }
-}
-
-extension LibraryOverviewArrangement.Photo {
-    init(_ item: AssetItem) { self.init(id: item.id, date: item.date, isVideo: item.isVideo) }
-}
-
-private struct LibraryYearCard: View {
-    @Environment(LibrarySession.self) private var session
-    let model: AssetGridModel
-    let year: LibraryOverviewArrangement.Year
-
-    var body: some View {
-        let index = model.sections.firstIndex { $0.id == year.keyMonth }
-        let photo = index.flatMap { model.sections[$0].assets }
-            .flatMap { LibraryOverviewArrangement.picks($0.map(LibraryOverviewArrangement.Photo.init), limit: 1).first }
-        RemoteThumbnail(pipeline: session.pipeline, assetID: photo?.id, size: .preview, sizedSurface: .timeline)
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(.rect(cornerRadius: 12))
-            .overlay(alignment: .topLeading) {
-                Text(verbatim: year.id)
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.45), radius: 6)
-                    .padding(20)
-            }
-            .contentShape(.rect(cornerRadius: 12))
-            .onAppear { if let index { model.ensureLoaded(index) } }
-    }
-}
-
-private struct LibraryMonthMosaic: View {
-    @Environment(LibrarySession.self) private var session
-    let model: AssetGridModel
-    let index: Int
-    let openPhoto: (String) -> Void
-    private let spacing = 12.0
-
-    var body: some View {
-        let assets = model.sections.indices.contains(index) ? model.sections[index].assets : nil
-        let picks = assets.map { LibraryOverviewArrangement.picks($0.map(LibraryOverviewArrangement.Photo.init)) } ?? []
-        Color.clear
-            .aspectRatio(2.2, contentMode: .fit)
-            .overlay {
-                if picks.isEmpty {
-                    RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5))
-                } else {
-                    GeometryReader { geometry in
-                        // One large photo and the others beside it, as Photos' Months.
-                        HStack(spacing: spacing) {
-                            tile(picks[0])
-                                .frame(width: picks.count > 1 ? (geometry.size.width - spacing) * (picks.count > 2 ? 2 / 3 : 1 / 2) : geometry.size.width)
-                            if picks.count > 1 {
-                                VStack(spacing: spacing) {
-                                    ForEach(picks.dropFirst(), id: \.id) { tile($0) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .onAppear { model.ensureLoaded(index) }
-    }
-
-    private func tile(_ pick: LibraryOverviewArrangement.Pick) -> some View {
-        Button { openPhoto(pick.id) } label: {
-            RemoteThumbnail(pipeline: session.pipeline, assetID: pick.id, size: .preview, sizedSurface: .timeline)
-                .clipShape(.rect(cornerRadius: 10))
-                .overlay(alignment: .topLeading) {
-                    if let day = pick.day {
-                        Text(verbatim: String(day))
-                            .font(.title2.bold())
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.45), radius: 4)
-                            .padding(12)
-                    }
-                }
-                .contentShape(.rect(cornerRadius: 10))
-        }
-        .buttonStyle(.plain)
     }
 }

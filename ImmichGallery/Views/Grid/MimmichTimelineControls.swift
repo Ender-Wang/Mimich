@@ -159,8 +159,7 @@ struct MimmichTimelineViewOptions: View {
     }
 
     @ViewBuilder private var trailingControl: some View {
-        if model.source.supportsDateGrouping, model.timelineMode == .days,
-           let first = model.selectedItems.first {
+        if model.source.supportsDateGrouping, let first = model.selectedItems.first {
             Menu {
                 AssetActionsMenu(model: model, asset: first, ids: model.selection.sorted(),
                                  onDelete: onDelete, onTags: onTags, includesQuickActions: false)

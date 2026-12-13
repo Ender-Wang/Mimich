@@ -24,6 +24,10 @@ enum GridMetrics {
     static func zoomIn(_ size: Double) -> Double { steps.first { $0 > size + 1 } ?? steps.last! }
     static func zoomOut(_ size: Double) -> Double { steps.last { $0 < size - 1 } ?? steps.first! }
 
+    static func tileColumn(size: CGFloat) -> GridItem {
+        GridItem(.adaptive(minimum: size, maximum: size * 1.8), spacing: tileSpacing)
+    }
+
     struct ColumnZoom {
         let viewportWidth: CGFloat
 
@@ -184,13 +188,12 @@ struct AssetGridHost<Header: View>: View {
                     LibraryOverviewView(model: model, mode: overview, startMonth: model.overviewStart,
                                         openYear: { changeMode(.months, section: $0.months.first) },
                                         openPeriod: { changeMode($0, section: $1, date: $2) },
-                                        openPhoto: model.open, topContentMargin: timelineContentMargin,
+                                        onDelete: requestDelete, onTags: requestTagChange, viewportWidth: viewportWidth,
+                                        topContentMargin: timelineContentMargin,
                                         dateControlMargin: timelineDateMargin, timelineRail: timelineRail)
                 } else {
-                    AssetGridView(model: model, onDelete: requestDelete, onTags: { ids, removing in
-                        guard model.canMutate(ids) else { return }
-                        tagRequest = ExploreTagRequest(ids: ids, removing: removing)
-                    }, onRemove: requestRemoval, scrollHeader: scrollingHeader,
+                    AssetGridView(model: model, onDelete: requestDelete, onTags: requestTagChange,
+                                  onRemove: requestRemoval, scrollHeader: scrollingHeader,
                                   zoomBeyondGrid: model.source.supportsDateGrouping ? { changeMode(.weeks) } : nil,
                                   topContentMargin: timelineDateMargin,
                                   timelineRail: model.showsSectionHeaders ? timelineRail : nil,
@@ -203,10 +206,8 @@ struct AssetGridHost<Header: View>: View {
             .allowsHitTesting(model.viewerID == nil)
             .environment(\.movingViewerAsset, flight?.assetID)
             if let item = viewerItem {
-                AssetViewer(model: model, item: item, playLive: $playLive, onDelete: requestDelete, onTags: { ids, removing in
-                    guard model.canMutate(ids) else { return }
-                    tagRequest = ExploreTagRequest(ids: ids, removing: removing)
-                }, onRemove: requestRemoval, zoomRequest: photoZoom, onZoom: zoomPhoto,
+                AssetViewer(model: model, item: item, playLive: $playLive, onDelete: requestDelete, onTags: requestTagChange,
+                            onRemove: requestRemoval, zoomRequest: photoZoom, onZoom: zoomPhoto,
                             faces: faceNamesShown ? photoFaces.boxes(for: item.id) : [],
                             closeAction: closeInlineViewer, manageFaces: canShowFaces ? { showingFaceList = true } : nil)
                     .opacity(presentedAssetID == nil || flight?.returning == false ? 0 : 1)
@@ -286,10 +287,13 @@ struct AssetGridHost<Header: View>: View {
     private func timelineOptions(height: CGFloat, width: CGFloat? = nil) -> some View {
         MimmichTimelineViewOptions(model: model, supportsDateAdded: supportsDateAdded,
                                    showsUtilities: usesTitlebarTimelineControls, utilities: utilities,
-                                   onDelete: requestDelete, onTags: { ids, removing in
-            guard model.canMutate(ids) else { return }
-            tagRequest = ExploreTagRequest(ids: ids, removing: removing)
-        }, height: height, width: width, columnZoom: columnZoom)
+                                   onDelete: requestDelete, onTags: requestTagChange,
+                                   height: height, width: width, columnZoom: columnZoom)
+    }
+
+    private func requestTagChange(_ ids: [String], _ removing: Bool) {
+        guard model.canMutate(ids) else { return }
+        tagRequest = ExploreTagRequest(ids: ids, removing: removing)
     }
 
     @ViewBuilder private var stageWithWindowToolbar: some View {
@@ -297,7 +301,7 @@ struct AssetGridHost<Header: View>: View {
             stage
                 .mimmichPageToolbar(enabled: usesTitlebarTimelineControls,
                                     showsLeading: model.source != .videos,
-                                    actionAppearance: model.source.supportsDateGrouping && model.timelineMode == .days
+                                    actionAppearance: model.source.supportsDateGrouping
                                         && !model.selection.isEmpty ? nil : .timelineOptions) {
                     if model.source == .library {
                         MimmichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimmichChromeMetrics.primaryPillHeight,
@@ -905,12 +909,8 @@ struct AssetGridView: View {
     }
 
     private func thumbnailRendition(for asset: AssetItem?) -> DisplayThumbnail {
-        let width = gridColumns.tileSide > 0 ? min(gridColumns.tileSide, shownSize * 1.8) : shownSize
-        let edge = max(1, width - (shownFit ? 10 : 0)) * displayScale
-        let size: ImmichClient.ThumbnailSize = edge > 320 ? .preview : .thumbnail
         let surface: DisplayThumbnail.Surface = model.source == .library || model.source == .videos ? .timeline : .grid
-        return DisplayThumbnail(size: size, pixelWidth: edge, pixelHeight: edge, cropRatio: shownFit ? nil : asset?.ratio,
-                                surface: surface)
+        return gridColumns.thumbnailRendition(for: asset, size: shownSize, fit: shownFit, scale: displayScale, surface: surface)
     }
 
     private var canDockNavigation: Bool {
@@ -927,7 +927,7 @@ struct AssetGridView: View {
                     .id(GridTop.id)
             }
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: shownSize, maximum: shownSize * 1.8), spacing: GridMetrics.tileSpacing)],
+                columns: [GridMetrics.tileColumn(size: shownSize)],
                 spacing: GridMetrics.tileSpacing,
                 pinnedViews: model.showsSectionHeaders ? [.sectionHeaders] : []
             ) {
@@ -964,14 +964,7 @@ struct AssetGridView: View {
     }
 
     private var gridContent: some View {
-        ZStack(alignment: .top) {
-            Color.clear.containerRelativeFrame(.vertical).allowsHitTesting(false)
-            gridRows
-        }
-        .frame(maxWidth: .infinity)
-        .background {
-            Color.clear.contentShape(Rectangle()).onTapGesture { model.selection = [] }
-        }
+        AssetSelectionCanvas(model: model) { gridRows }
     }
 
     private var grid: some View {
@@ -1219,38 +1212,11 @@ struct AssetGridView: View {
 
     private func cell(_ s: Int, _ i: Int) -> some View {
         let asset = model.asset(s, i)
-        let rendition = thumbnailRendition(for: asset)
-        let thumbnail = ThumbnailCell(
-            asset: asset,
-            isSelected: asset.map { model.selection.contains($0.id) } ?? false,
-            size: rendition.size,
-            rendition: rendition,
-            fit: shownFit,
-            toggleFavorite: asset.flatMap { item in
-                guard model.canMutate([item.id]) else { return nil }
-                return {
-                    MimmichUITrace.action(.favorite, "toggle")
-                    Task { await model.toggleFavorite([item.id]) }
-                }
-            },
-            interaction: GridThumbnailInteraction(asset: asset, model: model, client: session.client, menu: contextMenu(for:))
-        )
         return gridCell {
-            thumbnail.overlay(alignment: .topLeading) {
-                Group {
-                    AssetsLargeFileBadge(asset: asset, source: model.source)
-                    AssetsLocationBadge(asset: asset, source: model.source, arrangement: model.arrangement)
-                }
-                .allowsHitTesting(false)
-            }
+            AssetGridTile(model: model, asset: asset, rendition: thumbnailRendition(for: asset), fit: shownFit,
+                          onDelete: onDelete, onTags: onTags)
         }
         .onAppear { model.cellAppeared(section: s, item: i) }
-    }
-
-    @ViewBuilder
-    private func contextMenu(for asset: AssetItem) -> some View {
-        let ids = model.selection.contains(asset.id) ? Array(model.selection) : [asset.id]
-        AssetActionsMenu(model: model, asset: asset, ids: ids, onDelete: onDelete, onTags: onTags)
     }
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
@@ -1344,6 +1310,14 @@ struct GridColumns: Equatable {
     /// (`SectionHeader`: a headline in a capsule, about 47 points with their padding).
     var tileSide: CGFloat { max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count)) }
 
+    func thumbnailRendition(for asset: AssetItem?, size: CGFloat, fit: Bool, scale: CGFloat,
+                            surface: DisplayThumbnail.Surface) -> DisplayThumbnail {
+        let width = tileSide > 0 ? min(tileSide, size * 1.8) : size
+        let edge = max(1, width - (fit ? 10 : 0)) * scale
+        return DisplayThumbnail(size: edge > 320 ? .preview : .thumbnail, pixelWidth: edge, pixelHeight: edge,
+                                cropRatio: fit ? nil : asset?.ratio, surface: surface)
+    }
+
     func page(height: CGFloat) -> AssetGridModel.PageMetrics {
         .init(height: height, row: tileSide + spacing, header: 47)
     }
@@ -1429,6 +1403,58 @@ struct SectionHeader: View {
     }
 }
 
+struct AssetSelectionCanvas<Content: View>: View {
+    let model: AssetGridModel
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.clear.containerRelativeFrame(.vertical).allowsHitTesting(false)
+            content()
+        }
+        .frame(maxWidth: .infinity)
+        .background {
+            Color.clear.contentShape(Rectangle()).onTapGesture { model.selection = [] }
+        }
+    }
+}
+
+struct AssetGridTile: View {
+    @Environment(LibrarySession.self) private var session
+    let model: AssetGridModel
+    let asset: AssetItem?
+    let rendition: DisplayThumbnail
+    let fit: Bool
+    let onDelete: ([String]) -> Void
+    let onTags: ([String], Bool) -> Void
+
+    var body: some View {
+        ThumbnailCell(asset: asset, isSelected: asset.map { model.selection.contains($0.id) } ?? false,
+                      size: rendition.size, rendition: rendition, fit: fit, toggleFavorite: toggleFavorite,
+                      interaction: GridThumbnailInteraction(asset: asset, model: model, client: session.client, menu: contextMenu(for:)))
+            .overlay(alignment: .topLeading) {
+                Group {
+                    AssetsLargeFileBadge(asset: asset, source: model.source)
+                    AssetsLocationBadge(asset: asset, source: model.source, arrangement: model.arrangement)
+                }
+                .allowsHitTesting(false)
+            }
+    }
+
+    private var toggleFavorite: (() -> Void)? {
+        guard let asset, model.canMutate([asset.id]) else { return nil }
+        return {
+            MimmichUITrace.action(.favorite, "toggle")
+            Task { await model.toggleFavorite([asset.id]) }
+        }
+    }
+
+    private func contextMenu(for asset: AssetItem) -> some View {
+        let ids = model.selection.contains(asset.id) ? Array(model.selection) : [asset.id]
+        return AssetActionsMenu(model: model, asset: asset, ids: ids, onDelete: onDelete, onTags: onTags)
+    }
+}
+
 private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
     let asset: AssetItem?
     let model: AssetGridModel
@@ -1438,6 +1464,7 @@ private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
     func body(content: Content) -> some View {
         if let asset {
             dragSource(content, for: asset)
+                .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
                 .traceMimmichElement(.thumbnail)
                 .onTapGesture {
                     MimmichUITrace.action(.thumbnail, "select")
