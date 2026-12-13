@@ -235,7 +235,7 @@ struct AssetGridHost<Header: View>: View {
             if model.viewerID == nil, model.showsSectionHeaders {
                 MimmichDateRail(sections: model.sections, current: model.visibleSectionID,
                                 layout: timelineRail, dateControlMargin: timelineDateMargin) { stop in
-                    model.timelineJump = .init(section: stop.section, latest: stop.id == "latest")
+                    model.timelineJump = .init(section: stop.section, atStart: stop.isStart)
                 }
                 .mimmichPageControlsHandoff()
             }
@@ -1197,7 +1197,7 @@ struct AssetGridView: View {
         let section = model.sections[index]
         guard model.shownCount(section) > 0 else { return }
         withAnimation(!jump.animated || reduceMotion ? nil : .smooth(duration: 0.28)) {
-            if jump.latest, scrollHeader != nil, model.sections.first?.id == id {
+            if jump.atStart, scrollHeader != nil, model.sections.first?.id == id {
                 proxy.scrollTo(GridTop.id, anchor: .top)
             } else {
                 proxy.scrollTo(CellKey(section: id, index: 0, asset: section.assets?.first?.id), anchor: .top)

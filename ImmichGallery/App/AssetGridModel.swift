@@ -184,7 +184,7 @@ final class AssetGridModel {
     private(set) var isTrashPreview = false
     struct TimelineJump: Equatable {
         let section: String
-        var latest = false
+        var atStart = false
         var animated = true
         private let ticket = UUID()
     }
@@ -453,7 +453,7 @@ final class AssetGridModel {
         let target = changesScope ? nil : sections.first { $0.id == previousSection }?.id
         visibleSectionID = target ?? sections.first?.id
         timelineDate = visibleSectionID.flatMap { ImmichDate.parse(String($0.prefix(10))) }
-        if let visibleSectionID { timelineJump = .init(section: visibleSectionID, latest: target == nil, animated: false) }
+        if let visibleSectionID { timelineJump = .init(section: visibleSectionID, atStart: target == nil, animated: false) }
     }
 
     // Explore: remove sensitive items immediately from every cached grid and viewer.

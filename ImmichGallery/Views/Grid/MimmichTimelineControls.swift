@@ -471,6 +471,8 @@ struct MimmichDateRail: View {
         let section: String
         let title: String
         let count: Int
+
+        var isStart: Bool { id == "start" }
     }
 
     let sections: [GridSection]
@@ -486,8 +488,8 @@ struct MimmichDateRail: View {
             let bottom = layout.slot?.upperBound ?? geometry.size.height - inset
             let height = max(0, bottom - top)
             let all = stops
-            let newest = all.first?.section
-            let active = current == newest || current == nil ? "latest" : current.map { String($0.prefix(4)) }
+            let first = all.first
+            let active = current == first?.section || current == nil ? first?.id : current.map { String($0.prefix(4)) }
             let labels = Self.visibleStops(all, active: active, height: height)
             let positions = Self.positions(labels.map(\.count), height: height).map { $0 + top }
             RailPills(labels: labels, positions: positions, active: active, layout: layout, jump: jump)
@@ -499,14 +501,16 @@ struct MimmichDateRail: View {
 
     private var stops: [Stop] {
         let dated = sections.filter { $0.count > 0 && ImmichDate.parse(String($0.id.prefix(10))) != nil }
-        guard let newest = dated.max(by: { $0.id < $1.id }),
-              let date = ImmichDate.parse(String(newest.id.prefix(10))) else { return [] }
+        guard let first = dated.first, let date = ImmichDate.parse(String(first.id.prefix(10))) else { return [] }
         let month = date.formatted(Date.FormatStyle(timeZone: TimeZone(secondsFromGMT: 0)!).month(.abbreviated).year())
-        let latest = Stop(id: "latest", section: newest.id, title: month, count: 0)
+        let start = Stop(id: "start", section: first.id, title: month, count: 0)
         let years = Dictionary(grouping: dated) { String($0.id.prefix(4)) }
-        return [latest] + years.keys.sorted(by: >).compactMap { year in
-            guard let months = years[year], let first = months.max(by: { $0.id < $1.id }) else { return nil }
-            return Stop(id: year, section: first.id, title: year, count: months.reduce(0) { $0 + $1.count })
+        var seenYears: Set<String> = []
+        // Sections already follow the applied timeline order. Each year jumps to its first month in the grid.
+        return [start] + dated.compactMap { section in
+            let year = String(section.id.prefix(4))
+            guard seenYears.insert(year).inserted, let months = years[year] else { return nil }
+            return Stop(id: year, section: section.id, title: year, count: months.reduce(0) { $0 + $1.count })
         }
     }
 
@@ -570,13 +574,13 @@ private struct RailPills: View {
             let selected = scrubbed ?? active
             let entries = labels.enumerated().map { index, label in
                 // The endpoint keeps its layout identity when a compact rail swaps the date it displays.
-                let id = index > 0 && index == labels.count - 1 ? "oldest" : label.id
+                let id = index > 0 && index == labels.count - 1 ? "end" : label.id
                 return (index: index, label: label, id: id)
             }
             ForEach(entries, id: \.id) { entry in
                 let index = entry.index
                 let label = entry.label
-                let isOldest = index > 0 && index == labels.count - 1
+                let isEnd = index > 0 && index == labels.count - 1
                 let scale = reduceMotion ? 1 : magnification(at: index, selected: selected)
                 Button {
                     MimmichUITrace.action(.dateStop, "jump")
@@ -584,8 +588,8 @@ private struct RailPills: View {
                 } label: {
                     TimelineDatePill(title: label.title, isCurrent: label.id == selected, interactive: true)
                         .scaleEffect(scale,
-                                     anchor: index == 0 ? .topTrailing : isOldest ? .bottomTrailing : .trailing)
-                        .traceMimmichFrame(index == 0 ? "dateRail.latest" : isOldest ? "dateRail.oldest" : nil, duringPush: true)
+                                     anchor: index == 0 ? .topTrailing : isEnd ? .bottomTrailing : .trailing)
+                        .traceMimmichFrame(index == 0 ? "dateRail.start" : isEnd ? "dateRail.end" : nil, duringPush: true)
                         .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: scale)
                         .frame(height: 28)
                         .contentShape(Rectangle())
@@ -594,7 +598,7 @@ private struct RailPills: View {
                 .traceMimmichElement(.dateStop)
                 .focused($focus, equals: label.id)
                 .accessibilityAddTraits(label.id == selected ? .isSelected : [])
-                .accessibilityHint(label.id == "latest" ? Text("Jump to the newest assets") : Text("Jump to this year"))
+                .accessibilityHint(label.isStart ? Text("Jump to the start of the timeline") : Text("Jump to this year"))
                 .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("timeline-rail"))
                     .onChanged { value in
                         if let nearest = positions.indices.min(by: { abs(positions[$0] - value.location.y) < abs(positions[$1] - value.location.y) }) {
