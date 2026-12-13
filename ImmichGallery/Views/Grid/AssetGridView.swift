@@ -920,9 +920,8 @@ struct AssetGridView: View {
         return false
     }
 
-    private var grid: some View {
-        ScrollViewReader { proxy in
-        ScrollView {
+    private var gridRows: some View {
+        VStack {
             if let scrollHeader {
                 scrollHeader.onScrollVisibilityChange(threshold: 0.25) { model.headerInView = $0 }
                     .id(GridTop.id)
@@ -962,6 +961,22 @@ struct AssetGridView: View {
             .animation(.smooth(duration: 0.3), value: model.removals)
             .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: gridColumns.count)
         }
+    }
+
+    private var gridContent: some View {
+        ZStack(alignment: .top) {
+            Color.clear.containerRelativeFrame(.vertical).allowsHitTesting(false)
+            gridRows
+        }
+        .frame(maxWidth: .infinity)
+        .background {
+            Color.clear.contentShape(Rectangle()).onTapGesture { model.selection = [] }
+        }
+    }
+
+    private var grid: some View {
+        ScrollViewReader { proxy in
+        ScrollView { gridContent }
         .contentMargins(.top, topContentMargin, for: .scrollContent)
         .insetTimelineScrollbar(below: topContentMargin, rail: timelineRail)
         .scrollPosition($scrollPosition)
@@ -1084,10 +1099,6 @@ struct AssetGridView: View {
         }
         .macOriginalDragContainer(model: model, client: session.client)
         .fastWheelScrolling(cardInteractive != false)
-        .background {
-            // Clicking empty space clears the selection, like Photos.
-            Color.clear.contentShape(Rectangle()).onTapGesture { model.selection = [] }
-        }
         .gesture(
             MagnifyGesture()
                 .onChanged { value in
@@ -1221,46 +1232,19 @@ struct AssetGridView: View {
                     MimmichUITrace.action(.favorite, "toggle")
                     Task { await model.toggleFavorite([item.id]) }
                 }
-            }
+            },
+            interaction: GridThumbnailInteraction(asset: asset, model: model, client: session.client, menu: contextMenu(for:))
         )
         return gridCell {
-            Group {
-                if let asset {
-                    if #available(macOS 26, *) {
-                        // One drag source (`macOriginalContainerItem`) carries the original and album IDs.
-                        thumbnail
-                    } else {
-                        // Locked items can't be dropped on albums; they can still be dragged out as files.
-                        let albumIDs = model.source == .locked ? nil : AlbumAssetTransfer(ids: model.selection.contains(asset.id) ? Array(model.selection) : [asset.id])
-                        thumbnail.legacyAssetDrag(albumIDs: albumIDs, original: OriginalTransfer(id: asset.id, isVideo: asset.isVideo, client: session.client))
-                    }
-                } else {
-                    thumbnail
+            thumbnail.overlay(alignment: .topLeading) {
+                Group {
+                    AssetsLargeFileBadge(asset: asset, source: model.source)
+                    AssetsLocationBadge(asset: asset, source: model.source, arrangement: model.arrangement)
                 }
+                .allowsHitTesting(false)
             }
-            .overlay(alignment: .topLeading) {
-                AssetsLargeFileBadge(asset: asset, source: model.source)
-                AssetsLocationBadge(asset: asset, source: model.source, arrangement: model.arrangement)
-            }
-            .macOriginalContainerItem(asset.map { model.macOriginalTransfer($0.id, isVideo: $0.isVideo, client: session.client) })
-            .traceMimmichElement(.thumbnail)
         }
         .onAppear { model.cellAppeared(section: s, item: i) }
-        .onTapGesture(count: 2) {
-            if let asset {
-                MimmichUITrace.action(.thumbnail, "open")
-                model.open(asset.id)
-            }
-        }
-        .simultaneousGesture(TapGesture().onEnded {
-            if let asset {
-                MimmichUITrace.action(.thumbnail, "select")
-                model.click(asset.id)
-            }
-        })
-        .deferredContextMenu {
-            if let asset { contextMenu(for: asset) }
-        }
     }
 
     @ViewBuilder
@@ -1445,7 +1429,43 @@ struct SectionHeader: View {
     }
 }
 
-struct ThumbnailCell: View {
+private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
+    let asset: AssetItem?
+    let model: AssetGridModel
+    let client: ImmichClient
+    @ViewBuilder let menu: (AssetItem) -> MenuItems
+
+    func body(content: Content) -> some View {
+        if let asset {
+            dragSource(content, for: asset)
+                .traceMimmichElement(.thumbnail)
+                .onTapGesture {
+                    MimmichUITrace.action(.thumbnail, "select")
+                    model.click(asset.id)
+                }
+                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                    MimmichUITrace.action(.thumbnail, "open")
+                    model.open(asset.id)
+                })
+                .deferredContextMenu { menu(asset) }
+        } else {
+            content.allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private func dragSource(_ content: Content, for asset: AssetItem) -> some View {
+        if #available(macOS 26, *) {
+            content.macOriginalContainerItem(model.macOriginalTransfer(asset.id, isVideo: asset.isVideo, client: client))
+        } else {
+            // Locked items can still be dragged out as files.
+            let ids = model.selection.contains(asset.id) ? Array(model.selection) : [asset.id]
+            let albumIDs = model.source == .locked ? nil : AlbumAssetTransfer(ids: ids)
+            content.legacyAssetDrag(albumIDs: albumIDs, original: OriginalTransfer(id: asset.id, isVideo: asset.isVideo, client: client))
+        }
+    }
+}
+
+struct ThumbnailCell<Interaction: ViewModifier>: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.displayScale) private var displayScale
     @Environment(\.movingViewerAsset) private var movingAsset
@@ -1457,6 +1477,7 @@ struct ThumbnailCell: View {
     /// The whole photo in its own shape, inside its square, instead of the square filled.
     var fit = false
     var toggleFavorite: (() -> Void)?
+    let interaction: Interaction
 
     @AuditedBitmap(.grid) private var image: CGImage?
     @AuditedBitmap(.placeholder) private var placeholder: CGImage?
@@ -1471,22 +1492,24 @@ struct ThumbnailCell: View {
         let rendition = self.rendition ?? measuredRendition
         let needsMeasurement = self.rendition == nil
         let cropRatio = fit ? nil : asset?.ratio
+        let corner: CGFloat = fit ? 6 : 0
         let sourceSize = size
         let scale = displayScale
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 // As Photos' Aspect Ratio grid: the photo fitted inside its square, with room around it.
-                picture(corner: fit ? 6 : 0)
+                picture(corner: corner)
                     .aspectRatio(fit ? max(0.2, min(5, asset?.ratio ?? 1)) : 1, contentMode: .fit)
+                    .contentShape(.rect(cornerRadius: corner))
+                    .onHover { hovering = $0 }
+                    .modifier(interaction)
                     .anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
                         asset.map { [$0.id: anchor] } ?? [:]
                     }
                     .opacity(movingAsset != nil && movingAsset == asset?.id ? 0 : 1)
                     .padding(fit ? 5 : 0)
             }
-            .contentShape(Rectangle())
-            .onHover { hovering = $0 }
             .onScrollVisibilityChange(threshold: 0.01) { isVisible = $0 }
             .onGeometryChange(for: DisplayThumbnail?.self) { geometry in
                 guard needsMeasurement, geometry.size.width > 0, geometry.size.height > 0 else { return nil }
@@ -1521,13 +1544,16 @@ struct ThumbnailCell: View {
             .overlay(alignment: .bottomTrailing) { videoBadge }
             .clipShape(.rect(cornerRadius: corner))
             .overlay {
-                if isSelected {
-                    // Fitted photos get Photos' ring just outside them; squares a frame and a tint.
-                    RoundedRectangle(cornerRadius: fit ? corner + 3 : 0)
-                        .strokeBorder(Color.accentColor, lineWidth: 3)
-                        .padding(fit ? -4 : 0)
-                    Color.accentColor.opacity(fit ? 0 : 0.12)
+                Group {
+                    if isSelected {
+                        // Fitted photos get Photos' ring just outside them; squares a frame and a tint.
+                        RoundedRectangle(cornerRadius: fit ? corner + 3 : 0)
+                            .strokeBorder(Color.accentColor, lineWidth: 3)
+                            .padding(fit ? -4 : 0)
+                        Color.accentColor.opacity(fit ? 0 : 0.12)
+                    }
                 }
+                .allowsHitTesting(false)
             }
     }
 
@@ -1637,6 +1663,12 @@ struct ThumbnailCell: View {
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.8), radius: 2)
+    }
+}
+
+extension ThumbnailCell where Interaction == EmptyModifier {
+    init(asset: AssetItem?, isSelected: Bool, size: ImmichClient.ThumbnailSize, rendition: DisplayThumbnail? = nil) {
+        self.init(asset: asset, isSelected: isSelected, size: size, rendition: rendition, interaction: EmptyModifier())
     }
 }
 
