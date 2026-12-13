@@ -46,7 +46,7 @@ struct MainView: View {
     @State private var search = SearchFieldModel()
     @State private var toolbarCompact = false
     @State private var windowWidth: CGFloat = 780
-    @State private var timelineGroupingOffset: CGFloat = 0
+    @State private var secondaryBarOffset: CGFloat = 0
     @State private var navigation: PageNavigation
     @State private var submittedSearch = ""
     @State private var searchQuery = SearchQuery()
@@ -80,7 +80,7 @@ struct MainView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             windowWidth = width
             toolbarCompact = width < 980
-            if !usesPageControls { timelineGroupingOffset = 0 }
+            if !usesPageControls { secondaryBarOffset = 0 }
         }
         .environment(search)
         .environment(\.toolbarCompact, toolbarCompact)
@@ -184,7 +184,7 @@ struct MainView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.top, windowToolbarInset == nil ? top : 0)
                     .environment(\.mimmichPrimaryChromeHeight, tabStyle.rowHeight)
-                    .environment(\.mimmichTimelineGroupingOffset, timelineGroupingOffset)
+                    .environment(\.mimmichSecondaryBarOffset, secondaryBarOffset)
                     .environment(\.mimmichTimelineChromeTop, timeline ? controlsTop : (map ? 0 : nil))
                     .environment(\.mimmichWindowToolbarInset, windowToolbarInset)
                     .environment(\.mimmichNativePrimaryToolbar, nativeControls)
@@ -228,7 +228,7 @@ struct MainView: View {
         let windowCenter = (nativeWindowWidth ?? windowWidth) / 2
         let viewerPresented = !alignsSecondary && viewerRoutes.contains(displayedPage)
         let onTabCenter: ((CGFloat) -> Void)? = alignsSecondary && !viewerPresented ? { center in
-            timelineGroupingOffset = center - windowCenter
+            secondaryBarOffset = center - windowCenter
         } : nil
         return MimmichNavigationBar(navigation: navigation, search: search, choose: chooseTab, nativeWindowWidth: nativeWindowWidth,
                              viewerPresented: viewerPresented, viewerTitle: viewerTitle, viewerProgress: viewerProgress, onTabCenter: onTabCenter) {

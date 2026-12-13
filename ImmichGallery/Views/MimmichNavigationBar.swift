@@ -82,7 +82,7 @@ enum MimmichTabStyle: String, CaseIterable, Identifiable {
 
 extension EnvironmentValues {
     @Entry var mimmichPrimaryChromeHeight: CGFloat = 0
-    @Entry var mimmichTimelineGroupingOffset: CGFloat = 0
+    @Entry var mimmichSecondaryBarOffset: CGFloat = 0
     @Entry var mimmichSharesPageToolGlass = false
     @Entry var mimmichCardToolbarRoute: AnyHashable?
 }
@@ -456,8 +456,12 @@ extension View {
 
     @ViewBuilder
     func mimmichSecondaryCapsule(inPageToolbar: Bool, selection: AnyHashable? = nil) -> some View {
-        if inPageToolbar { modifier(MimmichSecondaryCapsule(selection: selection)) }
+        if inPageToolbar { modifier(MimmichSecondaryCapsule(selection: selection)).alignMimmichSecondaryBar() }
         else { adaptiveGlass(in: Capsule()) }
+    }
+
+    func alignMimmichSecondaryBar() -> some View {
+        modifier(MimmichSecondaryBarAlignment())
     }
 
     func mimmichPageToolbar<Leading: View, Actions: View>(
@@ -481,6 +485,15 @@ private struct MimmichPageToolGlass: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if sharesGlass { content }
         else { content.adaptiveGlass(in: Capsule(), interactive: interactive) }
+    }
+}
+
+private struct MimmichSecondaryBarAlignment: ViewModifier {
+    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimmichSecondaryBarOffset) private var offset
+
+    func body(content: Content) -> some View {
+        content.offset(x: usesNativeToolbar ? offset : 0)
     }
 }
 
@@ -534,7 +547,6 @@ private struct MimmichSecondaryCapsuleMotion: ViewModifier, Animatable {
 
 struct MimmichSecondaryPicker<Option: Hashable, Title: View>: View {
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
-    @Environment(\.mimmichTimelineGroupingOffset) private var offset
     let options: [Option]
     let selection: Option
     let select: (Option) -> Void
@@ -559,7 +571,6 @@ struct MimmichSecondaryPicker<Option: Hashable, Title: View>: View {
         .frame(height: MimmichChromeMetrics.compactPillHeight)
         .fixedSize()
         .mimmichSecondaryCapsule(inPageToolbar: nativeToolbar, selection: selection)
-        .offset(x: nativeToolbar ? offset : 0)
         .frame(maxWidth: .infinity)
         .frame(height: MimmichChromeMetrics.secondaryRowHeight)
     }

@@ -92,7 +92,6 @@ struct AssetGridHost<Header: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichBackdropRoute) private var backdropRoute
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
-    @Environment(\.mimmichTimelineGroupingOffset) private var timelineGroupingOffset
     @Environment(\.mimmichTimelineChromeTop) private var timelineChromeTop
     @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
     @Environment(\.mimmichTimelineLeadingControl) private var timelineLeadingControl
@@ -270,7 +269,7 @@ struct AssetGridHost<Header: View>: View {
             if model.source.supportsDateGrouping {
                 MimmichTimelineGrouping(current: model.timelineMode, usesPageCapsule: usesTitlebarTimelineControls,
                                          select: { changeMode($0) })
-                    .dockMimmichSecondaryBar(titlebarOffset: timelineGroupingOffset)
+                    .dockMimmichSecondaryBar()
                     .traceMimmichFrame("timelineGrouping", duringPush: true)
             }
         }

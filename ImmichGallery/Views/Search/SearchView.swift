@@ -126,6 +126,7 @@ struct SearchView: View {
         let docksInTitlebar = canDock && usesNativeToolbar && navigationScroll?.docked(for: route) == true
         return ZStack {
             SearchFilterControls(query: $query, popover: filterPopover, canPresentPopover: !docksInTitlebar)
+                .alignMimmichSecondaryBar()
                 .dockMimmichSecondaryBar(canDock)
                 .traceMimmichFrame("searchFilters", duringPush: true)
             HStack {

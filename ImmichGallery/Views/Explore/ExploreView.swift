@@ -64,7 +64,6 @@ struct ExplorePlacesView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(\.mimmichTimelineChromeTop) private var chromeTop
-    @Environment(\.mimmichTimelineGroupingOffset) private var groupingOffset
     @State private var cities: [AssetResponse] = []
     @State private var error: String?
     @FocusState private var focusedCard: SidebarItem?
@@ -123,7 +122,6 @@ struct ExplorePlacesView: View {
         .frame(height: MimmichChromeMetrics.compactPillHeight)
         .fixedSize()
         .mimmichSecondaryCapsule(inPageToolbar: chromeTop != nil, selection: groupBy)
-        .offset(x: groupingOffset)
         .traceMimmichFrame("placesGrouping", duringPush: true)
         .frame(maxWidth: .infinity)
         .frame(height: MimmichChromeMetrics.secondaryRowHeight)
