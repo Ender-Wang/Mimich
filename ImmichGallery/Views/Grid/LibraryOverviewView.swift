@@ -85,17 +85,7 @@ struct LibraryOverviewView: View {
                     scroll(to: position.section, using: proxy, animate: true)
                 }
             }
-            .simultaneousGesture(MagnifyGesture().onEnded { changeDetail($0.magnification) })
         }
-    }
-
-    private func changeDetail(_ magnification: CGFloat) {
-        guard magnification > 1.24 || magnification < 0.78,
-              let index = LibraryMode.allCases.firstIndex(of: mode),
-              let section = model.visibleSectionID ?? startMonth else { return }
-        let next = index + (magnification > 1 ? -1 : 1)
-        guard LibraryMode.allCases.indices.contains(next) else { return }
-        openPeriod(LibraryMode.allCases[next], section, model.timelineDate)
     }
 
     private func scroll(to section: String, using proxy: ScrollViewProxy, animate: Bool) {

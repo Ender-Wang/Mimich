@@ -197,7 +197,6 @@ struct AssetGridHost<Header: View>: View {
                 } else {
                     AssetGridView(model: model, onDelete: requestDelete, onTags: requestTagChange,
                                   onRemove: requestRemoval, scrollHeader: scrollingHeader,
-                                  zoomBeyondGrid: model.source.supportsDateGrouping ? { changeMode(.weeks) } : nil,
                                   topContentMargin: timelineDateMargin,
                                   timelineRail: model.showsSectionHeaders ? timelineRail : nil,
                                   timelineViewportWidth: usesTitlebarTimelineControls ? windowWidth : nil)
@@ -220,6 +219,8 @@ struct AssetGridHost<Header: View>: View {
                     .transition(.identity)
             }
         }
+        .simultaneousGesture(MagnifyGesture().onEnded { changeDetail($0.magnification) },
+                             isEnabled: model.source.supportsDateGrouping && model.viewerID == nil && externalTileFrames == nil)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
         .overlayPreferenceValue(ViewerFrameAnchors.self) { anchors in
             GeometryReader { proxy in
@@ -487,6 +488,16 @@ struct AssetGridHost<Header: View>: View {
         model.changeTimelineMode(mode, section: section, date: date)
     }
 
+    private func changeDetail(_ magnification: CGFloat) {
+        let modes = LibraryMode.allCases
+        guard magnification > 1.24 || magnification < 0.78,
+              let index = modes.firstIndex(of: model.timelineMode) else { return }
+        let next = index + (magnification > 1 ? -1 : 1)
+        guard modes.indices.contains(next) else { return }
+        let section = model.visibleSectionID ?? (overview == nil ? nil : model.overviewStart)
+        changeMode(modes[next], section: section)
+    }
+
     private func updateViewerFrames(_ frames: ViewerFrames) {
         viewerFrames = frames
         guard let id = frames.assetID, let stage = frames.stage, stage.width > 0, stage.height > 0 else { return }
@@ -752,7 +763,6 @@ struct AssetGridView: View {
     var onRemove: ([String]) -> Void = { _ in }
     /// Above the photos, scrolling with them.
     var scrollHeader: AnyView?
-    var zoomBeyondGrid: (() -> Void)?
     var topContentMargin: CGFloat = 0
     var timelineRail: MimmichTimelineRailLayout?
     let timelineViewportWidth: CGFloat?
@@ -760,7 +770,6 @@ struct AssetGridView: View {
     @Environment(\.gridEmptyNote) private var emptyNote
 
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
-    @State private var zoomBase: Double?
     @State private var gridWidth: CGFloat = 0
     @State private var gridHeight: CGFloat = 0
     /// Whole photos in their own shape, rather than cropped to squares, as Photos' Aspect Ratio grid.
@@ -776,14 +785,13 @@ struct AssetGridView: View {
     @FocusState private var gridFocused: Bool
 
     init(model: AssetGridModel, onDelete: @escaping ([String]) -> Void, onTags: @escaping ([String], Bool) -> Void,
-         onRemove: @escaping ([String]) -> Void, scrollHeader: AnyView?, zoomBeyondGrid: (() -> Void)?,
+         onRemove: @escaping ([String]) -> Void, scrollHeader: AnyView?,
          topContentMargin: CGFloat, timelineRail: MimmichTimelineRailLayout?, timelineViewportWidth: CGFloat?) {
         self.model = model
         self.onDelete = onDelete
         self.onTags = onTags
         self.onRemove = onRemove
         self.scrollHeader = scrollHeader
-        self.zoomBeyondGrid = zoomBeyondGrid
         self.topContentMargin = topContentMargin
         self.timelineRail = timelineRail
         self.timelineViewportWidth = timelineViewportWidth
@@ -1005,12 +1013,11 @@ struct AssetGridView: View {
                 viewportPrefetch.cancel()
             }
         }
-        // Zooming keeps the first photo in view where it was, and animates the photos to their new places, as
-        // Photos does; a pinch follows the fingers, then settles on the nearest zoom level.
+        // Keep the first visible photo in view while the grid animates to the new thumbnail size.
         .onChange(of: thumbnailSize) { _, size in
             viewportPrefetch.cancel()
             let anchor = visibleCells.first(in: model.sections)
-            withAnimation(zoomBase == nil ? .smooth(duration: 0.35) : .interactiveSpring(duration: 0.25)) {
+            withAnimation(.smooth(duration: 0.35)) {
                 shownSize = size
                 if let anchor { proxy.scrollTo(anchor, anchor: .topLeading) }
             }
@@ -1097,22 +1104,6 @@ struct AssetGridView: View {
         }
         .macOriginalDragContainer(model: model, client: session.client)
         .fastWheelScrolling(cardInteractive != false)
-        .gesture(
-            MagnifyGesture()
-                .onChanged { value in
-                    let base = zoomBase ?? thumbnailSize
-                    zoomBase = base
-                    thumbnailSize = min(GridMetrics.maximumSize, max(GridMetrics.minimumSize, base * value.magnification))
-                }
-                .onEnded { value in
-                    // As Photos does, the pinch settles on the nearest zoom level.
-                    let raw = (zoomBase ?? thumbnailSize) * value.magnification
-                    zoomBase = nil
-                    let zoom = GridMetrics.ColumnZoom(viewportWidth: gridWidth)
-                    thumbnailSize = zoom.size(forColumns: zoom.columns(at: thumbnailSize))
-                    if raw < GridMetrics.minimumSize * 0.78 { zoomBeyondGrid?() }
-                }
-        )
         .focusable()
         .focused($gridFocused)
         .focusEffectDisabled()
