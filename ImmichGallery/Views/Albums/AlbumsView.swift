@@ -33,6 +33,7 @@ struct AlbumsView: View {
         } detail: { route in
             if case .album(let id) = route {
                 AlbumDetailView(id: id, onClose: { navigation.removeCard(route, from: .albums) })
+                    .mimmichSlidingPageContent()
             }
         }
         .task { await session.reloadAlbums() }
