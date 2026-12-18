@@ -93,6 +93,9 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
     case general, account, library, connections, updates
     var id: Self { self }
 
+    // Restoring a pane's last section should still push in the direction of the primary tabs.
+    static let sectionOrder = allCases.flatMap(\.sections)
+
     var title: LocalizedStringResource {
         switch self {
         case .general: "General"
@@ -127,6 +130,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
 struct AccountSettingsTabs: View {
     static let selectionKey = "settingsTab"
     @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(selectionKey) private var tab = "general"
     @AppStorage("mimmich.settings.sections") private var savedSections = Data()
     @AppStorage(MimmichAppearance.key) private var appearance = MimmichAppearance.system
@@ -142,35 +146,35 @@ struct AccountSettingsTabs: View {
                 .adaptiveGlass(in: Circle(), interactive: true)
                 .accessibilityLabel("Close Settings")
                 Spacer()
-                HStack(spacing: 2) {
-                    ForEach(SettingsPane.allCases) { destination in
-                        settingsButton(destination.title, symbol: destination.symbol, active: destination == pane) {
-                            MimmichUITrace.action(.settingsPane, "select")
-                            let saved = (try? JSONDecoder().decode([String: String].self, from: savedSections)) ?? [:]
-                            tab = saved[destination.rawValue].flatMap { destination.sections.contains($0) ? $0 : nil }
-                                ?? destination.sections[0]
-                        }.traceMimmichElement(.settingsPane)
-                    }
+                MimmichTabStrip(options: SettingsPane.allCases, selection: pane, spacing: 3) { destination in
+                    settingsButton(destination.title, symbol: destination.symbol, active: destination == pane) {
+                        MimmichUITrace.action(.settingsPane, "select")
+                        let saved = (try? JSONDecoder().decode([String: String].self, from: savedSections)) ?? [:]
+                        tab = saved[destination.rawValue].flatMap { destination.sections.contains($0) ? $0 : nil }
+                            ?? destination.sections[0]
+                    }.traceMimmichElement(.settingsPane)
                 }
-                .padding(4).adaptiveGlass(in: Capsule())
+                .mimmichTabCapsule(height: MimmichChromeMetrics.primaryPillHeight)
                 Spacer()
                 Color.clear.frame(width: 28, height: 28).accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
             if pane.sections.count > 1 {
-                HStack(spacing: 3) {
-                    ForEach(pane.sections, id: \.self) { section in
-                        settingsButton(sectionTitle(section), symbol: nil, active: section == tab) {
-                            MimmichUITrace.action(.settingsSection, "select")
-                            tab = section
-                        }.traceMimmichElement(.settingsSection)
-                    }
+                MimmichTabStrip(options: pane.sections, selection: tab) { section in
+                    settingsButton(sectionTitle(section), symbol: nil, active: section == tab) {
+                        MimmichUITrace.action(.settingsSection, "select")
+                        tab = section
+                    }.traceMimmichElement(.settingsSection)
                 }
-                .padding(3).adaptiveGlass(in: Capsule())
+                .mimmichTabCapsule(height: MimmichChromeMetrics.compactPillHeight)
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
-            section.id(tab).frame(maxWidth: .infinity, maxHeight: .infinity)
+            section
+                .mimmichSecondaryPage(index: SettingsPane.sectionOrder.firstIndex(of: tab) ?? 0)
+                .clipped()
         }
+        .animation(reduceMotion ? nil : MimmichChromeMetrics.pagePushAnimation, value: pane)
         .frame(width: 650, height: 610)
         .traceMimmichElement(.settings)
         .preferredColorScheme(appearance.scheme)
@@ -220,8 +224,7 @@ struct AccountSettingsTabs: View {
             }
             .font(.callout)
             .padding(.horizontal, 9)
-            .frame(minHeight: 28)
-            .background { if active { Capsule().fill(.primary.opacity(0.12)) } }
+            .frame(height: symbol == nil ? MimmichChromeMetrics.compactControlHeight : MimmichChromeMetrics.primaryControlHeight)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

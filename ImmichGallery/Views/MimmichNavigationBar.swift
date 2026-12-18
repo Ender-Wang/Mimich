@@ -454,6 +454,15 @@ extension View {
         modifier(MimmichPageToolGlass(interactive: interactive))
     }
 
+    func mimmichTabCapsule(height: CGFloat) -> some View {
+        padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
+            .frame(height: height)
+            .background {
+                // Keep the selection above the glass.
+                Color.clear.adaptiveGlass(in: Capsule()).allowsHitTesting(false)
+            }
+    }
+
     @ViewBuilder
     func mimmichSecondaryCapsule(inPageToolbar: Bool, selection: AnyHashable? = nil) -> some View {
         if inPageToolbar { modifier(MimmichSecondaryCapsule(selection: selection)).alignMimmichSecondaryBar() }
@@ -758,12 +767,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                 tabButton(tab)
             }
         }
-        .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
-        .frame(height: MimmichChromeMetrics.primaryPillHeight)
-        .background {
-            // Keep the selection above the glass, as in the secondary navigation bar.
-            Color.clear.adaptiveGlass(in: Capsule()).allowsHitTesting(false)
-        }
+        .mimmichTabCapsule(height: MimmichChromeMetrics.primaryPillHeight)
     }
 
     private func searchSlot(width: CGFloat) -> some View {
