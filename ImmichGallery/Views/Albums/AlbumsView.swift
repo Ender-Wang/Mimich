@@ -28,6 +28,7 @@ struct AlbumsView: View {
             if case .album(let id) = route { focusedAlbum = id }
         }) { phase in
             catalog(active: phase == .interactive)
+                .mimmichSecondaryPage(filter)
                 .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: !usesNativeToolbar) { albumControls })
                 .safeAreaPadding(.top, windowToolbarInset ?? 0)
                 .mimmichPageToolbar { albumSearch } actions: { albumActions }
@@ -132,12 +133,14 @@ struct AlbumsView: View {
                     albumActions
                 }
             }
-            HStack(spacing: 2) {
-                scopeButton(.all, title: "All", symbol: "rectangle.stack")
-                if filter == .owned { scopeButton(.owned, title: "Mine", symbol: "person.crop.circle") }
-                scopeButton(.shared, title: "Shared", symbol: "person.2")
+            MimmichTabStrip(options: filter == .owned ? AlbumsFilter.allCases : [.all, .shared], selection: filter) { scope in
+                switch scope {
+                case .all: scopeButton(scope, title: "All", symbol: "rectangle.stack")
+                case .owned: scopeButton(scope, title: "Mine", symbol: "person.crop.circle")
+                case .shared: scopeButton(scope, title: "Shared", symbol: "person.2")
+                }
             }
-            .padding(3).mimmichSecondaryCapsule(inPageToolbar: usesNativeToolbar)
+            .padding(3).mimmichSecondaryCapsule(inPageToolbar: usesNativeToolbar, selection: filter)
         }
         .padding(.horizontal, 16).padding(.vertical, 4)
         .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
@@ -174,7 +177,6 @@ struct AlbumsView: View {
                 .font(.callout)
                 .padding(.horizontal, 10)
                 .frame(minHeight: 28)
-                .background { if filter == scope { Capsule().fill(.primary.opacity(0.12)) } }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

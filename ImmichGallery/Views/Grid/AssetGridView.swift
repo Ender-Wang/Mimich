@@ -205,8 +205,16 @@ struct AssetGridHost<Header: View>: View {
                                   timelineViewportWidth: usesTitlebarTimelineControls ? windowWidth : nil)
                 }
             }
-            .id(overview ?? .days)
-            .transition(.identity)
+            .overlay(alignment: .topLeading) {
+                if model.viewerID == nil, let overview, let title = overviewDateTitle(overview) {
+                    TimelineDateChip(title: title)
+                        .padding(.leading, MimmichChromeMetrics.windowSideInset)
+                        .padding(.top, timelineDateMargin)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .mimmichSecondaryPage(overview ?? .days, enabled: model.source.supportsDateGrouping)
             .opacity(model.viewerID == nil ? contentOpacity : 0)
             .allowsHitTesting(model.viewerID == nil)
             .environment(\.movingViewerAsset, flight?.assetID)
@@ -239,15 +247,6 @@ struct AssetGridHost<Header: View>: View {
                 }
                 .allowsHitTesting(false)
                 .onChange(of: frames, initial: true) { _, frames in updateViewerFrames(frames) }
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if model.viewerID == nil, let overview, let title = overviewDateTitle(overview) {
-                TimelineDateChip(title: title)
-                    .padding(.leading, MimmichChromeMetrics.windowSideInset)
-                    .padding(.top, timelineDateMargin)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
         }
         .mimmichSlidingPageContent(timelineChromeTop != nil || hasSearchHeader)
@@ -932,7 +931,7 @@ struct AssetGridView: View {
 
     private var canDockNavigation: Bool {
         guard model.viewerID == nil else { return false }
-        if model.source.supportsDateGrouping { return true }
+        if model.source.supportsDateGrouping { return model.timelineMode == .days }
         if case .filteredSearch = model.source { return backdropRoute == .search && !searchFieldExpanded }
         return false
     }
@@ -1006,6 +1005,7 @@ struct AssetGridView: View {
         .traceMimmichFrame("timelineViewport")
         .trackMimmichNavigationScroll(canDockNavigation)
         .onScrollTargetVisibilityChange(idType: CellKey.self, threshold: 0.3) { keys in
+            guard model.timelineMode == .days else { return }
             let work = model.source == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
             defer { MimmichPerformanceTrace.photosWorkFinished(work, .visibility, items: keys.count) }
             visibleCells.keys = keys
@@ -1065,7 +1065,7 @@ struct AssetGridView: View {
             }
         }
         .onChange(of: model.timelineJump) { _, jump in
-            if let jump {
+            if model.timelineMode == .days, let jump {
                 jumpToSection(jump, proxy: proxy)
                 model.timelineJump = nil
             }
@@ -1169,7 +1169,9 @@ struct AssetGridView: View {
         model.timelineViewport = viewport
     }
 
-    private var isActiveRoute: Bool { backdropRoute == nil || navigation?.displayedItem == backdropRoute }
+    private var isActiveRoute: Bool {
+        model.timelineMode == .days && (backdropRoute == nil || navigation?.displayedItem == backdropRoute)
+    }
 
     private var gridColumns: GridColumns {
         GridMetrics.ColumnZoom(viewportWidth: gridWidth).layout(at: shownSize)

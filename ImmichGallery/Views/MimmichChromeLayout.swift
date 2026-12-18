@@ -8,6 +8,7 @@ enum MimmichChromeMetrics {
     // Distance between the native principal item at y = 26 and the secondary row at y = 75.
     static let dockTravel: CGFloat = 49
     static let dockAnimation = Animation.smooth(duration: 0.24)
+    static let pagePushAnimation = Animation.easeInOut(duration: 0.36)
     static let primaryPillHeight: CGFloat = 38
     static let compactPillHeight: CGFloat = 34
     static let pillVerticalInset: CGFloat = 3
@@ -303,7 +304,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
         MimmichPerformanceTrace.motionStarted(performanceRun)
         layoutTrace?.motion(travel: push.travel, endpoint: endpoint)
         MimmichLayoutLog.event("pagePush started travel=\(Int(push.travel)) endpoint=\(Int(endpoint))")
-        withAnimation(.easeInOut(duration: 0.36), completionCriteria: .logicallyComplete) {
+        withAnimation(MimmichChromeMetrics.pagePushAnimation, completionCriteria: .logicallyComplete) {
             progress = endpoint
         } completion: {
             complete(motion, trigger: "animation")
@@ -332,11 +333,102 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
 }
 
 extension View {
+    @ViewBuilder
+    func mimmichSecondaryPage<Selection: CaseIterable & Equatable>(_ selection: Selection, enabled: Bool = true) -> some View
+        where Selection.AllCases == [Selection] {
+        if enabled, let index = Selection.allCases.firstIndex(of: selection) {
+            mimmichSecondaryPage(index: index)
+        } else { self }
+    }
+
+    func mimmichSecondaryPage(index: Int) -> some View {
+        MimmichSecondaryPagePush(index: index, content: self)
+    }
+
     func mimmichSlidingPageContent(_ enabled: Bool = true) -> some View {
         modifier(MimmichSlidingPageContent(enabled: enabled))
     }
 
     func mimmichPageControlsHandoff() -> some View { modifier(MimmichPageControlsHandoff()) }
+}
+
+private extension EnvironmentValues {
+    @Entry var mimmichSecondaryPushForward = true
+}
+
+private struct MimmichSecondaryPagePush<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var current: Int?
+    @State private var push: Push?
+    @State private var interruptedPush: UUID?
+    let index: Int
+    let content: Content
+
+    private struct Push {
+        let id = UUID()
+        let source: Int
+        let target: Int
+        let page: Content
+    }
+
+    var body: some View {
+        // Reverse immediately, but finish this pair before presenting a third page.
+        let waiting = push.flatMap { !reduceMotion && index != $0.source && index != $0.target ? $0 : nil }
+        let displayed = waiting?.target ?? index
+        let motion = if let current, current != displayed, !reduceMotion {
+            Push(source: current, target: displayed, page: content)
+        } else { push }
+        let forward = motion.map { $0.target > $0.source } ?? true
+        ZStack {
+            (waiting?.page ?? content)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .id(displayed)
+                .transition(MimmichSecondarySlide())
+        }
+        .id(interruptedPush)
+        .allowsHitTesting(waiting == nil)
+        .environment(\.mimmichSecondaryPushForward, forward)
+        .transaction(value: displayed) { transaction in
+            transaction.animation = reduceMotion ? nil : MimmichChromeMetrics.pagePushAnimation
+            guard let id = motion?.id else { return }
+            transaction.addAnimationCompletion {
+                if push?.id == id { push = nil }
+            }
+        }
+        .onChange(of: displayed, initial: true) {
+            current = displayed
+            push = motion
+        }
+        .onChange(of: reduceMotion) {
+            // Changing the animation for future selections won't stop a slide already in flight.
+            if reduceMotion, let push {
+                interruptedPush = push.id
+                self.push = nil
+            }
+        }
+    }
+}
+
+// SwiftUI retains the departing page's transition. Both phases need the latest direction,
+// including when another selection reverses an unfinished push.
+private struct MimmichSecondarySlide: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.modifier(SlideOffset(phase: phase))
+            .allowsHitTesting(phase.isIdentity)
+            .accessibilityHidden(!phase.isIdentity)
+    }
+
+    private struct SlideOffset: ViewModifier {
+        @Environment(\.mimmichSecondaryPushForward) private var forward
+        let phase: TransitionPhase
+
+        func body(content: Content) -> some View {
+            let travel = CGFloat(phase.value) * (forward ? -1 : 1)
+            content.visualEffect { view, proxy in
+                view.offset(x: travel * proxy.size.width)
+            }
+        }
+    }
 }
 
 private struct MimmichSlidingPageContent: ViewModifier {
@@ -404,6 +496,7 @@ struct MimmichNavigationInset<Bar: View>: ViewModifier {
     }
 
     @ViewBuilder private var controls: some View {
+        // The page supplies the moving layer. Its shared navigation stays anchored during a push.
         let row = bar().traceMimmichFrame("pageControls")
         if fadesControls { row.mimmichPageControlsHandoff() }
         else { row }

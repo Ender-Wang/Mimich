@@ -280,25 +280,20 @@ struct MimmichTimelineGrouping: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: 2) {
-            ForEach(LibraryMode.allCases) { mode in
-                Button { select(mode) } label: {
-                    Label { Text(mode.title) } icon: { Image(systemName: mode.symbol) }
-                        .labelStyle(.titleAndIcon)
-                        .font(.callout)
-                        .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
-                        .frame(height: MimmichChromeMetrics.compactControlHeight)
-                        .background {
-                            if current == mode { Capsule().fill(.primary.opacity(0.12)) }
-                        }
-                        .opacity(showsContent ? 1 : 0)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(mode.title))
-                .traceMimmichElement(.timelineGrouping)
-                .accessibilityAddTraits(current == mode ? .isSelected : [])
+        MimmichTabStrip(options: LibraryMode.allCases, selection: showsContent ? current : nil) { mode in
+            Button { select(mode) } label: {
+                Label { Text(mode.title) } icon: { Image(systemName: mode.symbol) }
+                    .labelStyle(.titleAndIcon)
+                    .font(.callout)
+                    .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+                    .frame(height: MimmichChromeMetrics.compactControlHeight)
+                    .opacity(showsContent ? 1 : 0)
+                    .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(mode.title))
+            .traceMimmichElement(.timelineGrouping)
+            .accessibilityAddTraits(current == mode ? .isSelected : [])
         }
         .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
         .frame(height: MimmichChromeMetrics.compactPillHeight)

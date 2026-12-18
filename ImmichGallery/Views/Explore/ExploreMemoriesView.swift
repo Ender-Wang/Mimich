@@ -12,6 +12,7 @@ struct ExploreMemoriesView: View {
     @State private var busy = false
     @State private var deleting: ExploreMemory?
     @State private var savedOnly = false
+    @State private var loadedSavedOnly = false
     @State private var showsSaved = false
     @State private var token = UUID()
     var body: some View {
@@ -34,8 +35,9 @@ struct ExploreMemoriesView: View {
             }
             .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
             .padding(.vertical)
-            if hasMore { Button("Load More") { Task { await load() } }.disabled(busy) }
+            if hasMore { Button("Load More") { Task { await load() } }.disabled(busy || loadedSavedOnly != savedOnly) }
         }
+        .mimmichSecondaryPage(index: loadedSavedOnly ? 1 : 0)
         .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) {
             if showsSaved {
                 MimmichSecondaryPicker(options: [false, true], selection: savedOnly, select: { savedOnly = $0 }) { saved in
@@ -47,10 +49,11 @@ struct ExploreMemoriesView: View {
         .task(id: savedOnly) {
             do {
                 let preferences = try await session.client.explorePreferences()
+                try Task.checkCancellation()
                 guard preferences.memories?.enabled == true else { error = String(localized: "Memories are disabled in Immich Account Settings."); hasMore = false; return }
                 duration = max(1, preferences.memories?.duration ?? 5)
                 await load(replace: true)
-            } catch { self.error = error.localizedDescription }
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
         .confirmationDialog("Delete Memory?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete Memory", role: .destructive) {
@@ -80,8 +83,10 @@ struct ExploreMemoriesView: View {
                 visible.assets.removeAll { $0.visibility == "locked" || session.services.hiddenAssetIDs.contains($0.id) }
                 return visible
             }.filter { !$0.assets.isEmpty }
-            if replace { memories = visible }
-            else { memories += visible }
+            if replace {
+                loadedSavedOnly = saved
+                memories = visible
+            } else { memories += visible }
             page = current + 1; hasMore = batch.count == 100
         } catch { if !Task.isCancelled, token == request { self.error = error.localizedDescription } }
     }

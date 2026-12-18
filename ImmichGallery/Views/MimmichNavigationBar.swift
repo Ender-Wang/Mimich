@@ -545,6 +545,34 @@ private struct MimmichSecondaryCapsuleMotion: ViewModifier, Animatable {
     }
 }
 
+struct MimmichTabStrip<Option: Hashable, Item: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selectionAnimation
+    let options: [Option]
+    let selection: Option?
+    var spacing: CGFloat = 2
+    @ViewBuilder let item: (Option) -> Item
+
+    var body: some View {
+        HStack(spacing: spacing) {
+            ForEach(options, id: \.self) { option in
+                item(option)
+                    .matchedGeometryEffect(id: option, in: selectionAnimation)
+            }
+        }
+        .background {
+            if let selection {
+                Capsule()
+                    .fill(.primary.opacity(0.12))
+                    .matchedGeometryEffect(id: selection, in: selectionAnimation, isSource: false)
+                    .id(reduceMotion)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(reduceMotion ? nil : MimmichChromeMetrics.pagePushAnimation, value: selection)
+    }
+}
+
 struct MimmichSecondaryPicker<Option: Hashable, Title: View>: View {
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     let options: [Option]
@@ -553,19 +581,16 @@ struct MimmichSecondaryPicker<Option: Hashable, Title: View>: View {
     @ViewBuilder let title: (Option) -> Title
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(options, id: \.self) { option in
-                Button { select(option) } label: {
-                    title(option)
-                        .font(.callout)
-                        .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
-                        .frame(height: MimmichChromeMetrics.compactControlHeight)
-                        .background { if option == selection { Capsule().fill(.primary.opacity(0.12)) } }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(option == selection ? .isSelected : [])
+        MimmichTabStrip(options: options, selection: selection) { option in
+            Button { select(option) } label: {
+                title(option)
+                    .font(.callout)
+                    .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+                    .frame(height: MimmichChromeMetrics.compactControlHeight)
+                    .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(option == selection ? .isSelected : [])
         }
         .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
         .frame(height: MimmichChromeMetrics.compactPillHeight)
@@ -726,13 +751,11 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     }
 
     private func tabs(searchWidth: CGFloat) -> some View {
-        HStack(spacing: 3) {
-            ForEach(MimmichTab.allCases) { tab in
-                if tab == .search {
-                    searchSlot(width: tabWidth + searchWidth)
-                } else {
-                    tabButton(tab)
-                }
+        MimmichTabStrip(options: MimmichTab.allCases, selection: activeTab, spacing: 3) { tab in
+            if tab == .search {
+                searchSlot(width: tabWidth + searchWidth)
+            } else {
+                tabButton(tab)
             }
         }
         .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
@@ -793,9 +816,6 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                 }
             }
             .frame(width: tabWidth, height: MimmichChromeMetrics.primaryControlHeight)
-            .background {
-                if activeTab == tab { Capsule().fill(.primary.opacity(0.12)) }
-            }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

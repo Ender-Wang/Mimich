@@ -7,6 +7,7 @@ struct PeopleView: View {
     @State private var people: [Person] = []
     // People: the Immich web app's favorite and hidden filters, as view options.
     @AppStorage("people.show") private var show = PeopleShow.all
+    @State private var loadedShow: PeopleShow?
     @AppStorage("people.includeHidden") private var includeHidden = false
     @State private var revision = 0
     @State private var page = 1
@@ -61,6 +62,7 @@ struct PeopleView: View {
                 .fastWheelScrolling()
             }
         }
+        .mimmichSecondaryPage(loadedShow ?? show)
         .safeAreaInset(edge: .bottom) {
             if let error {
                 HStack {
@@ -153,9 +155,10 @@ struct PeopleView: View {
                 let response = try await session.client.peoplePage(page: page, withHidden: arrangement.withHidden,
                                                                    filters: arrangement.filters(server: session.version))
                 try Task.checkCancellation()
-                guard currentRequest == requestID else { return }
+                guard currentRequest == requestID, arrangement.show == show else { return }
                 let known = replacing ? [] : Set(people.map(\.id))
                 let shown = response.people.filter { arrangement.includes(isFavorite: $0.isFavorite, isHidden: $0.isHidden) && !known.contains($0.id) }
+                loadedShow = arrangement.show
                 if replacing {
                     replacing = false
                     people = shown

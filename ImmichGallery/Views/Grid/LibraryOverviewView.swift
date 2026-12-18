@@ -28,6 +28,9 @@ struct LibraryOverviewView: View {
 
     private var weekPreviewLimit: Int { max(12, gridColumns.count) }
 
+    // The departing overview stays mounted during a push, but the destination owns the viewport.
+    private var isActive: Bool { model.timelineMode == mode }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -62,7 +65,7 @@ struct LibraryOverviewView: View {
             .contentMargins(.top, topContentMargin, for: .scrollContent)
             .insetTimelineScrollbar(below: dateControlMargin, rail: timelineRail)
             .traceMimmichFrame("timelineViewport")
-            .trackMimmichNavigationScroll(model.viewerID == nil)
+            .trackMimmichNavigationScroll(isActive && model.viewerID == nil)
             .onAppear {
                 pendingDate = model.timelineDate
                 if let start = startMonth ?? model.visibleSectionID {
@@ -71,17 +74,17 @@ struct LibraryOverviewView: View {
                 }
             }
             .onChange(of: model.timelineJump) { _, jump in
-                guard let jump else { return }
+                guard isActive, let jump else { return }
                 model.timelineDate = ImmichDate.parse(String(jump.section.prefix(10)))
                 pendingDate = nil
                 scroll(to: jump.section, using: proxy, animate: jump.animated)
                 model.timelineJump = nil
             }
             .onChange(of: startMonth.flatMap { month in model.sections.first { $0.id == month }?.assets != nil }) {
-                if let startMonth { restoreDate(in: startMonth, proxy: proxy) }
+                if isActive, let startMonth { restoreDate(in: startMonth, proxy: proxy) }
             }
             .onChange(of: model.viewerID) { old, current in
-                if current == nil, let old, let position = model.position(of: old) {
+                if isActive, current == nil, let old, let position = model.position(of: old) {
                     scroll(to: position.section, using: proxy, animate: true)
                 }
             }
@@ -117,6 +120,7 @@ struct LibraryOverviewView: View {
         .padding(.vertical, 32)
         .scrollTargetLayout()
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.3) { ids in
+            guard isActive else { return }
             let shown = Set(ids)
             model.showing(sections: years.filter { shown.contains($0.id) }.flatMap(\.months))
         }
@@ -159,7 +163,7 @@ struct LibraryOverviewView: View {
         .padding(.vertical, 24)
         .scrollTargetLayout()
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.3) { ids in
-            model.showing(sections: ids)
+            if isActive { model.showing(sections: ids) }
         }
     }
 
@@ -172,7 +176,7 @@ struct LibraryOverviewView: View {
                             periodRow(period, section: section.id)
                                 .id(period.id)
                                 .onScrollVisibilityChange(threshold: 0.5) { visible in
-                                    if visible, pendingDate == nil { model.timelineDate = period.id }
+                                    if isActive, visible, pendingDate == nil { model.timelineDate = period.id }
                                 }
                         }
                         if let assets = section.assets {
@@ -200,7 +204,7 @@ struct LibraryOverviewView: View {
         .padding(.horizontal, GridMetrics.tileInset)
         .padding(.vertical, 16)
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.1) { ids in
-            model.showing(sections: ids)
+            if isActive { model.showing(sections: ids) }
         }
     }
 

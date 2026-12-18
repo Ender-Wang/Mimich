@@ -61,7 +61,6 @@ struct ExplorePlaceTimeline: View {
 struct ExplorePlacesView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(\.mimmichTimelineChromeTop) private var chromeTop
     @State private var cities: [AssetResponse] = []
@@ -83,8 +82,7 @@ struct ExplorePlacesView: View {
                     }
                 } else { cityCards(cities) }
             }
-            .id(groupBy)
-            .transition(.blurReplace)
+            .mimmichSecondaryPage(groupBy)
             .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) { groupingControl })
             .safeAreaPadding(.top, catalogTop)
             .overlay {
@@ -104,28 +102,10 @@ struct ExplorePlacesView: View {
     }
 
     private var groupingControl: some View {
-        HStack(spacing: 2) {
-            ForEach(PlacesGroupBy.allCases) { mode in
-                Button {
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { groupBy = mode }
-                } label: {
-                    Text(mode.title).font(.callout)
-                        .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
-                        .frame(height: MimmichChromeMetrics.compactControlHeight)
-                        .background { if groupBy == mode { Capsule().fill(.primary.opacity(0.12)) } }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(groupBy == mode ? .isSelected : [])
-            }
+        MimmichSecondaryPicker(options: PlacesGroupBy.allCases, selection: groupBy, select: { groupBy = $0 }) { mode in
+            Text(mode.title)
         }
-        .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
-        .frame(height: MimmichChromeMetrics.compactPillHeight)
-        .fixedSize()
-        .mimmichSecondaryCapsule(inPageToolbar: chromeTop != nil, selection: groupBy)
         .traceMimmichFrame("placesGrouping", duringPush: true)
-        .frame(maxWidth: .infinity)
-        .frame(height: MimmichChromeMetrics.secondaryRowHeight)
     }
 
     private func placesGrid<Cards: View>(country: String? = nil, @ViewBuilder cards: () -> Cards) -> some View {
