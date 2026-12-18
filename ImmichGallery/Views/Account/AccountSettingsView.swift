@@ -137,29 +137,18 @@ struct AccountSettingsTabs: View {
     private var pane: SettingsPane { SettingsPane.allCases.first { $0.sections.contains(tab) } ?? .general }
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Button { NSApp.keyWindow?.performClose(nil) } label: {
-                    Image(systemName: "chevron.left").frame(width: 28, height: 28)
-                }
-                .buttonStyle(.plain)
-                .adaptiveGlass(in: Circle(), interactive: true)
-                .accessibilityLabel("Close Settings")
-                Spacer()
-                MimmichTabStrip(options: SettingsPane.allCases, selection: pane, spacing: 3) { destination in
-                    settingsButton(destination.title, symbol: destination.symbol, active: destination == pane) {
-                        MimmichUITrace.action(.settingsPane, "select")
-                        let saved = (try? JSONDecoder().decode([String: String].self, from: savedSections)) ?? [:]
-                        tab = saved[destination.rawValue].flatMap { destination.sections.contains($0) ? $0 : nil }
-                            ?? destination.sections[0]
-                    }.traceMimmichElement(.settingsPane)
-                }
-                .mimmichTabCapsule(height: MimmichChromeMetrics.primaryPillHeight)
-                Spacer()
-                Color.clear.frame(width: 28, height: 28).accessibilityHidden(true)
+        VStack(spacing: 0) {
+            MimmichTabStrip(options: SettingsPane.allCases, selection: pane, spacing: 3) { destination in
+                settingsButton(destination.title, symbol: destination.symbol, active: destination == pane) {
+                    MimmichUITrace.action(.settingsPane, "select")
+                    let saved = (try? JSONDecoder().decode([String: String].self, from: savedSections)) ?? [:]
+                    tab = saved[destination.rawValue].flatMap { destination.sections.contains($0) ? $0 : nil }
+                        ?? destination.sections[0]
+                }.traceMimmichElement(.settingsPane)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .mimmichTabCapsule(height: MimmichChromeMetrics.primaryPillHeight)
+            .padding(.horizontal, 80) // Reserve room for the window controls on either side.
+            .frame(height: MimmichChromeMetrics.primaryRowHeight)
             if pane.sections.count > 1 {
                 MimmichTabStrip(options: pane.sections, selection: tab) { section in
                     settingsButton(sectionTitle(section), symbol: nil, active: section == tab) {
@@ -168,6 +157,7 @@ struct AccountSettingsTabs: View {
                     }.traceMimmichElement(.settingsSection)
                 }
                 .mimmichTabCapsule(height: MimmichChromeMetrics.compactPillHeight)
+                .frame(height: MimmichChromeMetrics.secondaryRowHeight)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
             section
@@ -175,7 +165,10 @@ struct AccountSettingsTabs: View {
                 .clipped()
         }
         .animation(reduceMotion ? nil : MimmichChromeMetrics.pagePushAnimation, value: pane)
+        .ignoresSafeArea(.container, edges: .top)
         .frame(width: 650, height: 610)
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .traceMimmichElement(.settings)
         .preferredColorScheme(appearance.scheme)
         .onChange(of: tab, initial: true) {

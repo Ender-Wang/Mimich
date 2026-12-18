@@ -36,7 +36,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             if section == "general" {
-                Section("Appearance") {
+                Section {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(MimmichAppearance.allCases) { mode in Text(mode.title).tag(mode) }
                     }
@@ -45,16 +45,15 @@ struct SettingsView: View {
                             Text(style.title).tag(style)
                         }
                     }
-                    HStack(spacing: 12) {
+                    HStack(spacing: 3) {
                         ForEach(MimmichTab.allCases) { tab in
-                            VStack(spacing: 3) {
-                                if tabStyle != .textOnly { Image(systemName: tab.symbol).font(.system(size: 18, weight: .semibold)) }
-                                if tabStyle != .iconOnly { Text(tab.title).font(.caption) }
-                            }
-                            .frame(minWidth: 52)
+                            tab.label(for: tabStyle)
+                                .frame(width: tabStyle.tabWidth, height: MimmichChromeMetrics.primaryControlHeight)
                         }
                     }
-                    .padding(10).adaptiveGlass(in: Capsule())
+                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Tab style preview")
                 }
             }

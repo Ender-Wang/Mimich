@@ -61,6 +61,21 @@ enum MimmichTab: Int, CaseIterable, Identifiable {
         case .search: "magnifyingglass"
         }
     }
+
+    func label(for style: MimmichTabStyle) -> some View {
+        VStack(spacing: 1) {
+            if style != .textOnly {
+                Image(systemName: symbol)
+                    .font(.system(size: style.iconSize, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            if style != .iconOnly {
+                Text(title)
+                    .font(.system(size: style.captionSize))
+                    .lineLimit(1)
+            }
+        }
+    }
 }
 
 enum MimmichTabStyle: String, CaseIterable, Identifiable {
@@ -805,18 +820,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                 if tab == .search {
                     Color.clear
                 } else {
-                    VStack(spacing: 1) {
-                        if style != .textOnly {
-                            Image(systemName: tab.symbol)
-                                .font(.system(size: style.iconSize, weight: .semibold))
-                                .accessibilityHidden(true)
-                        }
-                        if style != .iconOnly {
-                            Text(tab.title)
-                                .font(.system(size: style.captionSize))
-                                .lineLimit(1)
-                        }
-                    }
+                    tab.label(for: style)
                 }
             }
             .frame(width: tabWidth, height: MimmichChromeMetrics.primaryControlHeight)
