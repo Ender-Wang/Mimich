@@ -413,7 +413,7 @@ private struct TimelineRailProbe: NSViewRepresentable {
 
     let layout: MimmichTimelineRailLayout
     let region: Region
-    var pointerMoved: ((CGFloat?) -> Void)?
+    var pointerMoved: ((CGPoint?, Bool) -> Void)?
 
     func makeNSView(context: Context) -> Probe {
         Probe(layout: layout, region: region)
@@ -431,7 +431,7 @@ private struct TimelineRailProbe: NSViewRepresentable {
     final class Probe: NSView {
         let layoutModel: MimmichTimelineRailLayout
         let region: Region
-        var pointerMoved: ((CGFloat?) -> Void)?
+        var pointerMoved: ((CGPoint?, Bool) -> Void)?
         override var isFlipped: Bool { true }
 
         init(layout: MimmichTimelineRailLayout, region: Region) {
@@ -463,29 +463,32 @@ private struct TimelineRailProbe: NSViewRepresentable {
         override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
 
         override func mouseMoved(with event: NSEvent) {
-            let point = convert(event.locationInWindow, from: nil)
-            pointerMoved?(point.x >= bounds.maxX - 84 ? point.y : nil)
+            pointerMoved?(convert(event.locationInWindow, from: nil), false)
         }
 
-        override func mouseExited(with event: NSEvent) { pointerMoved?(nil) }
+        override func mouseExited(with event: NSEvent) {
+            let point = event.window === window ? convert(event.locationInWindow, from: nil) : nil
+            pointerMoved?(point, true)
+        }
     }
 }
 
 struct TimelineDatePill: View {
-    static let pillHeight: CGFloat = 24
+    static let pillHeight = TimelineRailStops.pillHeight
     static let highlightedScale: CGFloat = 1.06
     private static let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
 
     let title: String
     let isCurrent: Bool
     var interactive = false
+    var height: CGFloat = TimelineDatePill.pillHeight
 
     var body: some View {
         Text(title)
-            .font(.system(size: 11, weight: isCurrent ? .semibold : .medium).monospacedDigit())
+            .font(.system(size: min(11, height * 0.8), weight: isCurrent ? .semibold : .medium).monospacedDigit())
             .lineLimit(1)
             .padding(.horizontal, 7)
-            .frame(height: Self.pillHeight)
+            .frame(height: height)
             .background {
                 if isCurrent && interactive { Self.shape.fill(.primary.opacity(0.14)) }
             }
@@ -494,185 +497,266 @@ struct TimelineDatePill: View {
 }
 
 struct MimmichDateRail: View {
-    static let minimumStopGap: CGFloat = 8
-
-    struct Stop: Identifiable {
-        let id: String
-        let section: String
-        let title: String
-        let count: Int
-
-        var isStart: Bool { id == "start" }
-    }
-
-    let sections: [GridSection]
+    let sections: [(id: String, count: Int)]
     let current: String?
     let layout: MimmichTimelineRailLayout
     let dateControlMargin: CGFloat
-    let jump: (Stop) -> Void
+    let jump: (TimelineRailStops.Stop) -> Void
 
     var body: some View {
         GeometryReader { geometry in
             let inset = MimmichChromeMetrics.dateRowInset
             let top = layout.slot?.lowerBound ?? dateControlMargin + inset
             let bottom = layout.slot?.upperBound ?? geometry.size.height - inset
-            let height = max(0, bottom - top)
-            let all = stops
-            let first = all.first
-            let active = current == first?.section || current == nil ? first?.id : current.map { String($0.prefix(4)) }
-            let labels = Self.visibleStops(all, active: active, height: height)
-            let positions = Self.positions(labels.map(\.count), height: height).map { $0 + top }
-            RailPills(labels: labels, positions: positions, active: active, layout: layout, jump: jump)
+            let rail = TimelineRailStops(sections: sections, current: current, bounds: top...max(top, bottom))
+            RailPills(rail: rail, height: geometry.size.height, current: current, layout: layout, jump: jump)
         }
-        .frame(width: 110)
+        .frame(width: RailPills.width)
         .traceMimmichFrame("dateRail", duringPush: true)
         .padding(.trailing, MimmichChromeMetrics.windowSideInset)
     }
+}
 
-    private var stops: [Stop] {
-        let dated = sections.filter { $0.count > 0 && ImmichDate.parse(String($0.id.prefix(10))) != nil }
-        guard let first = dated.first, let date = ImmichDate.parse(String(first.id.prefix(10))) else { return [] }
-        let month = date.formatted(Date.FormatStyle(timeZone: TimeZone(secondsFromGMT: 0)!).month(.abbreviated).year())
-        let start = Stop(id: "start", section: first.id, title: month, count: 0)
-        let years = Dictionary(grouping: dated) { String($0.id.prefix(4)) }
-        var seenYears: Set<String> = []
-        // Sections already follow the applied timeline order. Each year jumps to its first month in the grid.
-        return [start] + dated.compactMap { section in
-            let year = String(section.id.prefix(4))
-            guard seenYears.insert(year).inserted, let months = years[year] else { return nil }
-            return Stop(id: year, section: section.id, title: year, count: months.reduce(0) { $0 + $1.count })
-        }
-    }
+/// Animate a single value so neighboring pills share the same frame of the collapse.
+private struct RailFold<Content: View>: View, Animatable {
+    var animatableData: Double
+    let content: (Double) -> Content
 
-    private static func visibleStops(_ all: [Stop], active: String?, height: CGFloat) -> [Stop] {
-        let pillHeight = TimelineDatePill.pillHeight
-        guard height >= 2 * pillHeight + 10 else { return Array(all.prefix(1)) }
-        let limit = Int((height + minimumStopGap) / (pillHeight + minimumStopGap))
-        guard all.count > limit else { return all }
-        let last = all.count - 1
-        var indices = (0..<limit).map { $0 * last / (limit - 1) }
-        if limit > 2, let activeIndex = all.firstIndex(where: { $0.id == active }), !indices.contains(activeIndex),
-           let closest = (1..<(limit - 1)).min(by: { abs(indices[$0] - activeIndex) < abs(indices[$1] - activeIndex) }) {
-            indices[closest] = activeIndex
-            indices.sort()
-        }
-        // Carry the volume of omitted years into the next visible interval.
-        return zip(indices, [0] + indices).map { index, previous in
-            let stop = all[index]
-            guard index > previous else { return stop }
-            let count = all[(previous + 1)...index].reduce(0) { $0 + $1.count }
-            return Stop(id: stop.id, section: stop.section, title: stop.title, count: count)
-        }
-    }
-
-    private static func positions(_ counts: [Int], height: CGFloat) -> [CGFloat] {
-        let pillHeight = TimelineDatePill.pillHeight
-        let firstCenter = pillHeight / 2
-        guard counts.count > 1 else { return counts.isEmpty ? [] : [firstCenter] }
-        let minimum = pillHeight + minimumStopGap
-        let weights = Array(counts.dropFirst()).map { CGFloat($0) }
-        var remainingSpace = height - pillHeight
-        var remainingWeight = weights.reduce(0, +)
-        // Reserve space only for labels that would otherwise collide, then keep the rest proportional.
-        for weight in weights.sorted() {
-            guard remainingWeight > 0, weight * remainingSpace / remainingWeight < minimum else { break }
-            remainingSpace -= minimum
-            remainingWeight -= weight
-        }
-        let unit = remainingWeight > 0 ? remainingSpace / remainingWeight : 0
-        var center = firstCenter
-        return [firstCenter] + weights.enumerated().map { index, weight in
-            center += max(minimum, weight * unit)
-            return index == weights.count - 1 ? height - firstCenter : center
-        }
-    }
+    var body: some View { content(animatableData) }
 }
 
 private struct RailPills: View {
-    let labels: [MimmichDateRail.Stop]
-    let positions: [CGFloat]
-    let active: String?
+    typealias Stop = TimelineRailStops.Stop
+    static let width: CGFloat = 110
+
+    let rail: TimelineRailStops
+    let height: CGFloat
+    let current: String?
     let layout: MimmichTimelineRailLayout
-    let jump: (MimmichDateRail.Stop) -> Void
+    let jump: (Stop) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var request: (year: Stop, stops: [Stop])?
+    @State private var presented: TimelineRailStops.Expansion?
+    @State private var inserted = 0
+    @State private var exitMonth: String?
+    @State private var collapse: TimelineRailStops.Collapse?
+    @State private var progress = 0.0
+    @State private var hoveredYear: Stop?
     @State private var pointerY: CGFloat?
-    @State private var scrubbed: String?
+    @GestureState private var dragLocation: CGPoint?
     @FocusState private var focus: String?
 
+    private struct Motion: Equatable {
+        let target: TimelineRailStops.Expansion?
+        let dragging: Bool
+        let reduced: Bool
+    }
+
     var body: some View {
-        GeometryReader { geometry in
-            let selected = scrubbed ?? active
-            let entries = labels.enumerated().map { index, label in
-                // The endpoint keeps its layout identity when a compact rail swaps the date it displays.
-                let id = index > 0 && index == labels.count - 1 ? "end" : label.id
-                return (index: index, label: label, id: id)
-            }
-            ForEach(entries, id: \.id) { entry in
-                let index = entry.index
-                let label = entry.label
-                let isEnd = index > 0 && index == labels.count - 1
-                let scale = reduceMotion ? 1 : magnification(at: index, selected: selected)
+        let targetRows = exitMonth == nil ? request.flatMap { rail.expansion(at: $0.year, in: $0.stops) } : nil
+        let displayed = reduceMotion ? targetRows : presented
+        RailFold(animatableData: reduceMotion ? 0 : progress) { phase in
+            pills(displayed, phase: phase)
+        }
+        // Keep the scrub target under the pointer while a reveal is in progress.
+        .task(id: Motion(target: targetRows, dragging: dragLocation != nil, reduced: reduceMotion)) {
+            if dragLocation == nil { await animateMonths(targetRows) }
+        }
+    }
+
+    private func pills(_ displayed: TimelineRailStops.Expansion?, phase: Double) -> some View {
+        let rows = rail.layout(displayed, count: reduceMotion ? displayed?.arrivals.count ?? 0 : inserted,
+                               collapse: collapse, progress: phase)
+        let stops = rows.filter { $0.weight > 0.5 }
+        let scrubbed = dragLocation.flatMap { target(at: $0, in: stops) }
+        let center = dragLocation == nil ? pointerY : scrubbed?.y
+        let month = current.map { String($0.prefix(7)) }
+        let selected = scrubbed?.id ?? (stops.contains { $0.id == month } ? month : rail.active)
+        return ZStack(alignment: .topLeading) {
+            ForEach(rows, id: \.slotID) { stop in
+                let first = stop.id == stops.first?.id
+                let last = stop.id == stops.last?.id
+                let isSelected = stop.id == selected
+                let scale = reduceMotion ? 1 : magnification(at: stop.y, center: center, selected: isSelected)
                 Button {
                     MimmichUITrace.action(.dateStop, "jump")
-                    jump(label)
+                    jump(stop)
                 } label: {
-                    TimelineDatePill(title: label.title, isCurrent: label.id == selected, interactive: true)
-                        .scaleEffect(scale,
-                                     anchor: index == 0 ? .topTrailing : isEnd ? .bottomTrailing : .trailing)
-                        .traceMimmichFrame(index == 0 ? "dateRail.start" : isEnd ? "dateRail.end" : nil, duringPush: true)
+                    TimelineDatePill(title: stop.isStart && stop.year == displayed?.anchor.year ? stop.year : stop.title,
+                                     isCurrent: isSelected, interactive: true,
+                                     height: TimelineDatePill.pillHeight * stop.fit)
+                        .scaleEffect(scale, anchor: first ? .topTrailing : last ? .bottomTrailing : .trailing)
+                        .traceMimmichFrame(first ? "dateRail.start" : last ? "dateRail.end" : nil, duringPush: true)
                         .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: scale)
-                        .frame(height: 28)
+                        .frame(height: TimelineRailStops.hitHeight * stop.fit)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .traceMimmichElement(.dateStop)
-                .focused($focus, equals: label.id)
-                .accessibilityAddTraits(label.id == selected ? .isSelected : [])
-                .accessibilityHint(label.isStart ? Text("Jump to the start of the timeline") : Text("Jump to this year"))
-                .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("timeline-rail"))
-                    .onChanged { value in
-                        if let nearest = positions.indices.min(by: { abs(positions[$0] - value.location.y) < abs(positions[$1] - value.location.y) }) {
-                            scrubbed = labels[nearest].id
-                        }
-                    }
-                    .onEnded { _ in
-                        if let selected = labels.first(where: { $0.id == scrubbed }) {
-                            MimmichUITrace.action(.dateStop, "scrub")
-                            jump(selected)
-                        }
-                        scrubbed = nil
-                    })
-                .frame(width: geometry.size.width, alignment: .trailing)
-                .position(x: geometry.size.width / 2, y: positions[index])
+                .focused($focus, equals: stop.slotID)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityHint(stop.isStart ? Text("Jump to the start of the timeline")
+                                   : stop.isMonth ? Text("Jump to this month") : Text("Jump to this year"))
+                .simultaneousGesture(scrub(stops))
+                .frame(width: Self.width, height: TimelineRailStops.hitHeight, alignment: .trailing)
+                .allowsHitTesting(stop.weight > 0.5)
+                .accessibilityHidden(stop.weight <= 0.5)
+                .scaleEffect(max(0.01, stop.weight), anchor: .trailing)
+                .opacity(stop.weight)
+                .transition(zoom(for: stop, expansion: displayed))
+                .position(x: Self.width / 2, y: stop.y)
             }
-            .onKeyPress(.upArrow) { shiftFocus(by: -1) }
-            .onKeyPress(.downArrow) { shiftFocus(by: 1) }
+        }
+        // Let quick passes and clicks use the year scale. A pause opens the month steps.
+        .task(id: hoveredYear) {
+            guard let hoveredYear, hoveredYear.id != request?.year.id else { return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            if dragLocation == nil { request = (hoveredYear, stops) }
         }
         .background {
-            TimelineRailProbe(layout: layout, region: .rail) { position in
-                pointerY = position
+            TimelineRailProbe(layout: layout, region: .rail) { point, exited in
+                if dragLocation == nil { track(point, in: stops, exited: exited) }
             }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .coordinateSpace(name: "timeline-rail")
         .accessibilityLabel("Timeline date navigator")
-        .onExitCommand { scrubbed = nil; focus = nil }
+        .onChange(of: focus) {
+            if pointerY == nil && focus == nil && exitMonth == nil { request = nil }
+        }
+        .onChange(of: rail.bounds) { track(nil, in: stops) }
+        .onKeyPress(.upArrow) { shiftFocus(by: -1, in: stops) }
+        .onKeyPress(.downArrow) { shiftFocus(by: 1, in: stops) }
+        .onKeyPress(.leftArrow) {
+            guard let year = stops.first(where: { $0.slotID == focus }), !year.isStart, !year.isMonth else {
+                return .ignored
+            }
+            exitMonth = nil
+            request = (year, stops)
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            guard let request else { return .ignored }
+            focus = request.year.id
+            track(nil, in: stops)
+            return .handled
+        }
+        .onExitCommand { track(nil, in: stops); focus = nil }
     }
 
-    private func shiftFocus(by delta: Int) -> KeyPress.Result {
-        guard let current = labels.firstIndex(where: { $0.id == focus }) else { return .ignored }
+    private func zoom(for stop: Stop, expansion: TimelineRailStops.Expansion?) -> AnyTransition {
+        guard !reduceMotion else { return .identity }
+        func zoom(at y: CGFloat) -> AnyTransition {
+            let origin = UnitPoint(x: 1, y: y / max(1, height))
+            return .scale(scale: 0.08, anchor: origin).combined(with: .opacity)
+        }
+        guard stop.isMonth, !stop.pinned, let expansion else { return zoom(at: stop.y) }
+        // The next pill grows from the edge of the last one, wherever it is now.
+        let seam = stop.y + (expansion.upward ? 1 : -1) * expansion.pitch / 2
+        return .asymmetric(insertion: zoom(at: seam), removal: zoom(at: stop.y))
+    }
+
+    private func animateMonths(_ target: TimelineRailStops.Expansion?) async {
+        guard !reduceMotion else {
+            presented = target
+            inserted = target?.arrivals.count ?? 0
+            collapse = nil
+            progress = 0
+            if target == nil { request = nil; exitMonth = nil }
+            return
+        }
+        do {
+            if let target {
+                if presented != target {
+                    collapse = nil
+                    progress = 0
+                    withAnimation(.smooth(duration: 0.14)) {
+                        presented = target
+                        inserted = 0
+                    }
+                    try await Task.sleep(for: .milliseconds(76))
+                } else if let collapse {
+                    let duration = collapse.duration * 0.6
+                    withAnimation(.linear(duration: duration)) { progress = 0 }
+                    try await Task.sleep(for: .seconds(duration))
+                    self.collapse = nil
+                }
+                while inserted < target.arrivals.count {
+                    withAnimation(.smooth(duration: 0.16)) { inserted += 1 }
+                    try await Task.sleep(for: .milliseconds(46))
+                }
+            } else if let presented {
+                if exitMonth != nil { try await Task.sleep(for: .milliseconds(100)) }
+                if inserted > 0 {
+                    let wave = collapse ?? presented.collapse(from: exitMonth, count: inserted)
+                    collapse = wave
+                    withAnimation(.linear(duration: wave.duration)) { progress = 1 }
+                    try await Task.sleep(for: .seconds(wave.duration))
+                }
+                withAnimation(.smooth(duration: 0.12)) {
+                    self.presented = nil
+                    inserted = 0
+                    request = nil
+                    exitMonth = nil
+                }
+                collapse = nil
+                progress = 0
+            }
+        } catch {
+            // A new hover or drag superseded this sequence.
+        }
+    }
+
+    private func contains(_ point: CGPoint) -> Bool {
+        (0...Self.width).contains(point.x) && rail.bounds.contains(point.y)
+    }
+
+    private func track(_ point: CGPoint?, in stops: [Stop], exited: Bool = false) {
+        guard !exited, let point, contains(point) else {
+            if pointerY != nil, let y = point?.y ?? pointerY,
+               let nearest = stops.filter(\.isMonth).min(by: { abs($0.y - y) < abs($1.y - y) }) {
+                exitMonth = nearest.id
+            } else if exitMonth == nil {
+                request = nil
+            }
+            pointerY = nil
+            hoveredYear = nil
+            return
+        }
+        exitMonth = nil
+        // A year moving under a stationary pointer must not start another expansion.
+        hoveredYear = rail.year(near: point.y, in: stops)
+        pointerY = point.y
+    }
+
+    private func target(at point: CGPoint, in stops: [Stop]) -> Stop? {
+        guard contains(point) else { return nil }
+        return stops.min { abs($0.y - point.y) < abs($1.y - point.y) }
+    }
+
+    private func scrub(_ stops: [Stop]) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .named("timeline-rail"))
+            .updating($dragLocation) { value, location, _ in location = value.location }
+            .onEnded { value in
+                track(value.location, in: stops)
+                if let stop = target(at: value.location, in: stops) {
+                    MimmichUITrace.action(.dateStop, "scrub")
+                    jump(stop)
+                }
+            }
+    }
+
+    private func shiftFocus(by delta: Int, in stops: [Stop]) -> KeyPress.Result {
+        guard let current = stops.firstIndex(where: { $0.slotID == focus }) else { return .ignored }
         let target = current + delta
-        if labels.indices.contains(target) { focus = labels[target].id }
+        if stops.indices.contains(target) { focus = stops[target].slotID }
         return .handled
     }
 
-    private func magnification(at index: Int, selected: String?) -> CGFloat {
-        let scrubPosition = scrubbed.flatMap { id in labels.firstIndex(where: { $0.id == id }) }.map { positions[$0] }
-        guard let center = scrubPosition ?? pointerY else {
-            return labels[index].id == selected ? TimelineDatePill.highlightedScale : 1
-        }
-        let proximity = max(0, 1 - abs(center - positions[index]) / 72)
+    private func magnification(at y: CGFloat, center: CGFloat?, selected: Bool) -> CGFloat {
+        guard let center else { return selected ? TimelineDatePill.highlightedScale : 1 }
+        let proximity = max(0, 1 - abs(center - y) / 72)
         return 1 + 0.24 * proximity * proximity * (3 - 2 * proximity)
     }
 }

@@ -252,9 +252,14 @@ struct AssetGridHost<Header: View>: View {
         .mimmichSlidingPageContent(timelineChromeTop != nil || hasSearchHeader)
         .overlay(alignment: .trailing) {
             if model.viewerID == nil, model.showsSectionHeaders {
-                MimmichDateRail(sections: model.sections, current: model.visibleSectionID,
+                MimmichDateRail(sections: model.sections.map { ($0.id, model.shownCount($0)) },
+                                current: model.visibleSectionID,
                                 layout: timelineRail, dateControlMargin: timelineDateMargin) { stop in
-                    model.timelineJump = .init(section: stop.section, atStart: stop.isStart)
+                    if overview == .years && stop.isMonth {
+                        changeMode(.months, section: stop.section, date: stop.date)
+                    } else {
+                        model.timelineJump = .init(section: stop.section, atStart: stop.isStart)
+                    }
                 }
                 .mimmichPageControlsHandoff()
             }

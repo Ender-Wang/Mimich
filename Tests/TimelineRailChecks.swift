@@ -1,0 +1,139 @@
+import Foundation
+
+@main struct TimelineRailChecks {
+    static func main() {
+        let bounds: ClosedRange<CGFloat> = 60...660
+        let first = "2026-11-01T00:00:00.000Z"
+        let sections = [(first, 7), ("2026-08-01", 0), ("2026-05-01", 3), ("unknown", 5), ("2024-01-01", 10)]
+        let rail = TimelineRailStops(sections: sections, current: "2026-05-01", bounds: bounds)
+        precondition(rail.active == "2026")
+        precondition(rail.labels.map(\.id) == ["start", "2026", "2024"])
+        precondition(rail.labels.map(\.y) == [72, 360, 648])
+        let firstYear = rail.expansion(at: rail.labels[1])!
+        precondition(firstYear.anchor.id == "2026-05" && firstYear.arrivals.map(\.id) == ["2026-11"])
+        let openFirst = rail.layout(firstYear, count: 12)
+        precondition(openFirst.filter(\.isMonth).map(\.section) == [first, "2026-05-01"])
+        precondition(openFirst.first { $0.pinned }?.y == rail.labels[1].y)
+        precondition(rail.year(near: 72, in: rail.labels) == nil)
+        precondition(rail.layout(nil, count: 0) == rail.labels)
+        precondition(TimelineRailStops(sections: [("unknown", 1)], current: nil, bounds: bounds).labels.isEmpty)
+
+        let dense = (1980...2025).flatMap { year in
+            (1...12).map { month in (String(format: "%04d-%02d-01", year, month), month) }
+        }
+        for ascending in [true, false] {
+            let ordered = ascending ? dense : dense.reversed()
+            let short = TimelineRailStops(sections: Array(ordered.suffix(60)), current: nil, bounds: bounds)
+            for marker in short.labels.dropFirst() {
+                let expansion = short.expansion(at: marker)!
+                precondition(expansion.upward != ascending)
+                precondition(expansion.anchor.id == marker.id + "-01")
+                let fixed = short.labels.filter { expansion.upward ? $0.y > marker.y : $0.y < marker.y }
+                let expected = ordered.map { String($0.0.prefix(7)) }.filter { $0.hasPrefix(marker.id) }
+                var previous = short.labels
+                for count in 0...11 {
+                    let stops = short.layout(expansion, count: count)
+                    let months = stops.filter(\.isMonth)
+                    precondition(months.map(\.id).sorted() == Array(expected.sorted().prefix(count + 1)))
+                    let room = ascending ? bounds.upperBound - marker.y : marker.y - bounds.lowerBound
+                    if room >= 12 + CGFloat(count) * expansion.pitch {
+                        precondition(stops.first { $0.slotID == marker.id } == expansion.anchor)
+                        precondition(fixed.allSatisfy { stops.contains($0) })
+                        for month in months {
+                            if let old = previous.first(where: { $0.id == month.id }) {
+                                precondition(abs(month.y - old.y) < 0.01)
+                            }
+                        }
+                    }
+                    checkSpacing(stops, bounds: bounds)
+                    previous = stops
+                }
+                precondition(previous.filter(\.isMonth).map(\.id) == expected)
+                checkCollapse(short, expansion)
+                for displaced in previous where !displaced.isMonth && !displaced.isStart {
+                    let moved = short.expansion(at: displaced, in: previous)!
+                    let next = short.layout(moved, count: moved.arrivals.count)
+                    checkSpacing(next, bounds: bounds)
+                    let room = ascending ? bounds.upperBound - displaced.y : displaced.y - bounds.lowerBound
+                    guard room >= 12 + 11 * moved.pitch else { continue }
+                    precondition(next.first(where: \.pinned)?.y == displaced.y)
+                    for neighbor in previous where !neighbor.isMonth {
+                        if moved.upward ? neighbor.y > displaced.y : neighbor.y < displaced.y {
+                            precondition(next.first { $0.id == neighbor.id }?.y == neighbor.y)
+                        }
+                    }
+                }
+            }
+            for height: CGFloat in [310, 376, 600, 900] {
+                let compact = TimelineRailStops(sections: ordered, current: "2001-06-01", bounds: 60...(60 + height))
+                precondition(compact.labels.contains { $0.id == "2001" })
+                precondition(compact.anchors.count == 47)
+                for anchor in compact.anchors.dropFirst() {
+                    precondition(compact.year(near: anchor.y, in: compact.labels) == anchor)
+                    let expansion = compact.expansion(at: anchor)!
+                    for exit in [expansion.anchor, expansion.arrivals[4], expansion.arrivals[10]] {
+                        let wave = expansion.collapse(from: exit.id, count: 11)
+                        for frame in 0...14 {
+                            let stops = compact.layout(expansion, count: 11, collapse: wave, progress: Double(frame) / 14)
+                            checkSpacing(stops, bounds: compact.bounds)
+                        }
+                    }
+                    for count in 0...11 {
+                        let stops = compact.layout(expansion, count: count)
+                        let steps = stops.filter(\.isMonth)
+                        precondition(steps.count == count + 1 && steps.allSatisfy { $0.year == anchor.id })
+                        precondition(Set(stops.map(\.slotID)).count == stops.count)
+                        let room = ascending ? compact.bounds.upperBound - anchor.y : anchor.y - compact.bounds.lowerBound
+                        if room >= 12 + CGFloat(count) * expansion.pitch {
+                            precondition(stops.first { $0.pinned }?.y == anchor.y)
+                            for marker in compact.labels where expansion.upward ? marker.y > anchor.y : marker.y < anchor.y {
+                                precondition(stops.first { $0.id == marker.id }?.y == marker.y)
+                            }
+                        }
+                        checkSpacing(stops, bounds: compact.bounds)
+                    }
+                }
+            }
+        }
+        print("Timeline rail checks passed")
+    }
+
+    static func checkSpacing(_ stops: [TimelineRailStops.Stop], bounds: ClosedRange<CGFloat>) {
+        let visible = stops.filter { $0.weight > 0 }
+        for stop in visible {
+            let radius = 12 * stop.fit * stop.weight
+            precondition(stop.y - radius >= bounds.lowerBound - 0.01 && stop.y + radius <= bounds.upperBound + 0.01)
+        }
+        for (a, b) in zip(visible, visible.dropFirst()) {
+            precondition(b.y - a.y >= 16 * (a.fit * a.weight + b.fit * b.weight) - 0.01, "\(a) overlaps \(b)")
+        }
+    }
+
+    static func checkCollapse(_ rail: TimelineRailStops, _ expansion: TimelineRailStops.Expansion) {
+        for count in [0, 1, 4, 11] {
+            let months = ([expansion.anchor] + expansion.arrivals.prefix(count)).map(\.id)
+            for (index, month) in months.enumerated() {
+                let wave = expansion.collapse(from: month, count: count)
+                if count > 0 {
+                    precondition(months.filter { wave.weight($0, at: 0.05) < 1 } == [month])
+                }
+                for frame in 0...20 {
+                    let t = Double(frame) / 20
+                    let stops = rail.layout(expansion, count: count, collapse: wave, progress: t)
+                    checkSpacing(stops, bounds: rail.bounds)
+                    let rows = stops.filter { $0.isMonth && $0.weight > 0 }
+                    for (a, b) in zip(rows, rows.dropFirst()) {
+                        let distance = expansion.pitch * (a.weight + b.weight) / 2
+                        precondition(abs(b.y - a.y - distance) < 0.01)
+                    }
+                    if index > 0 && index < count && count > 2 {
+                        precondition(wave.weight(months[index - 1], at: t) == wave.weight(months[index + 1], at: t))
+                    }
+                    if frame == 20 {
+                        precondition(rows.count == 1 && abs(rows[0].y - expansion.anchor.y) < 0.01)
+                    }
+                }
+            }
+        }
+    }
+}
