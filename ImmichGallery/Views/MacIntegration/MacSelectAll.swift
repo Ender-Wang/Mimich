@@ -9,7 +9,6 @@ enum MacSelectAll {
     private final class Entry {
         weak var window: NSWindow?
         weak var model: AssetGridModel?
-        var enabled = true
     }
 
     /// The grids shown in each window, the last one on top (a page opened from another).
@@ -23,17 +22,12 @@ enum MacSelectAll {
         }
     }
 
-    fileprivate static func register(_ model: AssetGridModel, in window: NSWindow, enabled: Bool) {
+    fileprivate static func register(_ model: AssetGridModel, in window: NSWindow) {
         entries.removeAll { $0.window == nil || $0.model == nil || $0.model === model }
         let entry = Entry()
         entry.window = window
         entry.model = model
-        entry.enabled = enabled
         entries.append(entry)
-    }
-
-    fileprivate static func setEnabled(_ enabled: Bool, for model: AssetGridModel) {
-        entries.first { $0.model === model }?.enabled = enabled
     }
 
     fileprivate static func unregister(_ model: AssetGridModel) {
@@ -46,37 +40,31 @@ enum MacSelectAll {
               let window = event.window, window.attachedSheet == nil,
               !(window.firstResponder is NSText),
               let entry = entries.last(where: { $0.window === window && $0.model != nil }),
-              entry.enabled, let model = entry.model, model.viewerID == nil else { return false }
+              let model = entry.model, model.viewerID == nil else { return false }
         model.selectAll()
         return true
     }
 }
 
 extension View {
-    /// Makes this grid the one ⌘A selects in its window while it's on screen and `enabled` (not Years or Months).
-    func selectAllTarget(_ model: AssetGridModel, enabled: Bool) -> some View {
-        background(MacSelectAllRegistrar(model: model, enabled: enabled))
+    /// Makes this grid the one ⌘A selects in its window while it's on screen.
+    func selectAllTarget(_ model: AssetGridModel) -> some View {
+        background(MacSelectAllRegistrar(model: model))
     }
 }
 
 private struct MacSelectAllRegistrar: NSViewRepresentable {
     let model: AssetGridModel
-    let enabled: Bool
 
-    func makeNSView(context: Context) -> RegistrarView { RegistrarView(model: model, enabled: enabled) }
+    func makeNSView(context: Context) -> RegistrarView { RegistrarView(model: model) }
 
-    func updateNSView(_ view: RegistrarView, context: Context) {
-        view.enabled = enabled
-        MacSelectAll.setEnabled(enabled, for: model)
-    }
+    func updateNSView(_ view: RegistrarView, context: Context) {}
 
     final class RegistrarView: NSView {
         let model: AssetGridModel
-        var enabled: Bool
 
-        init(model: AssetGridModel, enabled: Bool) {
+        init(model: AssetGridModel) {
             self.model = model
-            self.enabled = enabled
             super.init(frame: .zero)
         }
 
@@ -84,7 +72,7 @@ private struct MacSelectAllRegistrar: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window { MacSelectAll.register(model, in: window, enabled: enabled) } else { MacSelectAll.unregister(model) }
+            if let window { MacSelectAll.register(model, in: window) } else { MacSelectAll.unregister(model) }
         }
     }
 }

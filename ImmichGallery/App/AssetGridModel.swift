@@ -141,9 +141,11 @@ struct GridSection: Identifiable, Sendable {
     }
 }
 
-struct GridDateGroup {
-    let title: String?
-    let indices: Range<Int>
+struct TimelineViewport: Equatable {
+    /// Nil represents the top edge. Other values use the scroll view's document coordinates.
+    let offset: CGFloat?
+    let width: CGFloat
+    let thumbnailSize: Double
 }
 
 @MainActor @Observable
@@ -158,7 +160,10 @@ final class AssetGridModel {
     /// The page's view options, read from its saved settings on every reload.
     private(set) var arrangement: GridArrangement?
     private(set) var sections: [GridSection] = [] {
-        didSet { sectionsRevision &+= 1 }
+        didSet {
+            sectionsRevision &+= 1
+            cachedGroups.removeAll(keepingCapacity: true)
+        }
     }
     @ObservationIgnored private var sectionsRevision = 0
     private(set) var state: LoadState = .idle
@@ -172,15 +177,17 @@ final class AssetGridModel {
     var viewerDirection = 1
     @ObservationIgnored var viewportAnchor: (asset: String?, section: String, item: Int)?
     @ObservationIgnored var timelineViewport: TimelineViewport?
-    var timelineMode = LibraryMode.days
-    var timelineDate: Date?
-    private(set) var overviewStart: String?
-    @ObservationIgnored private var dayGroups: [String: CachedDayGroups] = [:]
-    private struct CachedDayGroups {
-        let sectionIdentity: UUID
-        let assetRevision: Int
-        let groups: [GridDateGroup]
+    private(set) var timelineMode = LibraryMode.days
+    // A page push can render two modes at once. Keep their grouping work independent.
+    @ObservationIgnored private var cachedGroups: [LibraryMode: (firstWeekday: Int, groups: [TimelineGrouping.Group])] = [:]
+    @ObservationIgnored private var cachedRuns: [LibraryMode: [String: CachedRuns]] = [:]
+    private struct CachedRuns {
+        let identity: UUID
+        let revision: Int
+        let firstWeekday: Int
+        let runs: [TimelineGrouping.Run]
     }
+
     private(set) var isTrashPreview = false
     struct TimelineJump: Equatable {
         let section: String
@@ -190,46 +197,40 @@ final class AssetGridModel {
     }
     var timelineJump: TimelineJump?
 
-    func changeTimelineMode(_ mode: LibraryMode, section: String? = nil, date: Date? = nil) {
-        guard mode != timelineMode else { return }
-        let desiredSection = section ?? visibleSectionID ?? viewportAnchor?.section
-        let asset = viewportAnchor?.asset.flatMap(item)
-        let currentDate = timelineMode == .days ? asset.flatMap(groupingDate) : timelineDate
-        timelineDate = date ?? currentDate ?? desiredSection.flatMap { ImmichDate.parse(String($0.prefix(10))) }
-        overviewStart = desiredSection
-        if mode == .days {
-            if let target = timelineDate, let section = sections.first(where: { $0.id == desiredSection }),
-               let nearest = section.assets?.min(by: {
-                   abs((groupingDate(for: $0) ?? .distantFuture).timeIntervalSince(target)) <
-                   abs((groupingDate(for: $1) ?? .distantFuture).timeIntervalSince(target))
-               }) {
-                viewerScrollTarget = nearest.id
-            } else if let desiredSection {
-                timelineJump = .init(section: desiredSection)
-            }
-        }
+    func changeTimelineMode(_ mode: LibraryMode) {
+        guard source.supportsDateGrouping, mode != timelineMode else { return }
+        // Header counts and row breaks change. Restore the anchor asset, never the old pixel offset.
+        if let timelineViewport, timelineViewport.offset == nil { viewportAnchor = nil }
+        timelineViewport = nil
         timelineMode = mode
     }
 
-    func groupingDate(for item: AssetItem) -> Date? {
-        source == .recentlyAdded || arrangement?.sortsByDateAdded(dateAdded) == true ? item.addedDate : item.date
-    }
-
-    func dateGroups(in section: GridSection) -> [GridDateGroup] {
-        let count = shownCount(section)
-        guard count > 0 else { return [] }
-        guard source.supportsDateGrouping, let assets = section.assets else {
-            return [GridDateGroup(title: section.title, indices: 0..<count)]
-        }
-        if let cached = dayGroups[section.id],
-           cached.sectionIdentity == section.identity, cached.assetRevision == section.assetRevision {
+    func dateGroups(for mode: LibraryMode) -> [TimelineGrouping.Group] {
+        let firstWeekday = Calendar.autoupdatingCurrent.firstWeekday
+        // Scrolling and selection redraw the grid without changing any section boundaries or titles.
+        if let cached = cachedGroups[mode], cached.firstWeekday == firstWeekday {
             return cached.groups
         }
-        let groups = LibraryOverviewArrangement.dayRanges(count: assets.count) { groupingDate(for: assets[$0]) }.map {
-            GridDateGroup(title: $0.date.map(ImmichDate.day) ?? String(localized: "Undated"), indices: $0.indices)
+        let byDateAdded = arrangement?.sortsByDateAdded(dateAdded) == true
+        var grouping = TimelineGrouping(mode: mode, firstWeekday: firstWeekday)
+        for (index, section) in sections.enumerated() {
+            guard source.supportsDateGrouping, let assets = section.assets else {
+                grouping.appendBucket(section: index, id: section.id, title: section.title, count: shownCount(section))
+                continue
+            }
+            let runs: [TimelineGrouping.Run]
+            if let cached = cachedRuns[mode]?[section.id], cached.identity == section.identity,
+               cached.revision == section.assetRevision, cached.firstWeekday == firstWeekday {
+                runs = cached.runs
+            } else {
+                runs = grouping.runs(count: assets.count) { byDateAdded ? assets[$0].addedDate : assets[$0].date }
+                cachedRuns[mode, default: [:]][section.id] = CachedRuns(identity: section.identity,
+                    revision: section.assetRevision, firstWeekday: firstWeekday, runs: runs)
+            }
+            grouping.append(section: index, id: section.id, runs: runs)
         }
-        dayGroups[section.id] = CachedDayGroups(sectionIdentity: section.identity, assetRevision: section.assetRevision, groups: groups)
-        return groups
+        cachedGroups[mode] = (firstWeekday, grouping.groups)
+        return grouping.groups
     }
 
     convenience init(source: GridSource, session: LibrarySession, preview items: [AssetItem]) {
@@ -443,7 +444,7 @@ final class AssetGridModel {
             sections[i].count = sections[i].assets?.count ?? 0
         }
         rebuildIndex()
-        dayGroups.removeAll()
+        cachedRuns.removeAll()
         state = .loaded
         isStale = false
         pageFailed = false
@@ -452,7 +453,6 @@ final class AssetGridModel {
         timelineViewport = nil
         let target = changesScope ? nil : sections.first { $0.id == previousSection }?.id
         visibleSectionID = target ?? sections.first?.id
-        timelineDate = visibleSectionID.flatMap { ImmichDate.parse(String($0.prefix(10))) }
         if let visibleSectionID { timelineJump = .init(section: visibleSectionID, atStart: target == nil, animated: false) }
     }
 
@@ -502,7 +502,7 @@ final class AssetGridModel {
         let generation = loadGeneration
         isStale = false
         sortedSmartResults = nil
-        dayGroups.removeAll()
+        cachedRuns.removeAll()
         searchResultsLoaded = 0
         assignedLocations = [:] // A new generation fetches locations confirmed before its requests.
         pageFailed = false
@@ -633,14 +633,6 @@ final class AssetGridModel {
     func retryLocationCheck() {
         guard arrangement?.hidesLocated == true, state == .loaded, !checkingLocations, !isPaged else { return }
         loadAllSections()
-    }
-
-    var hasMoreTimelinePages: Bool { isPaged && nextPage != nil }
-
-    func loadMoreTimelinePages() async {
-        pageFailed = false
-        loadNextPage()
-        await pageTask?.value
     }
 
     private func loadNextPage() {

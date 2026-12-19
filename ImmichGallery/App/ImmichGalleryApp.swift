@@ -224,8 +224,6 @@ struct AppCommands: Commands {
     @AppStorage(GridMetrics.aspectRatioKey) private var aspectRatio = false
     @AppStorage("showInspector") private var showInspector = false
 
-    private var overviewShown: Bool { libraryMode.map { $0.wrappedValue != .days } ?? false }
-
     /// Timeline grouping, with Photos' ⌘1, ⌘2 and ⌘3.
     private func libraryModeItem(_ mode: LibraryMode, key: KeyEquivalent) -> some View {
         Toggle(isOn: Binding(get: { libraryMode?.wrappedValue == mode }, set: { _ in libraryMode?.wrappedValue = mode })) {
@@ -305,10 +303,10 @@ struct AppCommands: Commands {
         CommandGroup(after: .pasteboard) {
             Button("Select All Photos") { grid?.selectAll() }
                 .keyboardShortcut("a", modifiers: .command)
-                .disabled(grid == nil || grid?.viewerID != nil || overviewShown)
+                .disabled(grid == nil || grid?.viewerID != nil)
             Button("Deselect All") { grid?.selection = [] }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(overviewShown || (grid.map { $0.selection.isEmpty || $0.viewerID != nil } ?? true))
+                .disabled(grid.map { $0.selection.isEmpty || $0.viewerID != nil } ?? true)
         }
 
         CommandGroup(before: .sidebar) {

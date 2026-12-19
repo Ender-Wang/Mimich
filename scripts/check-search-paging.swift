@@ -40,6 +40,7 @@ enum AccountVault {
     func dismiss() {}
 }
 struct SharingPresentation {}
+struct ImmichWorkflowSummary {}
 @MainActor final class WidgetFeedUpdater {
     static let shared = WidgetFeedUpdater()
     func start(_ services: AccountServices) {}
@@ -268,6 +269,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             let model = session.gridModel(for: source)
             await model.reload()
             assert(model.totalCount == 1 && model.state == .loaded)
+            if source == .videos { checkDateModes(model, assetID: "asset-a") }
             assert(model.canMutate(["asset-a"]) && !model.canMutate(["unknown"]) && !model.canMutate([]))
             assert(!session.gridModel(for: .trash).canMutate(["asset-a"]))
             model.cellAppeared(section: 0, item: 0)
@@ -330,6 +332,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         PagingProtocol.filteredLibrary.withLock { $0 = true }
         await library.reload()
         assert(library.totalCount == 1)
+        checkDateModes(library, assetID: "filtered-1")
         let target = try JSONDecoder().decode(AssetResponse.self, from: Data(#"{"id":"filtered-3","type":"IMAGE","originalFileName":"a.jpg","fileCreatedAt":"2025-01-01T00:00:00Z","localDateTime":"2025-01-01T00:00:00Z","isFavorite":false,"isTrashed":false}"#.utf8))
         let beforeReveal = PagingProtocol.requests.withLock { $0 }
         let video = try JSONDecoder().decode(AssetResponse.self, from: Data(#"{"id":"video","type":"VIDEO","originalFileName":"a.mp4","fileCreatedAt":"2025-01-01","localDateTime":"2025-01-01","isFavorite":false,"isTrashed":false}"#.utf8))
@@ -337,6 +340,10 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         assert(PagingProtocol.requests.withLock { $0 } == beforeReveal, "An excluded media type must not scan the library")
         try await library.loadForReveal(target)
         assert(library.item(target.id) != nil && library.totalCount == 2)
+        for mode in LibraryMode.allCases {
+            let slices = library.dateGroups(for: mode).flatMap(\.slices)
+            assert(slices.count == 1 && slices[0].indices == 0..<2, "A new page must update every grouping")
+        }
         assert(library.item("filtered-2") == nil)
         // A page started by reveal must not append into a newer arrangement after reloading.
         await library.reload()
@@ -431,6 +438,24 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         assert(!FileManager.default.fileExists(atPath: lockedRoot.path))
         try await checkKeyboardNavigation(session)
         print("Offline paging, concurrent restore, shared services, local presentation, ownership, locked visibility and location scan checks passed")
+    }
+
+    @MainActor private static func checkDateModes(_ model: AssetGridModel, assetID: String) {
+        let requests = PagingProtocol.requests.withLock { $0 }
+        model.selection = [assetID]
+        model.viewportAnchor = (assetID, model.sections[0].id, 0)
+        for mode in [LibraryMode.weeks, .months, .years, .days] {
+            model.timelineViewport = .init(offset: 120, width: 800, thumbnailSize: 120)
+            model.changeTimelineMode(mode)
+            assert(model.timelineMode == mode && model.timelineViewport == nil)
+            assert(model.viewportAnchor?.asset == assetID && model.selection == [assetID])
+            let slices = model.dateGroups(for: mode).flatMap(\.slices)
+            assert(slices.count == 1 && slices[0].section == 0 && slices[0].indices == 0..<1)
+            assert(model.asset(0, 0)?.id == assetID)
+        }
+        assert(PagingProtocol.requests.withLock { $0 } == requests)
+        model.selection.removeAll()
+        model.viewportAnchor = nil
     }
 
     @MainActor private static func checkOfflineFirstPaint(client: ImmichClient) async throws {

@@ -4,13 +4,6 @@ extension EnvironmentValues {
     @Entry var mimmichTimelineLeadingControl: AnyView?
 }
 
-struct TimelineViewport: Equatable {
-    /// Nil represents the top edge. Other values use the scroll view's document coordinates.
-    let offset: CGFloat?
-    let width: CGFloat
-    let thumbnailSize: Double
-}
-
 enum GridMetrics {
     static let defaultSize = 150.0
     static let minimumSize = 56.0
@@ -136,10 +129,6 @@ struct AssetGridHost<Header: View>: View {
 
     private var columnZoom: GridMetrics.ColumnZoom { .init(viewportWidth: viewportWidth) }
 
-    private var overview: LibraryMode? {
-        model.source.supportsDateGrouping && model.timelineMode != .days ? model.timelineMode : nil
-    }
-
     private var viewerItem: AssetItem? {
         model.viewerID.flatMap { id in model.item(id) ?? (session.metadata.viewerSnapshot?.id == id ? session.metadata.viewerSnapshot : nil) }
     }
@@ -190,13 +179,6 @@ struct AssetGridHost<Header: View>: View {
             Group {
                 if externalTileFrames != nil {
                     Color.clear
-                } else if let overview {
-                    LibraryOverviewView(model: model, mode: overview, startMonth: model.overviewStart,
-                                        openYear: { changeMode(.months, section: $0.months.first) },
-                                        openPeriod: { changeMode($0, section: $1, date: $2) },
-                                        onDelete: requestDelete, onTags: requestTagChange, viewportWidth: viewportWidth,
-                                        topContentMargin: timelineContentMargin,
-                                        dateControlMargin: timelineDateMargin, timelineRail: timelineRail)
                 } else {
                     AssetGridView(model: model, onDelete: requestDelete, onTags: requestTagChange,
                                   onRemove: requestRemoval, scrollHeader: scrollingHeader,
@@ -205,16 +187,7 @@ struct AssetGridHost<Header: View>: View {
                                   timelineViewportWidth: usesTitlebarTimelineControls ? windowWidth : nil)
                 }
             }
-            .overlay(alignment: .topLeading) {
-                if model.viewerID == nil, let overview, let title = overviewDateTitle(overview) {
-                    TimelineDateChip(title: title)
-                        .padding(.leading, MimmichChromeMetrics.windowSideInset)
-                        .padding(.top, timelineDateMargin)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .mimmichSecondaryPage(overview ?? .days, enabled: model.source.supportsDateGrouping)
+            .mimmichSecondaryPage(model.timelineMode, enabled: model.source.supportsDateGrouping)
             .opacity(model.viewerID == nil ? contentOpacity : 0)
             .allowsHitTesting(model.viewerID == nil)
             .environment(\.movingViewerAsset, flight?.assetID)
@@ -255,11 +228,7 @@ struct AssetGridHost<Header: View>: View {
                 MimmichDateRail(sections: model.sections.map { ($0.id, model.shownCount($0)) },
                                 current: model.visibleSectionID,
                                 layout: timelineRail, dateControlMargin: timelineDateMargin) { stop in
-                    if overview == .years && stop.isMonth {
-                        changeMode(.months, section: stop.section, date: stop.date)
-                    } else {
-                        model.timelineJump = .init(section: stop.section, atStart: stop.isStart)
-                    }
+                    model.timelineJump = .init(section: stop.section, atStart: stop.isStart)
                 }
                 .mimmichPageControlsHandoff()
             }
@@ -412,7 +381,7 @@ struct AssetGridHost<Header: View>: View {
         .modifier(PhotoFacesSheets(faces: photoFaces, assetID: canShowFaces ? viewerItem?.id : nil, showingList: $showingFaceList))
         .focusedSceneValue(\.libraryMode, model.source.supportsDateGrouping
             ? Binding(get: { model.timelineMode }, set: { changeMode($0) }) : nil)
-        .selectAllTarget(model, enabled: overview == nil)
+        .selectAllTarget(model)
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
             Button(model.source == .trash || model.source == .locked ? "Delete Permanently" : "Delete", role: .destructive) {
                 let ids = pendingDelete ?? []
@@ -476,23 +445,10 @@ struct AssetGridHost<Header: View>: View {
         return headerScrolls ? AnyView(header) : nil
     }
 
-    private func overviewDateTitle(_ mode: LibraryMode) -> String? {
-        let section = model.sections.first(where: { $0.id == model.visibleSectionID }) ?? model.sections.first
-        let date = model.timelineDate ?? section.flatMap { ImmichDate.parse(String($0.id.prefix(10))) }
-        switch mode {
-        case .years: return section.map { String($0.id.prefix(4)) }
-        case .months: return section?.title
-        case .days: return nil
-        case .weeks:
-            guard let date, let end = Calendar.current.date(byAdding: .day, value: 6, to: date) else { return section?.title }
-            return (date..<end).formatted(Date.IntervalFormatStyle(timeZone: .gmt).month(.abbreviated).day())
-        }
-    }
-
-    private func changeMode(_ mode: LibraryMode, section: String? = nil, date: Date? = nil) {
+    private func changeMode(_ mode: LibraryMode) {
         guard mode != model.timelineMode else { return }
         MimmichUITrace.action(.timelineGrouping, "change")
-        model.changeTimelineMode(mode, section: section, date: date)
+        model.changeTimelineMode(mode)
     }
 
     private func changeDetail(_ magnification: CGFloat) {
@@ -501,8 +457,7 @@ struct AssetGridHost<Header: View>: View {
               let index = modes.firstIndex(of: model.timelineMode) else { return }
         let next = index + (magnification > 1 ? -1 : 1)
         guard modes.indices.contains(next) else { return }
-        let section = model.visibleSectionID ?? (overview == nil ? nil : model.overviewStart)
-        changeMode(modes[next], section: section)
+        changeMode(modes[next])
     }
 
     private func updateViewerFrames(_ frames: ViewerFrames) {
@@ -574,7 +529,7 @@ struct AssetGridHost<Header: View>: View {
     }
 
     /// The page's header shows its name while it is in view, so the toolbar leaves it out until it scrolls away.
-    private var headerNamesPage: Bool { headerScrolls && model.headerInView && model.viewerID == nil && overview == nil }
+    private var headerNamesPage: Bool { headerScrolls && model.headerInView && model.viewerID == nil }
 
     private var subtitle: String {
         if let item = viewerItem { return item.date.map(ImmichDate.time) ?? "" }
@@ -648,10 +603,6 @@ struct AssetGridHost<Header: View>: View {
     @ToolbarContentBuilder
     private var toolbar: some CustomizableToolbarContent {
         let ids = model.viewerID.map { [$0] } ?? Array(model.selection)
-        // Years and Months show the library, not photos to act on. Their items stay, disabled, rather than come and
-        // go: the toolbar keeps its layout, and the Years, Months and All Photos control stays under the pointer.
-        let grid = overview == nil
-
         if model.viewerID == nil {
             if model.source == .locked {
                 ToolbarItem(id: "zoomOut") { zoomOutButton }
@@ -659,7 +610,7 @@ struct AssetGridHost<Header: View>: View {
                 ToolbarItem(id: "aspectRatio") { aspectRatioButton }
             }
             if AssetsUtilitiesMenu.hasItems(for: model.source) {
-                ToolbarItem(id: "utilities") { AssetsUtilitiesMenu(model: model, utilities: utilities).disabled(!grid) }
+                ToolbarItem(id: "utilities") { AssetsUtilitiesMenu(model: model, utilities: utilities) }
             }
         }
         if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
@@ -669,22 +620,22 @@ struct AssetGridHost<Header: View>: View {
                 restoreButton(ids)
             }
         } else if !model.source.isPartner {
-            ToolbarItem(id: "rotate") { rotateButton(ids).disabled(!grid) }
+            ToolbarItem(id: "rotate") { rotateButton(ids) }
         }
         if model.source == .geolocation {
             // The page is for this, so the button is always there.
-            ToolbarItem(id: "assignLocationPage") { assignLocationButton(ids).disabled(!grid) }
+            ToolbarItem(id: "assignLocationPage") { assignLocationButton(ids) }
                 .customizationBehavior(.disabled)
         } else if AssetsUtilitiesMenu.supportsLocation(model.source) {
-            ToolbarItem(id: "assignLocation", showsByDefault: false) { assignLocationButton(ids).disabled(!grid) }
+            ToolbarItem(id: "assignLocation", showsByDefault: false) { assignLocationButton(ids) }
         }
         ToolbarItem(id: "download") {
-            downloadButton(ids).disabled(!grid)
+            downloadButton(ids)
         }
         if !model.source.isPartner {
             // Recently Deleted keeps its button: there it deletes for good.
             ToolbarItem(id: model.source == .trash ? "deletePermanently" : "delete", showsByDefault: model.source == .trash) {
-                deleteButton(ids).disabled(!grid)
+                deleteButton(ids)
             }
         }
         SearchToolbarItem()
@@ -773,6 +724,9 @@ struct AssetGridView: View {
     var topContentMargin: CGFloat = 0
     var timelineRail: MimmichTimelineRailLayout?
     let timelineViewportWidth: CGFloat?
+    // During a push the outgoing grid retains its original grouping.
+    let mode: LibraryMode
+    private var isCurrentMode: Bool { mode == model.timelineMode }
     /// A quieter message for a page whose header already holds what there is, such as a folder of subfolders.
     @Environment(\.gridEmptyNote) private var emptyNote
 
@@ -802,6 +756,7 @@ struct AssetGridView: View {
         self.topContentMargin = topContentMargin
         self.timelineRail = timelineRail
         self.timelineViewportWidth = timelineViewportWidth
+        mode = model.timelineMode
 
         var position = ScrollPosition()
         var restoresPosition = false
@@ -936,7 +891,7 @@ struct AssetGridView: View {
 
     private var canDockNavigation: Bool {
         guard model.viewerID == nil else { return false }
-        if model.source.supportsDateGrouping { return model.timelineMode == .days }
+        if model.source.supportsDateGrouping { return isCurrentMode }
         if case .filteredSearch = model.source { return backdropRoute == .search && !searchFieldExpanded }
         return false
     }
@@ -952,10 +907,9 @@ struct AssetGridView: View {
                 spacing: GridMetrics.tileSpacing,
                 pinnedViews: model.showsSectionHeaders ? [.sectionHeaders] : []
             ) {
-                ForEach(Array(model.sections.enumerated()), id: \.element.id) { s, section in
-                    ForEach(model.dateGroups(in: section), id: \.indices.lowerBound) { group in
-                        gridDateGroup(group, section: section, index: s)
-                    }
+                let sections = model.sections
+                ForEach(model.dateGroups(for: mode)) { group in
+                    gridDateGroup(group, sections: sections)
                 }
             }
             .backgroundPreferenceValue(MimmichGridWashAnchors.self) { anchors in
@@ -1010,7 +964,7 @@ struct AssetGridView: View {
         .traceMimmichFrame("timelineViewport")
         .trackMimmichNavigationScroll(canDockNavigation)
         .onScrollTargetVisibilityChange(idType: CellKey.self, threshold: 0.3) { keys in
-            guard model.timelineMode == .days else { return }
+            guard isCurrentMode else { return }
             let work = model.source == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
             defer { MimmichPerformanceTrace.photosWorkFinished(work, .visibility, items: keys.count) }
             visibleCells.keys = keys
@@ -1059,6 +1013,7 @@ struct AssetGridView: View {
             }
         }
         .onAppear {
+            guard isCurrentMode else { return }
             if model.viewerScrollTarget != nil {
                 scrollToViewerTarget(proxy)
             } else if let jump = model.timelineJump {
@@ -1070,12 +1025,12 @@ struct AssetGridView: View {
             }
         }
         .onChange(of: model.timelineJump) { _, jump in
-            if model.timelineMode == .days, let jump {
+            if isCurrentMode, let jump {
                 jumpToSection(jump, proxy: proxy)
                 model.timelineJump = nil
             }
         }
-        .onChange(of: model.viewerScrollTarget) { scrollToViewerTarget(proxy) }
+        .onChange(of: model.viewerScrollTarget) { if isCurrentMode { scrollToViewerTarget(proxy) } }
         .onChange(of: model.viewerID) { old, current in
             if current != nil { viewportPrefetch.cancel() }
             guard current == nil, let old else { return }
@@ -1087,7 +1042,7 @@ struct AssetGridView: View {
         }
         .onChange(of: model.keyboardScrollTarget) { _, id in
             // Only as far as needed to show it, as Finder and Photos scroll with the arrow keys.
-            guard let id, let position = model.position(of: id) else { return }
+            guard isCurrentMode, let id, let position = model.position(of: id) else { return }
             if scrollHeader != nil, model.isFirst(id) {
                 // The first item: back to the top, with the page's header, as Home does.
                 proxy.scrollTo(GridTop.id, anchor: .top)
@@ -1102,7 +1057,7 @@ struct AssetGridView: View {
         .onChange(of: navigation?.displayedItem) { if navigation?.displayedItem != backdropRoute { viewportPrefetch.cancel() } }
         .onChange(of: pagePushInProgress) { _, pushing in
             if pushing { viewportPrefetch.cancel() }
-            else if model.viewerID == nil, let first = visibleCells.first(in: model.sections) {
+            else if isCurrentMode, model.viewerID == nil, let first = visibleCells.first(in: model.sections) {
                 updateViewportPrefetch(first: first, keys: visibleCells.keys)
                 model.viewportAnchor = (first.asset, first.section, first.index)
                 saveTimelineViewport()
@@ -1121,17 +1076,21 @@ struct AssetGridView: View {
         .onDeleteCommand { delete(Array(model.selection), command: false) }
     }
 
-    private func gridDateGroup(_ group: GridDateGroup, section: GridSection, index: Int) -> some View {
+    private func gridDateGroup(_ group: TimelineGrouping.Group, sections: [GridSection]) -> some View {
         Section {
-            // Keep the month and item IDs for paging, selection, and viewer scroll targets.
-            ForEach(group.indices.map { CellKey(section: section.id, index: $0, asset: section.assets?[$0].id) }, id: \.self) { key in
-                cell(index, key.index)
-                    .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
-                        guard showsGridWash, key.index == group.indices.upperBound - 1,
-                              let asset = model.asset(index, key.index), !session.services.hiddenAssetIDs.contains(asset.id),
-                              let hash = asset.thumbhash else { return [:] }
-                        return ["\(section.id)/\(group.indices.lowerBound)": .init(hash: hash, bounds: anchor)]
-                    }
+            // One visual section can span several months. Retain the bucket indices for paging and rail jumps.
+            ForEach(group.slices, id: \.section) { slice in
+                let section = sections[slice.section]
+                ForEach(slice.indices.map { CellKey(section: section.id, index: $0, asset: section.assets?[$0].id) }, id: \.self) { key in
+                    cell(slice.section, key.index)
+                        .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
+                            guard showsGridWash, slice.section == group.slices.last?.section,
+                                  key.index == slice.indices.upperBound - 1,
+                                  let asset = model.asset(slice.section, key.index), !session.services.hiddenAssetIDs.contains(asset.id),
+                                  let hash = asset.thumbhash else { return [:] }
+                            return [group.id: .init(hash: hash, bounds: anchor)]
+                        }
+                }
             }
         } header: {
             if model.showsSectionHeaders, let title = group.title {
@@ -1175,7 +1134,7 @@ struct AssetGridView: View {
     }
 
     private var isActiveRoute: Bool {
-        model.timelineMode == .days && (backdropRoute == nil || navigation?.displayedItem == backdropRoute)
+        isCurrentMode && (backdropRoute == nil || navigation?.displayedItem == backdropRoute)
     }
 
     private var gridColumns: GridColumns {
