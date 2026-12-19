@@ -85,7 +85,10 @@ enum MimmichCoverGrid {
     static let rowSpacing: CGFloat = 20
 
     static func columns(at thumbnailSize: Double) -> [GridItem] {
-        [GridMetrics.tileColumn(size: thumbnailSize)]
+        // Let wrapped titles grow down without shifting neighboring covers.
+        var column = GridMetrics.tileColumn(size: thumbnailSize)
+        column.alignment = .top
+        return [column]
     }
 }
 

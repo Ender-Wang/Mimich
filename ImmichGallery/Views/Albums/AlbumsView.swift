@@ -314,7 +314,10 @@ private struct AlbumCell: View {
                 }
             }
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Text(album.albumName).font(.callout.weight(.medium)).lineLimit(2)
+            Text(album.albumName)
+                .font(.callout.weight(.medium))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
         }
     }
 
