@@ -278,20 +278,25 @@ struct ExploreFoldersView: View {
 }
 
 struct ExploreFolderView: View {
-    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     let node: ExploreFolderNode
 
     var body: some View {
         // Like an album's or a person's page: the folder's name, its path and its subfolders head the page and scroll
         // away with its photos, and the toolbar shows the name once they have.
         AssetGridContainer(source: .explore(.folder(node.id)), title: node.name, headerScrolls: true) {
-            header
+            ExploreFolderHeader(node: node)
         }
         // The subfolders are what a folder without photos of its own holds, so its empty page only says so quietly.
         .environment(\.gridEmptyNote, node.children == nil ? nil : "No photos directly in this folder")
     }
+}
 
-    private var header: some View {
+private struct ExploreFolderHeader: View {
+    @Environment(\.mimmichTimelineColumns) private var timelineColumns
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
+    let node: ExploreFolderNode
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: node.name).font(.largeTitle.bold()).lineLimit(1)
                 .help(node.name)
@@ -300,7 +305,7 @@ struct ExploreFolderView: View {
             Text(verbatim: node.id).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 .textSelection(.enabled)
             if let children = node.children {
-                LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: 8) {
+                LazyVGrid(columns: timelineColumns?.items ?? MimmichCoverGrid.columns(at: thumbnailSize), spacing: 8) {
                     ForEach(children) { ExploreSubfolderTile(node: $0) }
                 }
                 .padding(.top, 12)

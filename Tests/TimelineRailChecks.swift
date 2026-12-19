@@ -2,6 +2,7 @@ import Foundation
 
 @main struct TimelineRailChecks {
     static func main() {
+        checkGridWidths()
         let bounds: ClosedRange<CGFloat> = 60...660
         let first = "2026-11-01T00:00:00.000Z"
         let sections = [(first, 7), ("2026-08-01", 0), ("2026-05-01", 3), ("unknown", 5), ("2024-01-01", 10)]
@@ -102,6 +103,27 @@ import Foundation
             }
         }
         print("Timeline rail checks passed")
+    }
+
+    static func checkGridWidths() {
+        let inset: CGFloat = 20
+        let extra = TimelineRailStops.extraWidth(beyond: inset)
+        let peak = TimelineRailStops.maximumScale
+        precondition(TimelineRailStops.boundedScale(peak, pillWidth: 43) == peak)
+        for width: CGFloat in [43, 69, TimelineRailStops.labelWidth] {
+            precondition(TimelineRailStops.boundedScale(1, pillWidth: width) == 1)
+            let zoom = TimelineRailStops.boundedScale(peak, pillWidth: width)
+            precondition(zoom >= 1 && width * zoom <= TimelineRailStops.labelWidth + 0.01)
+        }
+        // At an exact column threshold, subtracting the rail before counting would lose a cell.
+        for (width, size, count) in [(600.0, 420.0, 1), (1016, 200, 5), (1015, 200, 4), (1196, 56, 20)] {
+            let full = GridColumns(width: width, size: size, spacing: 4)
+            let timeline = GridColumns(width: width, size: size, spacing: 4, reserving: extra)
+            precondition(full.count == count && full.reservedWidth == 0)
+            precondition(timeline.count == full.count && timeline.items.count == count)
+            let row = timeline.tileSide * CGFloat(count) + timeline.spacing * CGFloat(count - 1)
+            precondition(abs(row + TimelineRailStops.width - (width + inset)) < 0.01)
+        }
     }
 
     static func checkSpacing(_ stops: [TimelineRailStops.Stop], bounds: ClosedRange<CGFloat>) {

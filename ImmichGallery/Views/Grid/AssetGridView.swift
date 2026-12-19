@@ -2,6 +2,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var mimmichTimelineLeadingControl: AnyView?
+    @Entry var mimmichTimelineColumns: GridColumns?
 }
 
 enum GridMetrics {
@@ -17,10 +18,6 @@ enum GridMetrics {
         GridItem(.adaptive(minimum: size, maximum: size * 1.8), spacing: tileSpacing)
     }
 
-    static func layout(contentWidth: CGFloat, thumbnailSize: Double) -> GridColumns {
-        GridColumns(width: contentWidth, size: thumbnailSize, spacing: tileSpacing)
-    }
-
     struct ColumnZoom {
         enum Step { case zoomIn, zoomOut }
 
@@ -34,8 +31,10 @@ enum GridMetrics {
             layout(at: size).count
         }
 
-        func layout(at size: Double) -> GridColumns {
-            GridMetrics.layout(contentWidth: gridWidth, thumbnailSize: size)
+        func layout(at size: Double, withRail: Bool = false) -> GridColumns {
+            // The rail includes the grid's existing trailing margin.
+            let extra = withRail ? TimelineRailStops.extraWidth(beyond: tileInset) : 0
+            return GridColumns(width: gridWidth, size: size, spacing: tileSpacing, reserving: extra)
         }
 
         func size(forColumns count: Int) -> Double {
@@ -168,20 +167,26 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private var stage: some View {
-        ZStack {
-            Group {
-                if externalTileFrames != nil {
-                    Color.clear
-                } else {
-                    AssetGridView(model: model, onDelete: requestDelete, onTags: requestTagChange,
-                                  onRemove: requestRemoval, scrollHeader: scrollingHeader,
-                                  topContentMargin: timelineDateMargin,
-                                  timelineRail: model.showsSectionHeaders ? timelineRail : nil,
-                                  timelineViewportWidth: usesTitlebarTimelineControls ? windowWidth : nil)
-                        .timelineTitleOverlay(title, showsHelp: model.viewerID == nil && cardInteractive != false)
+        // Keep the return target in place while the viewer temporarily hides the rail.
+        let hasRail = externalTileFrames == nil && model.showsSectionHeaders && model.sections.contains {
+            TimelineRailStops.sectionDate($0.id, count: model.shownCount($0)) != nil
+        }
+        return ZStack {
+            GeometryReader { viewport in
+                Group {
+                    if externalTileFrames != nil {
+                        Color.clear
+                    } else {
+                        AssetGridView(model: model, onDelete: requestDelete, onTags: requestTagChange,
+                                      onRemove: requestRemoval, scrollHeader: scrollingHeader,
+                                      viewport: viewport.size, topContentMargin: timelineDateMargin,
+                                      timelineRail: hasRail ? timelineRail : nil,
+                                      timelineViewportWidth: usesTitlebarTimelineControls ? windowWidth : nil)
+                            .timelineTitleOverlay(title, showsHelp: model.viewerID == nil && cardInteractive != false)
+                    }
                 }
+                .mimmichSecondaryPage(model.timelineMode, enabled: model.source.supportsDateGrouping)
             }
-            .mimmichSecondaryPage(model.timelineMode, enabled: model.source.supportsDateGrouping)
             .opacity(model.viewerID == nil ? contentOpacity : 0)
             .allowsHitTesting(model.viewerID == nil)
             .environment(\.movingViewerAsset, flight?.assetID)
@@ -218,7 +223,7 @@ struct AssetGridHost<Header: View>: View {
         }
         .mimmichSlidingPageContent(timelineChromeTop != nil || hasSearchHeader)
         .overlay(alignment: .trailing) {
-            if model.viewerID == nil, model.showsSectionHeaders {
+            if model.viewerID == nil, hasRail {
                 MimmichDateRail(sections: model.sections.map { ($0.id, model.shownCount($0)) },
                                 current: model.visibleSectionID,
                                 layout: timelineRail, dateControlMargin: timelineDateMargin) { stop in
@@ -712,6 +717,7 @@ struct AssetGridView: View {
     var onRemove: ([String]) -> Void = { _ in }
     /// Above the photos, scrolling with them.
     var scrollHeader: AnyView?
+    let viewport: CGSize
     var topContentMargin: CGFloat = 0
     var timelineRail: MimmichTimelineRailLayout?
     let timelineViewportWidth: CGFloat?
@@ -722,8 +728,6 @@ struct AssetGridView: View {
     @Environment(\.gridEmptyNote) private var emptyNote
 
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
-    @State private var gridWidth: CGFloat = 0
-    @State private var gridHeight: CGFloat = 0
     /// Whole photos in their own shape, rather than cropped to squares, as Photos' Aspect Ratio grid.
     @AppStorage(GridMetrics.aspectRatioKey) private var aspectRatio = false
     /// The size and shape the grid shows, which follow the saved ones with Photos' transition.
@@ -738,12 +742,13 @@ struct AssetGridView: View {
 
     init(model: AssetGridModel, onDelete: @escaping ([String]) -> Void, onTags: @escaping ([String], Bool) -> Void,
          onRemove: @escaping ([String]) -> Void, scrollHeader: AnyView?,
-         topContentMargin: CGFloat, timelineRail: MimmichTimelineRailLayout?, timelineViewportWidth: CGFloat?) {
+         viewport: CGSize, topContentMargin: CGFloat, timelineRail: MimmichTimelineRailLayout?, timelineViewportWidth: CGFloat?) {
         self.model = model
         self.onDelete = onDelete
         self.onTags = onTags
         self.onRemove = onRemove
         self.scrollHeader = scrollHeader
+        self.viewport = viewport
         self.topContentMargin = topContentMargin
         self.timelineRail = timelineRail
         self.timelineViewportWidth = timelineViewportWidth
@@ -890,11 +895,13 @@ struct AssetGridView: View {
     private var gridRows: some View {
         VStack {
             if let scrollHeader {
-                scrollHeader.onScrollVisibilityChange(threshold: 0.25) { model.headerInView = $0 }
+                scrollHeader
+                    .environment(\.mimmichTimelineColumns, gridColumns)
+                    .onScrollVisibilityChange(threshold: 0.25) { model.headerInView = $0 }
                     .id(GridTop.id)
             }
             LazyVGrid(
-                columns: [GridMetrics.tileColumn(size: shownSize)],
+                columns: gridColumns.items,
                 spacing: GridMetrics.tileSpacing,
                 pinnedViews: model.showsSectionHeaders ? [.sectionHeaders] : []
             ) {
@@ -927,6 +934,7 @@ struct AssetGridView: View {
             .animation(.smooth(duration: 0.3), value: model.removals)
             .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: gridColumns.count)
         }
+        .padding(.trailing, gridColumns.reservedWidth)
     }
 
     private var gridContent: some View {
@@ -979,13 +987,10 @@ struct AssetGridView: View {
         .onChange(of: aspectRatio) { _, fit in
             withAnimation(.smooth(duration: 0.35)) { shownFit = fit }
         }
-        // The grid's columns, for moving up and down a row: an adaptive grid fits as many minimum-width items
-        // as the width holds. Its rows in view, for moving a page.
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { gridWidth = $0.width; gridHeight = $0.height }
-        .onChange(of: gridColumns, initial: true) { _, columns in
-            model.columns = columns.count
+        .onChange(of: gridColumns.count, initial: true) { _, count in
+            model.columns = count
         }
-        .onChange(of: gridColumns.page(height: gridHeight), initial: true) { _, page in
+        .onChange(of: gridColumns.page(height: viewport.height), initial: true) { _, page in
             model.page = page
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -1129,7 +1134,8 @@ struct AssetGridView: View {
     }
 
     private var gridColumns: GridColumns {
-        GridMetrics.ColumnZoom(viewportWidth: gridWidth).layout(at: shownSize)
+        GridMetrics.ColumnZoom(viewportWidth: viewport.width)
+            .layout(at: shownSize, withRail: timelineRail != nil)
     }
 
     private var showsGridWash: Bool {
@@ -1253,24 +1259,10 @@ extension AssetGridView {
     }
 }
 
-/// An adaptive grid's column count: as many minimum-width items, with their spacing, as the width holds.
-struct GridColumns: Equatable {
-    let count: Int
-    let width: CGFloat
-    let spacing: CGFloat
-    init(width: CGFloat, size: Double, spacing: CGFloat = 2) {
-        count = max(1, Int((width + spacing) / (CGFloat(size) + spacing)))
-        self.width = width
-        self.spacing = spacing
-    }
-
-    /// A height and the heights of a row of square cells, which grow to share the width, and of a month header
-    /// (`SectionHeader`: a headline in a capsule, about 47 points with their padding).
-    var tileSide: CGFloat { max(0, (width - spacing * CGFloat(count - 1)) / CGFloat(count)) }
-
+extension GridColumns {
     func thumbnailRendition(for asset: AssetItem?, size: CGFloat, fit: Bool, scale: CGFloat,
                             surface: DisplayThumbnail.Surface) -> DisplayThumbnail {
-        let width = tileSide > 0 ? min(tileSide, size * 1.8) : size
+        let width = tileSide > 0 ? tileSide : size
         let edge = max(1, width - (fit ? 10 : 0)) * scale
         return DisplayThumbnail(size: edge > 320 ? .preview : .thumbnail, pixelWidth: edge, pixelHeight: edge,
                                 cropRatio: fit ? nil : asset?.ratio, surface: surface)

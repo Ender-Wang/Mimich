@@ -2,6 +2,20 @@ import Foundation
 
 /// One chronological rail. Expanding a year makes room for its months on the same axis.
 struct TimelineRailStops {
+    // A four-digit year occupies about 44 pt. Months can grow into the two 16 pt margins.
+    static let width: CGFloat = 76
+    static let maximumScale: CGFloat = 1.24
+    static let labelWidth = width - 4
+
+    // Limit hover zoom to the available space while keeping the resting type at full size.
+    static func boundedScale(_ scale: CGFloat, pillWidth: CGFloat) -> CGFloat {
+        min(scale, max(1, labelWidth / max(1, pillWidth)))
+    }
+
+    static func extraWidth(beyond trailingInset: CGFloat) -> CGFloat {
+        max(0, width - trailingInset)
+    }
+
     static let pillHeight: CGFloat = 24
     private static let minimumStopGap: CGFloat = 8
     static let hitHeight: CGFloat = 28
@@ -32,14 +46,18 @@ struct TimelineRailStops {
     private let months: [String: [Stop]]
     let bounds: ClosedRange<CGFloat>
 
+    static func sectionDate(_ id: String, count: Int) -> Date? {
+        count > 0 ? ImmichDate.parse(String(id.prefix(10))) : nil
+    }
+
     init(sections: [(id: String, count: Int)], current: String?, bounds: ClosedRange<CGFloat>) {
         self.bounds = bounds
         var years: [Stop] = []
         var months: [String: [Stop]] = [:]
         var yearIndices: [String: Int] = [:]
         // Follow the grid order, retaining the exact bucket ID used by the scroll view.
-        for (section, count) in sections where count > 0 {
-            guard let date = ImmichDate.parse(String(section.prefix(10))) else { continue }
+        for (section, count) in sections {
+            guard let date = Self.sectionDate(section, count: count) else { continue }
             let year = String(section.prefix(4))
             let month = String(section.prefix(7))
             if years.isEmpty {

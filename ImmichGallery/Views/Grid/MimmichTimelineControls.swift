@@ -504,9 +504,8 @@ struct MimmichDateRail: View {
             let rail = TimelineRailStops(sections: sections, current: current, bounds: top...max(top, bottom))
             RailPills(rail: rail, height: geometry.size.height, current: current, layout: layout, jump: jump)
         }
-        .frame(width: RailPills.width)
+        .frame(width: TimelineRailStops.width)
         .traceMimmichFrame("dateRail", duringPush: true)
-        .padding(.trailing, MimmichChromeMetrics.windowSideInset)
     }
 }
 
@@ -520,7 +519,7 @@ private struct RailFold<Content: View>: View, Animatable {
 
 private struct RailPills: View {
     typealias Stop = TimelineRailStops.Stop
-    static let width: CGFloat = 110
+    private static let width = TimelineRailStops.width
 
     let rail: TimelineRailStops
     let height: CGFloat
@@ -572,31 +571,44 @@ private struct RailPills: View {
                 let first = stop.id == stops.first?.id
                 let last = stop.id == stops.last?.id
                 let isSelected = stop.id == selected
+                let showsMonth = stop.isMonth || (stop.isStart && stop.year != displayed?.anchor.year)
+                let title = showsMonth ? stop.title : stop.year
                 let scale = reduceMotion ? 1 : magnification(at: stop.y, center: center, selected: isSelected)
                 Button {
                     MimmichUITrace.action(.dateStop, "jump")
                     jump(stop)
                 } label: {
-                    TimelineDatePill(title: stop.isStart && stop.year == displayed?.anchor.year ? stop.year : stop.title,
-                                     isCurrent: isSelected, interactive: true)
-                        .scaleEffect(scale, anchor: first ? .topTrailing : last ? .bottomTrailing : .trailing)
-                        .traceMimmichFrame(first ? "dateRail.start" : last ? "dateRail.end" : nil, duringPush: true)
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: scale)
-                        .frame(height: min(displayed?.pitch ?? TimelineRailStops.hitHeight, TimelineRailStops.hitHeight))
-                        .contentShape(Rectangle())
+                    ViewThatFits(in: .horizontal) {
+                        TimelineDatePill(title: title, isCurrent: isSelected, interactive: true)
+                            .fixedSize()
+                        if showsMonth {
+                            TimelineDatePill(title: String(stop.section.prefix(7)), isCurrent: isSelected, interactive: true)
+                                .fixedSize()
+                        }
+                    }
+                    .visualEffect { content, geometry in
+                        content.scaleEffect(TimelineRailStops.boundedScale(scale, pillWidth: geometry.size.width),
+                                            anchor: first ? .top : last ? .bottom : .center)
+                    }
+                    .traceMimmichFrame(first ? "dateRail.start" : last ? "dateRail.end" : nil, duringPush: true)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: scale)
+                    .frame(height: min(displayed?.pitch ?? TimelineRailStops.hitHeight, TimelineRailStops.hitHeight))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .traceMimmichElement(.dateStop)
                 .focused($focus, equals: stop.slotID)
+                .accessibilityLabel(Text(verbatim: title))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .accessibilityHint(stop.isStart ? Text("Jump to the start of the timeline")
                                    : stop.isMonth ? Text("Jump to this month") : Text("Jump to this year"))
                 .simultaneousGesture(scrub(stops))
-                .frame(width: Self.width, height: TimelineRailStops.hitHeight, alignment: .trailing)
+                .frame(width: TimelineRailStops.labelWidth)
+                .frame(width: Self.width, height: TimelineRailStops.hitHeight)
                 .allowsHitTesting(interactive)
                 .accessibilityHidden(!interactive)
                 .disabled(!interactive)
-                .scaleEffect(max(0.01, stop.weight), anchor: .trailing)
+                .scaleEffect(max(0.01, stop.weight))
                 .blur(radius: reduceMotion ? 0 : (1 - visibility) * 4)
                 .opacity(stop.weight * visibility)
                 .transition(zoom(for: stop, expansion: displayed))
@@ -644,7 +656,7 @@ private struct RailPills: View {
     private func zoom(for stop: Stop, expansion: TimelineRailStops.Expansion?) -> AnyTransition {
         guard !reduceMotion else { return .identity }
         func zoom(at y: CGFloat) -> AnyTransition {
-            let origin = UnitPoint(x: 1, y: y / max(1, height))
+            let origin = UnitPoint(x: 0.5, y: y / max(1, height))
             return .scale(scale: 0.08, anchor: origin).combined(with: .opacity)
         }
         guard stop.isMonth, !stop.pinned, let expansion else { return zoom(at: stop.y) }
@@ -753,6 +765,6 @@ private struct RailPills: View {
     private func magnification(at y: CGFloat, center: CGFloat?, selected: Bool) -> CGFloat {
         guard let center else { return selected ? TimelineDatePill.highlightedScale : 1 }
         let proximity = max(0, 1 - abs(center - y) / 72)
-        return 1 + 0.24 * proximity * proximity * (3 - 2 * proximity)
+        return 1 + (TimelineRailStops.maximumScale - 1) * proximity * proximity * (3 - 2 * proximity)
     }
 }

@@ -46,6 +46,7 @@ struct MimmichBrowseRow<Cards: View>: View {
 }
 
 private struct MimmichBrowseRail<Cards: View>: View {
+    @Environment(\.mimmichTimelineColumns) private var timelineColumns
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var viewportWidth: CGFloat?
     let title: LocalizedStringResource
@@ -55,9 +56,9 @@ private struct MimmichBrowseRail<Cards: View>: View {
     @ViewBuilder let cards: Cards
 
     private var cardWidth: CGFloat {
+        if let timelineColumns { return timelineColumns.tileSide }
         guard let viewportWidth else { return thumbnailSize }
-        let contentWidth = max(0, viewportWidth - 2 * GridMetrics.tileInset)
-        let layout = GridMetrics.layout(contentWidth: contentWidth, thumbnailSize: thumbnailSize)
+        let layout = GridMetrics.ColumnZoom(viewportWidth: viewportWidth).layout(at: thumbnailSize)
         return min(layout.tileSide, thumbnailSize * 1.8)
     }
 
