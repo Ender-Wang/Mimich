@@ -49,7 +49,7 @@ struct ExploreMapView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
-    @AppStorage("mimmich.map.heatmap") private var heatmap = true
+    @AppStorage("mimmich.map.heatmap") private var heatmap = false
     @AppStorage("mimmich.map.placeSort") private var placeSort = MapPlaceSort.mostRecentItem
     @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
     @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
@@ -449,7 +449,7 @@ private struct ExploreMapFiltersButton: View {
 private struct ExploreMapFiltersForm: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var filters: ExploreMapFilters
-    @AppStorage("mimmich.map.heatmap") private var heatmap = true
+    @AppStorage("mimmich.map.heatmap") private var heatmap = false
     @AppStorage("mimmich.map.placeSort") private var placeSort = MapPlaceSort.mostRecentItem
 
     var body: some View {
@@ -462,7 +462,12 @@ private struct ExploreMapFiltersForm: View {
 
     private var panel: some View {
         ViewOptionsPanel(title: "Map Filters") {
-            Toggle("Show Heatmap", isOn: $heatmap)
+            ViewOptionsGroup("Show", symbol: "map") {
+                Picker("Show", selection: $heatmap) {
+                    Text("Thumbnails").tag(false)
+                    Text("Heatmap").tag(true)
+                }
+            }
             Divider()
             Toggle("Favorites Only", isOn: $filters.favorites)
             Toggle("Include Archived", isOn: $filters.archived)

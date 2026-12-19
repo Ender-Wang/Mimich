@@ -142,7 +142,7 @@ private struct ExploreMapCanvas: NSViewRepresentable {
         }
 
         func updatePins(_ value: ExploreMapSurface.Library) {
-            pins = value.clusters.map { cluster in
+            pins = value.heatmap ? [] : value.clusters.map { cluster in
                 Pin(cluster: cluster, pipeline: value.pipeline, label: value.labels[cluster.id],
                     onOpen: value.onOpen, onLookup: value.onLookup)
             }
@@ -245,10 +245,11 @@ private struct ExploreMapCanvas: NSViewRepresentable {
             applyCamera(in: host)
             guard let library = value.library else { return }
             let changedClusters = previous?.clusters != library.clusters
-            if changedClusters || previous?.labels != library.labels {
+            let changedMode = previous?.heatmap != library.heatmap
+            if changedMode || (!library.heatmap && (changedClusters || previous?.labels != library.labels)) {
                 host.updatePins(library)
             }
-            if changedClusters { updateHeatmap() }
+            if library.heatmap && (changedMode || changedClusters) { updateHeatmap() }
             heatLayer?.isVisible = library.heatmap
         }
 
@@ -350,7 +351,7 @@ private struct ExploreMapCanvas: NSViewRepresentable {
             }
             self.source = source
             heatLayer = heat
-            updateHeatmap()
+            if visible { updateHeatmap() }
         }
 
         func mapViewDidFinishRenderingMap(_ mapView: MLNMapView, fullyRendered: Bool) {
@@ -366,7 +367,7 @@ private struct ExploreMapCanvas: NSViewRepresentable {
 
         private func updateHeatmap() {
             guard let source, let library = value?.library else { return }
-            let points = library.clusters.filter { $0.assets.count > 1 }.map { cluster in
+            let points = library.clusters.map { cluster in
                 let point = MLNPointFeature()
                 point.coordinate = .init(latitude: cluster.lat, longitude: cluster.lon)
                 point.attributes = ["weight": min(1, Double(cluster.assets.count) / 12)]

@@ -5632,6 +5632,9 @@
         }
       }
     },
+    "Heatmap" : {
+
+    },
     "Hidden People" : {
       "localizations" : {
         "it" : {
@@ -10408,9 +10411,6 @@
           }
         }
       }
-    },
-    "Show Heatmap" : {
-
     },
     "Show Hidden People" : {
       "extractionState" : "stale",
