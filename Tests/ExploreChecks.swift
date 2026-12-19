@@ -37,6 +37,7 @@ import MapKit
         precondition(!mapQuery.includes(nil))
         precondition(mapQuery.includesMonth(start: Date(timeIntervalSince1970: 0)))
         precondition(!mapQuery.includesMonth(start: Date(timeIntervalSince1970: 31 * 86400)))
+        checkMapPlaces()
         try await checkRequestsAndCache()
         let tree = ExploreFolderNode.tree(["/data/photos/2024", "/data/photos/2025", "/data/photos/2024", "/data/videos"])
         precondition(tree.count == 1 && tree[0].id == "/data")
@@ -108,7 +109,32 @@ import MapKit
             precondition(!bounds.isNull && !bounds.isEmpty && bounds.origin.x.isFinite && bounds.origin.y.isFinite
                          && bounds.width.isFinite && bounds.height.isFinite)
         }
-        print("Explore checks passed: preferences, auth, folder deduplication, 50,000-marker clustering, stable identities/grid, initial bounds, poles and dateline")
+        print("Explore checks passed: preferences, auth, folder deduplication, place sorting, 50,000-marker clustering, stable identities/grid, initial bounds, poles and dateline")
+    }
+
+    static func checkMapPlaces() {
+        let cities: [String?] = ["City 10", "City 2", "City 3", nil, "", "City 3", "City 10", "City 3", "City 2", "City 4"]
+        let markers = cities.enumerated().map { ExploreMarker(id: String($0.offset), lat: 0, lon: 0, city: $0.element) }
+        let places = ExploreMapPlace.group(markers)
+        func ordered(_ sort: MapPlaceSort) -> [String] {
+            places.sorted(by: sort.precedes).map(\.city)
+        }
+        precondition(ordered(.mostItems) == ["City 3", "City 2", "City 10", "City 4"])
+        precondition(ordered(.fewestItems) == ["City 4", "City 2", "City 10", "City 3"])
+        // A city can occur at both ends of the newest-first marker response.
+        precondition(ordered(.mostRecentItem) == ["City 10", "City 2", "City 3", "City 4"])
+        precondition(ordered(.oldestItem) == ["City 4", "City 2", "City 3", "City 10"])
+        precondition(ordered(.nameAscending) == ["City 2", "City 3", "City 4", "City 10"])
+        precondition(ordered(.nameDescending) == ["City 10", "City 4", "City 3", "City 2"])
+        precondition(places.first { $0.city == "City 3" }?.id == "2")
+        let filtered = ExploreMapPlace.group(markers.filter { $0.id != "2" })
+        precondition(filtered.first { $0.city == "City 3" }?.id == "5")
+        precondition(filtered.first { $0.city == "City 3" }?.count == 2)
+        let trimmed = ExploreMapPlace.group(markers.filter { $0.id != "0" && $0.id != "8" })
+        precondition(trimmed.sorted(by: MapPlaceSort.mostRecentItem.precedes).map(\.city) == ["City 2", "City 3", "City 10", "City 4"])
+        precondition(trimmed.sorted(by: MapPlaceSort.oldestItem.precedes).map(\.city) == ["City 4", "City 3", "City 10", "City 2"])
+        let many = (0..<25).map { ExploreMarker(id: String($0), lat: 0, lon: 0, city: "City \($0)") }
+        precondition(ExploreMapPlace.group(many).count == many.count)
     }
 }
 

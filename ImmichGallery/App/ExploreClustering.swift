@@ -1,6 +1,57 @@
 import Foundation
 import MapKit
 
+/// One cover per city across the filtered map, independent of viewport clusters.
+struct ExploreMapPlace: Identifiable, Sendable {
+    let id: String
+    let city: String
+    let newestIndex: Int
+    private(set) var oldestIndex = 0
+    private(set) var count = 0
+
+    // Immich's mapMarkersQuery orders by fileCreatedAt descending, but omits the
+    // timestamps. Keep both ends of each city's history before grouping loses that order.
+    static func group(_ markers: [ExploreMarker]) -> [Self] {
+        var cities: [String: Self] = [:]
+        for (index, marker) in markers.enumerated() {
+            guard let city = marker.city, !city.isEmpty else { continue }
+            cities[city, default: Self(id: marker.id, city: city, newestIndex: index)].includeMarker(at: index)
+        }
+        return Array(cities.values)
+    }
+
+    private mutating func includeMarker(at index: Int) {
+        oldestIndex = index
+        count += 1
+    }
+}
+
+enum MapPlaceSort: String, CaseIterable, Identifiable, Sendable {
+    case mostRecentItem, oldestItem, mostItems, fewestItems, nameAscending, nameDescending
+    var id: Self { self }
+    var title: LocalizedStringResource {
+        switch self {
+        case .mostRecentItem: "Most Recent Item"
+        case .oldestItem: "Oldest Item"
+        case .mostItems: "Most Items"
+        case .fewestItems: "Fewest Items"
+        case .nameAscending: "Name (A–Z)"
+        case .nameDescending: "Name (Z–A)"
+        }
+    }
+
+    func precedes(_ a: ExploreMapPlace, _ b: ExploreMapPlace) -> Bool {
+        switch self {
+        case .mostRecentItem: return a.newestIndex < b.newestIndex
+        case .oldestItem: return a.oldestIndex > b.oldestIndex
+        case .mostItems where a.count != b.count: return a.count > b.count
+        case .fewestItems where a.count != b.count: return a.count < b.count
+        case .nameDescending: return a.city.localizedStandardCompare(b.city) == .orderedDescending
+        default: return a.city.localizedStandardCompare(b.city) == .orderedAscending
+        }
+    }
+}
+
 struct ExploreMapCluster: Identifiable, Sendable {
     let id: String
     let lat: Double

@@ -62,6 +62,7 @@ struct ExplorePlacesView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     @Environment(\.mimmichTimelineChromeTop) private var chromeTop
     @State private var cities: [AssetResponse] = []
     @State private var error: String?
@@ -83,8 +84,14 @@ struct ExplorePlacesView: View {
                 } else { cityCards(cities) }
             }
             .mimmichSecondaryPage(groupBy)
-            .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) { groupingControl })
+            .mimmichSlidingPageContent()
             .safeAreaPadding(.top, catalogTop)
+            .mimmichPageToolbar { MimmichToolbarButtonGroup { groupingControl } }
+            .toolbar {
+                if !nativeToolbar {
+                    ToolbarItem(placement: .primaryAction) { groupingControl }
+                }
+            }
             .overlay {
                 if let error { ContentUnavailableView("Places Unavailable", systemImage: "globe", description: Text(error)) }
             }
@@ -102,10 +109,15 @@ struct ExplorePlacesView: View {
     }
 
     private var groupingControl: some View {
-        MimmichSecondaryPicker(options: PlacesGroupBy.allCases, selection: groupBy, select: { groupBy = $0 }) { mode in
-            Text(mode.title)
+        ViewOptionsButton {
+            ViewOptionsGroup("Group By", symbol: "globe.europe.africa") {
+                Picker("Group By", selection: $groupBy) {
+                    ForEach(PlacesGroupBy.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            }
         }
-        .traceMimmichFrame("placesGrouping", duringPush: true)
     }
 
     private func placesGrid<Cards: View>(country: String? = nil, @ViewBuilder cards: () -> Cards) -> some View {
@@ -118,7 +130,8 @@ struct ExplorePlacesView: View {
                     .padding(.top, 12)
             }
             LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing, content: cards)
-                .padding(MimmichChromeMetrics.catalogSideInset)
+                .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
+                .padding(.top, country == nil ? 8 : MimmichChromeMetrics.catalogSideInset)
         }
     }
 

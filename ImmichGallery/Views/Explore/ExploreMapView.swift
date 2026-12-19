@@ -26,7 +26,7 @@ private final class ExploreMapWindowState {
     var markers: [ExploreMarker] = []
     var clusters: [ExploreMapCluster] = []
     var histogram = MapTimeline()
-    var places: [ExploreMarker] = []
+    var places: [ExploreMapPlace] = []
     var markerKey: String?
     var histogramKey: String?
     let filters = ExploreMapFilters()
@@ -50,6 +50,7 @@ struct ExploreMapView: View {
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @AppStorage("mimmich.map.heatmap") private var heatmap = true
+    @AppStorage("mimmich.map.placeSort") private var placeSort = MapPlaceSort.mostRecentItem
     @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
     @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
     @AppStorage(PhotonPlaceLookup.languageKey) private var photonLanguage = ""
@@ -97,8 +98,12 @@ struct ExploreMapView: View {
             }
         }
         .onDisappear { clusterTask?.cancel() }
-        .onChange(of: session.services.hiddenAssetIDs) { _, hidden in
-            state.markers.removeAll { hidden.contains($0.id) }
+        .onChange(of: placeSort, initial: true) { _, sort in
+            state.places.sort(by: sort.precedes)
+        }
+        .onChange(of: session.services.hiddenAssetIDs, initial: true) { _, hidden in
+            guard !hidden.isEmpty, state.markers.contains(where: { hidden.contains($0.id) }) else { return }
+            removeHiddenMarkers(hidden)
             state.clusters.removeAll { $0.assets.contains(where: hidden.contains) }
             recluster()
         }
@@ -231,9 +236,7 @@ struct ExploreMapView: View {
     private var placesList: some View {
         MimmichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: { navigation.select(.explore(.places)) }, showsCoverGrid: true) {
             ForEach(state.places.filter { !session.services.hiddenAssetIDs.contains($0.id) }) { place in
-                if let city = place.city {
-                    placeCard(id: place.id, city: city)
-                }
+                placeCard(id: place.id, city: place.city)
             }
         }
     }
@@ -300,6 +303,11 @@ struct ExploreMapView: View {
             title: String(localized: "Map Photos")))
     }
 
+    private func removeHiddenMarkers(_ hidden: Set<String>) {
+        state.markers.removeAll { hidden.contains($0.id) }
+        state.places = ExploreMapPlace.group(state.markers).sorted(by: placeSort.precedes)
+    }
+
     private func loadMarkers() async {
         let key = filterKey
         guard state.markerKey != key else { return }
@@ -309,12 +317,19 @@ struct ExploreMapView: View {
                 partners: filters.partners, after: filters.afterDay, before: filters.beforeDay)
             guard !Task.isCancelled, filterKey == key else { return }
             let hidden = session.services.hiddenAssetIDs
-            let places = await Task.detached {
-                Self.placeHighlights(loaded, hiding: hidden)
+            let sort = placeSort
+            let (markers, places) = await Task.detached {
+                let visible = hidden.isEmpty ? loaded : loaded.filter { !hidden.contains($0.id) }
+                return (visible, ExploreMapPlace.group(visible).sorted(by: sort.precedes))
             }.value
             guard !Task.isCancelled, filterKey == key else { return }
-            state.markers = loaded.filter { !session.services.hiddenAssetIDs.contains($0.id) }
-            state.places = places.filter { !session.services.hiddenAssetIDs.contains($0.id) }
+            state.markers = markers
+            // Apply changes made while grouping was in flight without refetching the map.
+            if hidden != session.services.hiddenAssetIDs {
+                removeHiddenMarkers(session.services.hiddenAssetIDs)
+            } else {
+                state.places = sort == placeSort ? places : places.sorted(by: placeSort.precedes)
+            }
             state.markerKey = key
             error = nil
             if !state.didFitMarkers, let bounds = ExploreMapCluster.initialBounds(state.markers) {
@@ -331,20 +346,6 @@ struct ExploreMapView: View {
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }
         }
-    }
-
-    nonisolated private static func placeHighlights(_ markers: [ExploreMarker], hiding hidden: Set<String>) -> [ExploreMarker] {
-        var places: [String: (representative: ExploreMarker, count: Int)] = [:]
-        for marker in markers {
-            if let city = marker.city, !city.isEmpty, !hidden.contains(marker.id) {
-                places[city, default: (marker, 0)].count += 1
-            }
-        }
-        let ranked = places.sorted { a, b in
-            if a.value.count != b.value.count { return a.value.count > b.value.count }
-            return a.key.localizedStandardCompare(b.key) == .orderedAscending
-        }
-        return ranked.prefix(20).map(\.value.representative)
     }
 
     private func loadHistogram() async {
@@ -464,29 +465,51 @@ private struct ExploreMapFiltersButton: View {
             .accessibilityLabel("Map Filters")
             .traceMimmichElement(.mapFilters)
             .help("Map Filters")
-            .popover(isPresented: $showing) { ExploreMapFiltersForm(filters: filters) }
+            .popover(isPresented: $showing, arrowEdge: .top) { ExploreMapFiltersForm(filters: filters) }
             .onChange(of: showing) { _, presented in MimmichUITrace.state(.mapFilters, "presented", presented) }
     }
 }
 
 private struct ExploreMapFiltersForm: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var filters: ExploreMapFilters
     @AppStorage("mimmich.map.heatmap") private var heatmap = true
+    @AppStorage("mimmich.map.placeSort") private var placeSort = MapPlaceSort.mostRecentItem
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        if #available(macOS 26, *) {
+            panel.buttonSizing(.flexible)
+        } else {
+            panel
+        }
+    }
+
+    private var panel: some View {
+        ViewOptionsPanel(title: "Map Filters") {
             Toggle("Show Heatmap", isOn: $heatmap)
+            Divider()
             Toggle("Favorites Only", isOn: $filters.favorites)
             Toggle("Include Archived", isOn: $filters.archived)
             Toggle("Include Partners", isOn: $filters.partners)
-            Picker("Date Range", selection: Binding(get: { filters.dateRange }, set: { filters.select($0) })) {
-                ForEach(ExploreMapDateRange.allCases) { range in Text(range.title).tag(range) }
+            Divider()
+            ViewOptionsGroup("Date Range", symbol: "calendar") {
+                Picker("Date Range", selection: Binding(get: { filters.dateRange }, set: { filters.select($0) })) {
+                    ForEach(ExploreMapDateRange.allCases) { range in Text(range.title).tag(range) }
+                }
+                .pickerStyle(.menu)
             }
             if filters.dateRange == .custom {
                 DatePicker("From", selection: $filters.after, in: ...filters.before, displayedComponents: .date)
                 DatePicker("Through", selection: $filters.before, in: filters.after..., displayedComponents: .date)
             }
+            Divider()
+            ViewOptionsGroup("Sort Places By", symbol: "arrow.up.arrow.down") {
+                Picker("Sort Places By", selection: $placeSort) {
+                    ForEach(MapPlaceSort.allCases) { sort in Text(sort.title).tag(sort) }
+                }
+                .pickerStyle(.menu)
+            }
         }
-        .padding().frame(width: 300)
-        .animation(.smooth(duration: 0.25), value: filters.dateRange)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: filters.dateRange)
     }
 }

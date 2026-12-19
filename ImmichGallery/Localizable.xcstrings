@@ -5302,6 +5302,16 @@
     "Features" : {
 
     },
+    "Fewest Items" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meno elementi"
+          }
+        }
+      }
+    },
     "File Name" : {
       "localizations" : {
         "it" : {
@@ -7113,6 +7123,16 @@
         }
       }
     },
+    "Most Recent Item" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elemento più recente"
+          }
+        }
+      }
+    },
     "Most Recent Photo" : {
       "localizations" : {
         "it" : {
@@ -7262,6 +7282,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nome"
+          }
+        }
+      }
+    },
+    "Name (A–Z)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nome (A–Z)"
+          }
+        }
+      }
+    },
+    "Name (Z–A)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nome (Z–A)"
           }
         }
       }
@@ -7911,6 +7951,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prima i meno recenti"
+          }
+        }
+      }
+    },
+    "Oldest Item" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elemento meno recente"
           }
         }
       }
@@ -10831,6 +10881,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ordina foto"
+          }
+        }
+      }
+    },
+    "Sort Places By" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordina luoghi per"
           }
         }
       }
