@@ -4,6 +4,19 @@ Debug and Release use the same **Mimmich** name and icon. The widget and Finder 
 
 The Debug build has its own bundle identifier (`dev.igol.ImmichGallery.Dev`), sandbox container, preferences, Keychain service, App Group, widget extension, and File Provider extension (`dev.igol.ImmichGallery.Dev.FileProvider`). It registers `immichgallery-dev` and `immich-crosslink-dev` and keeps its credentials separate from Release. Sparkle updates are disabled in Debug so a published release cannot replace the local build.
 
+## Sign Debug builds in Xcode
+
+With “Sign to Run Locally”, macOS ties Keychain approval to a particular build. To keep a stable identity across rebuilds, use an Apple Development certificate installed on this Mac. Create `Config/DebugSigning.local.xcconfig` with the team ID from Xcode’s Apple Accounts settings.
+
+```xcconfig
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+CODE_SIGN_IDENTITY = Apple Development
+```
+
+Git ignores this file. The app, widget and Finder extension share these settings in Debug only. Without the file, Xcode uses ad hoc signing.
+
+The first signed launch may ask for access to an existing Keychain item. Choose **Always Allow** for your trusted local build to remember the approval. The account service keeps its existing bundle identifier. Signing adds the team prefix to the widget and Finder App Group, so their shared data may need to refresh.
+
 ## Build and install
 
 Run from the repository root:

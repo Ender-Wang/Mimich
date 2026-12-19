@@ -4,6 +4,7 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 .release.env
+/Config/DebugSigning.local.xcconfig
 
 # Local agent instructions
 /[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]

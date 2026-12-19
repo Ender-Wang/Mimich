@@ -253,7 +253,7 @@ xcodebuild -project Mimmich.xcodeproj -scheme Mimmich -configuration Release -de
 open build/DerivedData/Build/Products/Release/Mimmich.app
 ```
 
-Debug builds are signed ad hoc ("Sign to Run Locally"), so macOS may ask for Keychain access again after each rebuild. To sign with your own identity, set a team in *Signing & Capabilities*. The project uses Xcode's folder-synced groups: any file you add under `ImmichGallery/` is picked up automatically.
+Debug builds default to “Sign to Run Locally”. To keep Keychain access across rebuilds, [configure local Debug signing](docs/Development.md#sign-debug-builds-in-xcode) once for the app and both extensions. Xcode automatically picks up files added under `ImmichGallery/`.
 
 Debug and Release both appear as **Mimmich**. Each has its own bundle identifier, saved accounts, and widget storage. To install and update the Debug build from this checkout, run `python3 scripts/dev-app.py` with a local Developer ID Application signing certificate. See [local development](docs/Development.md) for automatic updates and the demo account.
 

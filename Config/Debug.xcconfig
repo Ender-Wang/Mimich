@@ -1,0 +1,3 @@
+// Keep Debug runnable without a developer account. One local override signs all three targets.
+CODE_SIGN_IDENTITY = -
+#include? "DebugSigning.local.xcconfig"

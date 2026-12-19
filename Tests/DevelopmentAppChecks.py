@@ -99,8 +99,12 @@ def processed_provider(configuration):
 
 for configuration, app_id in [('Debug', 'dev.igol.ImmichGallery.Dev'), ('Release', 'dev.igol.ImmichGallery')]:
     assert processed_info(configuration)['CFBundleName'] == 'Mimmich'
+    app_settings = build_settings('Mimmich', configuration)
     for target in ('Mimmich', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider'):
-        assert build_settings(target, configuration)['INFOPLIST_KEY_CFBundleDisplayName'] == 'Mimmich', (configuration, target)
+        target_settings = build_settings(target, configuration)
+        assert target_settings['INFOPLIST_KEY_CFBundleDisplayName'] == 'Mimmich', (configuration, target)
+        for key in ('CODE_SIGN_IDENTITY', 'DEVELOPMENT_TEAM', 'IMMICH_APP_GROUP'):
+            assert target_settings.get(key) == app_settings.get(key), (configuration, target, key)
     settings, info = processed_provider(configuration)
     assert settings['PRODUCT_BUNDLE_IDENTIFIER'] == app_id + '.FileProvider', settings['PRODUCT_BUNDLE_IDENTIFIER']
     assert info['ImmichAppBundleIdentifier'] == app_id, info
@@ -108,7 +112,6 @@ for configuration, app_id in [('Debug', 'dev.igol.ImmichGallery.Dev'), ('Release
     assert info['NSExtension']['NSExtensionFileProviderDocumentGroup'] == info['ImmichAppGroup']
     assert info.get('NSAppTransportSecurity') == processed_info(configuration).get('NSAppTransportSecurity'), \
         'the File Provider must reach the same plain-HTTP servers as the app'
-    app_settings = build_settings('Mimmich', configuration)
     assert app_settings['PRODUCT_BUNDLE_IDENTIFIER'] == app_id, 'IMMICH_APP_BUNDLE_ID must name the app'
 print('Finder access: Dev and Release File Providers belong to their own app and App Group, with the app\'s ATS')
 print('Dev updater source detection, watcher identity, and production-process isolation passed')
