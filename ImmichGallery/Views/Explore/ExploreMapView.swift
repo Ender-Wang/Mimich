@@ -63,6 +63,8 @@ struct ExploreMapView: View {
 
     private var state: ExploreMapWindowState { ExploreMapWindowState.forWindow(session) }
     private var filters: ExploreMapFilters { state.filters }
+    // Give white streets contrast against the same neutral surface used behind the cards.
+    private var placesBackground: Color { colorScheme == .light ? Color(white: 0.91) : Color(nsColor: .windowBackgroundColor) }
     private var histogramKey: String { "\(filters.favorites)-\(filters.archived)-\(filters.partners)-\(session.macGridRevision)" }
     private var filterKey: String { "\(histogramKey)-\(String(describing: filters.afterDay))-\(String(describing: filters.beforeDay))" }
 
@@ -118,6 +120,7 @@ struct ExploreMapView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .background(placesBackground)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                 if !usesNativeToolbar { scrollOffset = offset }
             }
@@ -149,7 +152,8 @@ struct ExploreMapView: View {
 
     @ViewBuilder private var mapCanvas: some View {
         if let styles, let styleURL = colorScheme == .dark ? styles.dark ?? styles.light : styles.light ?? styles.dark {
-            ExploreMapCanvas(styleURL: styleURL, region: state.region, zoomLevel: state.zoomLevel, cameraRevision: state.cameraRevision,
+            ExploreMapCanvas(styleURL: styleURL, placesBackground: placesBackground,
+                region: state.region, zoomLevel: state.zoomLevel, cameraRevision: state.cameraRevision,
                 clusters: MimmichPerformanceTrace.showsMapBaseOnly ? [] : state.clusters, labels: state.labels,
                 heatmap: heatmap, pipeline: session.pipeline,
                 onOpen: { open(bbox: $0.bbox) },
@@ -164,7 +168,7 @@ struct ExploreMapView: View {
                 onRenderer: traceMapCanvas,
                 onFailure: { styleError = $0?.localizedDescription })
         } else {
-            Rectangle().fill(.quaternary)
+            placesBackground
         }
     }
 

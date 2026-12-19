@@ -6,6 +6,7 @@ import SwiftUI
 /// The clustering model receives only the settled camera.
 struct ExploreMapCanvas: NSViewRepresentable {
     let styleURL: URL
+    let placesBackground: Color
     let region: MKCoordinateRegion
     let zoomLevel: Double?
     let cameraRevision: Int
@@ -28,13 +29,13 @@ struct ExploreMapCanvas: NSViewRepresentable {
         host.onLayout = { [weak host, weak coordinator] in
             if let host { coordinator?.applyCamera(in: host) }
         }
-        coordinator.update(host, with: self)
+        coordinator.update(host, with: self, environment: context.environment)
         onRenderer("rendererCreated")
         return host
     }
 
     func updateNSView(_ host: Host, context: Context) {
-        context.coordinator.update(host, with: self)
+        context.coordinator.update(host, with: self, environment: context.environment)
     }
 
     static func dismantleNSView(_ host: Host, coordinator: Coordinator) {
@@ -58,6 +59,8 @@ struct ExploreMapCanvas: NSViewRepresentable {
         init(styleURL: URL) {
             map = MLNMapView(frame: .zero, styleURL: styleURL)
             super.init(frame: .zero)
+            // Keep partially visible pins at their geographic positions, clipped to the map.
+            clipsToBounds = true
             map.autoresizingMask = [.width, .height]
             map.isPitchEnabled = false
             map.isRotateEnabled = false
@@ -164,17 +167,25 @@ struct ExploreMapCanvas: NSViewRepresentable {
         private var userMovedCamera = false
         private var source: MLNShapeSource?
         private var heatLayer: MLNHeatmapStyleLayer?
+        private var backdrop: MLNBackgroundStyleLayer?
+        private var surfaceColor = NSColor.windowBackgroundColor
         private var didRenderStyle = false
 
-        func update(_ host: Host, with value: ExploreMapCanvas) {
+        func update(_ host: Host, with value: ExploreMapCanvas, environment: EnvironmentValues) {
             let previous = self.value
             self.host = host
             self.value = value
             if host.map.styleURL != value.styleURL {
                 source = nil
                 heatLayer = nil
+                backdrop = nil
                 didRenderStyle = false
                 host.map.styleURL = value.styleURL
+            }
+            let color = value.placesBackground.resolve(in: environment)
+            if let resolved = NSColor(cgColor: color.cgColor), resolved != surfaceColor {
+                surfaceColor = resolved
+                backdrop?.backgroundColor = NSExpression(forConstantValue: resolved)
             }
             applyCamera(in: host)
             let changedClusters = previous?.clusters != value.clusters
@@ -246,6 +257,17 @@ struct ExploreMapCanvas: NSViewRepresentable {
             }
             self.source = source
             heatLayer = heat
+            // Match bare land to Places. Opaque tiles need a light wash below the heatmap and labels.
+            if !style.layers.contains(where: { $0 is MLNRasterStyleLayer }),
+               let background = style.layers.first(where: { $0 is MLNBackgroundStyleLayer }) as? MLNBackgroundStyleLayer {
+                backdrop = background
+            } else {
+                let tint = MLNBackgroundStyleLayer(identifier: "mimmich-places-tint")
+                tint.backgroundOpacity = NSExpression(forConstantValue: 0.18)
+                style.insertLayer(tint, below: heat)
+                backdrop = tint
+            }
+            backdrop?.backgroundColor = NSExpression(forConstantValue: surfaceColor)
             updateHeatmap()
             value?.onRenderer("styleReady")
             value?.onFailure(nil)
