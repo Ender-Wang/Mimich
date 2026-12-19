@@ -1503,7 +1503,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
             .task(id: TaskKey(id: asset?.id, rendition: rendition, revision: session.metadata.imageRevision, visible: isVisible)) {
                 await load(rendition)
             }
-            .onDisappear { image = nil; placeholder = nil }
+            .onDisappear { hovering = false; image = nil; placeholder = nil }
             .traceMimmichHeldImage(image, as: .grid)
     }
 
@@ -1590,17 +1590,20 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
 
     @ViewBuilder
     private var favoriteBadge: some View {
-        if let asset, asset.isFavorite || (hovering && toggleFavorite != nil) {
+        if let asset {
             if let toggleFavorite {
-                Button(action: toggleFavorite) {
-                    badgeIcon(asset.isFavorite ? "heart.fill" : "heart")
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
+                MimmichHoverReveal(isVisible: asset.isFavorite || hovering) {
+                    Button(action: toggleFavorite) {
+                        badgeIcon(asset.isFavorite ? "heart.fill" : "heart")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(asset.isFavorite ? "Remove from Favorites" : "Add to Favorites")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(asset.isFavorite ? "Remove from Favorites" : "Add to Favorites")
+                .frame(width: 28, height: 28)
                 .padding(2)
-            } else {
+            } else if asset.isFavorite {
                 badgeIcon("heart.fill").padding(8).allowsHitTesting(false)
             }
         }
