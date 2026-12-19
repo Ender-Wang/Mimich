@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Repackage the official macOS release for Xcode. The universal executable is copied byte for byte.
+# Repackage the official macOS release for Xcode, without the build machine's Homebrew dependencies.
 # Usage: sh scripts/repack-maplibre.sh <new-output-directory> [upstream-release-zip]
 destination=${1:?Specify a new output directory}
 version=macos-v7.0.0
@@ -35,7 +35,7 @@ mkdir -p "$resources"
 
 cp "$work/MapLibre.xcframework/Info.plist" "$prepared/Info.plist"
 plutil -remove AvailableLibraries.0.DebugSymbolsPath "$prepared/Info.plist"
-cp "$source/MapLibre" "$framework_version/"
+python3 "$(dirname "$0")/prepare-maplibre.py" "$source/MapLibre" "$framework_version/MapLibre"
 cp -R "$source/Headers" "$source/Modules" "$framework_version/"
 cp -R "$source/Info.plist" "$source/"*.lproj "$source/"*.pdf "$resources/"
 for notice in LICENSE.md LICENSES.core.md; do

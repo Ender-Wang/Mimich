@@ -11,6 +11,14 @@ repo = Path(__file__).resolve().parent.parent
 module = runpy.run_path(str(repo / 'scripts/dev-app.py'), run_name='development_checks')
 namespace = module['watcher_running'].__globals__
 assert module['DESTINATION'].name == module['PRODUCT'].name == 'Mimmich.app'
+
+# Check both slices, even on Macs where Homebrew happens to supply the missing libraries.
+maplibre = repo / 'Vendor/MapLibre/MapLibre.xcframework/macos-arm64_x86_64/MapLibre.framework/MapLibre'
+dependencies = subprocess.check_output(['otool', '-arch', 'all', '-L', maplibre], text=True)
+for line in dependencies.splitlines():
+    if ' (compatibility version ' in line:
+        assert line.strip().startswith(('/System/Library/', '/usr/lib/', '@rpath/', '@loader_path/', '@executable_path/')), line
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     pid_file = root / 'watch.pid'
