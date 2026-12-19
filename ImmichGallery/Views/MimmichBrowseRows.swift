@@ -185,7 +185,7 @@ struct MimmichBrowsePresentation: ViewModifier {
                 .opacity(preview?.model.viewerID == nil ? 1 : 0)
                 .allowsHitTesting(preview?.model.viewerID == nil)
             if let preview {
-                AssetGridHost(model: preview.model, title: Text(""), header: EmptyView(),
+                AssetGridHost(model: preview.model, title: "", header: EmptyView(),
                               externalTileFrames: preview.anchors.visibleFrames,
                               prepareExternalReturn: preview.anchors.prepareReturn,
                               externalFlightDidChange: { preview.anchors.movingID = $0 },

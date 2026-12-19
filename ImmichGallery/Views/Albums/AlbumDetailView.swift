@@ -29,7 +29,7 @@ struct AlbumDetailView: View {
                     HStack(spacing: 0) {
                         // As in Immich, the album's header is where it is named, described and shared; it scrolls away
                         // with the photos, and the toolbar shows the name once it has.
-                        AssetGridContainer(source: .album(id), title: Text(verbatim: album.albumName), headerScrolls: true) {
+                        AssetGridContainer(source: .album(id), title: album.albumName, headerScrolls: true) {
                             header(album)
                         }
                         if showActivity && album.shared && album.isActivityEnabled == true {
@@ -196,6 +196,7 @@ struct AlbumDetailView: View {
             InlineEditableText(text: album.albumName, placeholder: "Album Name", font: .largeTitle.bold(), enabled: isOwner) { name in
                 update(AlbumUpdate(albumName: name))
             }
+            .timelineTitle()
             HStack(spacing: 6) {
                 Text("\(album.assetCount) items")
                 if let start = album.startDate.flatMap(ImmichDate.parse) {

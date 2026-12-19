@@ -20,7 +20,7 @@ struct PersonDetailView: View {
         // As in Immich, the person's header is where they are recognised and named: the face, the name and birthday
         // edited in place, and how many photos. It scrolls away with the photos, and the toolbar shows the name
         // once it has.
-        AssetGridContainer(source: .person(person.id), title: Text(verbatim: person.displayName), headerScrolls: true) {
+        AssetGridContainer(source: .person(person.id), title: person.displayName, headerScrolls: true) {
             header
         }
         .environment(\.mimmichTimelineLeadingControl, timelineChromeTop == nil ? nil : AnyView(
@@ -69,9 +69,10 @@ struct PersonDetailView: View {
             PersonCell(person: person, showsName: false).frame(width: 96)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    InlineEditableText(text: person.name, placeholder: "Add a Name", font: .largeTitle.bold(), enabled: !busy) { name in
+                    InlineEditableText(text: person.name, placeholder: "Unnamed Person", font: .largeTitle.bold(), enabled: !busy) { name in
                         update(PersonEdit(name: name))
                     }
+                    .timelineTitle()
                     if person.isFavorite == true {
                         Image(systemName: "heart.fill").foregroundStyle(.red).accessibilityLabel("Favorite")
                     }

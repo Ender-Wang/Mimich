@@ -31,7 +31,7 @@ struct SearchView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let displayedResults {
-                AssetGridHost(model: displayedResults, title: Text("Search"), header: searchControls)
+                AssetGridHost(model: displayedResults, title: String(localized: "Search"), header: searchControls)
                     .id(displayedResults.source)
             } else {
                 SearchLandingView(

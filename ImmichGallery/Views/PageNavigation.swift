@@ -137,7 +137,7 @@ extension View {
         let path = Binding(get: { navigation.path(for: item) }, set: { navigation.setPath($0, for: item) })
         return NavigationStack(path: path) {
             self.navigationDestination(for: GridRoute.self) { route in
-                AssetGridContainer(source: route.source, title: Text(verbatim: route.title))
+                AssetGridContainer(source: route.source, title: route.title)
             }
         }
         .transaction(value: navigation.path(for: item).count) { transaction in

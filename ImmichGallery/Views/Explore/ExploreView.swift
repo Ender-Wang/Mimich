@@ -54,7 +54,7 @@ struct ExplorePlaceTimeline: View {
     let city: String
 
     var body: some View {
-        AssetGridContainer(source: .explore(.city(city)), title: Text(verbatim: city))
+        AssetGridContainer(source: .explore(.city(city)), title: city)
     }
 }
 
@@ -284,7 +284,7 @@ struct ExploreFolderView: View {
     var body: some View {
         // Like an album's or a person's page: the folder's name, its path and its subfolders head the page and scroll
         // away with its photos, and the toolbar shows the name once they have.
-        AssetGridContainer(source: .explore(.folder(node.id)), title: Text(verbatim: node.name), headerScrolls: true) {
+        AssetGridContainer(source: .explore(.folder(node.id)), title: node.name, headerScrolls: true) {
             header
         }
         // The subfolders are what a folder without photos of its own holds, so its empty page only says so quietly.
@@ -296,6 +296,7 @@ struct ExploreFolderView: View {
             Text(verbatim: node.name).font(.largeTitle.bold()).lineLimit(1)
                 .help(node.name)
                 .accessibilityAddTraits(.isHeader)
+                .timelineTitle()
             Text(verbatim: node.id).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 .textSelection(.enabled)
             if let children = node.children {

@@ -326,6 +326,6 @@ enum GridSource: Hashable {
 
 struct AssetGridContainer: View {
     let source: GridSource
-    let title: Text
-    var body: some View { title }
+    let title: String
+    var body: some View { Text(verbatim: title) }
 }

@@ -58,12 +58,12 @@ enum GridMetrics {
 struct AssetGridContainer<Header: View>: View {
     @Environment(LibrarySession.self) private var session
     let source: GridSource
-    let title: Text
+    let title: String
     let header: Header
     /// The header scrolls away with the photos, as an album's or a person's title does, instead of staying above them.
     var headerScrolls = false
 
-    init(source: GridSource, title: Text, headerScrolls: Bool = false, @ViewBuilder header: () -> Header) {
+    init(source: GridSource, title: String, headerScrolls: Bool = false, @ViewBuilder header: () -> Header) {
         self.source = source
         self.title = title
         self.headerScrolls = headerScrolls
@@ -77,7 +77,7 @@ struct AssetGridContainer<Header: View>: View {
 }
 
 extension AssetGridContainer where Header == EmptyView {
-    init(source: GridSource, title: Text) {
+    init(source: GridSource, title: String) {
         self.init(source: source, title: title) { EmptyView() }
     }
 }
@@ -95,7 +95,7 @@ struct AssetGridHost<Header: View>: View {
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @Environment(\.mimmichWindowWidth) private var windowWidth
     @Bindable var model: AssetGridModel
-    let title: Text
+    let title: String
     let header: Header
     var headerScrolls = false
     var externalTileFrames: [String: CGRect]?
@@ -178,6 +178,7 @@ struct AssetGridHost<Header: View>: View {
                                   topContentMargin: timelineDateMargin,
                                   timelineRail: model.showsSectionHeaders ? timelineRail : nil,
                                   timelineViewportWidth: usesTitlebarTimelineControls ? windowWidth : nil)
+                        .timelineTitleOverlay(title, showsHelp: model.viewerID == nil && cardInteractive != false)
                 }
             }
             .mimmichSecondaryPage(model.timelineMode, enabled: model.source.supportsDateGrouping)
@@ -295,7 +296,7 @@ struct AssetGridHost<Header: View>: View {
             }
         } else {
             stage
-                .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? (headerNamesPage ? Text(verbatim: "") : title))
+                .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? Text(verbatim: headerNamesPage ? "" : title))
                 .navigationSubtitle(headerNamesPage && viewerItem == nil ? "" : subtitle)
                 .toolbar(id: "assetGrid") { toolbar }
         }
@@ -425,7 +426,15 @@ struct AssetGridHost<Header: View>: View {
            model.arrangement?.sortBy != .dateAdded {
             return AnyView(MimmichMemoriesRow(showHeading: false))
         }
-        return headerScrolls ? AnyView(header) : nil
+        if headerScrolls { return AnyView(header) }
+        guard usesTitlebarTimelineControls, !usesInlineToolbar else { return nil }
+        return AnyView(Text(verbatim: title).font(.largeTitle.bold())
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+            .timelineTitle()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+            .padding(.top, 16))
     }
 
     private func changeMode(_ mode: LibraryMode) {

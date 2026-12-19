@@ -2,6 +2,10 @@ import SwiftUI
 
 @MainActor @Observable
 final class MimmichNavigationScroll {
+    // The native toolbar and the scrolling pages share window coordinates.
+    var leadingToolsFrame = CGRect.zero
+    var primaryTabsLeading: CGFloat = 0
+
     // Per-event travel belongs to the gesture. Toolbar views only observe its settled docking value.
     @ObservationIgnored private var state = NavigationScrollState()
     @ObservationIgnored private(set) var dockRevision = 0

@@ -356,6 +356,7 @@ private enum MimmichPageToolLayer: LayoutValueKey {
 }
 
 private struct MimmichPageToolSlot: View, Animatable {
+    @Environment(\.mimmichNavigationScroll) private var scroll
     let controls: [AnyHashable: MimmichPageTools]
     let current: AnyHashable
     let target: AnyHashable?
@@ -389,11 +390,17 @@ private struct MimmichPageToolSlot: View, Animatable {
         let routes: [AnyHashable] = target.map { [current, $0] } ?? [current]
         let hasBoth = source != nil && incoming != nil
         let shellOpacity = hasBoth || target == nil ? 1 : Double(source == nil ? t : 1 - t)
+        let measuresLeadingTools = leading && target == nil
         MimmichPageToolLayout(width: width, leading: leading, progress: t, isTransitioning: target != nil,
                              sourceInset: sourceInset, targetInset: targetInset) {
             if drawsGlass {
                 Color.clear.adaptiveGlass(in: Capsule())
                     .traceMimmichFrame(leading ? "pageLeading.glass" : "pageActions.glass", duringPush: true)
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        measuresLeadingTools ? proxy.frame(in: .global) : .zero
+                    } action: { frame in
+                        if !frame.isEmpty { scroll?.leadingToolsFrame = frame }
+                    }
                     .opacity(shellOpacity)
                     .allowsHitTesting(false)
             }
@@ -756,9 +763,12 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                         .allowsHitTesting(false)
                 }
                 if let onTabCenter {
-                    Color.clear.frame(width: 1, height: 1)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midX } action: { center in
-                            if center > 0 { onTabCenter(center) }
+                    Color.clear.frame(width: collapsedWidth, height: 1)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            if frame.midX > 0 {
+                                scroll?.primaryTabsLeading = frame.minX
+                                onTabCenter(frame.midX)
+                            }
                         }
                         .position(x: placement.leading + collapsedWidth / 2, y: proxy.size.height / 2)
                         .allowsHitTesting(false)

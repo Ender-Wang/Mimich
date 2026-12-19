@@ -292,17 +292,17 @@ private struct WindowDestinationView: View {
     var body: some View {
         switch item {
         case .library:
-            AssetGridContainer(source: .library, title: Text("Photos"))
+            AssetGridContainer(source: .library, title: String(localized: "Photos"))
         case .discovery:
             MimmichLibraryView()
         case .favorites:
-            AssetGridContainer(source: .favorites, title: Text("Favorites"))
+            AssetGridContainer(source: .favorites, title: String(localized: "Favorites"))
         case .videos:
-            AssetGridContainer(source: .videos, title: Text("Videos"))
+            AssetGridContainer(source: .videos, title: String(localized: "Videos"))
         case .archive:
-            AssetGridContainer(source: .archive, title: Text("Archive"))
+            AssetGridContainer(source: .archive, title: String(localized: "Archive"))
         case .trash:
-            AssetGridContainer(source: .trash, title: Text("Recently Deleted"))
+            AssetGridContainer(source: .trash, title: String(localized: "Recently Deleted"))
         case .people:
             PeopleView()
         case .albums:
@@ -312,13 +312,15 @@ private struct WindowDestinationView: View {
         case .sharedLinks: SharedLinksView() // Sharing
         case .sharedLinkAssets(let id): SharedLinkAssetsView(linkID: id)
         case .partners: PartnersView() // Sharing
-        case .partner(let id): AssetGridContainer(source: .partner(id), title: Text(session.sharing.receivedPartners.first { $0.id == id }?.name ?? "Partner Library")) // Sharing
+        case .partner(let id):
+            let name = session.sharing.receivedPartners.first { $0.id == id }?.name
+            AssetGridContainer(source: .partner(id), title: name ?? "Partner Library") // Sharing
         case .duplicates: AssetsDuplicatesView()
-        case .largeFiles: AssetGridContainer(source: .largeFiles, title: Text("Large Files"))
-        case .geolocation: AssetGridContainer(source: .geolocation, title: Text("Assign Location"))
+        case .largeFiles: AssetGridContainer(source: .largeFiles, title: String(localized: "Large Files"))
+        case .geolocation: AssetGridContainer(source: .geolocation, title: String(localized: "Assign Location"))
         case .explore(let page): ExploreView(page: page) // Explore
         case .scopedTimeline(_, let route):
-            AssetGridContainer(source: route.source, title: Text(verbatim: route.title))
+            AssetGridContainer(source: route.source, title: route.title)
         case .personTimeline(let person):
             PersonDetailView(person: person)
         case .folderTimeline(let node):

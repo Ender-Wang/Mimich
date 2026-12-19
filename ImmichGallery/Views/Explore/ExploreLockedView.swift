@@ -46,7 +46,7 @@ struct ExploreLockedView: View {
                     .padding(.top, primaryChromeHeight + (chromeTop ?? 0))
                     .mimmichSlidingPageContent()
             } else if let unlocked {
-                AssetGridContainer(source: .locked, title: Text("Locked Folder"))
+                AssetGridContainer(source: .locked, title: String(localized: "Locked Folder"))
                     .environment(unlocked)
                     .environment(\.mimmichTimelineLeadingControl, AnyView(lockButton))
                     .focusedSceneValue(\.lockedFolderAction, LockedFolderAction(lock: lock))
