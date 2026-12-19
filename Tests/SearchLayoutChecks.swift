@@ -196,6 +196,21 @@ private struct SearchLayoutProbe: View {
     }
 
     private static func checkPrincipalPlacement() {
+        for window: CGFloat in [780, 800, 849, 850, 1024] {
+            let leading = MimmichChromeMetrics.pageLeadingWidth(windowWidth: window) + MimmichChromeMetrics.backControlInset
+            let trailing = MimmichChromeMetrics.pageActionWidth(windowWidth: window) + MimmichChromeMetrics.pillClusterInset
+            let actions = 4 * MimmichChromeMetrics.primaryControlHeight + 3 * MimmichChromeMetrics.viewerToolSpacing(windowWidth: window)
+            precondition(actions + 2 * MimmichChromeMetrics.pillVerticalInset <= trailing + MimmichChromeMetrics.primaryPillHeight,
+                         "All four viewer controls must fit when the account button disappears")
+
+            let limit = MimmichPrimaryPlacement.nativeTabWidthLimit(windowWidth: window, count: 6, gaps: 23,
+                                                                   minimumSearchWidth: 136, leadingExtra: leading, trailingExtra: trailing)
+            let tab = min(64, limit)
+            let expanded = MimmichPrimaryPlacement(nativeWindowWidth: window, collapsed: 6 * tab + 23,
+                                                    requestedSearchWidth: 178 - tab, leadingExtra: leading, trailingExtra: trailing)
+            precondition(tab + expanded.searchWidth >= 136 - 0.001, "Toolbar actions must leave room for expanded Search")
+        }
+
         for window: CGFloat in [780, 1024, 1264] {
             for tab: CGFloat in [48, 64] {
                 let collapsed = 6 * tab + 23

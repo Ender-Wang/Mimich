@@ -115,8 +115,7 @@ struct PersonDetailView: View {
             Button("Merge with Another Person…") { merging = true }
         } label: {
             if compact {
-                Image(systemName: "person.crop.circle")
-                    .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+                MimmichToolbarIcon(title: "Person", symbol: "person.crop.circle")
             } else {
                 Label("Person", systemImage: "person.crop.circle")
             }

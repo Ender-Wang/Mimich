@@ -114,24 +114,24 @@ struct ViewerPresentation: View {
                     .transition(state.fade ? .opacity : .identity)
             }
             if state.controlsVisible || state.model.infoAnchor == .fullScreen {
-                HStack(spacing: 20) {
-                    Button { state.close() } label: { Label("Exit Full Screen", systemImage: "arrow.down.right.and.arrow.up.left") }
-                    Button { state.step(-1) } label: { Label("Previous", systemImage: "chevron.left") }
+                HStack(spacing: 8) {
+                    Button { state.close() } label: { MimmichToolbarIcon(title: "Exit Full Screen", symbol: "arrow.down.right.and.arrow.up.left") }
+                    Button { state.step(-1) } label: { MimmichToolbarIcon(title: "Previous", symbol: "chevron.left") }
                     if state.slideshow {
-                        Button { state.paused.toggle() } label: { Label(state.paused ? "Play" : "Pause", systemImage: state.paused ? "play.fill" : "pause.fill") }
+                        Button { state.paused.toggle() } label: {
+                            MimmichToolbarIcon(title: state.paused ? "Play" : "Pause", symbol: state.paused ? "play.fill" : "pause.fill")
+                        }
                     }
-                    Button { state.step(1) } label: { Label("Next", systemImage: "chevron.right") }
-                    AssetInfoButton(model: state.model, anchor: .fullScreen, width: 24, height: 24, step: state.step)
+                    Button { state.step(1) } label: { MimmichToolbarIcon(title: "Next", symbol: "chevron.right") }
+                    AssetInfoButton(model: state.model, anchor: .fullScreen, step: state.step)
                     if state.model.source != .locked {
-                        Button { state.showInLibrary() } label: { Label("Show in All Photos", systemImage: "square.grid.2x2") }
+                        Button { state.showInLibrary() } label: { MimmichToolbarIcon(title: "Show in All Photos", symbol: "square.grid.2x2") }
                     }
-                    Button { state.settingsPresented.toggle() } label: { Label("Slideshow Settings", systemImage: "gearshape") }
+                    Button { state.settingsPresented.toggle() } label: { MimmichToolbarIcon(title: "Slideshow Settings", symbol: "gearshape") }
                         .popover(isPresented: $state.settingsPresented) { ViewerSlideshowSettings(state: state) }
                 }
-                .labelStyle(.iconOnly)
-                .font(MimmichIconSize.toolbar.font)
                 .buttonStyle(.plain)
-                .padding(20)
+                .padding(16)
                 .adaptiveGlass(in: .capsule)
                 .padding(24)
                 .onHover { overControls = $0 }

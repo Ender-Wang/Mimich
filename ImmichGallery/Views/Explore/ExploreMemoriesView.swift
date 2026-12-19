@@ -142,9 +142,11 @@ struct ExploreMemoryPlayer: View {
                                     catch { self.error = error.localizedDescription; session.handle(error) }
                                 }
                             } label: { Label(saved ? "Remove from Saved" : "Save Memory", systemImage: saved ? "bookmark.slash" : "bookmark") }
-                        } label: { Image(systemName: "ellipsis").mimmichIcon(.toolbar).frame(width: 30, height: 30) }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(saving)
-                        .accessibilityLabel("Memory Actions")
+                        } label: {
+                            MimmichToolbarIcon(title: "Memory Actions", symbol: "ellipsis")
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                        .disabled(saving)
                     }
                     Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
                 }

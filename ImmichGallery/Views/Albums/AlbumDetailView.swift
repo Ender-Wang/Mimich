@@ -66,14 +66,11 @@ struct AlbumDetailView: View {
         } actions: {
             // Keep both slot endpoints available while the album information loads.
             let controlWidth = MimmichChromeMetrics.albumControlWidth(windowWidth: windowWidth)
-            let spacing = MimmichChromeMetrics.albumToolSpacing(windowWidth: windowWidth)
-            HStack(spacing: spacing) {
+            MimmichToolbarButtonGroup {
                 Image(systemName: "rotate.left").mimmichIcon(.toolbar).frame(width: controlWidth)
                 Image(systemName: "arrow.down.to.line").mimmichIcon(.toolbar).frame(width: controlWidth)
                 Image(systemName: MimmichSymbol.viewOptions).mimmichIcon(.toolbar).frame(width: controlWidth)
             }
-            .padding(.horizontal, spacing)
-            .frame(height: MimmichChromeMetrics.primaryPillHeight)
             .opacity(0.35)
             .accessibilityHidden(true)
         }

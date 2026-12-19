@@ -1,10 +1,24 @@
 import AVKit
 import SwiftUI
 
+private struct ViewerShareLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        // The share arrow extends above a low box. Align the artwork inside the same hit area.
+        Label(configuration)
+            .labelStyle(.iconOnly)
+            .font(.system(size: 14.5, weight: .medium))
+            .imageScale(.medium)
+            .offset(y: -0.5)
+            .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+            .contentShape(Rectangle())
+    }
+}
+
 /// Single-asset viewer shown in place of the grid (like double-clicking in Photos).
 struct AssetViewer: View {
     @Environment(\.mimmichTimelineLeadingControl) private var timelineLeadingControl
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimmichWindowWidth) private var windowWidth
     @Environment(\.mimmichPageRoute) private var page
     @Environment(\.mimmichCardToolbarRoute) private var cardRoute
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
@@ -251,59 +265,48 @@ struct AssetViewer: View {
         }
     }
 
-    private var viewerActionButtonWidth: CGFloat { nativeToolbar ? 26 : 28 }
-
     private var infoButton: some View {
-        AssetInfoButton(model: model, anchor: .viewer, width: viewerActionButtonWidth, height: 28, step: step)
+        AssetInfoButton(model: model, anchor: .viewer, step: step)
     }
 
     private var viewerActionButtons: some View {
-        HStack(spacing: nativeToolbar ? 1 : 8) {
-                    infoButton
-                    if model.source != .locked, model.source != .trash {
-                        SharingMenu(assetIDs: [item.id], allowPublicLinks: model.canMutate([item.id]))
-                            .labelStyle(.iconOnly)
-                            .font(MimmichIconSize.toolbar.font)
-                            .menuStyle(.borderlessButton)
-                            .menuIndicator(.hidden)
-                            .fixedSize()
-                            .frame(width: viewerActionButtonWidth, height: 28)
-                            .traceMimmichElement(.viewerShare)
+        MimmichToolbarButtonGroup(spacing: MimmichChromeMetrics.viewerToolSpacing(windowWidth: windowWidth)) {
+            infoButton
+            if model.source != .locked, model.source != .trash {
+                SharingMenu(assetIDs: [item.id], allowPublicLinks: model.canMutate([item.id]))
+                    .labelStyle(ViewerShareLabel())
+                    .help("Share")
+                    .traceMimmichElement(.viewerShare)
+            }
+            if model.canMutate([item.id]) {
+                Button { Task { await model.toggleFavorite([item.id]) } } label: {
+                    MimmichToolbarIcon(title: item.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                                      symbol: item.isFavorite ? "heart.fill" : "heart")
+                }
+                .traceMimmichElement(.favorite)
+            }
+            Menu {
+                if let stackCount = item.stackCount {
+                    Button { openStack() } label: {
+                        Label("Browse Stack (\(stackCount))", systemImage: "square.stack.3d.up")
                     }
-                    if model.canMutate([item.id]) {
-                        Button { Task { await model.toggleFavorite([item.id]) } } label: {
-                            Image(systemName: item.isFavorite ? "heart.fill" : "heart").mimmichIcon(.toolbar).frame(width: viewerActionButtonWidth, height: 28)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
-                        .traceMimmichElement(.favorite)
-                    }
-                    Menu {
-                        if let stackCount = item.stackCount {
-                            Button { openStack() } label: {
-                                Label("Browse Stack (\(stackCount))", systemImage: "square.stack.3d.up")
-                            }
-                        }
-                        if item.livePhotoVideoID != nil {
-                            Toggle(isOn: $playLive) { Label("Play Live Photo", systemImage: "livephoto") }
-                        }
-                        if let manageFaces {
-                            Toggle(isOn: $faceNamesShown) { Label("Face Names", systemImage: "person.crop.rectangle") }
-                            Button(action: manageFaces) { Label("Manage Faces", systemImage: "person.2") }
-                        }
-                        if item.stackCount != nil || item.livePhotoVideoID != nil || manageFaces != nil { Divider() }
-                        AssetActionsMenu(model: model, asset: item, ids: [item.id], onDelete: onDelete, onTags: onTags)
-                    } label: {
-                        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly).mimmichIcon(.toolbar)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .frame(width: viewerActionButtonWidth, height: 28)
-                    .traceMimmichElement(.viewerMore)
+                }
+                if item.livePhotoVideoID != nil {
+                    Toggle(isOn: $playLive) { Label("Play Live Photo", systemImage: "livephoto") }
+                }
+                if let manageFaces {
+                    Toggle(isOn: $faceNamesShown) { Label("Face Names", systemImage: "person.crop.rectangle") }
+                    Button(action: manageFaces) { Label("Manage Faces", systemImage: "person.2") }
+                }
+                if item.stackCount != nil || item.livePhotoVideoID != nil || manageFaces != nil { Divider() }
+                AssetActionsMenu(model: model, asset: item, ids: [item.id], onDelete: onDelete, onTags: onTags)
+            } label: {
+                MimmichToolbarIcon(title: "More", symbol: "ellipsis")
+            }
+            .traceMimmichElement(.viewerMore)
         }
-        .padding(.horizontal, nativeToolbar ? 3 : 6)
-        .frame(height: MimmichChromeMetrics.primaryPillHeight)
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
         .traceMimmichFrame("viewerActions", duringPush: true)
     }
 
@@ -360,13 +363,10 @@ struct AssetViewer: View {
         resolvedPlace = name.map { (id, $0) }
     }
 
-    private func zoomButton(_ title: LocalizedStringResource, symbol: String, zoom: PhotoZoomRequest.Zoom) -> some View {
+    private func zoomButton(_ title: LocalizedStringKey, symbol: String, zoom: PhotoZoomRequest.Zoom) -> some View {
         Button { onZoom(zoom) } label: {
-            Image(systemName: symbol).mimmichIcon(.toolbar).frame(width: 28, height: 28).contentShape(Circle())
+            MimmichToolbarIcon(title: title, symbol: symbol)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(title))
-        .help(Text(title))
     }
 
     private var filmstrip: some View {

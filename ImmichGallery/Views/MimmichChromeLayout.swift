@@ -57,6 +57,7 @@ enum MimmichChromeMetrics {
     static let dockAnimation = Animation.smooth(duration: 0.24)
     static let pagePushAnimation = Animation.easeInOut(duration: 0.36)
     static let primaryPillHeight: CGFloat = 38
+    static let toolbarButtonSpacing: CGFloat = 2
     static let compactPillHeight: CGFloat = 34
     static let pillVerticalInset: CGFloat = 3
     static let pillClusterInset: CGFloat = 4
@@ -74,13 +75,18 @@ enum MimmichChromeMetrics {
         windowWidth < 850 ? 20 : 24
     }
 
-    static func albumToolSpacing(windowWidth: CGFloat) -> CGFloat {
-        windowWidth < 850 ? 0 : 2
+    private static func toolbarGroupWidth(count: CGFloat, controlWidth: CGFloat) -> CGFloat {
+        count * controlWidth + (count - 1) * toolbarButtonSpacing + 2 * pillVerticalInset
     }
 
     static func pageActionWidth(windowWidth: CGFloat) -> CGFloat {
-        // Four album controls, three gaps and two outer insets.
-        4 * albumControlWidth(windowWidth: windowWidth) + 5 * albumToolSpacing(windowWidth: windowWidth)
+        toolbarGroupWidth(count: 4, controlWidth: albumControlWidth(windowWidth: windowWidth))
+    }
+
+    static func viewerToolSpacing(windowWidth: CGFloat) -> CGFloat {
+        // In a narrow window the four buttons fit edge to edge in the actions and account slots.
+        let available = pageActionWidth(windowWidth: windowWidth) + primaryPillHeight + pillClusterInset
+        return available < toolbarGroupWidth(count: 4, controlWidth: primaryControlHeight) ? 0 : toolbarButtonSpacing
     }
 
     static var albumSearchTextWidth: CGFloat {
@@ -89,7 +95,7 @@ enum MimmichChromeMetrics {
     }
 
     static func pageLeadingWidth(windowWidth: CGFloat) -> CGFloat {
-        let mapTools = 3 * primaryControlHeight + 2 * 2 + 2 * 3
+        let mapTools = toolbarGroupWidth(count: 3, controlWidth: primaryControlHeight)
         let expandedSearch = primaryPillHeight + 16 + albumSearchTextWidth
         let preferredWidth = max(expandedSearch, MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
         return min(max(mapTools, preferredWidth), mapTools + max(0, windowWidth - 780) / 2)

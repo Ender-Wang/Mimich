@@ -29,6 +29,18 @@ struct MimmichPrimaryPlacement: Equatable {
         max(collapsed, min(collapsed + maximumSlotExpansion, windowWidth - nativeLeading - leadingExtra - nativeTrailing - trailingExtra))
     }
 
+    static func nativeTabWidthLimit(windowWidth: CGFloat, count: CGFloat, gaps: CGFloat, minimumSearchWidth: CGFloat,
+                                    leadingExtra: CGFloat, trailingExtra: CGFloat) -> CGFloat {
+        let slot = nativeSlotWidth(windowWidth: windowWidth, collapsed: 40 * count + gaps,
+                                   leadingExtra: leadingExtra, trailingExtra: trailingExtra)
+        // Search replaces the last tab and grows to the right. Keep room for it even
+        // when centering the strip leaves some of the slot unused on the left.
+        let trailing = windowWidth / 2 - nativeTrailing - trailingExtra
+        let fittingSlot = (slot - minimumSearchWidth - gaps) / (count - 1)
+        let fittingRight = (trailing - minimumSearchWidth - gaps / 2) / (count / 2 - 1)
+        return max(40, min(fittingSlot, fittingRight))
+    }
+
     private static func nativeSlotCenter(windowWidth: CGFloat, slotWidth: CGFloat, leadingExtra: CGFloat, trailingExtra: CGFloat) -> CGFloat {
         let origin = min(max(nativeLeading + leadingExtra, (windowWidth - slotWidth) / 2), windowWidth - nativeTrailing - trailingExtra - slotWidth)
         return windowWidth / 2 - origin

@@ -7,7 +7,7 @@ struct GridInfoTool: ViewModifier {
     let model: AssetGridModel?
     var width: CGFloat = MimmichChromeMetrics.primaryPillHeight
     var height: CGFloat = MimmichChromeMetrics.primaryPillHeight
-    var spacing: CGFloat = 2
+    var spacing: CGFloat = MimmichChromeMetrics.toolbarButtonSpacing
 
     func body(content: Content) -> some View {
         let available = model?.currentAssetID != nil

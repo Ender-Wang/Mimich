@@ -215,7 +215,7 @@ struct MimmichPageToolbarHost: View {
     private var historyRoute: AnyHashable { AnyHashable(SlotRoute.history) }
     private var shownViewer: MimmichViewerTools? { viewer ?? retainedViewer.flatMap { $0.isPrivate ? nil : $0 } }
     private var shownProgress: CGFloat { shownViewer == nil ? 0 : viewerProgress }
-    private var accountWidth: CGFloat { MimmichChromeMetrics.primaryPillHeight + 4 }
+    private var accountWidth: CGFloat { MimmichChromeMetrics.primaryPillHeight + MimmichChromeMetrics.pillClusterInset }
     private var pageBackInset: CGFloat {
         navigation.canGoBack ? MimmichChromeMetrics.backControlInset : 0
     }
@@ -634,12 +634,13 @@ struct MimmichSecondaryPicker<Option: Hashable, Title: View>: View {
 }
 
 struct MimmichToolbarButtonGroup<Controls: View>: View {
+    var spacing = MimmichChromeMetrics.toolbarButtonSpacing
     @ViewBuilder let controls: Controls
 
     var body: some View {
-        HStack(spacing: 2) { controls }
+        HStack(spacing: spacing) { controls }
             .buttonStyle(.plain)
-            .padding(.horizontal, 3)
+            .padding(.horizontal, MimmichChromeMetrics.pillVerticalInset)
             .frame(height: MimmichChromeMetrics.primaryPillHeight)
     }
 }
@@ -653,7 +654,7 @@ struct MimmichToolbarIcon: View {
             .labelStyle(.iconOnly)
             .mimmichIcon(.toolbar)
             .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
-            .contentShape(Circle())
+            .contentShape(Rectangle())
             .help(Text(title))
     }
 }
@@ -681,10 +682,10 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
         guard let nativeWindowWidth else { return style.tabWidth }
         let count = CGFloat(MimmichTab.allCases.count)
         let gaps = 3 * (count - 1) + 2 * MimmichChromeMetrics.pillClusterInset
-        let slot = MimmichPrimaryPlacement.nativeSlotWidth(windowWidth: nativeWindowWidth, collapsed: 40 * count + gaps,
-                                                          leadingExtra: toolsLeadingExtra, trailingExtra: toolsTrailingExtra)
-        // Keep the Search field usable at the minimum width while reserving stable tool slots.
-        return min(style.tabWidth, max(40, (slot - SearchSlotMetrics.minimumWidth - gaps) / (count - 1)))
+        let limit = MimmichPrimaryPlacement.nativeTabWidthLimit(windowWidth: nativeWindowWidth, count: count, gaps: gaps,
+                                                               minimumSearchWidth: SearchSlotMetrics.minimumWidth,
+                                                               leadingExtra: toolsLeadingExtra, trailingExtra: toolsTrailingExtra)
+        return min(style.tabWidth, limit)
     }
 
     private var collapsedWidth: CGFloat {
@@ -695,7 +696,9 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     private var toolsLeadingExtra: CGFloat {
         MimmichChromeMetrics.pageLeadingWidth(windowWidth: nativeWindowWidth ?? 0) + MimmichChromeMetrics.backControlInset
     }
-    private var toolsTrailingExtra: CGFloat { MimmichChromeMetrics.pageActionWidth(windowWidth: nativeWindowWidth ?? 0) + 4 }
+    private var toolsTrailingExtra: CGFloat {
+        MimmichChromeMetrics.pageActionWidth(windowWidth: nativeWindowWidth ?? 0) + MimmichChromeMetrics.pillClusterInset
+    }
 
     var body: some View {
         Group {

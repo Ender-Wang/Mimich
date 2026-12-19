@@ -25,6 +25,8 @@ private struct AccountNotificationBellLabel: View {
             Image(systemName: unreadCount == 0 ? "bell" : "bell.badge").mimmichIcon(.compact)
             if unreadCount > 0 { Text(unreadCount.formatted()).monospacedDigit() }
         }
+        .frame(minWidth: MimmichChromeMetrics.compactControlHeight, minHeight: MimmichChromeMetrics.compactControlHeight)
+        .contentShape(Rectangle())
         .accessibilityLabel("Notifications, \(unreadCount) unread")
         .help("\(unreadCount) unread notifications")
     }

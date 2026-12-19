@@ -139,25 +139,19 @@ struct AlbumsView: View {
     }
 
     private var albumActions: some View {
-        HStack(spacing: 2) {
+        MimmichToolbarButtonGroup {
             Button { showingOptions.toggle() } label: {
                 MimmichToolbarIcon(title: "View Options", symbol: MimmichSymbol.viewOptions)
             }
-            .buttonStyle(.plain)
             .traceMimmichElement(.albumOptions)
             .traceMimmichFrame("albumOptions", duringPush: true)
             .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
             Button { session.albumActions.newAlbum() } label: {
-                Image(systemName: "plus").mimmichIcon(.toolbar)
-                    .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
-                    .contentShape(Circle())
+                MimmichToolbarIcon(title: "New Album", symbol: "plus")
             }
-            .buttonStyle(.plain).help("New Album").accessibilityLabel("New Album")
             .traceMimmichElement(.newAlbum)
             .traceMimmichFrame("albumNew", duringPush: true)
         }
-        .padding(.horizontal, 3)
-        .frame(height: MimmichChromeMetrics.primaryPillHeight)
         .mimmichPageToolGlass()
     }
 

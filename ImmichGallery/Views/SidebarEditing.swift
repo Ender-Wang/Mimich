@@ -95,9 +95,11 @@ struct SidebarFooterControls: View {
                 // The app's Settings, also in the app menu (⌘,), found where the account's own settings are.
                 Button("Settings…") { openSettings() }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis.circle").mimmichIcon(.compact)
+                    .frame(width: MimmichChromeMetrics.compactControlHeight, height: MimmichChromeMetrics.compactControlHeight)
+                    .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
             .help("Options")
             .accessibilityLabel("Options")
         }

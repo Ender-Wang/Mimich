@@ -259,12 +259,11 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private func timelineOptions(height: CGFloat, width: CGFloat? = nil) -> some View {
-        let spacing = usesAlbumToolbar ? MimmichChromeMetrics.albumToolSpacing(windowWidth: windowWidth) : 2
-        return MimmichTimelineViewOptions(model: model, supportsDateAdded: supportsDateAdded,
-                                          showsUtilities: usesTitlebarTimelineControls, utilities: utilities,
-                                          onDelete: requestDelete, onTags: requestTagChange,
-                                          height: height, width: width, columnZoom: columnZoom)
-            .modifier(GridInfoTool(model: model, width: width ?? height, height: height, spacing: spacing))
+        MimmichTimelineViewOptions(model: model, supportsDateAdded: supportsDateAdded,
+                                   showsUtilities: usesTitlebarTimelineControls, utilities: utilities,
+                                   onDelete: requestDelete, onTags: requestTagChange,
+                                   height: height, width: width, columnZoom: columnZoom)
+            .modifier(GridInfoTool(model: model, width: width ?? height, height: height))
     }
 
     private func requestTagChange(_ ids: [String], _ removing: Bool) {
@@ -304,10 +303,9 @@ struct AssetGridHost<Header: View>: View {
 
     private var timelineSelectionTools: some View {
         let ids = Array(model.selection)
-        let spacing = usesAlbumToolbar ? MimmichChromeMetrics.albumToolSpacing(windowWidth: windowWidth) : 2
         let controlWidth = usesAlbumToolbar ? MimmichChromeMetrics.albumControlWidth(windowWidth: windowWidth)
                                            : MimmichChromeMetrics.primaryControlHeight
-        return HStack(spacing: spacing) {
+        return MimmichToolbarButtonGroup {
             if let timelineLeadingControl { timelineLeadingControl }
             if model.source == .trash {
                 restoreButton(ids, compact: true)
@@ -319,9 +317,6 @@ struct AssetGridHost<Header: View>: View {
             if model.source == .trash { deleteButton(ids, compact: true) }
             if usesAlbumToolbar { timelineOptions(height: MimmichChromeMetrics.primaryControlHeight, width: controlWidth) }
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, usesAlbumToolbar ? spacing : 3)
-        .frame(height: MimmichChromeMetrics.primaryPillHeight)
     }
 
     private var configuredStage: some View {
