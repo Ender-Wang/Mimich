@@ -105,8 +105,8 @@ and the replica, reported as updates and deletions; a deleted folder takes its c
 
 - **One domain per account**, identified by a hash of the API address and user ID (`account-<32 hex>`). Domains,
   replicas, URL caches and keychain items are per domain; another account's data is never read.
-- **A key of its own.** Turning a location on creates an API key named “Immich Gallery Finder (Mac)”
-  (Dev: “Immich Gallery Dev Finder (Mac)”) with only the permissions it uses: `asset.read/view/download/upload/
+- **A key of its own.** Turning a location on creates an API key named “Mimmich Finder” followed by the Mac’s
+  name in parentheses when available. It requests only the permissions it uses, including `asset.read/view/download/upload/
   update/delete`, `album.read/create/update/delete`, `albumAsset.create/delete`, `user.read`. A server that refuses
   that list (400) gets no key at all, never one with every permission: Settings says so, with the server's message,
   and suggests updating Immich or signing in to the account with an API key the user made, which Finder then uses.
@@ -142,7 +142,7 @@ and the replica, reported as updates and deletions; a deleted folder takes its c
 
 ## Builds and identities
 
-| | Release | Debug (Dev) |
+| | Release | Debug |
 | :-- | :-- | :-- |
 | Extension | `dev.igol.ImmichGallery.FileProvider` | `dev.igol.ImmichGallery.Dev.FileProvider` |
 | Accepts keys from | `dev.igol.ImmichGallery` | `dev.igol.ImmichGallery.Dev` |
@@ -157,7 +157,7 @@ exception set (`ImmichClient`, `Models`, `Models+Albums`, `Models+Assets`, `Mode
 Sandbox: the extension has network client and the App Group only. Its Info.plist has the app's ATS exception
 (`NSAllowsArbitraryLoads`), so it reaches the same plain-HTTP LAN and VPN servers; `scripts/dev-app.py` and
 `Tests/DevelopmentAppChecks.py` check that it matches the app's. Like the widget, it needs a team-prefixed App
-Group, so ad-hoc builds can't use it; `scripts/dev-app.py` signs Dev with the Developer ID team. `release.sh`
+Group, so ad-hoc builds can't use it. `scripts/dev-app.py` signs the Debug build with the Developer ID team. `release.sh`
 signs, notarizes and staples it with the app. macOS 15 is the minimum: every API used is from macOS 11–13, and
 `NSXPCConnection.setCodeSigningRequirement` from 13.
 
@@ -181,8 +181,8 @@ signs, notarizes and staples it with the app. macOS 15 is the minimum: every API
   process (three endpoint requests and a call over each; a requirement the peer fails; no requirement), errors built
   with the SDK (the item in a rejected deletion, the identifier of a missing item, the trash container), capabilities
   as the SDK's bits and never `allowsTrashing`, location names. Resuming the listener on every request traps there.
-- `python3 Tests/DevelopmentAppChecks.py`: Dev and Release extension IDs, the app each accepts, their App Groups
-  and ATS, from Xcode's settings. `scripts/dev-app.py` checks the same in the built Dev bundle, and the extension's signed
+- `python3 Tests/DevelopmentAppChecks.py` checks Debug and Release extension IDs, the app each accepts, their App Groups
+  and ATS, from Xcode's settings. `scripts/dev-app.py` checks the same in the built Debug bundle, and the extension's signed
   App Group.
 - `python3 scripts/check-mac-localization.py`: the extension's strings against its own catalog.
 

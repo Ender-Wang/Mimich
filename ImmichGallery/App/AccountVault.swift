@@ -73,7 +73,7 @@ enum AccountVault {
         }
         let attributes: [String: Any] = [kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-            kSecAttrLabel as String: "Immich Gallery accounts"]
+            kSecAttrLabel as String: "Mimmich accounts"]
         var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
             var item = query

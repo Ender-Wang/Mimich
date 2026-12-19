@@ -1,12 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Finder is waiting for this server’s proxy settings. Open Immich Gallery to reconnect.": {
+    "Finder is waiting for this server’s proxy settings. Open Mimmich to reconnect.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il Finder è in attesa delle impostazioni proxy per questo server. Apri Immich Gallery per riconnetterti."
+            "value": "Il Finder è in attesa delle impostazioni proxy per questo server. Apri Mimmich per riconnetterti."
           }
         }
       }
@@ -171,12 +171,12 @@
         }
       }
     },
-    "Changes from Finder are turned off for this account in Immich Gallery Settings.": {
+    "Changes from Finder are turned off for this account in Mimmich Settings.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le modifiche dal Finder sono disattivate per questo account nelle impostazioni di Immich Gallery."
+            "value": "Le modifiche dal Finder sono disattivate per questo account nelle impostazioni di Mimmich."
           }
         }
       }
@@ -211,12 +211,12 @@
         }
       }
     },
-    "Finder access can't reach Immich Gallery's shared folder. Reinstall Immich Gallery.": {
+    "Finder access can't reach Mimmich's shared folder. Reinstall Mimmich.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "L'accesso dal Finder non raggiunge la cartella condivisa di Immich Gallery. Reinstalla Immich Gallery."
+            "value": "L'accesso dal Finder non raggiunge la cartella condivisa di Mimmich. Reinstalla Mimmich."
           }
         }
       }
@@ -271,12 +271,12 @@
         }
       }
     },
-    "Open Immich Gallery and turn on Finder access again in Settings ▸ Finder.": {
+    "Open Mimmich and turn on Finder access again in Settings ▸ Finder.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apri Immich Gallery e riattiva l'accesso dal Finder in Impostazioni ▸ Finder."
+            "value": "Apri Mimmich e riattiva l'accesso dal Finder in Impostazioni ▸ Finder."
           }
         }
       }
@@ -291,12 +291,12 @@
         }
       }
     },
-    "Removing from Finder is turned off for this account in Immich Gallery Settings.": {
+    "Removing from Finder is turned off for this account in Mimmich Settings.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La rimozione dal Finder è disattivata per questo account nelle impostazioni di Immich Gallery."
+            "value": "La rimozione dal Finder è disattivata per questo account nelle impostazioni di Mimmich."
           }
         }
       }

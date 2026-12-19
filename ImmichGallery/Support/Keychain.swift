@@ -34,7 +34,7 @@ enum AccountStore {
         var item = baseQuery
         item[kSecValueData as String] = data
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        item[kSecAttrLabel as String] = "Immich Gallery (\(account.serverURL.host() ?? ""))"
+        item[kSecAttrLabel as String] = "Mimmich (\(account.serverURL.host() ?? ""))"
         SecItemAdd(item as CFDictionary, nil)
         lastServer = account.serverURL.absoluteString
     }

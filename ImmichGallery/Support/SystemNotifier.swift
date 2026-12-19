@@ -36,7 +36,7 @@ struct MacNotificationPreference: View {
                 } else { enabled = false }
             }))
             if permissionDenied {
-                Text("Enable notifications for Immich Gallery in System Settings → Notifications.")
+                Text("Enable notifications for Mimmich in System Settings → Notifications.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

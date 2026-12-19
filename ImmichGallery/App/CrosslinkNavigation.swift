@@ -108,7 +108,7 @@ extension CrosslinkNavigation {
     }
 
     static var lockedMessage: String {
-        String(localized: "This item is in the Locked Folder. Open it from the Locked Folder in Immich Gallery.")
+        String(localized: "This item is in the Locked Folder. Open it from the Locked Folder in Mimmich.")
     }
 
     static func isCancellation(_ error: Error) -> Bool {

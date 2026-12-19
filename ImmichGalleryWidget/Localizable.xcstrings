@@ -31,12 +31,12 @@
         }
       }
     },
-    "Choose photos in Immich Gallery with Show in Widget.": {
+    "Choose photos in Mimmich with Show in Widget.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegli le foto in Immich Gallery con Mostra nel widget."
+            "value": "Scegli le foto in Mimmich con Mostra nel widget."
           }
         }
       }
@@ -161,32 +161,32 @@
         }
       }
     },
-    "Open Immich Gallery to load these photos.": {
+    "Open Mimmich to load these photos.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apri Immich Gallery per caricare queste foto."
+            "value": "Apri Mimmich per caricare queste foto."
           }
         }
       }
     },
-    "Open Immich Gallery to see your library here.": {
+    "Open Mimmich to see your library here.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apri Immich Gallery per vedere qui la tua libreria."
+            "value": "Apri Mimmich per vedere qui la tua libreria."
           }
         }
       }
     },
-    "Open Immich Gallery to see your photos here.": {
+    "Open Mimmich to see your photos here.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apri Immich Gallery per vedere qui le tue foto."
+            "value": "Apri Mimmich per vedere qui le tue foto."
           }
         }
       }
@@ -261,12 +261,12 @@
         }
       }
     },
-    "Photos you add with Show in Widget in Immich Gallery.": {
+    "Photos you add with Show in Widget in Mimmich.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le foto che aggiungi con Mostra nel widget in Immich Gallery."
+            "value": "Le foto che aggiungi con Mostra nel widget in Mimmich."
           }
         }
       }

@@ -1,8 +1,8 @@
 # Local development app
 
-Debug builds are a separate **Immich Gallery Dev** application, with a blue/teal icon and a DEV badge. Release builds keep the public app's name, icon, and identity.
+Debug and Release use the same **Mimmich** name and icon. The widget and Finder extension inherit the app’s display name in both configurations.
 
-The Dev app has its own bundle identifier (`dev.igol.ImmichGallery.Dev`), sandbox container, preferences, Keychain service, App Group, widget extension, File Provider extension (`dev.igol.ImmichGallery.Dev.FileProvider`, which accepts Finder keys only from the Dev app), `immichgallery-dev` URL scheme, and Crosslink scheme `immich-crosslink-dev` (it never registers or announces the public `immich-crosslink`). It does not migrate credentials from the public app. Sparkle updates are disabled in Dev so a published release cannot replace the local build.
+The Debug build has its own bundle identifier (`dev.igol.ImmichGallery.Dev`), sandbox container, preferences, Keychain service, App Group, widget extension, and File Provider extension (`dev.igol.ImmichGallery.Dev.FileProvider`). It registers `immichgallery-dev` and `immich-crosslink-dev` and keeps its credentials separate from Release. Sparkle updates are disabled in Debug so a published release cannot replace the local build.
 
 ## Build and install
 
@@ -12,9 +12,9 @@ Run from the repository root:
 python3 scripts/dev-app.py
 ```
 
-This builds Debug, validates the main, widget and File Provider identifiers (and the File Provider's signed App Group), signs using a local Developer ID Application identity, and installs `/Applications/Immich Gallery Dev.app`. A previous Dev process is stopped only after a successful build and staging copy. Accounts and preferences stay in Dev's separate container and Keychain. The public app is never replaced or stopped. A signing identity is required so rebuilds keep a stable code-signing identity for Keychain access.
+This builds Debug, validates the app and extension names and identifiers, checks the File Provider's signed App Group, and installs `/Applications/Mimmich.app`. A local Developer ID Application identity keeps code signing stable for Keychain access. The installer stops a running Debug build only after a successful build and staging copy. It refuses to replace an app with a different bundle identifier at the destination.
 
-The first login defaults to `https://demo.immich.app`. Use the public demo account, `demo@immich.app` / `demo`. Test only read operations on the public demo. A private development server can be selected in Dev without changing the daily-use application's account.
+The first login defaults to `https://demo.immich.app`. Use the public demo account, `demo@immich.app` / `demo`. Test only read operations on the public demo. You can select a private server in Debug without changing the Release account.
 
 ## Automatic local updates
 
@@ -22,7 +22,7 @@ The first login defaults to `https://demo.immich.app`. Use the public demo accou
 python3 scripts/dev-app.py --install-watcher
 ```
 
-This starts a detached watcher for this checkout using the development session’s existing filesystem access. The regular build/install command also starts it if needed. After source changes have settled for five seconds, it builds and replaces the Dev app. If Dev was running, it is reopened; a closed Dev app stays closed. Build failures preserve the installed version and are retried after another source change. The watcher keeps running when Dev closes. After rebooting the Mac, run the build/install command once to start it again. Keep this checkout mounted and Xcode plus the signing certificate available. No login agent or additional disk privacy permission is required.
+This starts a detached watcher for this checkout using the development session’s existing filesystem access. The regular build/install command also starts it if needed. After source changes have settled for five seconds, it updates the Debug build and reopens it if it was running. Build failures preserve the installed version and are retried after another source change. The watcher keeps running when Mimmich closes. After rebooting the Mac, run the build/install command once to start it again. Keep this checkout mounted and Xcode plus the signing certificate available. No login agent or additional disk privacy permission is required.
 
 Logs, update locks, the watcher PID, and the installed-source stamp are under `build/development/`, ignored by Git. To stop automatic updates:
 
@@ -30,11 +30,11 @@ Logs, update locks, the watcher PID, and the installed-source stamp are under `b
 python3 scripts/dev-app.py --stop-watcher
 ```
 
-Use only one source watcher per installed Dev app. Re-run the install command if this checkout moves. Agents must run the install command after code changes, even when the watcher is enabled, to confirm the final build is available before handing back.
+Use only one source watcher per installed Debug build. Re-run the install command if this checkout moves. Agents must run the install command after code changes, even when the watcher is enabled, to confirm the final build is available before handing back.
 
 ## Verification
 
-Run `python3 Tests/DevelopmentAppChecks.py` for offline source-watcher, process-isolation and Dev/Release File Provider identity checks, plus the normal integration and localization checks.
+Run `python3 Tests/DevelopmentAppChecks.py` to check source watching, process isolation, display names and File Provider identities in Debug and Release. Also run the normal integration and localization checks.
 
 Debug builds record tab changes, Search expansion, and viewer presentation in the macOS unified log. Set `MIMMICH_TRACE_LAYOUT=1` in the Xcode scheme’s Run environment to include view frames. Watch the trace while reproducing a layout issue:
 
@@ -68,4 +68,4 @@ Enable `MIMMICH_TRACE_FOCUS=1` alongside `MIMMICH_TRACE_PERF=1` for focused diag
 
 For a Photos scroll capture, repeat the same path at the same window size and speed. `photosScrollFocus` summarizes geometry callbacks, visibility changes, and final bitmap assignments. It includes the synchronous app work recorded between the callbacks with the largest gap. It cannot time SwiftUI layout or GPU composition. Its pipeline timings are process-wide and include prefetch and transport cache hits. In separate launches, `MIMMICH_TRACE_PHOTOS_NO_FADE=1` isolates thumbnail fades and `MIMMICH_TRACE_PHOTOS_FIXED_CHROME=1` isolates scroll-driven toolbar docking. The standard behavior is active with both variables unset.
 
-Finder access (see [FileProvider.md](FileProvider.md)) in Dev appears as its own Finder location and creates an “Immich Gallery Dev Finder” API key on the server it is turned on for. Don't turn it on for the public demo: its write operations are off limits. Build copies of the app under `build/` register their extensions with macOS too; delete side builds when done and check `pluginkit -m -A -v -i dev.igol.ImmichGallery.Dev.FileProvider` lists only `/Applications`. The installed Debug bundle and embedded widget are checked before each replacement; the installer refuses a destination with a different bundle identifier.
+The Debug build registers its own [Finder location](FileProvider.md) and names new API keys “Mimmich Finder” followed by the Mac’s name when available. Leave Finder access off for the public demo because it requires write permissions. Build copies under `build/` register their extensions with macOS too. Remove side builds when done and check that `pluginkit -m -A -v -i dev.igol.ImmichGallery.Dev.FileProvider` lists only `/Applications`.

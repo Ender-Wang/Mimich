@@ -10,7 +10,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>dev.igol.ImmichGallery.asset-ids</string>
 			<key>UTTypeDescription</key>
-			<string>Immich Gallery Asset Selection</string>
+			<string>Mimmich Asset Selection</string>
 			<key>UTTypeConformsTo</key>
 			<array><string>public.data</string></array>
 		</dict>

@@ -46,7 +46,7 @@ struct LibraryWidgetView: View {
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "photo.stack").font(.title2)
-                    Text("Open Immich Gallery to see your library here.")
+                    Text("Open Mimmich to see your library here.")
                         .font(.caption)
                         .multilineTextAlignment(.center)
                 }

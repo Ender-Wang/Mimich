@@ -18,7 +18,7 @@ enum FileProviderErrors {
         }
         switch failure {
         case .notAuthenticated:
-            return error(.notAuthenticated, String(localized: "Open Immich Gallery and turn on Finder access again in Settings ▸ Finder."))
+            return error(.notAuthenticated, String(localized: "Open Mimmich and turn on Finder access again in Settings ▸ Finder."))
         case .serverUnreachable: return error(.serverUnreachable)
         case .noSuchItem:
             guard let identifier else { return error(.noSuchItem) }

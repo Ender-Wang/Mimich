@@ -56,7 +56,7 @@ private enum MacIntentError: LocalizedError {
     case signIn, albumName
     var errorDescription: String? {
         switch self {
-        case .signIn: String(localized: "Sign in to Immich Gallery first.")
+        case .signIn: String(localized: "Sign in to Mimmich first.")
         case .albumName: String(localized: "Choose a unique, existing album name.")
         }
     }

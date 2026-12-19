@@ -58,7 +58,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     func store() throws -> ProviderStore {
         if let store = state.withLock({ $0.store }) { return store }
         guard let directory = FinderAccess.storeDirectory(for: domainID) else {
-            throw ProviderFailure.cannotSynchronize(String(localized: "Finder access can't reach Immich Gallery's shared folder. Reinstall Immich Gallery."))
+            throw ProviderFailure.cannotSynchronize(String(localized: "Finder access can't reach Mimmich's shared folder. Reinstall Mimmich."))
         }
         let store = try ProviderStore(directory: directory)
         return state.withLock { state in
@@ -129,7 +129,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     }
 
     private static var proxyBlocked: ProviderFailure {
-        .cannotSynchronize(String(localized: "Finder is waiting for this server’s proxy settings. Open Immich Gallery to reconnect."))
+        .cannotSynchronize(String(localized: "Finder is waiting for this server’s proxy settings. Open Mimmich to reconnect."))
     }
 
     func credentialChanged() {
@@ -180,8 +180,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     }()
 
     static let messages = ProviderMessages(
-        changesOff: String(localized: "Changes from Finder are turned off for this account in Immich Gallery Settings."),
-        removingOff: String(localized: "Removing from Finder is turned off for this account in Immich Gallery Settings."),
+        changesOff: String(localized: "Changes from Finder are turned off for this account in Mimmich Settings."),
+        removingOff: String(localized: "Removing from Finder is turned off for this account in Mimmich Settings."),
         foldersOnlyInAlbums: String(localized: "New folders can only be made in Albums, where each folder is an album."),
         cannotAddHere: String(localized: "Items can't be added to this folder."),
         albumReadOnly: String(localized: "You can't add to or remove from this album."),
@@ -216,7 +216,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
               completionHandler: @escaping (NSFileProviderItem?, Error?) -> Void) -> Progress {
         if identifier == .rootContainer, FinderAccess.isDomainIdentifier(domainID), FinderAccess.proxyRoute(for: domainID).isPaused {
             // Keep the local location and its XPC service visible while remote access is paused.
-            let root = ProviderRendering.folder(.root, name: "Immich Gallery",
+            let root = ProviderRendering.folder(.root, name: "Mimmich",
                                                 options: ProviderOptions(allowChanges: false, allowRemoving: false))
             completionHandler(FileProviderItem(root), nil)
             return Progress(totalUnitCount: 1)

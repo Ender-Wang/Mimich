@@ -26,7 +26,7 @@ enum FinderCredentialStore {
     private static func save(_ data: Data, account: String, service: String) throws {
         let attributes: [String: Any] = [kSecValueData as String: data,
                                          kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-                                         kSecAttrLabel as String: "Immich Gallery Finder access"]
+                                         kSecAttrLabel as String: "Mimmich Finder access"]
         let query = query(account, service: service)
         var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {

@@ -322,7 +322,7 @@ final class TestClock: @unchecked Sendable {
 
         // Listings: nothing locked, hidden or trashed anywhere; the Library holds only the user's own timeline.
         let rootItem = try await engine.item(ProviderNode.rootIdentifier)
-        check(rootItem.name == "Immich Gallery" && rootItem.isFolder, "root item has a filename: FileProvider traps on an empty one")
+        check(rootItem.name == "Mimmich" && rootItem.isFolder, "root item has a filename: FileProvider traps on an empty one")
         check(rootItem.identifier == ProviderNode.rootIdentifier && rootItem.parent == ProviderNode.rootIdentifier, "root item identity")
         let root = try await engine.list(ProviderNode.rootIdentifier)
         check(root.map(\.identifier) == ["albums", "library", "favorites"], "root folders")

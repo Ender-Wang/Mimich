@@ -1,4 +1,5 @@
 """Offline safety checks for the local Dev updater; never builds or launches an app."""
+from functools import lru_cache
 from pathlib import Path
 import plistlib
 import runpy
@@ -9,6 +10,7 @@ from unittest.mock import patch
 repo = Path(__file__).resolve().parent.parent
 module = runpy.run_path(str(repo / 'scripts/dev-app.py'), run_name='development_checks')
 namespace = module['watcher_running'].__globals__
+assert module['DESTINATION'].name == module['PRODUCT'].name == 'Mimmich.app'
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     pid_file = root / 'watch.pid'
@@ -55,11 +57,16 @@ with tempfile.TemporaryDirectory() as directory:
 import re
 
 
-def processed_info(configuration):
-    output = subprocess.run(['xcodebuild', '-project', str(repo / 'Mimmich.xcodeproj'), '-target', 'Mimmich',
+@lru_cache(maxsize=None)
+def build_settings(target, configuration):
+    output = subprocess.run(['xcodebuild', '-project', str(repo / 'Mimmich.xcodeproj'), '-target', target,
                              '-configuration', configuration, '-showBuildSettings'],
                             cwd=repo, capture_output=True, text=True, check=True).stdout
-    settings = dict(re.findall(r'^\s+(\w+) = (.*)$', output, re.M))
+    return dict(re.findall(r'^\s+(\w+) = (.*)$', output, re.M))
+
+
+def processed_info(configuration):
+    settings = build_settings('Mimmich', configuration)
     template = (repo / 'Config/Info.plist').read_text()
     return plistlib.loads(re.sub(r'\$\((\w+)\)', lambda m: settings[m[1]], template).encode())
 
@@ -85,15 +92,15 @@ print('Crosslink: Release registers immich-crosslink 0.2; Dev only immich-crossl
 # Finder access: each configuration's File Provider extension belongs to that configuration's app and App Group, so
 # Dev never hands credentials to, or shares a replica with, the public app (read from Xcode's settings, nothing built).
 def processed_provider(configuration):
-    output = subprocess.run(['xcodebuild', '-project', str(repo / 'Mimmich.xcodeproj'), '-target', 'ImmichGalleryFileProvider',
-                             '-configuration', configuration, '-showBuildSettings'],
-                            cwd=repo, capture_output=True, text=True, check=True).stdout
-    settings = dict(re.findall(r'^\s+(\w+) = (.*)$', output, re.M))
+    settings = build_settings('ImmichGalleryFileProvider', configuration)
     template = (repo / 'Config/ImmichGalleryFileProvider-Info.plist').read_text()
     return settings, plistlib.loads(re.sub(r'\$\((\w+)\)', lambda m: settings.get(m[1], ''), template).encode())
 
 
 for configuration, app_id in [('Debug', 'dev.igol.ImmichGallery.Dev'), ('Release', 'dev.igol.ImmichGallery')]:
+    assert processed_info(configuration)['CFBundleName'] == 'Mimmich'
+    for target in ('Mimmich', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider'):
+        assert build_settings(target, configuration)['INFOPLIST_KEY_CFBundleDisplayName'] == 'Mimmich', (configuration, target)
     settings, info = processed_provider(configuration)
     assert settings['PRODUCT_BUNDLE_IDENTIFIER'] == app_id + '.FileProvider', settings['PRODUCT_BUNDLE_IDENTIFIER']
     assert info['ImmichAppBundleIdentifier'] == app_id, info
@@ -101,9 +108,7 @@ for configuration, app_id in [('Debug', 'dev.igol.ImmichGallery.Dev'), ('Release
     assert info['NSExtension']['NSExtensionFileProviderDocumentGroup'] == info['ImmichAppGroup']
     assert info.get('NSAppTransportSecurity') == processed_info(configuration).get('NSAppTransportSecurity'), \
         'the File Provider must reach the same plain-HTTP servers as the app'
-    app_settings = dict(re.findall(r'^\s+(\w+) = (.*)$', subprocess.run(
-        ['xcodebuild', '-project', str(repo / 'Mimmich.xcodeproj'), '-target', 'Mimmich', '-configuration', configuration,
-         '-showBuildSettings'], cwd=repo, capture_output=True, text=True, check=True).stdout, re.M))
+    app_settings = build_settings('Mimmich', configuration)
     assert app_settings['PRODUCT_BUNDLE_IDENTIFIER'] == app_id, 'IMMICH_APP_BUNDLE_ID must name the app'
 print('Finder access: Dev and Release File Providers belong to their own app and App Group, with the app\'s ATS')
 print('Dev updater source detection, watcher identity, and production-process isolation passed')

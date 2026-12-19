@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build/install the isolated Dev app, or keep it updated from this checkout."""
+"""Build and install the isolated Mimmich debug build or keep it updated from this checkout."""
 import argparse
 import fcntl
 import hashlib
@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / 'build/development'
 DERIVED = ROOT / 'build/DerivedData'
 PRODUCT = DERIVED / 'Build/Products/Debug/Mimmich.app'
-DESTINATION = Path('/Applications/Immich Gallery Dev.app')
+DESTINATION = Path('/Applications') / PRODUCT.name
 BUNDLE_ID = 'dev.igol.ImmichGallery.Dev'
 WATCH_LOG = STATE / 'watch.log'
 WATCH_PID = STATE / 'watch.pid'
@@ -58,6 +58,7 @@ def check_file_provider(app, info):
     # Finder access: Dev's extension, App Group and credential owner are Dev's own, never the public app's.
     provider = app / 'Contents/PlugIns/ImmichGalleryFileProvider.appex'
     extension = bundle_info(provider)
+    assert extension['CFBundleDisplayName'] == info['CFBundleDisplayName']
     assert extension['CFBundleIdentifier'] == info['CFBundleIdentifier'] + '.FileProvider'
     assert extension['ImmichAppBundleIdentifier'] == info['CFBundleIdentifier']
     assert extension['ImmichAppGroup'] == info['ImmichAppGroup']
@@ -81,9 +82,9 @@ def update(open_app=True, force=True):
         identities = run('security', 'find-identity', '-v', '-p', 'codesigning', capture_output=True, text=True).stdout
         match = re.search(r'"(Developer ID Application: [^\n"]+ \(([A-Z0-9]+)\))"', identities)
         if not match:
-            raise RuntimeError('A Developer ID Application signing identity is required for stable Dev Keychain access.')
+            raise RuntimeError('A Developer ID Application signing identity is required for stable Keychain access.')
         identity, team = match.groups()
-        print('Building Mimmich Dev…', flush=True)
+        print('Building Mimmich…', flush=True)
         with (STATE / 'build.log').open('w') as log:
             run('xcodebuild', '-project', ROOT / 'Mimmich.xcodeproj', '-scheme', 'Mimmich',
                 '-configuration', 'Debug', '-derivedDataPath', DERIVED, 'build',
@@ -91,21 +92,22 @@ def update(open_app=True, force=True):
                 cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
         info = bundle_info(PRODUCT)
         assert info['CFBundleIdentifier'] == BUNDLE_ID
-        assert info['CFBundleDisplayName'] == 'Mimmich Dev'
+        assert info['CFBundleName'] == info['CFBundleDisplayName'] == 'Mimmich'
         assert info['CFBundleURLTypes'][0]['CFBundleURLSchemes'] == ['immichgallery-dev']
         # Crosslink: Dev takes only its own scheme and announces no draft other apps follow.
         schemes = [scheme for entry in info['CFBundleURLTypes'] for scheme in entry['CFBundleURLSchemes']]
         assert 'immich-crosslink' not in schemes and 'immich-crosslink-dev' in schemes
         assert info['ImmichCrosslink']['Version'] != '0.2'
         assert info['ImmichAppGroup'].endswith('.ImmichGallery.Dev')
-        widget = PRODUCT / 'Contents/PlugIns/ImmichGalleryWidget.appex'
-        assert bundle_info(widget)['CFBundleIdentifier'] == BUNDLE_ID + '.Widget'
+        widget = bundle_info(PRODUCT / 'Contents/PlugIns/ImmichGalleryWidget.appex')
+        assert widget['CFBundleIdentifier'] == BUNDLE_ID + '.Widget'
+        assert widget['CFBundleDisplayName'] == info['CFBundleDisplayName']
         check_file_provider(PRODUCT, info)
         run('codesign', '--verify', '--deep', '--strict', PRODUCT)
         if DESTINATION.exists() and bundle_info(DESTINATION)['CFBundleIdentifier'] != BUNDLE_ID:
-            raise RuntimeError('Refusing to replace an application without the Dev bundle identifier.')
-        staged = DESTINATION.with_name('.Immich Gallery Dev-staging.app')
-        backup = DESTINATION.with_name('.Immich Gallery Dev-previous.app')
+            raise RuntimeError('Refusing to replace an application without the debug bundle identifier.')
+        staged = DESTINATION.with_name(f'.{DESTINATION.stem}-staging.app')
+        backup = DESTINATION.with_name(f'.{DESTINATION.stem}-previous.app')
         for path in [staged, backup]:
             if path.exists():
                 if bundle_info(path)['CFBundleIdentifier'] != BUNDLE_ID:
@@ -123,7 +125,7 @@ def update(open_app=True, force=True):
                 break
             time.sleep(0.1)
         else:
-            raise RuntimeError('Dev app did not exit; leaving installed application intact.')
+            raise RuntimeError('Mimmich did not exit. The installed application is intact.')
         if DESTINATION.exists():
             DESTINATION.rename(backup)
         try:
@@ -179,7 +181,7 @@ def watch():
                 update(open_app=False, force=False)
             except Exception as error:
                 failed = current
-                print('Dev update failed; keeping the last working build: ' + str(error), flush=True)
+                print('Could not update Mimmich. Keeping the last working build. ' + str(error), flush=True)
         time.sleep(2)
 
 

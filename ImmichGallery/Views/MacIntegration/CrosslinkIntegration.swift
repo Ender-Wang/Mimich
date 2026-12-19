@@ -49,7 +49,7 @@ struct CrosslinkParticipant: Identifiable, Hashable {
             guard let error else { return }
             let reason = error.localizedDescription
             Task { @MainActor in
-                CrosslinkReceiver.tell(String(localized: "Immich Gallery could not open \(name): \(reason)"))
+                CrosslinkReceiver.tell(String(localized: "Mimmich could not open \(name): \(reason)"))
             }
         }
     }
@@ -220,7 +220,7 @@ enum CrosslinkReceiver {
         case .invalid:
             tell(String(localized: "This link from another app is not valid."))
         case .cannotShow:
-            tell(String(localized: "Immich Gallery cannot show what this link from another app names."))
+            tell(String(localized: "Mimmich cannot show what this link from another app names."))
         case .show(let link):
             // The user is the signed-in one's, or the one this account was last known as (offline at launch).
             let userID = (app.services?.user?.id ?? app.services?.cacheUserID)?.lowercased()
@@ -228,7 +228,7 @@ enum CrosslinkReceiver {
                   Crosslink.normalizedServer(services.client.serverURL.absoluteString) == link.server,
                   link.user == nil || link.user?.lowercased() == userID else {
                 let host = URL(string: link.server)?.host ?? link.server
-                return tell(String(localized: "Immich Gallery is not signed in to \(host) with this account."))
+                return tell(String(localized: "Mimmich is not signed in to \(host) with this account."))
             }
             show(link.item, ticket: ticket, services: services, app: app, openLibraryWindow: openLibraryWindow)
         }
@@ -283,7 +283,7 @@ enum CrosslinkReceiver {
     }
 
     private static func turnedOff() {
-        let message = String(localized: "Another app asked Immich Gallery to show an item, but Immich Crosslink is turned off.")
+        let message = String(localized: "Another app asked Mimmich to show an item, but Immich Crosslink is turned off.")
         guard telling.insert(message).inserted else { return }
         defer { telling.remove(message) }
         NSApp.activate()
@@ -356,7 +356,7 @@ struct CrosslinkSettingsView: View {
             Section {
                 Toggle("Immich Crosslink", isOn: $enabled)
                 // As macOS settings do, the link ends the description.
-                Text(Self.described(String(localized: "Show photos, albums, people and places in other apps that take part, and open the items they send to Immich Gallery."),
+                Text(Self.described(String(localized: "Show photos, albums, people and places in other apps that take part, and open the items they send to Mimmich."),
                                     link: String(localized: "Learn more…"), to: Crosslink.site))
                     .font(.caption).foregroundStyle(.secondary)
             }

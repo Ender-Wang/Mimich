@@ -12,7 +12,7 @@ struct FinderAccessSettingsView: View {
                 Text("Show your Immich library in the Finder sidebar, with folders for Albums, Library (by year and month) and Favorites. Photos download only when you open them.")
                     .foregroundStyle(.secondary)
                 if !model.available {
-                    Label("Finder access needs a copy of Immich Gallery signed with its App Group.", systemImage: "exclamationmark.triangle")
+                    Label("Finder access needs a copy of Mimmich signed with its App Group.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
                 }
             }

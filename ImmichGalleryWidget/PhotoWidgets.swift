@@ -84,7 +84,7 @@ struct ChosenPhotosWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetFeed.chosenKind, provider: FixedPhotosProvider(source: .chosen)) { PhotoWidgetView(entry: $0) }
             .configurationDisplayName("Chosen Photos")
-            .description("Photos you add with Show in Widget in Immich Gallery.")
+            .description("Photos you add with Show in Widget in Mimmich.")
             .supportedFamilies(photoFamilies)
             .photoWidget()
     }
@@ -326,11 +326,11 @@ struct WidgetMessage: View {
     private var text: LocalizedStringKey? {
         switch state {
         case .ready, .placeholder: nil
-        case .signedOut: "Open Immich Gallery to see your photos here."
-        case .loading: "Open Immich Gallery to load these photos."
+        case .signedOut: "Open Mimmich to see your photos here."
+        case .loading: "Open Mimmich to load these photos."
         case .choose: "Edit the widget to choose what it shows."
         case .empty: "There are no photos to show here."
-        case .noneChosen: "Choose photos in Immich Gallery with Show in Widget."
+        case .noneChosen: "Choose photos in Mimmich with Show in Widget."
         }
     }
 

@@ -144,7 +144,7 @@ struct LockedFolderKeychain {
     func write(_ data: Data, for account: String) throws {
         let attributes: [String: Any] = [kSecValueData as String: data,
                                          kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                                         kSecAttrLabel as String: "Immich Gallery Locked Folder"]
+                                         kSecAttrLabel as String: "Mimmich Locked Folder"]
         var status = update(query(account) as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
             status = add(query(account).merging(attributes) { _, new in new } as CFDictionary, nil)

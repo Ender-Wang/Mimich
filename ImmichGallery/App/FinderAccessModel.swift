@@ -35,11 +35,7 @@ final class FinderAccessModel {
                               "user.read"]
 
     static var keyName: String {
-        #if DEBUG
-        let base = "Immich Gallery Dev Finder"
-        #else
-        let base = "Immich Gallery Finder"
-        #endif
+        let base = "Mimmich Finder"
         return Host.current().localizedName.map { "\(base) (\($0))" } ?? base
     }
 
@@ -406,7 +402,7 @@ enum FinderAccessError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unsigned: String(localized: "Finder access needs a copy of Immich Gallery signed with its App Group.")
+        case .unsigned: String(localized: "Finder access needs a copy of Mimmich signed with its App Group.")
         case .wrongAccount: String(localized: "The server answered for another account. Finder access wasn't turned on.")
         case .noService: String(localized: "Finder didn't respond. Try again in a moment.")
         case .keyKept: String(localized: "The Finder key couldn't be deleted from the server.")

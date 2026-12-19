@@ -402,10 +402,11 @@
 				);
 				IMMICH_APP_BUNDLE_ID = dev.igol.ImmichGallery.Dev;
 				IMMICH_APP_GROUP = "$(TeamIdentifierPrefix)dev.igol.ImmichGallery.Dev";
-				IMMICH_APP_NAME = "Mimmich Dev";
+				IMMICH_APP_NAME = Mimmich;
 				IMMICH_CROSSLINK_SCHEME = "immich-crosslink-dev";
 				IMMICH_CROSSLINK_VERSION = "0.2-dev";
 				IMMICH_URL_SCHEME = "immichgallery-dev";
+				INFOPLIST_KEY_CFBundleDisplayName = "$(IMMICH_APP_NAME)";
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.7.4;
@@ -439,6 +440,7 @@
 				IMMICH_CROSSLINK_SCHEME = "immich-crosslink";
 				IMMICH_CROSSLINK_VERSION = 0.2;
 				IMMICH_URL_SCHEME = immichgallery;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(IMMICH_APP_NAME)";
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.7.4;
@@ -463,7 +465,6 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Mimmich Dev";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -491,7 +492,6 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Mimmich;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -516,7 +516,6 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/ImmichGalleryWidget-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Immich Gallery Dev";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -542,7 +541,6 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/ImmichGalleryWidget-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Immich Gallery";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -567,7 +565,6 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/ImmichGalleryFileProvider-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Immich Gallery Dev";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -592,7 +589,6 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/ImmichGalleryFileProvider-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Immich Gallery";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

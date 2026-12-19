@@ -8,12 +8,12 @@
 <p align="center">
   <img src=".github/assets/icon.png" width="128" alt="Mimmich icon">
 </p>
-<h1 align="center">Immich Gallery</h1>
+<h1 align="center">Mimmich</h1>
 <h3 align="center">A native macOS app for your <a href="https://immich.app">Immich</a> library, with an Apple Photos–style interface</h3>
 <br/>
 
 <p align="center">
-  <img src=".github/assets/library.webp" alt="Immich Gallery showing the library timeline">
+  <img src=".github/assets/library.webp" alt="Mimmich showing the library timeline">
 </p>
 
 <p align="center">
@@ -26,16 +26,18 @@
 </p>
 
 > [!NOTE]
-> Immich Gallery is an independent open-source project and is **not affiliated with the Immich project**. It is a client: you need an Immich server (your own, or the public demo). Find Immich itself at [immich.app](https://immich.app).
+> Mimmich is an independent open-source client and is **not affiliated with the Immich project**. It connects to your own [Immich](https://immich.app) server or the public demo.
 
 > [!WARNING]
 > This is an early preview. It can edit, move and delete photos on your server, so expect rough edges, and always follow a [3-2-1 backup plan](https://www.backblaze.com/blog/the-3-2-1-backup-strategy/) for your photos and videos.
 
 ## Why
 
-Immich has a great web app and mobile apps, but on the Mac you live in a browser tab. Immich Gallery is written in SwiftUI from scratch to feel like it belongs on macOS: a sidebar, a real toolbar, keyboard shortcuts, several windows and tabs, Quick Look, drag and drop to and from the Finder, the share sheet, Shortcuts, and native full screen.
+Mimmich is a native SwiftUI client for macOS. It supports keyboard shortcuts, multiple windows and tabs, Quick Look, Finder drag and drop, the share sheet, Shortcuts, and native full screen.
 
 ## Install
+
+For Mimmich, [build from source](#build-from-source). The Homebrew and release downloads below install upstream Immich Gallery.
 
 With [Homebrew](https://brew.sh), run:
 
@@ -86,7 +88,7 @@ The demo is shared with everyone and doesn't accept uploads.
 
 ## Features
 
-| Feature                                                          | Immich Gallery |
+| Feature                                                          |    Mimmich     |
 | :--------------------------------------------------------------- | :------------: |
 | Timeline grouped by month, with ThumbHash placeholders           | ✅ |
 | Library as Years, Months or All Photos, like Photos; square or aspect-ratio grid | ✅ |
@@ -204,7 +206,7 @@ When filtering Library to photos or videos only, results contain your own items.
 
 ### Works with other Immich apps
 
-Immich Gallery takes part in [Immich Crosslink](https://jakob.hviid.phd/immich-crosslink/), an open protocol for links
+Mimmich takes part in [Immich Crosslink](https://jakob.hviid.phd/immich-crosslink/), an open protocol for links
 between Immich apps on the same Mac. With another app that takes part installed, such as
 [Immich Mount](https://github.com/jakobhviid/immich-mount), which shows your library as a drive in Finder, photos,
 albums, people and places get a **Show in** item for it, and the gallery opens what that app sends in return. There is
@@ -232,7 +234,7 @@ app or for one.
 
 ## Privacy
 
-Immich Gallery talks only to the servers you sign in to. There is no analytics, no tracking and no third-party service. Credentials are stored in the macOS Keychain, and thumbnails are cached on disk separately for each account. Showing an account in Finder (Settings ▸ Finder, off by default) creates an API key on your server used only by Finder, which can't open the Locked Folder; turning it off deletes it. See [docs/FileProvider.md](docs/FileProvider.md).
+Mimmich talks only to the servers you sign in to. There is no analytics, no tracking and no third-party service. Credentials are stored in the macOS Keychain, and thumbnails are cached on disk separately for each account. Showing an account in Finder (Settings ▸ Finder, off by default) creates an API key on your server used only by Finder, which can't open the Locked Folder; turning it off deletes it. See [docs/FileProvider.md](docs/FileProvider.md).
 
 ## Build from source
 
@@ -253,7 +255,7 @@ open build/DerivedData/Build/Products/Release/Mimmich.app
 
 Debug builds are signed ad hoc ("Sign to Run Locally"), so macOS may ask for Keychain access again after each rebuild. To sign with your own identity, set a team in *Signing & Capabilities*. The project uses Xcode's folder-synced groups: any file you add under `ImmichGallery/` is picked up automatically.
 
-Debug builds are **Mimmich Dev**, with a separate identity, saved accounts, and widget storage. To install and keep a local Dev app updated from this checkout, run `python3 scripts/dev-app.py` with a local Developer ID Application signing certificate. See [local development](docs/Development.md) for automatic updates and the demo account.
+Debug and Release both appear as **Mimmich**. Each has its own bundle identifier, saved accounts, and widget storage. To install and update the Debug build from this checkout, run `python3 scripts/dev-app.py` with a local Developer ID Application signing certificate. See [local development](docs/Development.md) for automatic updates and the demo account.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -321,4 +323,4 @@ Please never test write actions (uploads, edits, deletes) against someone else's
 
 ## License
 
-Immich Gallery is released under the [MIT License](LICENSE). Immich is a trademark of its respective owners; this project is not endorsed by or affiliated with them.
+Mimmich is released under the [MIT License](LICENSE). Immich is a trademark of its respective owners. This project is not endorsed by or affiliated with them.
