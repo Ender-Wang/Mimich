@@ -60,16 +60,14 @@ struct AssetsDuplicatesView: View {
                 Button { Task { await load() } } label: {
                     MimmichToolbarIcon(title: "Reload", symbol: "arrow.clockwise")
                 }
-                Menu {
-                    Picker("Sort By", selection: $sortBy.animation(.smooth(duration: 0.35))) {
-                        ForEach(DuplicatesSortBy.allCases) { Text($0.title).tag($0) }
+                ViewOptionsButton {
+                    ViewOptionsGroup("Sort By", symbol: "arrow.up.arrow.down") {
+                        Picker("Sort By", selection: $sortBy.animation(.smooth(duration: 0.35))) {
+                            ForEach(DuplicatesSortBy.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.radioGroup)
                     }
-                    .pickerStyle(.inline)
-                } label: {
-                    MimmichToolbarIcon(title: "View Options", symbol: MimmichSymbol.viewOptions)
                 }
-                .menuStyle(.button)
-                .menuIndicator(.hidden)
             }
             .disabled(busy)
         }

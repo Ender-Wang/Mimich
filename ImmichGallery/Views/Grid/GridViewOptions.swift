@@ -23,7 +23,7 @@ struct GridViewOptions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if page.offersLocationFilter {
-                optionGroup("Location", symbol: MimmichSymbol.location) {
+                ViewOptionsGroup("Location", symbol: MimmichSymbol.location) {
                     Picker("Location", selection: $location) {
                         ForEach(GridLocation.allCases) { Text($0.title).tag($0) }
                     }
@@ -35,19 +35,17 @@ struct GridViewOptions: View {
                 }
             }
             if page.offersMediaTypeFilter {
-                VStack(alignment: .leading, spacing: 5) {
-                    optionHeading("Media Type", symbol: MimmichSymbol.mediaType)
+                ViewOptionsGroup("Media Type", symbol: MimmichSymbol.mediaType) {
                     Picker("Media Type", selection: $mediaType) {
                         ForEach(GridMediaType.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.radioGroup)
-                    .labelsHidden()
                 }
             }
             if page.offersSortBy {
                 // Photos or videos only come from search, which can't order by upload date.
                 let dateAdded = dateAddedAvailable && mediaType == .all
-                optionGroup("Sort By", symbol: "calendar") {
+                ViewOptionsGroup("Sort By", symbol: "calendar") {
                     Picker("Sort By", selection: Binding(get: { dateAdded ? sortBy : .dateTaken }, set: { sortBy = $0 })) {
                         ForEach(GridSortBy.allCases) { option in
                             Text(option.title).tag(option).disabled(option == .dateAdded && !dateAdded)
@@ -57,26 +55,12 @@ struct GridViewOptions: View {
                 }
             }
             if page.offersOrder {
-                optionGroup("Order", symbol: "arrow.up.arrow.down") {
+                ViewOptionsGroup("Order", symbol: "arrow.up.arrow.down") {
                     Picker("Order", selection: $order) {
                         ForEach(GridOrder.allCases) { Text($0.title).tag($0) }
                     }
                 }
             }
-        }
-    }
-
-    private func optionHeading(_ title: LocalizedStringKey, symbol: String) -> some View {
-        Label(title, systemImage: symbol)
-            .labelStyle(MimmichIconLabelStyle())
-            .font(.callout.weight(.medium))
-    }
-
-    private func optionGroup<Options: View>(_ label: LocalizedStringKey, symbol: String,
-                                            @ViewBuilder options: () -> Options) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            optionHeading(label, symbol: symbol)
-            options().pickerStyle(.segmented).labelsHidden()
         }
     }
 }

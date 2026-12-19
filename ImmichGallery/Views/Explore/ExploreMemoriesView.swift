@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ExploreMemoriesView: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var memories: [ExploreMemory] = []
     @Environment(\.openWindow) private var openWindow
@@ -34,18 +35,20 @@ struct ExploreMemoriesView: View {
                 }
             }
             .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
-            .padding(.vertical)
+            .padding(.top, 8)
+            .padding(.bottom)
             if hasMore { Button("Load More") { Task { await load() } }.disabled(busy || loadedSavedOnly != savedOnly) }
         }
         .mimmichSecondaryPage(index: loadedSavedOnly ? 1 : 0)
-        .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) {
-            if showsSaved {
-                MimmichSecondaryPicker(options: [false, true], selection: savedOnly, select: { savedOnly = $0 }) { saved in
-                    if saved { Label("Saved", systemImage: "bookmark") }
-                    else { Label("All", systemImage: "sparkles") }
-                }
+        .mimmichSlidingPageContent()
+        .mimmichPageToolbar(enabled: showsSaved) {
+            MimmichToolbarButtonGroup { viewOptions }
+        }
+        .toolbar {
+            if !nativeToolbar && showsSaved {
+                ToolbarItem(placement: .primaryAction) { viewOptions }
             }
-        })
+        }
         .task(id: savedOnly) {
             do {
                 let preferences = try await session.client.explorePreferences()
@@ -66,6 +69,18 @@ struct ExploreMemoriesView: View {
         } message: { Text("The photos in this memory are kept.") }
         .alert("Memories", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} } message: { Text(error ?? "") }
     }
+
+    private var viewOptions: some View {
+        ViewOptionsButton(filtered: savedOnly) {
+            ViewOptionsGroup("Memories", symbol: "sparkles.rectangle.stack") {
+                Picker("Memories", selection: $savedOnly) {
+                    Text("All").tag(false)
+                    Text("Saved").tag(true)
+                }
+            }
+        }
+    }
+
     private func load(replace: Bool = false) async {
         guard replace || !busy else { return }
         let request = UUID()

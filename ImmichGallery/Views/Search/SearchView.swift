@@ -17,6 +17,9 @@ struct SearchView: View {
     @State private var preview: MimmichBrowsePreview?
     @State private var displayedResults: AssetGridModel?
     @State private var loadingQuery = false
+    @State private var showingOptions = false
+    @State private var showingSort = false
+    @State private var showingHistory = false
 
     private var filterPopover: SearchFilterPopoverState { searchField.filterPopover }
 
@@ -46,7 +49,7 @@ struct SearchView: View {
             searchModeControl.modifier(GridInfoTool(model: displayedResults))
         }
         .onChange(of: showFilters) { _, showing in if showing { draft = query } }
-        .onChange(of: filterPopover.category != nil || showFilters) { _, showing in
+        .onChange(of: filterPopover.category != nil || showFilters || showingOptions || showingSort || showingHistory) { _, showing in
             navigationScroll?.hold(showing, for: route)
             MimmichUITrace.state(.searchPicker, "presented", showing)
         }
@@ -95,30 +98,33 @@ struct SearchView: View {
     }
 
     private var searchModeControl: some View {
-        Menu {
-            Picker("Search Mode", selection: $query.mode) {
-                ForEach(SearchMode.allCases.filter {
-                    ($0 != .context || session.features.smartSearch) && ($0 != .ocr || session.features.ocr)
-                    && ($0 != .fullPath || supportsPathSearch)
-                }) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            Image(systemName: "ellipsis").mimmichIcon(.toolbar)
+        Button { showingOptions.toggle() } label: {
+            Image(systemName: MimmichSymbol.viewOptions).mimmichIcon(.toolbar)
                 .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
                 .contentShape(Circle())
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
         .mimmichPageToolGlass(interactive: true)
         .accessibilityLabel("Search Mode")
+        .accessibilityValue(Text(query.mode.title))
         .traceMimmichElement(.searchMode)
         .traceMimmichFrame("searchMode", duringPush: true)
         .help(String(localized: query.mode.title))
+        .popover(isPresented: $showingOptions, arrowEdge: .top) {
+            ViewOptionsPanel {
+                ViewOptionsGroup("Search Mode", symbol: "magnifyingglass") {
+                    Picker("Search Mode", selection: $query.mode) {
+                        ForEach(SearchMode.allCases.filter {
+                            ($0 != .context || session.features.smartSearch) && ($0 != .ocr || session.features.ocr)
+                            && ($0 != .fullPath || supportsPathSearch)
+                        }) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.radioGroup)
+                }
+            }
+        }
     }
 
     private func searchControlRow(showsResultOptions: Bool = false) -> some View {
@@ -165,30 +171,53 @@ struct SearchView: View {
     private var resultOptions: some View {
         HStack(spacing: 12) {
             if loadingQuery { ProgressView().controlSize(.mini).accessibilityLabel("Searching") }
-            Menu {
-                Picker("Sort Results", selection: $query.sort) {
-                    ForEach(SearchSort.allCases) { sort in
-                        Text(String(localized: sort.title)).tag(sort)
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: {
+            Button { showingSort.toggle() } label: {
                 Label(String(localized: query.sort.title), systemImage: "arrow.up.arrow.down")
+                    .labelStyle(MimmichIconLabelStyle())
             }
             .fixedSize()
             .accessibilityLabel("Sort Results")
-            .help("Default order uses relevance for smart search and newest first for other searches. Date sorting uses up to the 500 most relevant smart search results.")
-            Menu {
-                ForEach(Array(history.entries.enumerated()), id: \.offset) { _, entry in
-                    Button(([entry.text] + entry.chips).filter { !$0.isEmpty }.joined(separator: ", ")) { selectQuery(entry) }
+            .popover(isPresented: $showingSort, arrowEdge: .top) {
+                ViewOptionsPanel(title: "Sort Results") {
+                    Picker("Sort Results", selection: $query.sort) {
+                        ForEach(SearchSort.allCases) { sort in Text(sort.title).tag(sort) }
+                    }
+                    .pickerStyle(.radioGroup).labelsHidden()
                 }
-                Divider()
-                Button("Clear History", role: .destructive) { history.clear() }
-            } label: {
+            }
+            .help("Default order uses relevance for smart search and newest first for other searches. Date sorting uses up to the 500 most relevant smart search results.")
+            Button { showingHistory.toggle() } label: {
                 Label("Recent Searches", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly).mimmichIcon(.compact)
             }
             .disabled(history.entries.isEmpty)
             .help("Recent Searches")
+            .popover(isPresented: $showingHistory, arrowEdge: .top) {
+                ViewOptionsPanel(title: "Recent Searches") {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(Array(history.entries.enumerated()), id: \.offset) { _, entry in
+                                Button {
+                                    showingHistory = false
+                                    selectQuery(entry)
+                                } label: {
+                                    Label(([entry.text] + entry.chips).filter { !$0.isEmpty }.joined(separator: ", "),
+                                          systemImage: "clock.arrow.circlepath")
+                                        .labelStyle(MimmichIconLabelStyle())
+                                        .lineLimit(2)
+                                        .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .frame(height: min(280, CGFloat(history.entries.count) * 32))
+                    .scrollBounceBehavior(.basedOnSize)
+                    Divider()
+                    Button("Clear History", role: .destructive) { showingHistory = false; history.clear() }
+                }
+                .frame(width: 300)
+            }
         }
         .modifier(GridInfoTool(model: usesNativeToolbar ? nil : displayedResults,
                                width: MimmichChromeMetrics.primaryControlHeight,

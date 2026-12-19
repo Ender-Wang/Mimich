@@ -96,20 +96,16 @@ struct SharedLinksView: View {
     }
 
     private var viewOptions: some View {
-        Menu {
-            Picker("Show", selection: $filter.animation(.smooth(duration: 0.35))) {
-                ForEach(SharedLinksFilter.allCases) { Text($0.title).tag($0) }
+        ViewOptionsButton(filtered: arrangement.isFiltered) {
+            ViewOptionsGroup("Show", symbol: "link") {
+                Picker("Show", selection: $filter.animation(.smooth(duration: 0.35))) {
+                    ForEach(SharedLinksFilter.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
             }
-            .pickerStyle(.inline)
             Divider()
             Toggle("Hide Expired Links", isOn: $hideExpired.animation(.smooth(duration: 0.35)))
-        } label: {
-            MimmichToolbarIcon(title: "View Options", symbol: arrangement.isFiltered
-                ? "line.3.horizontal.decrease.circle.fill" : MimmichSymbol.viewOptions)
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .help("View Options")
     }
 
     private func copy(_ link: SharedLink) async {

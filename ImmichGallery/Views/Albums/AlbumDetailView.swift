@@ -10,6 +10,7 @@ struct AlbumDetailView: View {
     var onClose: (() -> Void)?
     @State private var album: AlbumDetails?
     @State private var error: String?
+    @State private var showingAlbumOptions = false
     @State private var editing = false
     @State private var sharing = false
     @State private var deleting = false
@@ -55,7 +56,7 @@ struct AlbumDetailView: View {
         .mimmichPageToolbar(enabled: nativeToolbar, showsActions: album == nil || removed) {
             if let album, !removed {
                 albumMenu(album, compact: true)
-                    .menuStyle(.button).buttonStyle(.plain)
+                    .buttonStyle(.plain)
             } else {
                 Image(systemName: "rectangle.stack").mimmichIcon(.toolbar)
                     .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
@@ -107,33 +108,54 @@ struct AlbumDetailView: View {
         } message: { Text(error ?? "") }
     }
 
-    /// The album's actions, in a toolbar menu of their own beside the photos' controls: what Immich puts in its
-    /// album page's menu.
     private func albumMenu(_ album: AlbumDetails, compact: Bool = false) -> some View {
+        Button { showingAlbumOptions.toggle() } label: {
+            if compact {
+                Image(systemName: "rectangle.stack").mimmichIcon(.toolbar)
+                    .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+            } else {
+                Label("Album", systemImage: "rectangle.stack")
+            }
+        }
+        .help("Album")
+        .accessibilityLabel("Album")
+        .popover(isPresented: $showingAlbumOptions, arrowEdge: .top) {
+            albumOptions(album)
+        }
+    }
+
+    private func albumOptions(_ album: AlbumDetails) -> some View {
         let isOwner = album.isOwner(session.user?.id)
         let isMember = album.albumUsers?.contains(where: { $0.id == session.user?.id }) == true
-        return Menu {
+        return ViewOptionsPanel(title: "Album") {
             if isOwner {
-                Button("Edit Album…") { editing = true }
-                Button("Manage Sharing…") { sharing = true }
+                albumAction("Edit Album…", symbol: "pencil") { editing = true }
+                albumAction("Manage Sharing…", symbol: "person.2") { sharing = true }
                 if session.sharing.linksAvailable {
-                    Button("Create Album Public Link…") {
+                    albumAction("Create Album Public Link…", symbol: "link") {
                         session.sharing.presentation = .init(kind: .create, assetIDs: [], albumID: album.id)
                     }
                 }
             } else if isMember {
-                Button("View Members…") { sharing = true }
+                albumAction("View Members…", symbol: "person.2") { sharing = true }
             }
-            Button("Download Album as ZIP…") { AssetsDownloader.start(album: album.id, session: session) }
+            albumAction("Download Album as ZIP…", symbol: "arrow.down.to.line") {
+                AssetsDownloader.start(album: album.id, session: session)
+            }
             if isOwner {
                 Divider()
-                Menu("Sort Photos") {
-                    Button("Oldest First") { update(AlbumUpdate(order: "asc")) }
-                    Button("Newest First") { update(AlbumUpdate(order: "desc")) }
+                ViewOptionsGroup("Sort Photos", symbol: "arrow.up.arrow.down") {
+                    Picker("Sort Photos", selection: Binding(get: { album.order ?? "desc" }, set: { order in
+                        showingAlbumOptions = false
+                        update(AlbumUpdate(order: order))
+                    })) {
+                        Text("Newest First").tag("desc")
+                        Text("Oldest First").tag("asc")
+                    }
                 }
-                if album.isActivityEnabled != nil {
-                    Button(album.isActivityEnabled == true ? "Disable Activity" : "Enable Activity") {
-                        update(AlbumUpdate(isActivityEnabled: album.isActivityEnabled != true))
+                if let enabled = album.isActivityEnabled {
+                    albumAction(enabled ? "Disable Activity" : "Enable Activity", symbol: "bubble.left.and.bubble.right") {
+                        update(AlbumUpdate(isActivityEnabled: !enabled))
                     }
                 }
             }
@@ -143,22 +165,27 @@ struct AlbumDetailView: View {
             if isOwner || isMember {
                 Divider()
                 if isOwner {
-                    Button("Delete Album…", role: .destructive) { deleting = true }
+                    albumAction("Delete Album…", symbol: "trash", role: .destructive) { deleting = true }
                 } else {
-                    Button("Leave Album…", role: .destructive) { leaving = true }
+                    albumAction("Leave Album…", symbol: "rectangle.portrait.and.arrow.right", role: .destructive) { leaving = true }
                 }
             }
-        } label: {
-            if compact {
-                Image(systemName: "rectangle.stack").mimmichIcon(.toolbar)
-                    .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
-            } else {
-                Label("Album", systemImage: "rectangle.stack")
-            }
         }
-        .menuIndicator(.hidden)
-        .help("Album")
-        .accessibilityLabel("Album")
+    }
+
+    private func albumAction(_ title: LocalizedStringKey, symbol: String, role: ButtonRole? = nil,
+                             action: @escaping () -> Void) -> some View {
+        Button(role: role) {
+            showingAlbumOptions = false
+            action()
+        } label: {
+            Label(title, systemImage: symbol)
+                .labelStyle(MimmichIconLabelStyle())
+                .foregroundStyle(role == .destructive ? Color.red : Color.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// Immich's album header: the name and description, edited in place by the owner, the dates and count, and who

@@ -83,110 +83,38 @@ struct SearchFiltersView: View {
     private var personQuery: String { peopleName.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                HStack {
-                    if suggestion != nil {
-                        Button { suggestion = nil } label: { Label("Back", systemImage: "chevron.left") }
+        Group {
+            if let category {
+                VStack(alignment: .leading, spacing: PopoverMetrics.spacing) {
+                    Text(suggestion?.title ?? category.title).font(.headline)
+                    if let suggestion {
+                        suggestionPicker(suggestion)
+                    } else if category == .people {
+                        ScrollView { fields }.textFieldStyle(.roundedBorder)
                     } else {
-                        Button("Clear") {
-                            if let category { category.clear(&query) }
-                            else { for filter in SearchFilterCategory.allCases { filter.clear(&query) } }
-                        }
+                        fields
                     }
-                    Spacer()
-                    Button("Done", action: apply).keyboardShortcut(.defaultAction).disabled(!query.validDates)
+                    Divider()
+                    actions
                 }
-                Text(suggestion?.title ?? category?.title ?? "Search Filters").font(.headline)
-            }
-            .padding()
-            if let suggestion {
-                SearchSuggestionPicker(option: suggestion, value: Binding(get: { query[keyPath: suggestion.keyPath] }, set: {
-                    query[keyPath: suggestion.keyPath] = $0
-                }), filters: query) {
-                    self.suggestion = nil
-                }
-                .id(suggestion)
+                .padding(PopoverMetrics.inset)
+                .frame(width: 342, height: suggestion != nil || category == .people ? 332 : nil)
             } else {
-            Form {
-                if includes(.people), session.features.facialRecognition {
-                    Section("People") {
-                        TextField("Find People", text: $peopleName)
-                        LazyVStack(spacing: 3) {
-                            ForEach(personQuery.isEmpty ? people : namedPeople) { person in
-                                SearchPersonButton(person: person, selected: query.personIDs.contains(person.id)) {
-                                    if query.personIDs.insert(person.id).inserted {
-                                        query.personNames[person.id] = person.name.isEmpty ? "Unnamed Person" : person.name
-                                    } else {
-                                        query.personIDs.remove(person.id)
-                                        query.personNames.removeValue(forKey: person.id)
-                                    }
-                                }
-                            }
-                            if personQuery.isEmpty, hasMorePeople {
-                                Button("Load More") { Task { await loadPeople() } }.disabled(loadingPeople)
-                            } else if !personQuery.isEmpty, namedPeople.isEmpty, !peopleSearching {
-                                Text("No Matching People").foregroundStyle(.secondary).padding(6)
-                            }
-                        }
-                        if peopleSearching { ProgressView().controlSize(.small) }
-                        if let peopleError { Text(peopleError).foregroundStyle(.secondary) }
+                VStack(spacing: 0) {
+                    ZStack {
+                        actions
+                        Text(suggestion?.title ?? "Search Filters").font(.headline)
+                    }
+                    .padding()
+                    if let suggestion {
+                        suggestionPicker(suggestion).padding(.horizontal, 16).padding(.bottom, 12)
+                    } else {
+                        Form { fields }.formStyle(.grouped)
                     }
                 }
-                if includes(.location) {
-                    Section("Location") {
-                        choices([.country, .province, .city])
-                    }
-                }
-                if includes(.camera) {
-                    Section("Camera") {
-                        choices([.make, .model, .lens])
-                    }
-                }
-                if includes(.dates) {
-                    Section("Date Taken") {
-                        Menu("Date Range") {
-                            datePreset("Last Week", component: .day, value: -7)
-                            datePreset("Last Month", component: .month, value: -1)
-                            datePreset("Last 3 Months", component: .month, value: -3)
-                            datePreset("Last 6 Months", component: .month, value: -6)
-                            datePreset("Last Year", component: .year, value: -1)
-                            Button("Custom Range") {
-                                if query.takenAfter == nil { query.takenAfter = Date() }
-                                if query.takenBefore == nil { query.takenBefore = Date() }
-                            }
-                        }
-                        SearchDateFilter(title: "After", date: $query.takenAfter)
-                        SearchDateFilter(title: "Before", date: $query.takenBefore)
-                        if !query.validDates { Text("The start date must precede the end date.").foregroundStyle(.red) }
-                    }
-                }
-                if includes(.media) {
-                    Picker("Media Type", selection: $query.mediaType) {
-                        Label("All Media", systemImage: MimmichSymbol.mediaType).tag("")
-                        Label("Photos", systemImage: "photo").tag("IMAGE")
-                        Label("Videos", systemImage: "play.rectangle").tag("VIDEO")
-                    }
-                    .pickerStyle(.inline).labelsHidden()
-                }
-                if includes(.display) {
-                    Section("Display Options") {
-                        Toggle("Not in Album", isOn: $query.notInAlbum)
-                        Toggle("Favorites", isOn: $query.favorites)
-                        Toggle("Archive", isOn: $query.archived)
-                        if ratingsEnabled {
-                            Picker("Rating", selection: $query.rating) {
-                                Text("Any").tag(nil as Int?)
-                                ForEach(1...5, id: \.self) { Text("\($0) stars").tag(Optional($0)) }
-                            }
-                        }
-                    }
-                }
-            }
-            .formStyle(.grouped)
+                .frame(width: 520, height: 600)
             }
         }
-        .frame(width: category == nil ? 520 : 342, height: category == nil ? 600 : pickerHeight)
         .task { if includes(.people), session.features.facialRecognition { await loadPeople() } }
         .task(id: personQuery) { await searchNamedPeople(personQuery) }
         .onChange(of: query.country) { query.state = ""; query.city = "" }
@@ -195,10 +123,107 @@ struct SearchFiltersView: View {
         .onChange(of: query.model) { query.lensModel = "" }
     }
 
-    private var pickerHeight: CGFloat {
-        if suggestion != nil || category == .people { return 332 }
-        if category == .media { return 166 }
-        return 232
+    private var actions: some View {
+        HStack {
+            if suggestion != nil {
+                Button { suggestion = nil } label: { Label("Back", systemImage: "chevron.left") }
+            } else {
+                Button("Clear") {
+                    if let category { category.clear(&query) }
+                    else { for filter in SearchFilterCategory.allCases { filter.clear(&query) } }
+                }
+            }
+            Spacer()
+            Button("Done", action: apply).keyboardShortcut(.defaultAction).disabled(!query.validDates)
+        }
+    }
+
+    private func suggestionPicker(_ option: SearchSuggestion) -> some View {
+        SearchSuggestionPicker(option: option, value: Binding(get: { query[keyPath: option.keyPath] }, set: {
+            query[keyPath: option.keyPath] = $0
+        }), filters: query) { suggestion = nil }
+            .id(option)
+    }
+
+    @ViewBuilder private func filterSection<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
+        if category == nil { Section(title, content: content) }
+        else { VStack(alignment: .leading, spacing: 10, content: content) }
+    }
+
+    @ViewBuilder private var fields: some View {
+        if includes(.people), session.features.facialRecognition {
+            filterSection("People") {
+                TextField("Find People", text: $peopleName)
+                LazyVStack(spacing: 3) {
+                    ForEach(personQuery.isEmpty ? people : namedPeople) { person in
+                        SearchPersonButton(person: person, selected: query.personIDs.contains(person.id)) {
+                            if query.personIDs.insert(person.id).inserted {
+                                query.personNames[person.id] = person.name.isEmpty ? "Unnamed Person" : person.name
+                            } else {
+                                query.personIDs.remove(person.id)
+                                query.personNames.removeValue(forKey: person.id)
+                            }
+                        }
+                    }
+                    if personQuery.isEmpty, hasMorePeople {
+                        Button("Load More") { Task { await loadPeople() } }.disabled(loadingPeople)
+                    } else if !personQuery.isEmpty, namedPeople.isEmpty, !peopleSearching {
+                        Text("No Matching People").foregroundStyle(.secondary).padding(6)
+                    }
+                }
+                if peopleSearching { ProgressView().controlSize(.small) }
+                if let peopleError { Text(peopleError).foregroundStyle(.secondary) }
+            }
+        }
+        if includes(.location) {
+            filterSection("Location") {
+                choices([.country, .province, .city])
+            }
+        }
+        if includes(.camera) {
+            filterSection("Camera") {
+                choices([.make, .model, .lens])
+            }
+        }
+        if includes(.dates) {
+            filterSection("Date Taken") {
+                Menu("Date Range") {
+                    datePreset("Last Week", component: .day, value: -7)
+                    datePreset("Last Month", component: .month, value: -1)
+                    datePreset("Last 3 Months", component: .month, value: -3)
+                    datePreset("Last 6 Months", component: .month, value: -6)
+                    datePreset("Last Year", component: .year, value: -1)
+                    Button("Custom Range") {
+                        if query.takenAfter == nil { query.takenAfter = Date() }
+                        if query.takenBefore == nil { query.takenBefore = Date() }
+                    }
+                }
+                SearchDateFilter(title: "After", date: $query.takenAfter)
+                SearchDateFilter(title: "Before", date: $query.takenBefore)
+                if !query.validDates { Text("The start date must precede the end date.").foregroundStyle(.red) }
+            }
+        }
+        if includes(.media) {
+            Picker("Media Type", selection: $query.mediaType) {
+                Label("All Media", systemImage: MimmichSymbol.mediaType).tag("")
+                Label("Photos", systemImage: "photo").tag("IMAGE")
+                Label("Videos", systemImage: "play.rectangle").tag("VIDEO")
+            }
+            .pickerStyle(.radioGroup).labelsHidden()
+        }
+        if includes(.display) {
+            filterSection("Display Options") {
+                Toggle("Not in Album", isOn: $query.notInAlbum)
+                Toggle("Favorites", isOn: $query.favorites)
+                Toggle("Archive", isOn: $query.archived)
+                if ratingsEnabled {
+                    Picker("Rating", selection: $query.rating) {
+                        Text("Any").tag(nil as Int?)
+                        ForEach(1...5, id: \.self) { Text("\($0) stars").tag(Optional($0)) }
+                    }
+                }
+            }
+        }
     }
 
     private func choices(_ options: [SearchSuggestion]) -> some View {
@@ -332,7 +357,6 @@ private struct SearchSuggestionPicker: View {
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.bottom, 12)
         .task {
             focused = true
             do {

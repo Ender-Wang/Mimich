@@ -1,8 +1,6 @@
 import AppKit
 import SwiftUI
 
-private let timelinePopoverInset: CGFloat = 14
-
 private enum PhotosScope: String, CaseIterable, Identifiable {
     case all, favorites, recentlyAdded, recentlyTaken
 
@@ -67,8 +65,7 @@ struct MimmichPhotosScope: View {
     }
 
     private var scopeOptions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Photos Scope").font(.headline)
+        ViewOptionsPanel(title: "Photos Scope") {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(PhotosScope.allCases) { choice in
                     let selected = activeScope == choice
@@ -95,7 +92,6 @@ struct MimmichPhotosScope: View {
             }
         }
         .fixedSize(horizontal: true, vertical: false)
-        .padding(timelinePopoverInset)
     }
 
     private func selectScope(_ choice: PhotosScope) {
@@ -186,8 +182,7 @@ struct MimmichTimelineViewOptions: View {
     }
 
     private var viewOptions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("View Options").font(.headline)
+        ViewOptionsPanel {
             TimelineThumbnailSizeControl(thumbnailSize: $thumbnailSize, columnZoom: columnZoom)
             Picker("Crop", selection: $aspect) {
                 Label("Square", systemImage: "square").tag(false)
@@ -204,8 +199,6 @@ struct MimmichTimelineViewOptions: View {
                 AssetsUtilitiesMenu(model: model, utilities: utilities, inline: true) { showingOptions = false }
             }
         }
-        .frame(minWidth: 244, alignment: .leading)
-        .padding(timelinePopoverInset)
     }
 }
 

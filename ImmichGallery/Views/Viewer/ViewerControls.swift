@@ -103,6 +103,7 @@ struct ViewerPresentation: View {
     @State private var live = false
     @State private var lastInteraction = Date()
     @State private var overControls = false
+    @State private var videoOptionsPresented = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -141,6 +142,7 @@ struct ViewerPresentation: View {
         .environment(\.colorScheme, .dark)
         .animation(state.fade ? .easeInOut(duration: 0.35) : nil, value: state.model.viewerID)
         .focusedSceneValue(\.viewerState, state)
+        .onPreferenceChange(VideoOptionsPresented.self) { videoOptionsPresented = $0 }
         .alert("Something Went Wrong", isPresented: Binding(get: { state.model.lastError != nil }, set: { if !$0 { state.model.lastError = nil } })) {
             Button("OK") {}
         } message: { Text(state.model.lastError ?? "") }
@@ -153,7 +155,7 @@ struct ViewerPresentation: View {
         .task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                guard !state.settingsPresented, state.model.infoAnchor != .fullScreen else { continue }
+                guard !state.settingsPresented, !videoOptionsPresented, state.model.infoAnchor != .fullScreen else { continue }
                 if Date().timeIntervalSince(lastInteraction) > 2.5 && !overControls {
                     if state.controlsVisible {
                         state.controlsVisible = false
@@ -177,15 +179,19 @@ struct ViewerPresentation: View {
 struct ViewerSlideshowSettings: View {
     @Bindable var state: ViewerState
     var body: some View {
-        Form {
-            Text("Slideshow Settings").font(.headline)
-            Picker("Interval", selection: $state.interval) {
-                ForEach([2.0, 3, 5, 10, 15, 30], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
+        ViewOptionsPanel(title: "Slideshow Settings") {
+            ViewOptionsGroup("Interval", symbol: "timer") {
+                Picker("Interval", selection: $state.interval) {
+                    ForEach([2.0, 3, 5, 10, 15, 30], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
+                }
+                .pickerStyle(.menu)
             }
+            Divider()
             Toggle("Shuffle", isOn: $state.shuffle)
             Toggle("Fade Transition", isOn: $state.fade)
             Toggle("Limit Videos to Slide Interval", isOn: $state.limitVideos)
             Text("Videos otherwise play to the end. Space pauses or resumes playback.").font(.caption).foregroundStyle(.secondary)
-        }.padding(20).frame(width: 320)
+        }
+        .frame(width: 320)
     }
 }

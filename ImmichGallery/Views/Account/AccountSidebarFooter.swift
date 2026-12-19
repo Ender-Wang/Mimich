@@ -26,42 +26,14 @@ struct AccountMenu: View {
     @AppStorage(AccountSettingsTabs.selectionKey) private var settingsTab = "general"
     @State private var error: String?
     @State private var adding = false
+    @State private var showingAccount = false
     @State private var showingNotifications = false
     @State private var notificationOperation = AccountOperation()
 
     var body: some View {
-        Menu {
-            if let user = services.user {
-                Text(user.email)
-                if let storage = storageText(user) { Text(storage) }
-                Divider()
-            }
-            if compact, services.notificationsAvailable {
-                Button("Notifications", systemImage: "bell") { showingNotifications = true }
-            }
-            Button("Settings…", systemImage: "gearshape") { settingsTab = "account"; openSettings() }
-            if services.user?.isAdmin == true {
-                Button("Administration…") { openWindow(id: "admin") } // Admin
-            }
-            if app.entries.count > 1 {
-                Section("Switch Account") {
-                    // A Toggle gives the native menu checkmark for the current account.
-                    ForEach(app.entries) { entry in
-                        Toggle("\(entry.email) · \(entry.account.serverURL.host() ?? "")", isOn: Binding(
-                            get: { app.currentAccountID == entry.id },
-                            set: { on in
-                                guard on else { return }
-                                Task { do { try await app.switchAccount(entry) } catch { self.error = error.localizedDescription } }
-                            }))
-                        .disabled(app.switching)
-                    }
-                }
-            } else {
-                Divider()
-            }
-            Button("Add Account…") { adding = true }.disabled(app.switching)
-            Divider()
-            Button("Sign Out", role: .destructive) { Task { await app.signOut() } }.disabled(app.switching)
+        Button {
+            showingNotifications = false
+            showingAccount.toggle()
         } label: {
             if compact {
                 AccountAvatar(services: services, size: MimmichChromeMetrics.primaryControlHeight)
@@ -70,15 +42,19 @@ struct AccountMenu: View {
                 AccountMenuLabel(services: services)
             }
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
         .accessibilityLabel("Account")
         .traceMimmichElement(.account)
         .help("Account")
-        .popover(isPresented: $showingNotifications) {
-            AccountNotificationsPopover(session: services, operation: notificationOperation)
+        .popover(isPresented: $showingAccount) {
+            if showingNotifications {
+                AccountNotificationsPopover(session: services, operation: notificationOperation) {
+                    showingNotifications = false
+                }
+            } else {
+                accountOptions
+            }
         }
         .sheet(isPresented: $adding) {
             VStack {
@@ -90,6 +66,62 @@ struct AccountMenu: View {
         .alert("Could Not Switch Account", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }
+    }
+
+    private var accountOptions: some View {
+        ViewOptionsPanel(title: "Account") {
+            if let user = services.user {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(user.email).textSelection(.enabled)
+                    if let storage = storageText(user) { Text(storage).font(.caption).foregroundStyle(.secondary) }
+                }
+                Divider()
+            }
+            if compact, services.notificationsAvailable {
+                Button("Notifications", systemImage: "bell") { showingNotifications = true }
+            }
+            Button("Settings…", systemImage: "gearshape") {
+                showingAccount = false
+                settingsTab = "account"
+                openSettings()
+            }
+            if services.user?.isAdmin == true {
+                Button("Administration…", systemImage: "person.badge.shield.checkmark") {
+                    showingAccount = false
+                    openWindow(id: "admin")
+                }
+            }
+            Divider()
+            if app.entries.count > 1 {
+                ViewOptionsGroup("Switch Account", symbol: "person.2") {
+                    Picker("Switch Account", selection: Binding(get: { app.currentAccountID }, set: { id in
+                        guard let entry = app.entries.first(where: { $0.id == id }), id != app.currentAccountID else { return }
+                        showingAccount = false
+                        Task { do { try await app.switchAccount(entry) } catch { self.error = error.localizedDescription } }
+                    })) {
+                        ForEach(app.entries) { entry in
+                            Text("\(entry.email) · \(entry.account.serverURL.host() ?? "")").tag(Optional(entry.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(app.switching)
+                }
+            }
+            Button("Add Account…", systemImage: "person.badge.plus") {
+                showingAccount = false
+                adding = true
+            }
+            .disabled(app.switching)
+            Divider()
+            Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                showingAccount = false
+                Task { await app.signOut() }
+            }
+            .disabled(app.switching)
+        }
+        .frame(width: 300)
+        .buttonStyle(.plain)
+        .labelStyle(MimmichIconLabelStyle())
     }
 
     private func storageText(_ user: User) -> String? {

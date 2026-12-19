@@ -3,6 +3,7 @@ import SwiftUI
 struct PeopleView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
+    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var people: [Person] = []
     // People: the Immich web app's favorite and hidden filters, as view options.
@@ -57,7 +58,8 @@ struct PeopleView: View {
                                 .onAppear { if person.id == people.last?.id { Task { await loadMore() } } }
                         }
                     }
-                    .padding(MimmichChromeMetrics.catalogSideInset)
+                    .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
+                    .padding(.top, 8)
                 }
                 .fastWheelScrolling()
             }
@@ -99,13 +101,14 @@ struct PeopleView: View {
             Text("All faces of \(mergePair?.source.displayName ?? "this person") will move to \(mergePair?.target.displayName ?? "the selected person"). This cannot be undone.")
         }
         .navigationTitle("People")
-        .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) {
-            MimmichSecondaryPicker(options: PeopleShow.allCases, selection: show, select: { show = $0 }) { option in
-                Text(option.title)
-            }
-        })
+        .mimmichSlidingPageContent()
         .mimmichPageToolbar {
             MimmichToolbarButtonGroup { viewOptions }
+        }
+        .toolbar {
+            if !nativeToolbar {
+                ToolbarItem(placement: .primaryAction) { viewOptions }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { _ in revision += 1 }
         .task(id: "\(show.rawValue)-\(includeHidden)-\(revision)") {
@@ -118,16 +121,21 @@ struct PeopleView: View {
     private var arrangement: PeopleArrangement { PeopleArrangement(show: show, includeHidden: includeHidden) }
 
     private var viewOptions: some View {
-        Menu {
-            Toggle("Include Hidden People", isOn: Binding(get: { arrangement.withHidden }, set: { includeHidden = $0 }))
-                .disabled(show == .hidden)
-        } label: {
-            MimmichToolbarIcon(title: "View Options", symbol: includeHidden && show != .hidden
-                ? "line.3.horizontal.decrease.circle.fill" : MimmichSymbol.viewOptions)
+        ViewOptionsButton(filtered: arrangement.isFiltered) {
+            ViewOptionsGroup("People", symbol: "person.2") {
+                Picker("People", selection: $show) {
+                    ForEach(PeopleShow.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            Toggle(isOn: Binding(get: { arrangement.withHidden }, set: { includeHidden = $0 })) {
+                Label("Include Hidden People", systemImage: "eye.slash")
+                    .labelStyle(MimmichIconLabelStyle())
+            }
+            .disabled(show == .hidden)
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .help("View Options")
     }
 
     private func changed() {

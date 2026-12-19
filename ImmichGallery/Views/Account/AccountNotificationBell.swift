@@ -34,12 +34,17 @@ private struct AccountNotificationBellLabel: View {
 struct AccountNotificationsPopover: View {
     let session: AccountServices
     let operation: AccountOperation
+    var onBack: (() -> Void)? = nil
     private var notifications: [AccountNotification] { session.notifications }
     private var unread: [AccountNotification] { notifications.filter { $0.readAt == nil } }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
+                if let onBack {
+                    Button(action: onBack) { Label("Back", systemImage: "chevron.left").labelStyle(.iconOnly) }
+                        .buttonStyle(.plain)
+                }
                 Text("Notifications").font(.headline)
                 if operation.busy { ProgressView().controlSize(.small) }
                 Spacer()
@@ -47,7 +52,7 @@ struct AccountNotificationsPopover: View {
                     Button("Mark All Read") { markRead(unread.map(\.id)) }.buttonStyle(.link)
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(PopoverMetrics.inset)
             Divider()
             if notifications.isEmpty {
                 ContentUnavailableView("No Notifications", systemImage: "bell")
@@ -65,7 +70,7 @@ struct AccountNotificationsPopover: View {
                 Divider()
                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .padding(.horizontal, PopoverMetrics.inset).padding(.vertical, PopoverMetrics.spacing)
             }
         }
         .frame(width: 340, height: notifications.isEmpty ? 200 : 380)
