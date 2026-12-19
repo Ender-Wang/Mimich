@@ -50,7 +50,7 @@ import Foundation
                 }
                 precondition(previous.filter(\.isMonth).map(\.id) == expected)
                 checkCollapse(short, expansion)
-                for displaced in previous where !displaced.isMonth && !displaced.isStart {
+                for displaced in previous where !displaced.isMonth && !displaced.isStart && short.visibility(of: displaced) == 1 {
                     let moved = short.expansion(at: displaced, in: previous)!
                     let next = short.layout(moved, count: moved.arrivals.count)
                     checkSpacing(next, bounds: bounds)
@@ -80,13 +80,19 @@ import Foundation
                     }
                     for count in 0...11 {
                         let stops = compact.layout(expansion, count: count)
+                        // Crowded years slide off the edge without disappearing from the layout.
+                        let years = stops.filter { !$0.isMonth }
+                        precondition(years.map(\.id) == compact.labels.filter { $0.id != anchor.id }.map(\.id))
+                        for year in years where !compact.bounds.contains(year.y) {
+                            precondition(compact.visibility(of: year) == 0)
+                        }
                         let steps = stops.filter(\.isMonth)
                         precondition(steps.count == count + 1 && steps.allSatisfy { $0.year == anchor.id })
                         precondition(Set(stops.map(\.slotID)).count == stops.count)
                         let room = ascending ? compact.bounds.upperBound - anchor.y : anchor.y - compact.bounds.lowerBound
                         if room >= 12 + CGFloat(count) * expansion.pitch {
                             precondition(stops.first { $0.pinned }?.y == anchor.y)
-                            for marker in compact.labels where expansion.upward ? marker.y > anchor.y : marker.y < anchor.y {
+                            for marker in compact.labels where compact.labels.contains(anchor) && (expansion.upward ? marker.y > anchor.y : marker.y < anchor.y) {
                                 precondition(stops.first { $0.id == marker.id }?.y == marker.y)
                             }
                         }
@@ -100,12 +106,13 @@ import Foundation
 
     static func checkSpacing(_ stops: [TimelineRailStops.Stop], bounds: ClosedRange<CGFloat>) {
         let visible = stops.filter { $0.weight > 0 }
-        for stop in visible {
-            let radius = 12 * stop.fit * stop.weight
+        for stop in visible where stop.isMonth {
+            let radius = 12 * stop.weight
             precondition(stop.y - radius >= bounds.lowerBound - 0.01 && stop.y + radius <= bounds.upperBound + 0.01)
         }
         for (a, b) in zip(visible, visible.dropFirst()) {
-            precondition(b.y - a.y >= 16 * (a.fit * a.weight + b.fit * b.weight) - 0.01, "\(a) overlaps \(b)")
+            let radius: CGFloat = a.isMonth && b.isMonth ? 13 : 16
+            precondition(b.y - a.y >= radius * (a.weight + b.weight) - 0.01, "\(a) overlaps \(b)")
         }
     }
 

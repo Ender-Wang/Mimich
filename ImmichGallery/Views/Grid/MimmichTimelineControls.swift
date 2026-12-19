@@ -474,21 +474,20 @@ private struct TimelineRailProbe: NSViewRepresentable {
 }
 
 struct TimelineDatePill: View {
-    static let pillHeight = TimelineRailStops.pillHeight
     static let highlightedScale: CGFloat = 1.06
     private static let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
 
     let title: String
     let isCurrent: Bool
     var interactive = false
-    var height: CGFloat = TimelineDatePill.pillHeight
 
     var body: some View {
         Text(title)
-            .font(.system(size: min(11, height * 0.8), weight: isCurrent ? .semibold : .medium).monospacedDigit())
+            .font(.system(size: 11, weight: isCurrent ? .semibold : .medium).monospacedDigit())
             .lineLimit(1)
             .padding(.horizontal, 7)
-            .frame(height: height)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 5)
             .background {
                 if isCurrent && interactive { Self.shape.fill(.primary.opacity(0.14)) }
             }
@@ -567,13 +566,15 @@ private struct RailPills: View {
     private func pills(_ displayed: TimelineRailStops.Expansion?, phase: Double) -> some View {
         let rows = rail.layout(displayed, count: reduceMotion ? displayed?.arrivals.count ?? 0 : inserted,
                                collapse: collapse, progress: phase)
-        let stops = rows.filter { $0.weight > 0.5 }
+        let stops = rows.filter { $0.weight > 0.5 && rail.visibility(of: $0) > 0.5 }
         let scrubbed = dragLocation.flatMap { target(at: $0, in: stops) }
         let center = dragLocation == nil ? pointerY : scrubbed?.y
         let month = current.map { String($0.prefix(7)) }
         let selected = scrubbed?.id ?? (stops.contains { $0.id == month } ? month : rail.active)
         return ZStack(alignment: .topLeading) {
             ForEach(rows, id: \.slotID) { stop in
+                let visibility = rail.visibility(of: stop)
+                let interactive = stop.weight > 0.5 && visibility > 0.5
                 let first = stop.id == stops.first?.id
                 let last = stop.id == stops.last?.id
                 let isSelected = stop.id == selected
@@ -583,12 +584,11 @@ private struct RailPills: View {
                     jump(stop)
                 } label: {
                     TimelineDatePill(title: stop.isStart && stop.year == displayed?.anchor.year ? stop.year : stop.title,
-                                     isCurrent: isSelected, interactive: true,
-                                     height: TimelineDatePill.pillHeight * stop.fit)
+                                     isCurrent: isSelected, interactive: true)
                         .scaleEffect(scale, anchor: first ? .topTrailing : last ? .bottomTrailing : .trailing)
                         .traceMimmichFrame(first ? "dateRail.start" : last ? "dateRail.end" : nil, duringPush: true)
                         .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: scale)
-                        .frame(height: TimelineRailStops.hitHeight * stop.fit)
+                        .frame(height: min(displayed?.pitch ?? TimelineRailStops.hitHeight, TimelineRailStops.hitHeight))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -599,10 +599,12 @@ private struct RailPills: View {
                                    : stop.isMonth ? Text("Jump to this month") : Text("Jump to this year"))
                 .simultaneousGesture(scrub(stops))
                 .frame(width: Self.width, height: TimelineRailStops.hitHeight, alignment: .trailing)
-                .allowsHitTesting(stop.weight > 0.5)
-                .accessibilityHidden(stop.weight <= 0.5)
+                .allowsHitTesting(interactive)
+                .accessibilityHidden(!interactive)
+                .disabled(!interactive)
                 .scaleEffect(max(0.01, stop.weight), anchor: .trailing)
-                .opacity(stop.weight)
+                .blur(radius: reduceMotion ? 0 : (1 - visibility) * 4)
+                .opacity(stop.weight * visibility)
                 .transition(zoom(for: stop, expansion: displayed))
                 .position(x: Self.width / 2, y: stop.y)
             }

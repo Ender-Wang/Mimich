@@ -6,7 +6,6 @@ struct TimelineRailStops {
     private static let minimumStopGap: CGFloat = 8
     static let hitHeight: CGFloat = 28
     private static let pitch = pillHeight + minimumStopGap
-    private static let compactPitch: CGFloat = 20
 
     struct Stop: Identifiable, Equatable {
         let id: String
@@ -14,7 +13,6 @@ struct TimelineRailStops {
         let date: Date?
         var count: Int
         var y: CGFloat = 0
-        var fit: CGFloat = 1
         var pinned = false
         var weight: CGFloat = 1
 
@@ -141,32 +139,19 @@ struct TimelineRailStops {
         anchor.y = year.y
         anchor.pinned = true
 
-        // Decide spacing once. A newly inserted month never rescales the
-        // previous months. At an edge, allow just enough overflow to keep
-        // the entire year readable, even when the hovered year is last.
-        let space = (upward ? anchor.y - bounds.lowerBound : bounds.upperBound - anchor.y) - Self.pillHeight / 2
-        let intervals = CGFloat(max(1, steps.count))
-        let minimum = min(Self.compactPitch, max(1, bounds.upperBound - bounds.lowerBound - Self.pillHeight) / intervals)
-        // Reserve room for a neighboring year when possible.
-        var pitch = steps.isEmpty ? Self.pitch : min(Self.pitch, max(minimum, space / (intervals + 1)))
+        // Only tighten the inter-month spacing if the months alone need the whole rail.
+        let available = bounds.upperBound - bounds.lowerBound - Self.pillHeight
+        let pitch = min(Self.pitch, max(1, available / CGFloat(max(1, steps.count))))
 
         // Keep the actual positions when the pointer enters a displaced year.
-        var stationary = (visible ?? labels).compactMap { stop -> Stop? in
+        let stationary = (visible ?? labels).compactMap { stop -> Stop? in
             guard upward ? stop.y > anchor.y : stop.y < anchor.y else { return nil }
             guard stop.isMonth else { return stop }
             guard stop.pinned, var marker = anchors.first(where: { $0.id == stop.year }) else { return nil }
             marker.y = stop.y
             return marker
         }
-        // When hovering an omitted year in a narrow gap, use that same
-        // spacing throughout the stack, including as the first month closes.
-        if !stationary.isEmpty {
-            let i = upward ? 0 : stationary.count - 1
-            let gap = abs(stationary[i].y - anchor.y)
-            pitch = min(pitch, gap)
-            stationary[i].fit = min(stationary[i].fit, gap / Self.pitch)
-        }
-        anchor.fit = pitch / Self.pitch
+
         return Expansion(anchor: anchor, upward: upward, stationary: stationary, arrivals: steps, pitch: pitch)
     }
 
@@ -199,45 +184,34 @@ struct TimelineRailStops {
         for i in rows.indices {
             let center = position + rows[i].weight / 2
             rows[i].y = anchor.y + direction * (movement + center * pitch)
-            rows[i].fit = anchor.fit
             position += rows[i].weight
         }
 
         let markers = labels.filter { upward ? $0.y < original.y : $0.y > original.y }
-        let beyond = side(upward ? markers.reversed() : markers, anchor: anchor.y, pitch: pitch,
-                          push: movement + span, upward: upward)
-        var opposite = expansion.stationary
-        if movement < -0.01 {
-            opposite = side(upward ? opposite : opposite.reversed(), anchor: anchor.y, pitch: pitch,
-                            push: -movement, upward: !upward)
-            if !upward { opposite.reverse() }
-        } else if movement > 0 {
-            for i in opposite.indices { opposite[i].y += direction * movement }
-        }
-        return upward ? beyond.reversed() + rows.reversed() + opposite : opposite + rows + beyond
+        let beyond = pushed(upward ? markers.reversed() : markers,
+                            from: anchor.y + direction * (movement + span), direction: direction)
+        let opposite = pushed(upward ? expansion.stationary : expansion.stationary.reversed(),
+                              from: anchor.y + direction * movement, direction: -direction)
+        return upward ? beyond.reversed() + rows.reversed() + opposite : opposite.reversed() + rows + beyond
     }
 
-    /// Pack the remaining year markers outward from the moving end of the month list.
-    private func side(_ markers: [Stop], anchor: CGFloat, pitch: CGFloat, push: CGFloat, upward: Bool) -> [Stop] {
-        let direction: CGFloat = upward ? -1 : 1
-        let edge = upward ? bounds.lowerBound + Self.pillHeight / 2 : bounds.upperBound - Self.pillHeight / 2
-        let origin = anchor + direction * push
-        let space = (edge - origin) * direction
-        let inset = pitch / 2
-        let capacity = max(0, Int((space - inset) / Self.compactPitch + 0.5))
-        var stops = Array(markers.prefix(capacity))
-        guard !stops.isEmpty else { return [] }
-        let step = min(Self.pitch, (space - inset) / (CGFloat(stops.count) - 0.5))
-        var nearest = inset + step / 2
-        for i in stops.indices {
-            let farthest = space - CGFloat(stops.count - 1 - i) * step
-            let pushed = (stops[i].y - anchor) * direction
-            let distance = min(farthest, max(nearest, pushed))
-            stops[i].y = origin + direction * distance
-            stops[i].fit = step / Self.pitch
-            nearest = distance + step
+    // Keep every year in the layout so it can slide back from the same edge.
+    private func pushed(_ years: [Stop], from origin: CGFloat, direction: CGFloat) -> [Stop] {
+        var previous = origin
+        return years.map { year in
+            var marker = year
+            if (marker.y - previous) * direction < Self.pitch - 0.01 {
+                marker.y = previous + direction * Self.pitch
+            }
+            previous = marker.y
+            return marker
         }
-        return stops
+    }
+
+    func visibility(of stop: Stop) -> CGFloat {
+        guard !stop.isMonth else { return 1 }
+        let distance = min(stop.y - bounds.lowerBound, bounds.upperBound - stop.y)
+        return min(1, max(0, distance / (Self.pillHeight / 2)))
     }
 
     private static func visibleIndices(_ all: [Stop], limit: Int, active: String? = nil) -> [Int] {
