@@ -64,14 +64,15 @@ struct AlbumDetailView: View {
             }
         } actions: {
             // Keep both slot endpoints available while the album information loads.
-            let compact = MimmichChromeMetrics.usesCompactPageActions(windowWidth: windowWidth)
-            let controlWidth = compact ? MimmichChromeMetrics.compactPageActionControlWidth : MimmichChromeMetrics.primaryControlHeight
-            HStack(spacing: compact ? 0 : 2) {
+            let controlWidth = MimmichChromeMetrics.albumControlWidth(windowWidth: windowWidth)
+            let spacing = MimmichChromeMetrics.albumToolSpacing(windowWidth: windowWidth)
+            HStack(spacing: spacing) {
                 Image(systemName: "rotate.left").mimmichIcon(.toolbar).frame(width: controlWidth)
                 Image(systemName: "arrow.down.to.line").mimmichIcon(.toolbar).frame(width: controlWidth)
                 Image(systemName: MimmichSymbol.viewOptions).mimmichIcon(.toolbar).frame(width: controlWidth)
             }
-            .frame(width: MimmichChromeMetrics.pageActionWidth(windowWidth: windowWidth), height: MimmichChromeMetrics.primaryPillHeight)
+            .padding(.horizontal, spacing)
+            .frame(height: MimmichChromeMetrics.primaryPillHeight)
             .opacity(0.35)
             .accessibilityHidden(true)
         }

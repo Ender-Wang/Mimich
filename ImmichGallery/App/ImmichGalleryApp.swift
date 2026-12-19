@@ -222,7 +222,8 @@ struct AppCommands: Commands {
     @FocusedValue(\.librarySession) private var session
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage(GridMetrics.aspectRatioKey) private var aspectRatio = false
-    @AppStorage("showInspector") private var showInspector = false
+    @State private var viewerContext = ViewerCommandContext.shared
+    private var infoGrid: AssetGridModel? { viewerContext.presentation?.model ?? grid }
 
     /// Timeline grouping, with Photos' ⌘1, ⌘2 and ⌘3.
     private func libraryModeItem(_ mode: LibraryMode, key: KeyEquivalent) -> some View {
@@ -344,8 +345,13 @@ struct AppCommands: Commands {
             Divider()
             Button(faceNamesShown ? "Hide Face Names" : "Show Face Names") { faceNamesShown.toggle() } // Photos' View menu
                 .disabled(faceNamesAvailable != true)
-            Button(showInspector ? "Hide Info" : "Show Info") { showInspector.toggle() }
+            Button(infoGrid?.infoAnchor != nil ? "Hide Info" : "Show Info") {
+                guard let infoGrid else { return }
+                let anchor: AssetGridModel.InfoAnchor = infoGrid.viewerID == nil ? .grid : .viewer
+                infoGrid.toggleInfo(at: viewerContext.presentation != nil ? .fullScreen : anchor)
+            }
                 .keyboardShortcut("i", modifiers: .command)
+                .disabled(infoGrid?.currentAssetID == nil)
             Divider()
         }
 
@@ -353,7 +359,7 @@ struct AppCommands: Commands {
             // A Locked Folder grid has its own session, with its own client.
             if let session = grid?.session ?? session {
                 let metadataIDs = grid?.viewerID.map { [$0] } ?? Array(grid?.selection ?? [])
-                MetadataMenuItems(ids: metadataIDs, canEditImage: true, menuBarShortcuts: true)
+                MetadataActions(ids: metadataIDs, canEditImage: true, placement: .menuBar)
                     .environment(session)
                     .disabled(grid?.canMutate(metadataIDs) != true || session.metadata.busy)
                 Divider()

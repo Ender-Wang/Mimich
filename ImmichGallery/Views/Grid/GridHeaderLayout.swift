@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension View {
-    /// Keep custom grid controls inside the inspector's content host so their inset is preserved.
+    /// Keep the first row below the grid's custom controls.
     @ViewBuilder
     func gridHeader<Header: View>(_ header: Header, shown: Bool = true) -> some View {
         if Header.self == EmptyView.self || !shown {

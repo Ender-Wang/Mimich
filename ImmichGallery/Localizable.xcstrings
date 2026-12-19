@@ -4735,16 +4735,6 @@
         }
       }
     },
-    "Edit Metadata" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modifica metadati"
-          }
-        }
-      }
-    },
     "Edit Name and Birthday…" : {
       "localizations" : {
         "it" : {

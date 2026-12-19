@@ -1,19 +1,23 @@
 import SwiftUI
 
-struct MetadataMenuItems: View {
+struct MetadataActions: View {
+    enum Placement { case menu, menuBar, inspector }
+
     @Environment(LibrarySession.self) private var session
     let ids: [String]
-    var canEditImage = false
-    var menuBarShortcuts = false
+    let canEditImage: Bool
+    var placement: Placement = .menu
 
     var body: some View {
-        Group {
+        actionRow {
             Button("Adjust Date and Time…") { session.metadata.present(.date, ids: ids) }
             Button("Assign Location…") { session.metadata.present(.location, ids: ids) }
-            if canEditImage, ids.count == 1, let id = ids.first,
-               session.metadata.imageEligibility[id] == true, !session.metadata.unavailableEdits,
-               session.version?.supportsMetadataEdits == true {
-                Divider()
+        }
+        if canEditImage, ids.count == 1, let id = ids.first,
+           session.metadata.imageEligibility[id] == true, !session.metadata.unavailableEdits,
+           session.version?.supportsMetadataEdits == true {
+            if placement != .inspector { Divider() }
+            actionRow {
                 rotateButton("Rotate Left", clockwise: false)
                 rotateButton("Rotate Right", clockwise: true)
                 Button("Crop…") { session.metadata.present(.crop, ids: ids) }
@@ -21,9 +25,19 @@ struct MetadataMenuItems: View {
         }
     }
 
+    @ViewBuilder private func actionRow<Content: View>(@ViewBuilder buttons: () -> Content) -> some View {
+        if placement == .inspector {
+            HStack(spacing: 8) { buttons() }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity)
+        } else {
+            buttons()
+        }
+    }
+
     @ViewBuilder private func rotateButton(_ title: String, clockwise: Bool) -> some View {
         let button = Button(title) { rotate(clockwise) }
-        if menuBarShortcuts {
+        if placement == .menuBar {
             button.keyboardShortcut("r", modifiers: clockwise ? [.command, .option] : [.command, .shift])
         } else { button }
     }
@@ -78,9 +92,8 @@ struct MetadataInspectorControls: View {
                     }
                 }
             }
-            Menu("Edit Metadata") {
-                MetadataMenuItems(ids: [asset.id], canEditImage: asset.type == .image && asset.livePhotoVideoId == nil)
-            }
+            MetadataActions(ids: [asset.id], canEditImage: asset.type == .image && asset.livePhotoVideoId == nil,
+                            placement: .inspector)
         }
         .animation(.smooth(duration: 0.2), value: draft.text != (asset.exifInfo?.description ?? ""))
         .animation(.smooth(duration: 0.2), value: ratingsEnabled)

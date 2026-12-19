@@ -170,9 +170,26 @@ final class AssetGridModel {
     private(set) var searchResultsLoaded = 0
     @ObservationIgnored private var sortedSmartResults: [AssetResponse]?
     var selection: Set<String> = [] {
-        didSet { if selection != oldValue { keyboardMoveGeneration = UUID() } }
+        didSet {
+            if selection != oldValue { keyboardMoveGeneration = UUID() }
+            if selection.count != 1, infoAnchor == .grid { infoAnchor = nil }
+        }
     }
-    var viewerID: String?
+    var viewerID: String? {
+        didSet {
+            if (oldValue == nil) != (viewerID == nil) { infoAnchor = nil }
+        }
+    }
+    // A grid and its viewer can both be mounted during transitions. Only one toolbar owns Info.
+    enum InfoAnchor { case grid, viewer, fullScreen }
+    var infoAnchor: InfoAnchor?
+    var currentAssetID: String? { viewerID ?? (selection.count == 1 ? selection.first : nil) }
+
+    func toggleInfo(at anchor: InfoAnchor) {
+        guard currentAssetID != nil else { return }
+        infoAnchor = infoAnchor == nil ? anchor : nil
+    }
+
     var viewerScrollTarget: String? // Viewer
     var viewerDirection = 1
     @ObservationIgnored var viewportAnchor: (asset: String?, section: String, item: Int)?

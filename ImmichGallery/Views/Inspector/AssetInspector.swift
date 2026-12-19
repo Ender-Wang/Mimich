@@ -1,15 +1,130 @@
 import MapKit
 import SwiftUI
 
-struct AssetInspector: View {
+/// Animate the measured width so the shared toolbar glass follows the button on every frame.
+struct GridInfoTool: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let model: AssetGridModel?
+    var width: CGFloat = MimmichChromeMetrics.primaryPillHeight
+    var height: CGFloat = MimmichChromeMetrics.primaryPillHeight
+    var spacing: CGFloat = 2
+
+    func body(content: Content) -> some View {
+        let available = model?.currentAssetID != nil
+        content
+            .modifier(MimmichToolbarLeadingInset(inset: available ? width + spacing : 0))
+            .overlay(alignment: .leading) {
+                if let model, available {
+                    AssetInfoButton(model: model, width: width, height: height)
+                        .mimmichPageToolGlass(interactive: true)
+                        .transition(.scale(scale: 0.06, anchor: .leading).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? nil : MimmichChromeMetrics.backAnimation, value: available)
+    }
+}
+
+struct AssetInfoButton: View {
+    @Environment(\.mimmichNavigationScroll) private var navigationScroll
+    @Environment(\.mimmichBackdropRoute) private var route
+    @State private var source = InfoPopoverSource()
+    @State private var holdsNavigation = false
+    let model: AssetGridModel
+    var anchor: AssetGridModel.InfoAnchor = .grid
+    var width: CGFloat = MimmichChromeMetrics.primaryControlHeight
+    var height: CGFloat = MimmichChromeMetrics.primaryControlHeight
+    var step: ((Int) -> Void)?
+
+    private var presented: Binding<Bool> {
+        Binding(get: { model.infoAnchor == anchor }, set: { showing in
+            if !showing, model.infoAnchor == anchor { model.infoAnchor = nil }
+        })
+    }
+
+    var body: some View {
+        // Read selection here so a retained, dismissed popover no longer observes it.
+        if let assetID = model.currentAssetID { button(for: assetID) }
+    }
+
+    private func button(for assetID: String) -> some View {
+        let above = anchor == .fullScreen
+        return Button { model.toggleInfo(at: anchor) } label: {
+            Image(systemName: "info.circle").mimmichIcon(.toolbar)
+                .frame(width: width, height: height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Info")
+        .help("Info")
+        .traceMimmichElement(anchor == .grid ? .gridInfo : .viewerInfo)
+        .background(source.allowsHitTesting(false))
+        .popover(isPresented: presented, arrowEdge: above ? .top : .bottom) {
+            // Native toolbar items live outside the grid's environment, including Locked Folder.
+            if let session = model.session {
+                AssetInfoPopover(presented: presented, assetID: assetID, source: source, above: above, move: move)
+                    .environment(session)
+                    .focusedSceneValue(\.gridModel, model)
+            }
+        }
+        .onChange(of: presented.wrappedValue, initial: true) { _, showing in holdNavigation(showing) }
+        .onDisappear {
+            // Clearing selection can remove the button in the same update that closes Info.
+            holdNavigation(false)
+            if presented.wrappedValue { presented.wrappedValue = false }
+        }
+    }
+
+    private func holdNavigation(_ showing: Bool) {
+        guard holdsNavigation != showing else { return }
+        holdsNavigation = showing
+        navigationScroll?.hold(showing, for: route)
+        MimmichUITrace.state(anchor == .grid ? .gridInfo : .viewerInfo, "presented", showing)
+    }
+
+    private func move(_ press: KeyPress) -> KeyPress.Result {
+        if let step {
+            guard press.key == .leftArrow || press.key == .rightArrow else { return .ignored }
+            step(press.key == .leftArrow ? -1 : 1)
+        } else {
+            guard let direction = AssetGridView.move(for: press.key, modifiers: press.modifiers) else { return .ignored }
+            Task { await model.move(direction, extending: press.modifiers.contains(.shift)) }
+        }
+        return .handled
+    }
+}
+
+/// Measure from the actual button, including when AppKit hosts it in the title bar.
+private struct InfoPopoverSource: NSViewRepresentable {
+    let view = NSView()
+
+    func makeNSView(context: Context) -> NSView { view }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    func availableHeight(above: Bool) -> CGFloat? {
+        guard let window = view.window else { return nil }
+        let rect = window.convertToScreen(view.convert(view.bounds, to: nil))
+        let visible = window.frame.intersection(window.screen?.visibleFrame ?? window.frame)
+        let room = above ? visible.maxY - rect.maxY : rect.minY - visible.minY
+        // Leave space for the arrow, border and a small gap at the window edge.
+        return max(0, floor(room) - 40)
+    }
+}
+
+private struct AssetInfoPopover: View {
     @Environment(LibrarySession.self) private var session
+    @Binding var presented: Bool
     let assetID: String?
-    var fitsPopover = false
+    let source: InfoPopoverSource
+    let above: Bool
+    let move: (KeyPress) -> KeyPress.Result
+    @FocusState private var focused: Bool
 
     @State private var state = AssetInspectorState()
     @State private var attempt = 0 // Retry
     @State private var peopleRevision = 0 // People
-    @State private var detailsHeight: CGFloat = 120
+    @State private var detailsHeight: CGFloat?
+    @State private var heightLimit: CGFloat?
+    @State private var dismissed = false
     @State private var recognizedText: RecognizedAssetText?
 
     var body: some View {
@@ -25,7 +140,7 @@ struct AssetInspector: View {
                     Button("Try Again") { attempt += 1 }
                 }
             case .loading:
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView().padding(PopoverMetrics.inset)
             case .current, .stale:
                 if let asset = state.asset {
                     // The previous photo's details stay, read-only and dimmed, until the next one's arrive, instead
@@ -34,10 +149,12 @@ struct AssetInspector: View {
                     let editable = state.canEdit(assetID)
                     ScrollView {
                         details(asset, editable: editable)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                                if fitsPopover { detailsHeight = $0 }
+                            .onGeometryChange(for: CGFloat?.self) { editable ? ceil($0.size.height) : nil } action: {
+                                if let height = $0 { detailsHeight = height }
                             }
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: detailsHeight.map { min($0, heightLimit ?? $0) })
                     .opacity(editable ? 1 : 0.5)
                     .allowsHitTesting(editable)
                     .accessibilityHidden(!editable)
@@ -47,7 +164,23 @@ struct AssetInspector: View {
                 }
             }
         }
-        .frame(height: fitsPopover ? min(540, max(100, detailsHeight)) : nil)
+        .frame(width: 340)
+        .onExitCommand { presented = false }
+        // SwiftUI can retain a dismissed popover. Release its renderer even if Info reopens on the same button.
+        .onChange(of: presented) { if !presented { dismissed = true } }
+        .onAppear { heightLimit = source.availableHeight(above: above) }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification, object: source.view.window)) { _ in
+            heightLimit = source.availableHeight(above: above)
+        }
+        .background {
+            // Keep arrow navigation outside the description editor's responder chain.
+            Color.clear
+                .focusable()
+                .focused($focused)
+                .focusEffectDisabled()
+                .onAppear { focused = true }
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], action: move)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { _ in peopleRevision += 1 }
         .task(id: "\(assetID ?? "")-\(session.metadata.revision)-\(attempt)") { // Metadata: reload after edits.
             await AssetInspectorState.load(assetID, asset: { try await session.client.asset($0) },
@@ -78,7 +211,7 @@ struct AssetInspector: View {
 
     private func details(_ asset: AssetResponse, editable: Bool) -> some View {
         let exif = asset.exifInfo
-        return VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: PopoverMetrics.spacing) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(asset.originalFileName)
                     .font(.headline)
@@ -96,7 +229,7 @@ struct AssetInspector: View {
 
             if let exif, exif.make != nil || exif.model != nil || exif.lensModel != nil {
                 card {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(spacing: 8) {
                         Text([exif.make, exif.model].compactMap { $0 }.joined(separator: " "))
                             .font(.callout.weight(.semibold))
                         if let lens = exif.lensModel {
@@ -113,6 +246,8 @@ struct AssetInspector: View {
                             .padding(.top, 2)
                         }
                     }
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
                 }
             }
 
@@ -134,13 +269,15 @@ struct AssetInspector: View {
 
             if let lat = exif?.latitude, let lon = exif?.longitude,
                CLLocationCoordinate2DIsValid(.init(latitude: lat, longitude: lon)) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(spacing: 6) {
                     let coordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
-                    InspectorMap(coordinate: coordinate)
-                        .frame(height: 180)
-                        .clipShape(.rect(cornerRadius: 10))
+                    ZStack {
+                        if !dismissed { InspectorMap(assetID: asset.id, coordinate: coordinate) }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 180, maxHeight: 180)
+                    .clipShape(.rect(cornerRadius: 10))
                     let place = [exif?.city, exif?.state, exif?.country].compactMap { $0 }.joined(separator: ", ")
-                    if !place.isEmpty { Text(place).font(.callout) }
+                    if !place.isEmpty { Text(place).font(.callout).multilineTextAlignment(.center) }
                 }
             }
 
@@ -161,7 +298,7 @@ struct AssetInspector: View {
                 }
             }
         }
-        .padding(16)
+        .padding(PopoverMetrics.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -174,11 +311,9 @@ struct AssetInspector: View {
         return specs
     }
 
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content()
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+    @ViewBuilder private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        Divider()
+        content().frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func section<Content: View>(_ title: LocalizedStringKey, @ViewBuilder _ content: () -> Content) -> some View {
@@ -224,107 +359,49 @@ private struct FlowText: View {
     }
 }
 
-/// A regional locator with no tile requests or native map renderer. Click for street-level detail.
-struct InspectorMap: View {
+private struct InspectorMap: View {
     @Environment(LibrarySession.self) private var session
-    @Environment(\.colorScheme) private var colorScheme
-    @AuditedBitmap(.inspectorLocator) private var preview: CGImage?
+    @State private var styleError: String?
+    let assetID: String
     let coordinate: CLLocationCoordinate2D
 
-    private var location: CGPoint { CGPoint(x: coordinate.longitude, y: coordinate.latitude) }
+    private var canLoadTiles: Bool {
+        session.features.map && session.lockedFolder == nil && !session.services.hiddenAssetIDs.contains(assetID)
+    }
 
     var body: some View {
-        Button {
-            MKMapItem(placemark: MKPlacemark(coordinate: coordinate)).openInMaps()
-        } label: {
-            GeometryReader { geometry in
-                ZStack {
-                    Rectangle().fill(.blue.opacity(0.16))
-                    if let preview {
-                        Image(decorative: preview, scale: 1).resizable().scaledToFill()
-                    }
-                    Image(systemName: "mappin.circle.fill")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(.red, .white)
+        ZStack {
+            if canLoadTiles, styleError == nil {
+                ExploreMapSurface(content: .location(assetID: assetID, coordinate: coordinate),
+                                  styleError: $styleError, onRenderer: trace)
+            } else {
+                VStack(spacing: 8) {
+                    Label("Map Unavailable", systemImage: "map")
+                    Text(verbatim: String(format: "%.6f, %.6f", coordinate.latitude, coordinate.longitude))
+                        .monospacedDigit().textSelection(.enabled)
                 }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-                .clipped()
-                .contentShape(Rectangle())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.quaternary)
             }
-            .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open Location in Maps")
-        .help("Open Location in Maps")
-        .task(id: RenderRequest(location: location, dark: colorScheme == .dark)) {
-            let request = RenderRequest(location: location, dark: colorScheme == .dark)
-            preview = nil
-            let image = await Self.rasterize(request, land: Self.coastlines.value)
-            guard !Task.isCancelled else { return }
-            preview = image
-            trace(image == nil ? "inspectorLocatorUnavailable" : "inspectorLocatorReady")
+        .overlay(alignment: .topTrailing) {
+            Button {
+                MKMapItem(placemark: MKPlacemark(coordinate: coordinate)).openInMaps()
+            } label: {
+                Image(systemName: "arrow.up.right.square").mimmichIcon(.compact)
+                    .frame(width: 28, height: 28).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .adaptiveGlass(in: Circle(), interactive: true)
+            .accessibilityLabel("Open Location in Maps")
+            .help("Open Location in Maps")
+            .padding(8)
         }
-        .onChange(of: location) { trace("inspectorLocationChanged") }
-        .onDisappear { trace("inspectorClosed") }
     }
 
     private func trace(_ phase: String) {
         MimmichPerformanceTrace.mapCanvas(phase, in: session.macWindow, markers: 1,
-                                           clusters: 0, places: 0, renderer: "offline-locator")
+                                           clusters: 0, places: 0, renderer: "inspector-maplibre")
         MimmichPerformanceTrace.memoryCheckpoint(phase, session: session)
-    }
-
-    private struct Polygon: Sendable {
-        let path: Path
-        let bounds: CGRect
-    }
-
-    private struct RenderRequest: Equatable, Sendable {
-        let location: CGPoint
-        let dark: Bool
-    }
-
-    @concurrent private static func rasterize(_ request: RenderRequest, land: [Polygon]) async -> CGImage? {
-        guard !Task.isCancelled, !land.isEmpty, let context = CGContext(data: nil, width: 420, height: 180,
-            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-        let viewport = CGRect(x: 0, y: 0, width: context.width, height: context.height)
-        let scale = viewport.height / 26
-        let widthScale = scale * max(0.42, cos(request.location.y * .pi / 180))
-        let sea = request.dark ? CGColor(red: 0.13, green: 0.21, blue: 0.27, alpha: 1)
-                               : CGColor(red: 0.78, green: 0.86, blue: 0.91, alpha: 1)
-        context.setFillColor(sea)
-        context.fill(viewport)
-        context.setFillColor(gray: request.dark ? 0.24 : 0.94, alpha: 1)
-        context.setStrokeColor(gray: request.dark ? 0.42 : 0.64, alpha: 1)
-        context.setLineWidth(0.7)
-        for wrap in [-360.0, 0, 360] {
-            var transform = CGAffineTransform(a: widthScale, b: 0, c: 0, d: scale,
-                tx: viewport.midX + (wrap - request.location.x) * widthScale, ty: viewport.midY - request.location.y * scale)
-            for polygon in land where polygon.bounds.applying(transform).intersects(viewport) {
-                guard !Task.isCancelled else { return nil }
-                if let projected = polygon.path.cgPath.copy(using: &transform) {
-                    context.addPath(projected)
-                    context.drawPath(using: .eoFillStroke)
-                }
-            }
-        }
-        return context.makeImage()
-    }
-
-    // Public-domain Natural Earth 1:110m land, v5.1.2. Only polygon coordinates are bundled.
-    private static let coastlines = Task.detached(priority: .utility) { () -> [Polygon] in
-        guard let url = Bundle.main.url(forResource: "InspectorLand", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let regions = try? JSONDecoder().decode([[[CGPoint]]].self, from: data) else { return [] }
-        return regions.map { rings in
-            let path = Path { path in
-                for ring in rings {
-                    path.addLines(ring)
-                    path.closeSubpath()
-                }
-            }
-            return Polygon(path: path, bounds: path.boundingRect)
-        }
     }
 }

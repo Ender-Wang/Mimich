@@ -51,7 +51,7 @@ final class ViewerState: NSObject, NSWindowDelegate {
         self.session = session
     }
 
-    var currentID: String? { model.viewerID ?? (model.selection.count == 1 ? model.selection.first : nil) }
+    var currentID: String? { model.currentAssetID }
 
     func present(slideshow: Bool) {
         guard !preparing else { return }
@@ -72,6 +72,7 @@ final class ViewerState: NSObject, NSWindowDelegate {
             await rebuildSequence()
             if let id = model.viewerID { model.selection = [id] }
             guard window == nil else { return }
+            model.infoAnchor = nil
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
             window.title = String(localized: "Viewer")

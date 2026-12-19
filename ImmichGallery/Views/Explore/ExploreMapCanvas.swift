@@ -2,28 +2,78 @@ import MapKit
 import MapLibre
 import SwiftUI
 
-/// One native renderer and one heatmap source. Cluster thumbnails share one SwiftUI host.
-/// The clustering model receives only the settled camera.
-struct ExploreMapCanvas: NSViewRepresentable {
+/// Both maps use the account's configured tiles and theme. Only the main map loads library data.
+struct ExploreMapSurface: View {
+    @Environment(LibrarySession.self) private var session
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var styles: ExploreMapStyles?
+
+    struct Library {
+        let region: MKCoordinateRegion
+        let zoomLevel: Double?
+        let cameraRevision: Int
+        let clusters: [ExploreMapCluster]
+        let labels: [String: String]
+        let heatmap: Bool
+        let pipeline: ImagePipeline
+        let onOpen: (ExploreMapCluster) -> Void
+        let onLookup: (ExploreMapCluster) -> Void
+        let onCamera: (MKCoordinateRegion, Double, Bool) -> Void
+    }
+
+    enum Content {
+        case library(Library)
+        case location(assetID: String, coordinate: CLLocationCoordinate2D)
+    }
+
+    let content: Content
+    @Binding var styleError: String?
+    let onRenderer: (String) -> Void
+
+    static func background(for scheme: ColorScheme) -> Color {
+        scheme == .light ? Color(white: 0.91) : Color(nsColor: .windowBackgroundColor)
+    }
+
+    var body: some View {
+        let background = Self.background(for: colorScheme)
+        Group {
+            if let styles, let url = colorScheme == .dark ? styles.dark ?? styles.light : styles.light ?? styles.dark {
+                ExploreMapCanvas(styleURL: url, placesBackground: background, content: content,
+                                 onRenderer: onRenderer, onFailure: { styleError = $0?.localizedDescription })
+            } else {
+                background
+            }
+        }
+        .task {
+            guard !MimmichPerformanceTrace.usesMapPlaceholder else { return }
+            do {
+                let styles = try await session.services.exploreMapStyles()
+                guard !Task.isCancelled else { return }
+                self.styles = styles
+                if styles.light == nil, styles.dark == nil { styleError = String(localized: "No map style is available on this server.") }
+            } catch {
+                if !Task.isCancelled { styleError = error.localizedDescription }
+            }
+        }
+    }
+}
+
+private struct ExploreMapCanvas: NSViewRepresentable {
     let styleURL: URL
     let placesBackground: Color
-    let region: MKCoordinateRegion
-    let zoomLevel: Double?
-    let cameraRevision: Int
-    let clusters: [ExploreMapCluster]
-    let labels: [String: String]
-    let heatmap: Bool
-    let pipeline: ImagePipeline
-    let onOpen: (ExploreMapCluster) -> Void
-    let onLookup: (ExploreMapCluster) -> Void
-    let onCamera: (MKCoordinateRegion, Double, Bool) -> Void
+    let content: ExploreMapSurface.Content
     let onRenderer: (String) -> Void
     let onFailure: (Error?) -> Void
+
+    private var library: ExploreMapSurface.Library? {
+        if case .library(let library) = content { return library }
+        return nil
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> Host {
-        let host = Host(styleURL: styleURL)
+        let host = Host(styleURL: styleURL, showsClusters: library != nil)
         let coordinator = context.coordinator
         host.map.delegate = coordinator
         host.onLayout = { [weak host, weak coordinator] in
@@ -52,12 +102,13 @@ struct ExploreMapCanvas: NSViewRepresentable {
     final class Host: NSView {
         let map: MLNMapView
         var onLayout: (() -> Void)?
-        private let pinOverlay = PinHost(rootView: PinOverlay(pins: []))
+        private let pinOverlay: PinHost?
         private var pins: [Pin] = []
         override var isFlipped: Bool { true }
 
-        init(styleURL: URL) {
+        init(styleURL: URL, showsClusters: Bool) {
             map = MLNMapView(frame: .zero, styleURL: styleURL)
+            pinOverlay = showsClusters ? PinHost(rootView: PinOverlay(pins: [])) : nil
             super.init(frame: .zero)
             // Keep partially visible pins at their geographic positions, clipped to the map.
             clipsToBounds = true
@@ -65,13 +116,14 @@ struct ExploreMapCanvas: NSViewRepresentable {
             map.isPitchEnabled = false
             map.isRotateEnabled = false
             addSubview(map)
+            guard let pinOverlay else { return }
             pinOverlay.sizingOptions = []
             pinOverlay.autoresizingMask = [.width, .height]
             addSubview(pinOverlay)
         }
 
         @available(*, unavailable)
-        required init?(coder: NSCoder) { fatalError("Use init(styleURL:)") }
+        required init?(coder: NSCoder) { fatalError("Use init(styleURL:showsClusters:)") }
 
         override func layout() {
             super.layout()
@@ -81,15 +133,15 @@ struct ExploreMapCanvas: NSViewRepresentable {
 
         func clearPins() {
             pins.removeAll()
-            pinOverlay.rootView = PinOverlay(pins: [])
-            pinOverlay.removeFromSuperview()
+            pinOverlay?.rootView = PinOverlay(pins: [])
+            pinOverlay?.removeFromSuperview()
         }
 
         func traceTeardown() {
             MimmichPerformanceTrace.mapNativeTeardown(host: self, renderer: map, pinHost: pinOverlay, pinCount: pins.count)
         }
 
-        func updatePins(_ value: ExploreMapCanvas) {
+        func updatePins(_ value: ExploreMapSurface.Library) {
             pins = value.clusters.map { cluster in
                 Pin(cluster: cluster, pipeline: value.pipeline, label: value.labels[cluster.id],
                     onOpen: value.onOpen, onLookup: value.onLookup)
@@ -98,6 +150,7 @@ struct ExploreMapCanvas: NSViewRepresentable {
         }
 
         func layoutPins(contentChanged: Bool = false) {
+            guard let pinOverlay else { return }
             let size = ExploreMapAnnotation.edge
             let visible: [PositionedPin] = pins.compactMap { pin in
                 let coordinate = CLLocationCoordinate2D(latitude: pin.cluster.lat, longitude: pin.cluster.lon)
@@ -164,6 +217,8 @@ struct ExploreMapCanvas: NSViewRepresentable {
         var value: ExploreMapCanvas?
         var cameraTask: Task<Void, Never>?
         private var appliedCameraRevision: Int?
+        private var locationPin: MLNPointAnnotation?
+        private var pinnedAssetID: String?
         private var userMovedCamera = false
         private var source: MLNShapeSource?
         private var heatLayer: MLNHeatmapStyleLayer?
@@ -172,7 +227,7 @@ struct ExploreMapCanvas: NSViewRepresentable {
         private var didRenderStyle = false
 
         func update(_ host: Host, with value: ExploreMapCanvas, environment: EnvironmentValues) {
-            let previous = self.value
+            let previous = self.value?.library
             self.host = host
             self.value = value
             if host.map.styleURL != value.styleURL {
@@ -188,24 +243,40 @@ struct ExploreMapCanvas: NSViewRepresentable {
                 backdrop?.backgroundColor = NSExpression(forConstantValue: resolved)
             }
             applyCamera(in: host)
-            let changedClusters = previous?.clusters != value.clusters
-            if changedClusters || previous?.labels != value.labels {
-                host.updatePins(value)
+            guard let library = value.library else { return }
+            let changedClusters = previous?.clusters != library.clusters
+            if changedClusters || previous?.labels != library.labels {
+                host.updatePins(library)
             }
             if changedClusters { updateHeatmap() }
-            heatLayer?.isVisible = value.heatmap
+            heatLayer?.isVisible = library.heatmap
         }
 
         func applyCamera(in host: Host) {
-            guard let value, host.bounds.width > 1, host.bounds.height > 1,
-                  appliedCameraRevision != value.cameraRevision else { return }
-            let animated = appliedCameraRevision != nil
-            appliedCameraRevision = value.cameraRevision
+            guard let value, host.bounds.width > 1, host.bounds.height > 1 else { return }
             let map = host.map
-            let region = value.region
+            if case let .location(id, coordinate) = value.content {
+                // Metadata and popover size changes must leave the user's pan and zoom alone.
+                guard pinnedAssetID != id || locationPin?.coordinate.latitude != coordinate.latitude
+                    || locationPin?.coordinate.longitude != coordinate.longitude else { return }
+                pinnedAssetID = id
+                let pin = locationPin ?? MLNPointAnnotation()
+                pin.coordinate = coordinate
+                if locationPin == nil {
+                    locationPin = pin
+                    map.addAnnotation(pin)
+                }
+                map.setCenter(coordinate, animated: false)
+                map.setZoomLevel(15, animated: false)
+                return
+            }
+            guard let library = value.library, appliedCameraRevision != library.cameraRevision else { return }
+            let animated = appliedCameraRevision != nil
+            appliedCameraRevision = library.cameraRevision
+            let region = library.region
             let center = region.center
             let span = region.span
-            if let zoom = value.zoomLevel {
+            if let zoom = library.zoomLevel {
                 if !animated { map.setCenter(center, animated: false) }
                 map.setZoomLevel(zoom, animated: animated)
             } else if span.longitudeDelta >= 350 {
@@ -230,6 +301,7 @@ struct ExploreMapCanvas: NSViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, cameraDidChangeAnimated animated: Bool) {
+            guard value?.library != nil else { return }
             host?.layoutPins()
             cameraTask?.cancel()
             cameraTask = Task { @MainActor [weak self, weak mapView] in
@@ -237,18 +309,39 @@ struct ExploreMapCanvas: NSViewRepresentable {
                 let bounds = mapView.visibleCoordinateBounds
                 let span = MKCoordinateSpan(latitudeDelta: max(0.00001, bounds.ne.latitude - bounds.sw.latitude),
                                             longitudeDelta: min(360, max(0.00001, bounds.ne.longitude - bounds.sw.longitude)))
-                value?.onCamera(.init(center: mapView.centerCoordinate, span: span), mapView.zoomLevel, userMovedCamera)
+                value?.library?.onCamera(.init(center: mapView.centerCoordinate, span: span), mapView.zoomLevel, userMovedCamera)
                 userMovedCamera = false
             }
         }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+            if let library = value?.library { addHeatmap(to: style, visible: library.heatmap) }
+            // Match bare land to Places. Opaque tiles need a light wash below the heatmap and labels.
+            if !style.layers.contains(where: { $0 is MLNRasterStyleLayer }),
+               let background = style.layers.first(where: { $0 is MLNBackgroundStyleLayer }) as? MLNBackgroundStyleLayer {
+                backdrop = background
+            } else {
+                let tint = MLNBackgroundStyleLayer(identifier: "mimmich-places-tint")
+                tint.backgroundOpacity = NSExpression(forConstantValue: 0.18)
+                if let layer = heatLayer ?? style.layers.first(where: { $0 is MLNSymbolStyleLayer }) {
+                    style.insertLayer(tint, below: layer)
+                } else {
+                    style.addLayer(tint)
+                }
+                backdrop = tint
+            }
+            backdrop?.backgroundColor = NSExpression(forConstantValue: surfaceColor)
+            value?.onRenderer("styleReady")
+            value?.onFailure(nil)
+        }
+
+        private func addHeatmap(to style: MLNStyle, visible: Bool) {
             let source = MLNShapeSource(identifier: "mimmich-places", shape: nil, options: nil)
             let heat = MLNHeatmapStyleLayer(identifier: "mimmich-density", source: source)
             heat.heatmapWeight = NSExpression(forKeyPath: "weight")
             heat.heatmapRadius = NSExpression(forConstantValue: 24)
             heat.heatmapOpacity = NSExpression(forConstantValue: 0.65)
-            heat.isVisible = value?.heatmap == true
+            heat.isVisible = visible
             style.addSource(source)
             if let labels = style.layers.first(where: { $0 is MLNSymbolStyleLayer }) {
                 style.insertLayer(heat, below: labels)
@@ -257,20 +350,7 @@ struct ExploreMapCanvas: NSViewRepresentable {
             }
             self.source = source
             heatLayer = heat
-            // Match bare land to Places. Opaque tiles need a light wash below the heatmap and labels.
-            if !style.layers.contains(where: { $0 is MLNRasterStyleLayer }),
-               let background = style.layers.first(where: { $0 is MLNBackgroundStyleLayer }) as? MLNBackgroundStyleLayer {
-                backdrop = background
-            } else {
-                let tint = MLNBackgroundStyleLayer(identifier: "mimmich-places-tint")
-                tint.backgroundOpacity = NSExpression(forConstantValue: 0.18)
-                style.insertLayer(tint, below: heat)
-                backdrop = tint
-            }
-            backdrop?.backgroundColor = NSExpression(forConstantValue: surfaceColor)
             updateHeatmap()
-            value?.onRenderer("styleReady")
-            value?.onFailure(nil)
         }
 
         func mapViewDidFinishRenderingMap(_ mapView: MLNMapView, fullyRendered: Bool) {
@@ -285,8 +365,8 @@ struct ExploreMapCanvas: NSViewRepresentable {
         }
 
         private func updateHeatmap() {
-            guard let source, let value else { return }
-            let points = value.clusters.filter { $0.assets.count > 1 }.map { cluster in
+            guard let source, let library = value?.library else { return }
+            let points = library.clusters.filter { $0.assets.count > 1 }.map { cluster in
                 let point = MLNPointFeature()
                 point.coordinate = .init(latitude: cluster.lat, longitude: cluster.lon)
                 point.attributes = ["weight": min(1, Double(cluster.assets.count) / 12)]

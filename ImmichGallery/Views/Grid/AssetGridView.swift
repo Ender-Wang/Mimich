@@ -54,7 +54,7 @@ enum GridMetrics {
     }
 }
 
-/// Resolves the grid model for a source and hosts the grid, the viewer, toolbar and inspector.
+/// Resolves the grid model for a source and hosts the grid, viewer and toolbar.
 struct AssetGridContainer<Header: View>: View {
     @Environment(LibrarySession.self) private var session
     let source: GridSource
@@ -103,9 +103,6 @@ struct AssetGridHost<Header: View>: View {
     var externalFlightDidChange: ((String?) -> Void)?
     var previewClosed: (() -> Void)?
 
-    @AppStorage("showInspector") private var showInspector = false
-    /// Follows `showInspector`, which menu commands also change, so the panel slides in and out as Photos' Info does.
-    @State private var inspectorShown = UserDefaults.standard.bool(forKey: "showInspector")
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage(GridMetrics.aspectRatioKey) private var aspectRatio = false
     @State private var pendingDelete: [String]?
@@ -133,12 +130,8 @@ struct AssetGridHost<Header: View>: View {
         model.viewerID.flatMap { id in model.item(id) ?? (session.metadata.viewerSnapshot?.id == id ? session.metadata.viewerSnapshot : nil) }
     }
 
-    private var inspectedID: String? {
-        model.viewerID ?? (model.selection.count == 1 ? model.selection.first : nil)
-    }
-
     private var hasSearchHeader: Bool {
-        if case .filteredSearch = model.source { return true }
+        if case .filteredSearch = model.source { return Header.self != EmptyView.self }
         return false
     }
 
@@ -265,10 +258,12 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private func timelineOptions(height: CGFloat, width: CGFloat? = nil) -> some View {
-        MimmichTimelineViewOptions(model: model, supportsDateAdded: supportsDateAdded,
-                                   showsUtilities: usesTitlebarTimelineControls, utilities: utilities,
-                                   onDelete: requestDelete, onTags: requestTagChange,
-                                   height: height, width: width, columnZoom: columnZoom)
+        let spacing = usesAlbumToolbar ? MimmichChromeMetrics.albumToolSpacing(windowWidth: windowWidth) : 2
+        return MimmichTimelineViewOptions(model: model, supportsDateAdded: supportsDateAdded,
+                                          showsUtilities: usesTitlebarTimelineControls, utilities: utilities,
+                                          onDelete: requestDelete, onTags: requestTagChange,
+                                          height: height, width: width, columnZoom: columnZoom)
+            .modifier(GridInfoTool(model: model, width: width ?? height, height: height, spacing: spacing))
     }
 
     private func requestTagChange(_ ids: [String], _ removing: Bool) {
@@ -278,11 +273,11 @@ struct AssetGridHost<Header: View>: View {
 
     @ViewBuilder private var stageWithWindowToolbar: some View {
         if usesInlineToolbar || usesTitlebarTimelineControls {
+            let showsSelectionActions = model.source.supportsDateGrouping && !model.selection.isEmpty
             stage
                 .mimmichPageToolbar(enabled: usesTitlebarTimelineControls,
                                     showsLeading: model.source != .videos,
-                                    actionAppearance: model.source.supportsDateGrouping
-                                        && !model.selection.isEmpty ? nil : .timelineOptions) {
+                                    actionAppearance: showsSelectionActions || model.currentAssetID != nil ? nil : .timelineOptions) {
                     if model.source == .library {
                         MimmichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimmichChromeMetrics.primaryPillHeight,
                                            labelWidth: MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
@@ -308,9 +303,10 @@ struct AssetGridHost<Header: View>: View {
 
     private var timelineSelectionTools: some View {
         let ids = Array(model.selection)
-        let compactAlbumTools = usesAlbumToolbar && MimmichChromeMetrics.usesCompactPageActions(windowWidth: windowWidth)
-        let controlWidth = compactAlbumTools ? MimmichChromeMetrics.compactPageActionControlWidth : MimmichChromeMetrics.primaryControlHeight
-        return HStack(spacing: compactAlbumTools ? 0 : 2) {
+        let spacing = usesAlbumToolbar ? MimmichChromeMetrics.albumToolSpacing(windowWidth: windowWidth) : 2
+        let controlWidth = usesAlbumToolbar ? MimmichChromeMetrics.albumControlWidth(windowWidth: windowWidth)
+                                           : MimmichChromeMetrics.primaryControlHeight
+        return HStack(spacing: spacing) {
             if let timelineLeadingControl { timelineLeadingControl }
             if model.source == .trash {
                 restoreButton(ids, compact: true)
@@ -323,7 +319,7 @@ struct AssetGridHost<Header: View>: View {
             if usesAlbumToolbar { timelineOptions(height: MimmichChromeMetrics.primaryControlHeight, width: controlWidth) }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, compactAlbumTools ? 0 : 3)
+        .padding(.horizontal, usesAlbumToolbar ? spacing : 3)
         .frame(height: MimmichChromeMetrics.primaryPillHeight)
     }
 
@@ -351,14 +347,8 @@ struct AssetGridHost<Header: View>: View {
         .sharingPresentation() // Sharing
         .modifier(AssetsGridUtilities(model: model, utilities: utilities))
         .gridHeader(header, shown: !headerScrolls && viewerItem == nil)
-        // The inspector uses a separate layout host. Apply the toolbar clearance inside that host.
         .safeAreaPadding(.top, windowToolbarInset ?? 0)
         .ignoresSafeArea(.container, edges: windowToolbarInset != nil || (cardInteractive != nil && timelineChromeTop == 0) ? .top : [])
-        .inspector(isPresented: Binding(get: { inspectorShown && viewerItem == nil }, set: { showInspector = $0 })) {
-            AssetInspector(assetID: inspectedID)
-                .safeAreaPadding(.top, usesNativeToolbar ? windowToolbarInset ?? timelineControlsTop ?? 0 : 0)
-                .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
-        }
         .task(id: session.macGridRevision) {
             if externalTileFrames == nil, model.source.gridPage == nil { await model.loadIfNeeded() }
         }
@@ -414,11 +404,9 @@ struct AssetGridHost<Header: View>: View {
             MimmichLayoutLog.event("viewer presented=\(id != nil)")
             MimmichUITrace.state(.viewer, "presented", id != nil)
             playLive = false
-            inspectorShown = false
             if id == nil {
                 preparingReturn?.cancel()
                 preparingReturn = nil
-                showInspector = false
                 presentedAssetID = nil
                 if flight == nil { previewClosed?() }
             }
@@ -428,12 +416,7 @@ struct AssetGridHost<Header: View>: View {
             }
         }
         .onChange(of: flight?.assetID) { _, id in externalFlightDidChange?(id) }
-        .onDisappear { showInspector = false; preparingReturn?.cancel(); externalFlightDidChange?(nil) }
-        .onChange(of: showInspector) { _, shown in
-            // In the viewer, Info controls a popover. Keep the grid inspector closed until the grid owns Info again.
-            guard model.viewerID == nil, inspectorShown != shown else { return }
-            withAnimation(.smooth(duration: 0.3)) { inspectorShown = shown }
-        }
+        .onDisappear { model.infoAnchor = nil; preparingReturn?.cancel(); externalFlightDidChange?(nil) }
         .modifier(ViewerIntegration(model: model))
     }
 
@@ -605,6 +588,10 @@ struct AssetGridHost<Header: View>: View {
         let ids = model.viewerID.map { [$0] } ?? Array(model.selection)
         if model.viewerID == nil {
             if model.source == .locked {
+                if model.currentAssetID != nil {
+                    ToolbarItem(id: "assetInfo") { AssetInfoButton(model: model) }
+                        .customizationBehavior(.disabled)
+                }
                 ToolbarItem(id: "zoomOut") { zoomOutButton }
                 ToolbarItem(id: "zoomIn") { zoomInButton }
                 ToolbarItem(id: "aspectRatio") { aspectRatioButton }
@@ -1203,7 +1190,8 @@ struct AssetGridView: View {
             let extending = press.modifiers.contains(.shift)
             Task { await model.move(direction, extending: extending) }
         case .escape:
-            model.selection = []
+            if model.infoAnchor == .grid { model.infoAnchor = nil }
+            else { model.selection = [] }
         default:
             if press.characters == "." && !ids.isEmpty {
                 Task { await model.toggleFavorite(ids) }
@@ -1668,7 +1656,6 @@ extension ThumbnailCell where Interaction == EmptyModifier {
 struct AssetActionsMenu: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.viewerContext) private var viewer
-    @AppStorage("showInspector") private var showInspector = false
     @AppStorage(CrosslinkSettings.webLinksKey) private var webLinks = true
     let model: AssetGridModel
     let asset: AssetItem
@@ -1694,7 +1681,7 @@ struct AssetActionsMenu: View {
     @ViewBuilder private var quickActions: some View {
         Button {
             if model.viewerID == nil { model.selection = [asset.id] }
-            showInspector = true
+            model.infoAnchor = model.viewerID == nil ? .grid : .viewer
         } label: { Label("Info", systemImage: "info.circle") }
         if model.canMutate(ids), model.source != .trash {
             Button { Task { await model.setFavorite(ids, !asset.isFavorite) } } label: {
@@ -1738,7 +1725,7 @@ struct AssetActionsMenu: View {
                     ExploreTagsMenu(onTags: { onTags(ids, $0) })
                 }
                 Menu {
-                    MetadataMenuItems(ids: ids, canEditImage: !asset.isVideo && asset.livePhotoVideoID == nil)
+                    MetadataActions(ids: ids, canEditImage: !asset.isVideo && asset.livePhotoVideoID == nil)
                     AssetsContextMenu(model: model, ids: [asset.id] + ids.filter { $0 != asset.id })
                 } label: { Label("Edit", systemImage: "slider.horizontal.3") }
                 .disabled(session.metadata.busy)

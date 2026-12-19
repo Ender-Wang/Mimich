@@ -28,7 +28,6 @@ struct AssetViewer: View {
 
     @Environment(\.viewerContext) private var viewer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("showInspector") private var showInfo = false
     @AppStorage("mimmich.autoplayVideo") private var autoplay = true
     @AppStorage(PhotoFaces.shownKey) private var faceNamesShown = false
     @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
@@ -68,6 +67,7 @@ struct AssetViewer: View {
                 Divider()
             }
             if isPresentation {
+                Button { model.infoAnchor = .fullScreen } label: { Label("Info", systemImage: "info.circle") }
                 if model.source != .locked { Button("Show in All Photos") { viewer?.showInLibrary() } }
                 AssetsExportMenu(ids: [item.id])
                 if model.canMutate([item.id]), model.source != .locked {
@@ -90,7 +90,6 @@ struct AssetViewer: View {
             MimmichUITrace.changed("viewer.asset")
             MimmichPerformanceTrace.memoryCheckpoint("viewerAssetChanged", session: session)
         }
-        .onChange(of: showInfo) { _, showing in MimmichUITrace.state(.viewerInfo, "presented", showing) }
         .onKeyPress(action: handleKey)
         // ⌫ is the key of the Edit menu's Delete, which takes it before the viewer sees it.
         .onDeleteCommand { delete(command: false) }
@@ -236,14 +235,17 @@ struct AssetViewer: View {
 
     @ViewBuilder private var viewerActions: some View {
         if model.isTrashPreview, let navigation {
-            Button { navigation.select(.trash) } label: {
-                Label("Open Trash", systemImage: "trash")
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .padding(.horizontal, 8).frame(height: MimmichChromeMetrics.primaryPillHeight)
-                    .contentShape(Capsule())
+            HStack(spacing: 2) {
+                infoButton
+                Button { navigation.select(.trash) } label: {
+                    Label("Open Trash", systemImage: "trash")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 8).frame(height: MimmichChromeMetrics.primaryPillHeight)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         } else {
             viewerActionButtons
         }
@@ -251,18 +253,13 @@ struct AssetViewer: View {
 
     private var viewerActionButtonWidth: CGFloat { nativeToolbar ? 26 : 28 }
 
+    private var infoButton: some View {
+        AssetInfoButton(model: model, anchor: .viewer, width: viewerActionButtonWidth, height: 28, step: step)
+    }
+
     private var viewerActionButtons: some View {
         HStack(spacing: nativeToolbar ? 1 : 8) {
-                    Button { showInfo.toggle() } label: {
-                        Image(systemName: "info.circle").mimmichIcon(.toolbar).frame(width: viewerActionButtonWidth, height: 28)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Info")
-                    .traceMimmichElement(.viewerInfo)
-                    .popover(isPresented: $showInfo, arrowEdge: .top) {
-                        AssetInspector(assetID: item.id, fitsPopover: true)
-                            .frame(width: 340)
-                    }
+                    infoButton
                     if model.source != .locked, model.source != .trash {
                         SharingMenu(assetIDs: [item.id], allowPublicLinks: model.canMutate([item.id]))
                             .labelStyle(.iconOnly)
@@ -439,8 +436,9 @@ struct AssetViewer: View {
 
     private func step(_ delta: Int) {
         if isPresentation { viewer?.step(delta); return }
+        guard let id = model.viewerID else { return }
         Task {
-            if let next = await model.neighbor(of: item.id, delta: delta), model.viewerID == item.id {
+            if let next = await model.neighbor(of: id, delta: delta), model.viewerID == id {
                 model.viewerDirection = delta
                 model.open(next.id)
             }
@@ -463,7 +461,7 @@ struct AssetViewer: View {
             return .handled
         }
         if isPresentation {
-            if press.key == .escape { viewer?.close(); return .handled }
+            if press.key == .escape { dismissAsset(); return .handled }
             if press.key == .return { return .handled }
             if press.key == .space {
                 if viewer?.slideshow == true { viewer?.paused.toggle() }
@@ -490,6 +488,7 @@ struct AssetViewer: View {
     }
 
     private func dismissAsset() {
+        if model.infoAnchor != nil { model.infoAnchor = nil; return }
         if isPresentation { viewer?.close() }
         else if let closeAction { closeAction() }
         else { model.viewerID = nil }

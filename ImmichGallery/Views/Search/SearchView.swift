@@ -43,7 +43,7 @@ struct SearchView: View {
         }
         .modifier(MimmichBrowsePresentation(preview: $preview))
         .mimmichPageToolbar {
-            searchModeControl
+            searchModeControl.modifier(GridInfoTool(model: displayedResults))
         }
         .onChange(of: showFilters) { _, showing in if showing { draft = query } }
         .onChange(of: filterPopover.category != nil || showFilters) { _, showing in
@@ -190,6 +190,9 @@ struct SearchView: View {
             .disabled(history.entries.isEmpty)
             .help("Recent Searches")
         }
+        .modifier(GridInfoTool(model: usesNativeToolbar ? nil : displayedResults,
+                               width: MimmichChromeMetrics.primaryControlHeight,
+                               height: MimmichChromeMetrics.primaryControlHeight, spacing: 12))
     }
 
     private var searchControls: some View {

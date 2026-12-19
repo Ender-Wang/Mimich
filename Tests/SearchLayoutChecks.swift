@@ -5,7 +5,6 @@ import SwiftUI
 
 @MainActor @Observable private final class LayoutState {
     var headerHeight: CGFloat = 52
-    var inspector = false
     var headerFrame: CGRect = .zero
     var firstCellFrame: CGRect = .zero
 }
@@ -83,8 +82,7 @@ private struct TimelineChromeProbe: View {
 }
 
 private struct SearchLayoutProbe: View {
-    @Bindable var state: LayoutState
-    let reproduceOldLayout: Bool
+    let state: LayoutState
 
     private var header: some View {
         Text("Search controls")
@@ -109,19 +107,9 @@ private struct SearchLayoutProbe: View {
     }
 
     var body: some View {
-        NavigationSplitView { Text("Sidebar") } detail: {
-            NavigationStack {
-                Group {
-                    if reproduceOldLayout {
-                        grid.inspector(isPresented: $state.inspector) { Text("Inspector") }
-                            .safeAreaInset(edge: .top, spacing: 0) { header }
-                    } else {
-                        grid.gridHeader(header)
-                            .inspector(isPresented: $state.inspector) { Text("Inspector") }
-                    }
-                }
+        NavigationStack {
+            grid.gridHeader(header)
                 .navigationTitle("Search")
-            }
         }
     }
 }
@@ -138,35 +126,25 @@ private struct SearchLayoutProbe: View {
         checkPrincipalPlacement()
         checkWindowChrome()
         checkTimelineViewport()
-        for oldLayout in [true, false] {
-            let state = LayoutState()
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
-                                  styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-            let host = NSHostingView(rootView: SearchLayoutProbe(state: state, reproduceOldLayout: oldLayout))
-            window.contentView = host
-            settle(host)
-            if oldLayout {
-                if #available(macOS 26, *) {
-                    precondition(state.firstCellFrame.minY < state.headerFrame.maxY,
-                                 "Regression fixture must reproduce the first row behind the controls")
-                }
-            } else {
-                for inspector in [false, true, false] {
-                    state.inspector = inspector
-                    for height: CGFloat in [52, 96, 132, 52] {
-                        state.headerHeight = height
-                        settle(host)
-                        precondition(state.firstCellFrame.width > 0)
-                        precondition(abs(state.firstCellFrame.minY - state.headerFrame.maxY) < 1,
-                                     "First row must start below controls, including chips and inspector")
-                        precondition(abs(state.firstCellFrame.minX - state.headerFrame.minX) < 1,
-                                     "First column must remain visible beside the sidebar")
-                    }
-                }
+        let state = LayoutState()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: SearchLayoutProbe(state: state))
+        window.contentView = host
+        for width: CGFloat in [1100, 780, 1100] {
+            window.setContentSize(CGSize(width: width, height: 700))
+            for height: CGFloat in [52, 96, 132, 52] {
+                state.headerHeight = height
+                settle(host)
+                precondition(state.firstCellFrame.width > 0)
+                precondition(abs(state.firstCellFrame.minY - state.headerFrame.maxY) < 1,
+                             "First row must start below the search controls and chips")
+                precondition(abs(state.firstCellFrame.minX - state.headerFrame.minX) < 1,
+                             "First column must stay aligned with the header")
             }
-            window.orderOut(nil)
         }
-        print("Search layout checks passed: old overlap reproduced; fixed first row, changing header heights and inspector")
+        window.orderOut(nil)
+        print("Search layout checks passed for changing header heights and window widths")
     }
 
     @MainActor private static func checkWindowChrome() {

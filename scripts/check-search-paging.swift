@@ -436,6 +436,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             assertionFailure("A late download must not recreate private files after lock")
         } catch is CancellationError {}
         assert(!FileManager.default.fileExists(atPath: lockedRoot.path))
+        checkAssetInfo(session)
         try await checkKeyboardNavigation(session)
         print("Offline paging, concurrent restore, shared services, local presentation, ownership, locked visibility and location scan checks passed")
     }
@@ -573,6 +574,32 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
                        "A stale month must not restore the old GPS badge")
             }
         }
+    }
+
+    @MainActor static func checkAssetInfo(_ session: LibrarySession) {
+        let grid = AssetGridModel(source: .library, session: session)
+        grid.toggleInfo(at: .grid)
+        assert(grid.infoAnchor == nil)
+        grid.selection = ["one"]
+        grid.toggleInfo(at: .grid)
+        grid.selection = ["two"]
+        assert(grid.infoAnchor == .grid && grid.currentAssetID == "two")
+        grid.selection = ["one", "two"]
+        assert(grid.infoAnchor == nil && grid.currentAssetID == nil)
+        grid.selection = ["one"]
+        grid.toggleInfo(at: .grid)
+        grid.open("one")
+        assert(grid.infoAnchor == nil)
+        grid.toggleInfo(at: .viewer)
+        grid.open("two")
+        assert(grid.infoAnchor == .viewer && grid.currentAssetID == "two")
+        grid.toggleInfo(at: .viewer)
+        assert(grid.infoAnchor == nil && grid.viewerID == "two")
+        grid.toggleInfo(at: .fullScreen)
+        grid.open("three")
+        assert(grid.infoAnchor == .fullScreen && grid.currentAssetID == "three")
+        grid.viewerID = nil
+        assert(grid.infoAnchor == nil)
     }
 
     @MainActor static func checkKeyboardNavigation(_ session: LibrarySession) async throws {

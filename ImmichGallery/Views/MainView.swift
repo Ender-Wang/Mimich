@@ -175,7 +175,7 @@ struct MainView: View {
                 let top = timeline ? 0 : controlsTop + (map ? 0 : tabStyle.rowHeight)
                 let windowToolbarInset = nativeControls && !map && !timeline ? top : nil
                 let pageOwnsInset: Bool = switch item {
-                case .albums, .album, .search: true // Browsing and the inspector host apply it to their own surfaces.
+                case .albums, .album, .search: true // These pages apply toolbar clearance to their own content.
                 default: false
                 }
                 destination(item)

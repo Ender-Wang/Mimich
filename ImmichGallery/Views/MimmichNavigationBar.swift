@@ -337,7 +337,7 @@ struct MimmichPageToolbarHost: View {
     }
 }
 
-private struct MimmichToolbarLeadingInset: ViewModifier, Animatable {
+struct MimmichToolbarLeadingInset: ViewModifier, Animatable {
     nonisolated var inset: CGFloat
 
     nonisolated var animatableData: CGFloat {

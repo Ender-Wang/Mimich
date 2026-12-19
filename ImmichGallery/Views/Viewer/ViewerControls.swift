@@ -112,7 +112,7 @@ struct ViewerPresentation: View {
                     .id(id)
                     .transition(state.fade ? .opacity : .identity)
             }
-            if state.controlsVisible {
+            if state.controlsVisible || state.model.infoAnchor == .fullScreen {
                 HStack(spacing: 20) {
                     Button { state.close() } label: { Label("Exit Full Screen", systemImage: "arrow.down.right.and.arrow.up.left") }
                     Button { state.step(-1) } label: { Label("Previous", systemImage: "chevron.left") }
@@ -120,6 +120,7 @@ struct ViewerPresentation: View {
                         Button { state.paused.toggle() } label: { Label(state.paused ? "Play" : "Pause", systemImage: state.paused ? "play.fill" : "pause.fill") }
                     }
                     Button { state.step(1) } label: { Label("Next", systemImage: "chevron.right") }
+                    AssetInfoButton(model: state.model, anchor: .fullScreen, width: 24, height: 24, step: state.step)
                     if state.model.source != .locked {
                         Button { state.showInLibrary() } label: { Label("Show in All Photos", systemImage: "square.grid.2x2") }
                     }
@@ -152,13 +153,14 @@ struct ViewerPresentation: View {
         .task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                if Date().timeIntervalSince(lastInteraction) > 2.5 && !overControls && !state.settingsPresented {
+                guard !state.settingsPresented, state.model.infoAnchor != .fullScreen else { continue }
+                if Date().timeIntervalSince(lastInteraction) > 2.5 && !overControls {
                     if state.controlsVisible {
                         state.controlsVisible = false
                         NSCursor.setHiddenUntilMouseMoves(true)
                     }
                 }
-                guard state.slideshow, !state.paused, !state.settingsPresented else { continue }
+                guard state.slideshow, !state.paused else { continue }
                 let isVideo = state.model.viewerID.flatMap(state.model.item)?.isVideo == true
                 if isVideo {
                     state.videoStalledElapsed += 0.25

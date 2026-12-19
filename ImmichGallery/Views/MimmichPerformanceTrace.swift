@@ -12,7 +12,7 @@ struct MemoryOwnershipReport {
 }
 
 enum AuditedBitmapOwner: String, CaseIterable, Sendable {
-    case grid, placeholder, remoteThumbnail, viewerSDR, viewerHDR, inspectorLocator, viewerTransition, backdrop
+    case grid, placeholder, remoteThumbnail, viewerSDR, viewerHDR, viewerTransition, backdrop
 }
 
 /// Counts a view state's reference for as long as that state retains the bitmap, including offscreen.
@@ -243,7 +243,7 @@ private struct MimmichHeldImageTrace: ViewModifier {
         #endif
     }
 
-    static func mapNativeTeardown(host: AnyObject, renderer: AnyObject, pinHost: AnyObject, pinCount: Int) {
+    static func mapNativeTeardown(host: AnyObject, renderer: AnyObject, pinHost: AnyObject?, pinCount: Int) {
         #if DEBUG
         guard focusEnabled else { return }
         let trace = lastMapTrace?.id

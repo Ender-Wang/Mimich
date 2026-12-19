@@ -69,15 +69,18 @@ enum MimmichChromeMetrics {
     static let albumSearchTitle: LocalizedStringResource = "Search Albums"
     static let backControlInset = primaryPillHeight + pillClusterInset
     static let backAnimation = Animation.smooth(duration: 0.24)
-    static let compactPageActionControlWidth: CGFloat = 24
-
-    static func usesCompactPageActions(windowWidth: CGFloat) -> Bool {
+    static func albumControlWidth(windowWidth: CGFloat) -> CGFloat {
         // Keep space for the expanded Search field near the minimum window width.
-        windowWidth < 850
+        windowWidth < 850 ? 20 : 24
+    }
+
+    static func albumToolSpacing(windowWidth: CGFloat) -> CGFloat {
+        windowWidth < 850 ? 0 : 2
     }
 
     static func pageActionWidth(windowWidth: CGFloat) -> CGFloat {
-        usesCompactPageActions(windowWidth: windowWidth) ? 3 * compactPageActionControlWidth : 3 * primaryControlHeight + 10
+        // Four album controls, three gaps and two outer insets.
+        4 * albumControlWidth(windowWidth: windowWidth) + 5 * albumToolSpacing(windowWidth: windowWidth)
     }
 
     static var albumSearchTextWidth: CGFloat {

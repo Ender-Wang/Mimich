@@ -56,7 +56,6 @@ struct ExploreMapView: View {
     @AppStorage(PhotonPlaceLookup.languageKey) private var photonLanguage = ""
     @State private var error: String?
     @State private var styleError: String?
-    @State private var styles: ExploreMapStyles?
     @State private var placeError: String?
     @State private var scrollOffset: CGFloat = 0
     @State private var clusterTask: Task<Void, Never>?
@@ -65,7 +64,7 @@ struct ExploreMapView: View {
     private var state: ExploreMapWindowState { ExploreMapWindowState.forWindow(session) }
     private var filters: ExploreMapFilters { state.filters }
     // Give white streets contrast against the same neutral surface used behind the cards.
-    private var placesBackground: Color { colorScheme == .light ? Color(white: 0.91) : Color(nsColor: .windowBackgroundColor) }
+    private var placesBackground: Color { ExploreMapSurface.background(for: colorScheme) }
     private var railTopInset: CGFloat {
         primaryChromeHeight + (usesNativeToolbar ? MimmichChromeMetrics.secondaryPillTopInset : MimmichChromeMetrics.secondaryRowHeight)
     }
@@ -86,17 +85,6 @@ struct ExploreMapView: View {
         }
         .task(id: filterKey) { await loadMarkers() }
         .task(id: histogramKey) { await loadHistogram() }
-        .task {
-            guard !MimmichPerformanceTrace.usesMapPlaceholder else { return }
-            do {
-                let styles = try await session.services.exploreMapStyles()
-                guard !Task.isCancelled else { return }
-                self.styles = styles
-                if styles.light == nil, styles.dark == nil { styleError = String(localized: "No map style is available on this server.") }
-            } catch {
-                if !Task.isCancelled { styleError = error.localizedDescription }
-            }
-        }
         .onDisappear { clusterTask?.cancel() }
         .onChange(of: placeSort, initial: true) { _, sort in
             state.places.sort(by: sort.precedes)
@@ -158,26 +146,21 @@ struct ExploreMapView: View {
         return session.pipeline.cachedDisplayThumbnailForTransition(id, surface: .mapPlace)
     }
 
-    @ViewBuilder private var mapCanvas: some View {
-        if let styles, let styleURL = colorScheme == .dark ? styles.dark ?? styles.light : styles.light ?? styles.dark {
-            ExploreMapCanvas(styleURL: styleURL, placesBackground: placesBackground,
-                region: state.region, zoomLevel: state.zoomLevel, cameraRevision: state.cameraRevision,
-                clusters: MimmichPerformanceTrace.showsMapBaseOnly ? [] : state.clusters, labels: state.labels,
-                heatmap: heatmap, pipeline: session.pipeline,
-                onOpen: { open(bbox: $0.bbox) },
-                onLookup: { cluster in Task { await resolve(cluster, userInitiated: true) } },
-                onCamera: { region, zoomLevel, movedByUser in
-                    state.region = region
-                    state.zoomLevel = zoomLevel
-                    state.cameraMovedByUser = state.cameraMovedByUser || movedByUser
-                    recluster()
-                    MimmichUITrace.changed("map.camera")
-                },
-                onRenderer: traceMapCanvas,
-                onFailure: { styleError = $0?.localizedDescription })
-        } else {
-            placesBackground
-        }
+    private var mapCanvas: some View {
+        let library = ExploreMapSurface.Library(
+            region: state.region, zoomLevel: state.zoomLevel, cameraRevision: state.cameraRevision,
+            clusters: MimmichPerformanceTrace.showsMapBaseOnly ? [] : state.clusters, labels: state.labels,
+            heatmap: heatmap, pipeline: session.pipeline,
+            onOpen: { open(bbox: $0.bbox) },
+            onLookup: { cluster in Task { await resolve(cluster, userInitiated: true) } },
+            onCamera: { region, zoomLevel, movedByUser in
+                state.region = region
+                state.zoomLevel = zoomLevel
+                state.cameraMovedByUser = state.cameraMovedByUser || movedByUser
+                recluster()
+                MimmichUITrace.changed("map.camera")
+            })
+        return ExploreMapSurface(content: .library(library), styleError: $styleError, onRenderer: traceMapCanvas)
     }
 
     private var map: some View {
