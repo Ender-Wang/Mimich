@@ -2275,6 +2275,7 @@
       }
     },
     "Album Options" : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -3388,6 +3389,16 @@
         }
       }
     },
+    "Collapse All" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprimi tutti"
+          }
+        }
+      }
+    },
     "Collapse All Groups" : {
       "localizations" : {
         "it" : {
@@ -3761,16 +3772,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copertina"
-          }
-        }
-      }
-    },
-    "Covers" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copertine"
           }
         }
       }
@@ -5065,6 +5066,16 @@
         }
       }
     },
+    "Expand All" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espandi tutti"
+          }
+        }
+      }
+    },
     "Expand All Groups" : {
       "localizations" : {
         "it" : {
@@ -5628,9 +5639,6 @@
           }
         }
       }
-    },
-    "Grouping" : {
-
     },
     "Hidden People" : {
       "localizations" : {
@@ -6399,19 +6407,6 @@
           }
         }
       }
-    },
-    "List" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elenco"
-          }
-        }
-      }
-    },
-    "List View" : {
-
     },
     "Live" : {
       "extractionState" : "stale",
@@ -7814,6 +7809,16 @@
     "No Workflows" : {
 
     },
+    "None" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuno"
+          }
+        }
+      }
+    },
     "Normal" : {
       "localizations" : {
         "it" : {
@@ -7997,9 +8002,6 @@
           }
         }
       }
-    },
-    "Only My Albums" : {
-
     },
     "Only the cover stays in the stack. You can restore the others from Recently Deleted." : {
       "localizations" : {
@@ -10861,9 +10863,6 @@
           }
         }
       }
-    },
-    "Sort Albums" : {
-
     },
     "Sort By" : {
       "localizations" : {

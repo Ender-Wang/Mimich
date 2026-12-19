@@ -91,15 +91,13 @@ enum MimmichCoverGrid {
 
 struct MimmichCatalogCover<Artwork: View>: View {
     let route: SidebarItem
-    var compact = false
     @ViewBuilder let artwork: Artwork
 
     var body: some View {
-        let cornerRadius: CGFloat = compact ? 6 : 10
+        let cornerRadius: CGFloat = 10
         Color.clear.aspectRatio(4 / 3.0, contentMode: .fit)
             .overlay { artwork }
             .clipShape(.rect(cornerRadius: cornerRadius))
-            .frame(width: compact ? 88 : nil)
             .mimmichCardSource(route, cornerRadius: cornerRadius)
     }
 }

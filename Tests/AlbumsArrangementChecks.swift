@@ -73,7 +73,6 @@ import Foundation
         // Settings saved by the app use Immich's names.
         precondition(AlbumsGroupBy(rawValue: "Year") == .year && AlbumsSortBy(rawValue: "MostRecentPhoto") == .mostRecentPhoto)
         precondition(AlbumsSortOrder(rawValue: "desc") == .descending && AlbumsFilter(rawValue: "Owned") == .owned)
-        precondition(AlbumsViewMode(rawValue: "List") == .list && AlbumsViewMode(rawValue: "Cover") == .cover)
 
         // Collapsed groups are saved per grouping, as Immich does.
         var collapsed = CollapsedGroups(stored: "")

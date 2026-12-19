@@ -53,13 +53,6 @@ enum AlbumsSortBy: String, CaseIterable, Identifiable {
     var defaultOrder: AlbumsSortOrder { self == .title ? .ascending : .descending }
 }
 
-/// Immich's Cover and List views.
-enum AlbumsViewMode: String, CaseIterable, Identifiable {
-    case cover = "Cover", list = "List"
-    var id: Self { self }
-    var title: LocalizedStringResource { self == .cover ? "Covers" : "List" }
-}
-
 struct AlbumsGroup: Identifiable {
     enum Header: Hashable {
         case year(Int), unknownYear, mine, owner(String)

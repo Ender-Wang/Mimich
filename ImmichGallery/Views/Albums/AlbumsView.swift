@@ -13,8 +13,8 @@ struct AlbumsView: View {
     @AppStorage("albums.groupOrder") private var groupOrder = AlbumsSortOrder.descending
     @AppStorage("albums.sortBy") private var sortBy = AlbumsSortBy.mostRecentPhoto
     @AppStorage("albums.sortOrder") private var sortOrder = AlbumsSortOrder.ascending
-    @AppStorage("albums.view") private var viewMode = AlbumsViewMode.cover
     @AppStorage("albums.collapsedGroups") private var collapsedGroups = "{}"
+    @State private var showingOptions = false
     @State private var searchExpanded = false
     @State private var query = ""
     @FocusState private var focusedAlbum: String?
@@ -28,8 +28,17 @@ struct AlbumsView: View {
             if case .album(let id) = route { focusedAlbum = id }
         }) { phase in
             catalog(active: phase == .interactive)
-                .mimmichSecondaryPage(filter)
-                .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: !usesNativeToolbar) { albumControls })
+                .modifier(MimmichNavigationInset(slidesContent: true) {
+                    if !usesNativeToolbar {
+                        HStack {
+                            albumSearch
+                            Spacer(minLength: 0)
+                            albumActions
+                        }
+                        .padding(.horizontal, MimmichChromeMetrics.windowSideInset)
+                        .padding(.vertical, 4)
+                    }
+                })
                 .safeAreaPadding(.top, windowToolbarInset ?? 0)
                 .mimmichPageToolbar { albumSearch } actions: { albumActions }
         } detail: { route in
@@ -76,15 +85,15 @@ struct AlbumsView: View {
     private func albumGrid(_ groups: [AlbumsGroup], active: Bool) -> some View {
         let groupBy = arrangement.effectiveGroupBy
         return ScrollView {
-            LazyVGrid(columns: viewMode == .list ? [GridItem(.flexible())] : MimmichCoverGrid.columns(at: thumbnailSize),
-                      spacing: viewMode == .list ? 8 : MimmichCoverGrid.rowSpacing, pinnedViews: [.sectionHeaders]) {
+            LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize),
+                      spacing: MimmichCoverGrid.rowSpacing, pinnedViews: [.sectionHeaders]) {
                 ForEach(groups) { group in
                     let isCollapsed = collapsed.isCollapsed(group.id, in: groupBy.collapsingKey)
                     Section {
                         if !isCollapsed {
                             ForEach(group.albums) { album in
                                 Button { navigation.openCard(.album(album.id)) } label: {
-                                    AlbumCell(album: album, pipeline: session.pipeline, sortBy: sortBy, list: viewMode == .list)
+                                    AlbumCell(album: album, pipeline: session.pipeline, sortBy: sortBy)
                                 }
                                     .buttonStyle(.plain)
                                     .focused($focusedAlbum, equals: album.id)
@@ -116,34 +125,12 @@ struct AlbumsView: View {
             }
             .scrollTargetLayout()
             .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
-            .padding(.vertical, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 20)
             .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: groups.flatMap { $0.albums.map(\.id) })
-            .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: viewMode)
         }
         .scrollPosition(id: Binding(get: { session.albumViewportID }, set: { session.albumViewportID = $0 }), anchor: .top)
         .fastWheelScrolling(active)
-    }
-
-    private var albumControls: some View {
-        ZStack {
-            if !usesNativeToolbar {
-                HStack {
-                    albumSearch
-                    Spacer(minLength: 0)
-                    albumActions
-                }
-            }
-            MimmichTabStrip(options: filter == .owned ? AlbumsFilter.allCases : [.all, .shared], selection: filter) { scope in
-                switch scope {
-                case .all: scopeButton(scope, title: "All", symbol: "rectangle.stack")
-                case .owned: scopeButton(scope, title: "Mine", symbol: "person.crop.circle")
-                case .shared: scopeButton(scope, title: "Shared", symbol: "person.2")
-                }
-            }
-            .padding(3).mimmichSecondaryCapsule(inPageToolbar: usesNativeToolbar, selection: filter)
-        }
-        .padding(.horizontal, 16).padding(.vertical, 4)
-        .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
     }
 
     private var albumSearch: some View {
@@ -153,7 +140,13 @@ struct AlbumsView: View {
 
     private var albumActions: some View {
         HStack(spacing: 2) {
-            viewOptions
+            Button { showingOptions.toggle() } label: {
+                MimmichToolbarIcon(title: "View Options", symbol: MimmichSymbol.viewOptions)
+            }
+            .buttonStyle(.plain)
+            .traceMimmichElement(.albumOptions)
+            .traceMimmichFrame("albumOptions", duringPush: true)
+            .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
             Button { session.albumActions.newAlbum() } label: {
                 Image(systemName: "plus").mimmichIcon(.toolbar)
                     .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
@@ -168,81 +161,73 @@ struct AlbumsView: View {
         .mimmichPageToolGlass()
     }
 
-    private func scopeButton(_ scope: AlbumsFilter, title: LocalizedStringResource, symbol: String) -> some View {
-        Button {
-            MimmichUITrace.action(.albumScope, "change")
-            filter = scope
-        } label: {
-            Label { Text(title) } icon: { Image(systemName: symbol).mimmichIcon(.compact) }
-                .font(.callout)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 28)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .traceMimmichElement(.albumScope)
-        .accessibilityAddTraits(filter == scope ? .isSelected : [])
-    }
-
     private func closeSearch() { searchExpanded = false; query = "" }
 
     private var viewOptions: some View {
-        Menu {
-            Picker("Sort Albums", selection: $sortBy) {
-                ForEach(AlbumsSortBy.allCases) { Text($0.title).tag($0) }
+        ViewOptionsPanel {
+            ViewOptionsGroup("Show", symbol: "rectangle.stack") {
+                Picker("Show", selection: $filter) {
+                    Text("All").tag(AlbumsFilter.all)
+                    Text("Mine").tag(AlbumsFilter.owned)
+                    Text("Shared").tag(AlbumsFilter.shared)
+                }
+                .traceMimmichElement(.albumScope)
+                .onChange(of: filter) { MimmichUITrace.action(.albumScope, "change") }
             }
-            .pickerStyle(.inline)
             Divider()
-            orderPicker("Order", $sortOrder).pickerStyle(.inline)
+            ViewOptionsGroup("Sort By", symbol: "list.bullet") {
+                Picker("Sort By", selection: $sortBy) {
+                    ForEach(AlbumsSortBy.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu)
+            }
+            orderPicker("Order", $sortOrder)
             Divider()
-            Toggle("List View", isOn: Binding(get: { viewMode == .list }, set: { viewMode = $0 ? .list : .cover }))
-            Toggle("Only My Albums", isOn: Binding(get: { filter == .owned }, set: { filter = $0 ? .owned : .all }))
-            Menu("Grouping") {
-                Picker("Group By", selection: Binding(
-                    get: { arrangement.effectiveGroupBy },
-                    set: { option in
-                        guard groupBy != option else { return }
-                        withAnimation(.smooth(duration: 0.35)) {
-                            groupBy = option
-                            groupOrder = option.defaultOrder
-                        }
-                    }
-                )) {
+            ViewOptionsGroup("Group By", symbol: "rectangle.3.group") {
+                Picker("Group By", selection: grouping) {
                     ForEach(AlbumsGroupBy.allCases) { option in
-                        Text(option.title).tag(option).disabled(!arrangement.allows(option))
+                        Text(option == .none ? "None" : option.title).tag(option).disabled(!arrangement.allows(option))
                     }
-                }
-                .pickerStyle(.inline)
-                orderPicker("Group Order", $groupOrder.animation(.smooth(duration: 0.35))).disabled(arrangement.effectiveGroupBy == .none)
-                if viewMode == .cover {
-                    let groupBy = arrangement.effectiveGroupBy
-                    Button("Expand All Groups") {
-                        var groups = collapsed
-                        groups.set([], in: groupBy.collapsingKey)
-                        withAnimation(.smooth(duration: 0.3)) { collapsedGroups = groups.stored }
-                    }
-                    .disabled(groupBy == .none)
-                    Button("Collapse All Groups") {
-                        var groups = collapsed
-                        groups.set(arrangement.groups(session.albums, userID: session.user?.id).map(\.id), in: groupBy.collapsingKey)
-                        withAnimation(.smooth(duration: 0.3)) { collapsedGroups = groups.stored }
-                    }
-                    .disabled(groupBy == .none)
                 }
             }
-        } label: {
-            Image(systemName: "arrow.up.arrow.down").mimmichIcon(.toolbar)
-                .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+            if arrangement.effectiveGroupBy != .none {
+                orderPicker("Group Order", $groupOrder.animation(optionsAnimation))
+                HStack {
+                    Button("Expand All") { setGroupsCollapsed(false) }
+                        .accessibilityLabel("Expand All Groups")
+                    Spacer()
+                    Button("Collapse All") { setGroupsCollapsed(true) }
+                        .accessibilityLabel("Collapse All Groups")
+                }
+                .controlSize(.small)
+            }
         }
-        .menuStyle(.borderlessButton).fixedSize()
-        .menuIndicator(.hidden)
-        .help("Album Options").accessibilityLabel("Album Options")
-        .traceMimmichFrame("albumOptions", duringPush: true)
+    }
+
+    private var optionsAnimation: Animation? { reduceMotion ? nil : .smooth(duration: 0.35) }
+
+    private var grouping: Binding<AlbumsGroupBy> {
+        Binding(get: { arrangement.effectiveGroupBy }, set: { option in
+            guard groupBy != option, arrangement.allows(option) else { return }
+            withAnimation(optionsAnimation) {
+                groupBy = option
+                groupOrder = option.defaultOrder
+            }
+        })
+    }
+
+    private func setGroupsCollapsed(_ collapse: Bool) {
+        var groups = collapsed
+        let ids = collapse ? arrangement.groups(session.albums, userID: session.user?.id).map(\.id) : []
+        groups.set(ids, in: arrangement.effectiveGroupBy.collapsingKey)
+        withAnimation(optionsAnimation) { collapsedGroups = groups.stored }
     }
 
     private func orderPicker(_ title: LocalizedStringKey, _ order: Binding<AlbumsSortOrder>) -> some View {
-        Picker(title, selection: order) {
-            ForEach(AlbumsSortOrder.allCases) { Text($0.title).tag($0) }
+        ViewOptionsGroup(title, symbol: "arrow.up.arrow.down") {
+            Picker(title, selection: order) {
+                ForEach(AlbumsSortOrder.allCases) { Text($0.title).tag($0) }
+            }
         }
     }
 
@@ -313,24 +298,20 @@ private struct AlbumCell: View {
     let album: Album
     let pipeline: ImagePipeline
     let sortBy: AlbumsSortBy
-    let list: Bool
 
     var body: some View {
-        let layout = list ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 6))
-        layout {
-            MimmichCatalogCover(route: .album(album.id), compact: list) {
+        VStack(spacing: 6) {
+            MimmichCatalogCover(route: .album(album.id)) {
                 RemoteThumbnail(pipeline: pipeline, assetID: album.albumThumbnailAssetId,
-                                size: list ? .thumbnail : .preview, traceAlbumCover: true)
+                                size: .preview, traceAlbumCover: true)
             }
-            labels.frame(maxWidth: .infinity, alignment: list ? .leading : .center)
-            if list { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
+            labels.frame(maxWidth: .infinity)
         }
-        .padding(list ? 6 : 0)
         .contentShape(Rectangle())
     }
 
     private var labels: some View {
-        VStack(alignment: list ? .leading : .center, spacing: 4) {
+        VStack(spacing: 4) {
             HStack(spacing: 4) {
                 if album.shared { Image(systemName: "person.2.fill").accessibilityLabel("Shared album") }
                 Text("\(album.assetCount) items")
@@ -339,7 +320,7 @@ private struct AlbumCell: View {
                 }
             }
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Text(album.albumName).font(.callout.weight(.medium)).lineLimit(list ? 1 : 2)
+            Text(album.albumName).font(.callout.weight(.medium)).lineLimit(2)
         }
     }
 
