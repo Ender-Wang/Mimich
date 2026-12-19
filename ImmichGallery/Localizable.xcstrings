@@ -5550,9 +5550,6 @@
         }
       }
     },
-    "Forward" : {
-
-    },
     "Free up disk space before saving offline media." : {
 
     },
@@ -10635,6 +10632,9 @@
         }
       }
     },
+    "Sign In to Import" : {
+
+    },
     "Sign in to Mimmich first." : {
       "localizations" : {
         "it" : {
@@ -10644,9 +10644,6 @@
           }
         }
       }
-    },
-    "Sign In to Import" : {
-
     },
     "Sign in to show an account in Finder." : {
       "localizations" : {
