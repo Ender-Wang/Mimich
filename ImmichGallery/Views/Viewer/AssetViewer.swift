@@ -178,8 +178,8 @@ struct AssetViewer: View {
 
     private var header: some View {
         ZStack {
-            HStack {
-                viewerBack.adaptiveGlass(in: Capsule(), interactive: true)
+            HStack(spacing: MimmichChromeMetrics.pillClusterInset) {
+                viewerBack
                 if hasLeadingTools { viewerLeading.adaptiveGlass(in: Capsule(), interactive: true) }
                 Spacer()
                 viewerActions.adaptiveGlass(in: Capsule(), interactive: true)
@@ -193,24 +193,15 @@ struct AssetViewer: View {
 
     private var viewerTools: MimmichViewerTools {
         MimmichViewerTools(item: item, place: placeTitle, isPrivate: model.source == .locked,
-                          back: AnyView(viewerBack.frame(width: MimmichChromeMetrics.historyWidth)
-                              .adaptiveGlass(in: Capsule(), interactive: true)),
+                          back: AnyView(viewerBack),
                           leading: hasLeadingTools ? AnyView(viewerLeading) : nil,
                           title: item.date == nil ? nil : AnyView(viewerTitle),
                           actions: AnyView(viewerActions.environment(session)))
     }
 
     private var viewerBack: some View {
-        Button(action: dismissAsset) {
-            Label("Back", systemImage: "chevron.left")
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .padding(.horizontal, 8)
-                .frame(height: nativeToolbar ? MimmichChromeMetrics.primaryPillHeight : 30)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .traceMimmichElement(.viewerBack)
+        MimmichBackButton(action: dismissAsset)
+            .traceMimmichElement(.viewerBack)
     }
 
     private var hasLeadingTools: Bool { !item.isVideo || model.source == .locked && timelineLeadingControl != nil }

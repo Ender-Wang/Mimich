@@ -217,7 +217,7 @@ struct MimmichPageToolbarHost: View {
     private var shownProgress: CGFloat { shownViewer == nil ? 0 : viewerProgress }
     private var accountWidth: CGFloat { MimmichChromeMetrics.primaryPillHeight + 4 }
     private var pageBackInset: CGFloat {
-        navigation.canGoBack ? MimmichChromeMetrics.primaryPillHeight + MimmichChromeMetrics.pillClusterInset : 0
+        navigation.canGoBack ? MimmichChromeMetrics.backControlInset : 0
     }
 
     private var toolHandoff: MimmichToolbarHandoff {
@@ -272,7 +272,7 @@ struct MimmichPageToolbarHost: View {
 
     private var leadingTools: some View {
         let width = MimmichChromeMetrics.pageLeadingWidth(windowWidth: windowWidth)
-        let viewerInset = MimmichChromeMetrics.historyWidth
+        let viewerInset = MimmichChromeMetrics.backControlInset
         let pageInset = backInset ?? pageBackInset
         let inset = pageInset + (viewerInset - pageInset) * shownProgress
         // Keep the native item stable so the tab strip stays put while its leading controls move.
@@ -290,7 +290,7 @@ struct MimmichPageToolbarHost: View {
         let handoff = toolHandoff
         return MimmichPageToolSlot(controls: tools, current: handoff.current == viewerRoute ? viewerRoute : historyRoute,
                                    target: switchingViewer && shownViewer != nil ? viewerRoute : nil, progress: viewerProgress,
-                                   leading: true, width: MimmichChromeMetrics.historyWidth, keepsSource: false, drawsGlass: false)
+                                   leading: true, width: MimmichChromeMetrics.primaryPillHeight, keepsSource: false, drawsGlass: false)
     }
 
     private func slot(leading: Bool, width: CGFloat) -> some View {
@@ -686,7 +686,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     }
 
     private var toolsLeadingExtra: CGFloat {
-        MimmichChromeMetrics.pageLeadingWidth(windowWidth: nativeWindowWidth ?? 0) + 4
+        MimmichChromeMetrics.pageLeadingWidth(windowWidth: nativeWindowWidth ?? 0) + MimmichChromeMetrics.backControlInset
     }
     private var toolsTrailingExtra: CGFloat { MimmichChromeMetrics.pageActionWidth(windowWidth: nativeWindowWidth ?? 0) + 4 }
 
@@ -950,10 +950,20 @@ struct MimmichBackControl: View {
     }
 
     private var button: some View {
-        Button {
+        MimmichBackButton {
             MimmichUITrace.action(.historyBack)
             action()
-        } label: {
+        }
+        .traceMimmichElement(.historyBack)
+        .traceMimmichFrame("windowHistory", immediately: true, duringPush: true)
+    }
+}
+
+struct MimmichBackButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             Image(systemName: "chevron.left")
                 .mimmichIcon(.toolbar)
                 .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
@@ -962,8 +972,6 @@ struct MimmichBackControl: View {
         .buttonStyle(.plain)
         .adaptiveGlass(in: Circle(), interactive: true)
         .accessibilityLabel("Back")
-        .traceMimmichElement(.historyBack)
         .help("Back")
-        .traceMimmichFrame("windowHistory", immediately: true, duringPush: true)
     }
 }

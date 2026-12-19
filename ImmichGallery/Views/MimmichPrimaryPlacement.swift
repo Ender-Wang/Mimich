@@ -3,8 +3,8 @@ import Foundation
 struct MimmichPrimaryPlacement: Equatable {
     // The native item also hosts the centered page controls when they are promoted.
     private static let maximumSlotExpansion: CGFloat = 472
-    // Clearance for the native traffic lights, history item, and account item.
-    private static let nativeLeading: CGFloat = 171
+    // Clearance for the traffic lights and account item. The leading tools include Back.
+    private static let nativeLeading: CGFloat = 92
     private static let nativeTrailing: CGFloat = 64
 
     let leading: CGFloat

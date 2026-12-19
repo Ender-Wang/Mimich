@@ -67,8 +67,7 @@ enum MimmichChromeMetrics {
     static let toolbarTrailingPadding: CGFloat = windowSideInset - 4
     static let dateRowInset: CGFloat = 8
     static let albumSearchTitle: LocalizedStringResource = "Search Albums"
-    // Reserve enough room for the viewer's labeled Back button in the shared slot.
-    static let historyWidth: CGFloat = 71
+    static let backControlInset = primaryPillHeight + pillClusterInset
     static let backAnimation = Animation.smooth(duration: 0.24)
     static let compactPageActionControlWidth: CGFloat = 24
 
