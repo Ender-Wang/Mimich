@@ -25,7 +25,7 @@ private final class ExploreMapWindowState {
     var didFitMarkers = false
     var markers: [ExploreMarker] = []
     var clusters: [ExploreMapCluster] = []
-    var histogram: [TimeBucket] = []
+    var histogram = MapTimeline()
     var places: [ExploreMarker] = []
     var markerKey: String?
     var histogramKey: String?
@@ -65,6 +65,9 @@ struct ExploreMapView: View {
     private var filters: ExploreMapFilters { state.filters }
     // Give white streets contrast against the same neutral surface used behind the cards.
     private var placesBackground: Color { colorScheme == .light ? Color(white: 0.91) : Color(nsColor: .windowBackgroundColor) }
+    private var railTopInset: CGFloat {
+        primaryChromeHeight + (usesNativeToolbar ? MimmichChromeMetrics.secondaryPillTopInset : MimmichChromeMetrics.secondaryRowHeight)
+    }
     private var histogramKey: String { "\(filters.favorites)-\(filters.archived)-\(filters.partners)-\(session.macGridRevision)" }
     private var filterKey: String { "\(histogramKey)-\(String(describing: filters.afterDay))-\(String(describing: filters.beforeDay))" }
 
@@ -176,8 +179,8 @@ struct ExploreMapView: View {
         mapCanvas
         .onAppear { traceMapCanvas("appeared") }
         .onDisappear { traceMapCanvas("disappeared") }
-        .overlay(alignment: .bottom) {
-            ExploreMapTimeline(buckets: state.histogram, after: filters.afterDay, before: filters.beforeDay) { first, last in
+        .overlay(alignment: .trailing) {
+            ExploreMapTimeline(timeline: state.histogram, after: filters.afterDay, before: filters.beforeDay) { first, last in
                 MimmichUITrace.action(.mapTimeMachine, "changeRange")
                 if let first, let last {
                     filters.after = first
@@ -187,8 +190,10 @@ struct ExploreMapView: View {
                     filters.select(.all)
                 }
             }
-            .padding(.bottom, 12)
             .traceMimmichElement(.mapTimeMachine)
+            .padding(.trailing, MimmichChromeMetrics.windowSideInset)
+            .padding(.top, railTopInset)
+            .padding(.bottom, MimmichChromeMetrics.primaryPillHeight + MimmichChromeMetrics.dateRowInset)
         }
         .overlay {
             if let error = error ?? styleError {
@@ -348,7 +353,7 @@ struct ExploreMapView: View {
         let query = ExploreMapQuery(bbox: "-180,-90,180,90", favorites: filters.favorites, archived: filters.archived,
                                    partners: filters.partners, after: nil, before: nil).timeline
         if let buckets = try? await session.client.timeBuckets(query), !Task.isCancelled, histogramKey == key {
-            state.histogram = buckets
+            state.histogram = MapTimeline(buckets)
             state.histogramKey = key
         }
     }

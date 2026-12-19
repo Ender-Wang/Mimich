@@ -1,130 +1,137 @@
 import SwiftUI
 
 struct ExploreMapTimeline: View {
-    let buckets: [TimeBucket]
+    let timeline: MapTimeline
     let after: Date?
     let before: Date?
     let apply: (Date?, Date?) -> Void
-    @State private var draft: ClosedRange<Int>?
-    @State private var draggingStart: Bool?
 
-    private var months: [(date: Date, count: Int)] {
-        buckets.compactMap { bucket in
-            ImmichDate.parse(String(bucket.timeBucket.prefix(10))).map { ($0, bucket.count) }
-        }.sorted { $0.date < $1.date }
-    }
+    @AppStorage(GridPage.library.key("order")) private var order = GridOrder.newestFirst
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var drag: DragGesture.Value?
+
+    private static let railWidth: CGFloat = 40
+    private static let inset: CGFloat = 18
 
     var body: some View {
-        let months = months
-        if !months.isEmpty {
-            let first = after.flatMap { start in months.lastIndex { $0.date <= start } } ?? months.startIndex
-            let last = before.flatMap { end in months.lastIndex { $0.date < end } } ?? (months.count - 1)
-            let selected = draft ?? min(first, last)...max(first, last)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text("Time Machine").font(.caption.weight(.medium))
-                    Spacer()
-                    if after != nil || before != nil {
-                        Button("All Time") { apply(nil, nil) }
-                            .buttonStyle(.link).font(.caption)
-                    }
-                    Text(rangeLabel(months[selected.lowerBound].date, months[selected.upperBound].date))
-                        .font(.caption.monospacedDigit())
+        if let selected = timeline.selection(after: after, before: before) {
+            VStack(alignment: .trailing, spacing: 6) {
+                if timeline.months.count == 1 {
+                    TimelineDatePill(title: timeline.months[0].label, isCurrent: true)
+                } else {
+                    slider(selected)
                 }
-                slider(months: months, selected: selected)
+                // Keep the track stationary when the first drag makes the reset button available.
+                ZStack(alignment: .trailing) {
+                    if after != nil || before != nil {
+                        Button { apply(nil, nil) } label: {
+                            Label("All Time", systemImage: "arrow.counterclockwise")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .adaptiveGlass(in: Capsule(), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.opacity)
+                    }
+                }
+                .frame(height: TimelineRailStops.hitHeight)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: after != nil || before != nil)
             }
-            .padding(10)
-            .frame(maxWidth: 660)
-            .modifier(MapTimelineGlass())
-            .padding(.horizontal, 16)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Time Machine")
+            .help("Time Machine")
         }
     }
 
-    private func slider(months: [(date: Date, count: Int)], selected: ClosedRange<Int>) -> some View {
+    private func slider(_ selected: ClosedRange<Int>) -> some View {
         GeometryReader { proxy in
-            let width = max(1, proxy.size.width - 16)
-            let maximum = max(1, months.map(\.count).max() ?? 1)
-            let lower = coordinate(selected.lowerBound, count: months.count, width: width)
-            let upper = coordinate(selected.upperBound, count: months.count, width: width)
-            ZStack(alignment: .topLeading) {
-                HStack(alignment: .bottom, spacing: 2) {
-                    ForEach(months.indices, id: \.self) { index in
-                        Rectangle()
-                            .fill(.primary.opacity(selected.contains(index) ? 0.24 : 0.10))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: max(2, 18 * CGFloat(months[index].count) / CGFloat(maximum)))
+            let length = max(1, proxy.size.height - 2 * Self.inset)
+            let range = drag.map { selection(for: $0, initial: selected, length: length) } ?? selected
+            let start = Self.inset + length * timeline.position(range.lowerBound, order: order)
+            let end = Self.inset + length * timeline.position(range.upperBound, order: order)
+            let x: CGFloat = 13
+            ZStack(alignment: .topTrailing) {
+                Canvas { context, size in
+                    let pitch = length / CGFloat(timeline.months.count - 1)
+                    let height = min(3.5, pitch * 0.65)
+                    let barStart = x + 7
+                    let maxWidth = size.width - barStart - 5
+                    for (index, fraction) in timeline.histogram.enumerated() where fraction > 0 {
+                        // Even a single asset should read as a bar beside the handle.
+                        let width = 3 + fraction * (maxWidth - 3)
+                        let y = Self.inset + length * timeline.position(index, order: order)
+                        let bar = CGRect(x: barStart, y: y - height / 2, width: width, height: height)
+                        context.fill(Path(roundedRect: bar, cornerRadius: min(1, height / 2)),
+                                     with: .color(.primary.opacity(range.contains(index) ? 0.62 : 0.2)))
                     }
                 }
-                .frame(height: 19, alignment: .bottom)
-                Capsule().fill(.primary.opacity(0.19)).frame(width: width, height: 2)
-                    .offset(x: 8, y: 29)
-                Capsule().fill(.primary.opacity(0.68)).frame(width: max(2, upper - lower), height: 2)
-                    .offset(x: lower, y: 29)
-                thumb(at: lower, label: "Start", index: selected.lowerBound, months: months, other: selected.upperBound, isStart: true)
-                thumb(at: upper, label: "End", index: selected.upperBound, months: months, other: selected.lowerBound, isStart: false)
+                Capsule().fill(.primary.opacity(0.18))
+                    .frame(width: 2, height: length)
+                    .position(x: x, y: proxy.size.height / 2)
+                Capsule().fill(.tint)
+                    .frame(width: 2, height: abs(end - start))
+                    .position(x: x, y: (start + end) / 2)
+                thumb(start: true, selected: range).position(x: x, y: start)
+                thumb(start: false, selected: range).position(x: x, y: end)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .adaptiveGlass(in: Capsule())
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    let previous = draft ?? selected
-                    if draggingStart == nil {
-                        draggingStart = abs(value.startLocation.x - lower) <= abs(value.startLocation.x - upper)
-                    }
-                    let fraction = min(1, max(0, (value.location.x - 8) / width))
-                    let index = Int((fraction * CGFloat(months.count - 1)).rounded())
-                    if draggingStart == true { draft = min(index, previous.upperBound)...previous.upperBound }
-                    else { draft = previous.lowerBound...max(index, previous.lowerBound) }
-                }
-                .onEnded { _ in
-                    if let draft { commit(draft, months: months) }
-                    draft = nil
-                    draggingStart = nil
-                })
+                .updating($drag) { value, drag, _ in drag = value }
+                .onEnded { value in commit(selection(for: value, initial: selected, length: length)) })
+            .overlay(alignment: .topTrailing) {
+                labels(range, start: start, end: end, height: proxy.size.height)
+                    .padding(.trailing, Self.railWidth + 6)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
-        .frame(height: 46)
+        .frame(width: Self.railWidth)
     }
 
-    private func thumb(at x: CGFloat, label: LocalizedStringKey, index: Int,
-                       months: [(date: Date, count: Int)], other: Int, isStart: Bool) -> some View {
-        Circle().fill(.primary.opacity(0.82))
-            .frame(width: 13, height: 13)
-            .frame(width: 28, height: 28)
-            .position(x: x, y: 30)
-            .accessibilityLabel(Text(label))
-            .accessibilityValue(months[index].date.formatted(.dateTime.month().year()))
+    private func selection(for drag: DragGesture.Value, initial: ClosedRange<Int>, length: CGFloat) -> ClosedRange<Int> {
+        timeline.dragging(initial, from: (drag.startLocation.y - Self.inset) / length,
+                          to: (drag.location.y - Self.inset) / length, order: order)
+    }
+
+    private func labels(_ range: ClosedRange<Int>, start: CGFloat, end: CGFloat, height: CGFloat) -> some View {
+        // Separate nearby labels without moving the handles off their months.
+        let gap = TimelineRailStops.hitHeight
+        let center = min(height - Self.inset - gap / 2, max(Self.inset + gap / 2, (start + end) / 2))
+        let top = start == end ? start : min(min(start, end), center - gap / 2)
+        let bottom = max(max(start, end), center + gap / 2)
+        return ZStack(alignment: .topTrailing) {
+            TimelineDatePill(title: timeline.months[start <= end ? range.lowerBound : range.upperBound].label, isCurrent: true)
+                .offset(y: top - TimelineRailStops.pillHeight / 2)
+            if start != end {
+                TimelineDatePill(title: timeline.months[start <= end ? range.upperBound : range.lowerBound].label, isCurrent: true)
+                    .offset(y: bottom - TimelineRailStops.pillHeight / 2)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func thumb(start: Bool, selected: ClosedRange<Int>) -> some View {
+        let index = start ? selected.lowerBound : selected.upperBound
+        return Circle().fill(.tint)
+            .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 1))
+            .shadow(color: .black.opacity(0.24), radius: 1, y: 1)
+            .frame(width: 12, height: 12)
+            .frame(width: 26, height: 26)
+            .accessibilityLabel(start ? Text("Start") : Text("End"))
+            .accessibilityValue(timeline.months[index].label)
             .accessibilityAdjustableAction { direction in
                 let step = direction == .increment ? 1 : -1
-                let next = min(months.count - 1, max(0, index + step))
-                let range = isStart ? min(next, other)...other : other...max(next, other)
-                commit(range, months: months)
+                let next = min(timeline.months.count - 1, max(0, index + step))
+                let range = start ? min(next, selected.upperBound)...selected.upperBound
+                                  : selected.lowerBound...max(next, selected.lowerBound)
+                commit(range)
             }
     }
 
-    private func coordinate(_ index: Int, count: Int, width: CGFloat) -> CGFloat {
-        8 + width * CGFloat(index) / CGFloat(max(1, count - 1))
-    }
-
-    private func commit(_ range: ClosedRange<Int>, months: [(date: Date, count: Int)]) {
-        let start = months[range.lowerBound].date
-        let last = months[range.upperBound].date
-        let end = Calendar.current.date(byAdding: DateComponents(month: 1, day: -1), to: last) ?? last
-        apply(start, end)
-    }
-
-    private func rangeLabel(_ from: Date, _ to: Date) -> String {
-        let style = Date.FormatStyle(timeZone: TimeZone(secondsFromGMT: 0)!).month(.abbreviated).year()
-        if from == to { return from.formatted(style) }
-        return "\(from.formatted(style)) – \(to.formatted(style))"
-    }
-}
-
-private struct MapTimelineGlass: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content.glassEffect(.clear, in: .rect(cornerRadius: 14))
-        } else {
-            content.background(.thinMaterial, in: .rect(cornerRadius: 14))
-        }
+    private func commit(_ range: ClosedRange<Int>) {
+        apply(timeline.months[range.lowerBound].start, timeline.months[range.upperBound].lastDay)
     }
 }
