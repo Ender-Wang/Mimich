@@ -66,7 +66,7 @@ struct AssetsDuplicatesView: View {
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    MimmichToolbarIcon(title: "View Options", symbol: "line.3.horizontal.decrease")
+                    MimmichToolbarIcon(title: "View Options", symbol: MimmichSymbol.viewOptions)
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)

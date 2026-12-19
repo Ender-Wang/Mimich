@@ -53,11 +53,11 @@ enum MimmichTab: Int, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .photos: "photo.on.rectangle.angled"
+        case .photos: "photo"
         case .videos: "play.rectangle"
         case .albums: "rectangle.stack"
-        case .map: "globe.europe.africa"
-        case .library: "books.vertical.fill"
+        case .map: "map"
+        case .library: "books.vertical"
         case .search: "magnifyingglass"
         }
     }
@@ -66,7 +66,7 @@ enum MimmichTab: Int, CaseIterable, Identifiable {
         VStack(spacing: 1) {
             if style != .textOnly {
                 Image(systemName: symbol)
-                    .font(.system(size: style.iconSize, weight: .semibold))
+                    .mimmichIcon(style.iconSize)
                     .accessibilityHidden(true)
             }
             if style != .iconOnly {
@@ -608,6 +608,7 @@ struct MimmichSecondaryPicker<Option: Hashable, Title: View>: View {
         MimmichTabStrip(options: options, selection: selection) { option in
             Button { select(option) } label: {
                 title(option)
+                    .labelStyle(MimmichIconLabelStyle(size: .compact))
                     .font(.callout)
                     .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
                     .frame(height: MimmichChromeMetrics.compactControlHeight)
@@ -643,7 +644,7 @@ struct MimmichToolbarIcon: View {
     var body: some View {
         Label(title, systemImage: symbol)
             .labelStyle(.iconOnly)
-            .font(.system(size: 17, weight: .medium))
+            .mimmichIcon(.toolbar)
             .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
             .contentShape(Circle())
             .help(Text(title))
@@ -800,8 +801,8 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
             // Keep one magnifier and title in the hierarchy as they move between the two controls.
             SearchArtworkLayout(style: style, tabWidth: tabWidth, progress: expanded ? 1 : 0) {
                 Image(systemName: MimmichTab.search.symbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .scaleEffect((expanded ? 12 : style.iconSize) / 16)
+                    .mimmichIcon(.toolbar)
+                    .scaleEffect(expanded ? 0.75 : style.searchIconScale)
                     .opacity(expanded ? 0.72 : (style == .textOnly ? 0 : 1))
                 Text(MimmichTab.search.title)
                     .font(.system(size: 13))
@@ -847,7 +848,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                     search.focus()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
+                        .mimmichIcon(.inline)
                         .foregroundStyle(.secondary)
                         .frame(width: SearchSlotMetrics.clearWidth, height: 28)
                         .contentShape(Rectangle())
@@ -867,7 +868,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                 search.pendingFocus = false
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
+                    .mimmichIcon(.inline)
                     .foregroundStyle(.secondary)
                     .frame(width: SearchSlotMetrics.collapseWidth, height: 28)
                     .contentShape(Circle())
@@ -882,7 +883,8 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
 }
 
 private extension MimmichTabStyle {
-    var iconSize: CGFloat { self == .iconAndText ? 15 : 16 }
+    var iconSize: MimmichIconSize { self == .iconAndText ? .tab : .toolbar }
+    var searchIconScale: CGFloat { iconSize.points / MimmichIconSize.toolbar.points }
     var captionSize: CGFloat { self == .textOnly ? 11 : 9.5 }
     var searchCaptionScale: CGFloat { captionSize / 13 }
 }
@@ -917,7 +919,7 @@ private struct SearchArtworkLayout: Layout {
         let title = subviews[1].sizeThatFits(.unspecified)
         let center = tabWidth / 2
         let iconLift = style == .iconAndText ? (title.height * style.searchCaptionScale + 1) / 2 : 0
-        let titleDrop = style == .iconAndText ? (icon.height * style.iconSize / 16 + 1) / 2 : 0
+        let titleDrop = style == .iconAndText ? (icon.height * style.searchIconScale + 1) / 2 : 0
         // Give the stacked artwork room to separate before it settles on a shared centerline.
         let horizontal = progress * (2 - progress)
         let vertical = progress * progress
@@ -953,7 +955,7 @@ struct MimmichBackControl: View {
             action()
         } label: {
             Image(systemName: "chevron.left")
-                .font(.system(size: 16, weight: .semibold))
+                .mimmichIcon(.toolbar)
                 .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
                 .contentShape(Circle())
         }

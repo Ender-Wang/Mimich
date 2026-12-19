@@ -62,9 +62,9 @@ struct SettingsView: View {
                     Slider(value: $wheelMultiplier, in: 1...8, step: 0.5) {
                         Text("Mouse Wheel Speed")
                     } minimumValueLabel: {
-                        Image(systemName: "tortoise")
+                        Image(systemName: "tortoise").mimmichIcon(.compact)
                     } maximumValueLabel: {
-                        Image(systemName: "hare")
+                        Image(systemName: "hare").mimmichIcon(.compact)
                     }
                 } footer: {
                     Text("How far each notch of a mouse wheel scrolls the photo grid. Trackpads are not affected.")

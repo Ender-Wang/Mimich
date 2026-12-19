@@ -212,7 +212,7 @@ struct AccountSettingsTabs: View {
                                 action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let symbol { Image(systemName: symbol) }
+                if let symbol { Image(systemName: symbol).mimmichIcon(.compact) }
                 Text(title)
             }
             .font(.callout)

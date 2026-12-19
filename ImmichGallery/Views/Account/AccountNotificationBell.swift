@@ -22,7 +22,7 @@ private struct AccountNotificationBellLabel: View {
     var body: some View {
         let unreadCount = session.notifications.filter { $0.readAt == nil }.count
         HStack(spacing: 4) {
-            Image(systemName: unreadCount == 0 ? "bell" : "bell.badge")
+            Image(systemName: unreadCount == 0 ? "bell" : "bell.badge").mimmichIcon(.compact)
             if unreadCount > 0 { Text(unreadCount.formatted()).monospacedDigit() }
         }
         .accessibilityLabel("Notifications, \(unreadCount) unread")
@@ -102,7 +102,7 @@ private struct AccountNotificationRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(tint).font(.title3).frame(width: 22)
+            Image(systemName: symbol).foregroundStyle(tint).mimmichIcon(.toolbar)
             VStack(alignment: .leading, spacing: 2) {
                 Text(notification.title).fontWeight(isUnread ? .semibold : .regular)
                 if let description = notification.description, !description.isEmpty {

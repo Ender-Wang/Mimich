@@ -230,7 +230,7 @@ struct AssetViewer: View {
         if let date = item.date {
             let place = model.isTrashPreview ? nil : placeTitle
             VStack(spacing: 1) {
-                if let place { Label(place, systemImage: "mappin").font(.headline) }
+                if let place { Label(place, systemImage: MimmichSymbol.location).labelStyle(MimmichIconLabelStyle()).font(.headline) }
                 Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
                     .font(place == nil ? .headline : .caption)
             }
@@ -263,7 +263,7 @@ struct AssetViewer: View {
     private var viewerActionButtons: some View {
         HStack(spacing: nativeToolbar ? 1 : 8) {
                     Button { showInfo.toggle() } label: {
-                        Image(systemName: "info.circle").frame(width: viewerActionButtonWidth, height: 28)
+                        Image(systemName: "info.circle").mimmichIcon(.toolbar).frame(width: viewerActionButtonWidth, height: 28)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Info")
@@ -275,6 +275,7 @@ struct AssetViewer: View {
                     if model.source != .locked, model.source != .trash {
                         SharingMenu(assetIDs: [item.id], allowPublicLinks: model.canMutate([item.id]))
                             .labelStyle(.iconOnly)
+                            .font(MimmichIconSize.toolbar.font)
                             .menuStyle(.borderlessButton)
                             .menuIndicator(.hidden)
                             .fixedSize()
@@ -283,7 +284,7 @@ struct AssetViewer: View {
                     }
                     if model.canMutate([item.id]) {
                         Button { Task { await model.toggleFavorite([item.id]) } } label: {
-                            Image(systemName: item.isFavorite ? "heart.fill" : "heart").frame(width: viewerActionButtonWidth, height: 28)
+                            Image(systemName: item.isFavorite ? "heart.fill" : "heart").mimmichIcon(.toolbar).frame(width: viewerActionButtonWidth, height: 28)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(item.isFavorite ? "Remove from Favorites" : "Add to Favorites")
@@ -305,7 +306,7 @@ struct AssetViewer: View {
                         if item.stackCount != nil || item.livePhotoVideoID != nil || manageFaces != nil { Divider() }
                         AssetActionsMenu(model: model, asset: item, ids: [item.id], onDelete: onDelete, onTags: onTags)
                     } label: {
-                        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
+                        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly).mimmichIcon(.toolbar)
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
@@ -373,7 +374,7 @@ struct AssetViewer: View {
 
     private func zoomButton(_ title: LocalizedStringResource, symbol: String, zoom: PhotoZoomRequest.Zoom) -> some View {
         Button { onZoom(zoom) } label: {
-            Image(systemName: symbol).frame(width: 28, height: 28).contentShape(Circle())
+            Image(systemName: symbol).mimmichIcon(.toolbar).frame(width: 28, height: 28).contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title))
@@ -435,7 +436,7 @@ struct AssetViewer: View {
             step(delta)
         } label: {
             Image(systemName: symbol)
-                .font(.title2.weight(.semibold))
+                .mimmichIcon(.toolbar)
                 .frame(width: 36, height: 36)
                 .contentShape(Circle())
         }

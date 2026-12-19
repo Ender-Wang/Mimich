@@ -18,9 +18,9 @@ enum SearchFilterCategory: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .people: "person.2"
-        case .location: "mappin"
+        case .location: MimmichSymbol.location
         case .dates: "calendar"
-        case .media: "photo.on.rectangle"
+        case .media: MimmichSymbol.mediaType
         case .camera: "camera"
         case .display: "slider.horizontal.3"
         }
@@ -163,7 +163,7 @@ struct SearchFiltersView: View {
                 }
                 if includes(.media) {
                     Picker("Media Type", selection: $query.mediaType) {
-                        Label("All Media", systemImage: "rectangle.stack").tag("")
+                        Label("All Media", systemImage: MimmichSymbol.mediaType).tag("")
                         Label("Photos", systemImage: "photo").tag("IMAGE")
                         Label("Videos", systemImage: "play.rectangle").tag("VIDEO")
                     }
@@ -205,7 +205,7 @@ struct SearchFiltersView: View {
         ForEach(options) { option in
             Button { suggestion = option } label: {
                 HStack {
-                    Label { Text(option.title) } icon: { Image(systemName: option.symbol) }
+                    Label { Text(option.title) } icon: { Image(systemName: option.symbol).mimmichIcon(.inline) }
                     Spacer()
                     let value = query[keyPath: option.keyPath]
                     if !value.isEmpty { Text(value).lineLimit(1).foregroundStyle(.secondary) }

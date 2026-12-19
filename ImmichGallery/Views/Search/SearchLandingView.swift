@@ -47,6 +47,7 @@ struct SearchLandingView<Controls: View>: View {
                 Button(action: clearHistory) { Label("Clear", systemImage: "trash") }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule)
             }
+            .labelStyle(MimmichIconLabelStyle())
             .containerRelativeFrame(.horizontal) { length, _ in max(length, 320) }
         }
         .contentMargins(.horizontal, MimmichChromeMetrics.catalogSideInset, for: .scrollContent)

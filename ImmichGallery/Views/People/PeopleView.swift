@@ -34,7 +34,7 @@ struct PeopleView: View {
                     Button("Show All People") { show = .all; includeHidden = false }
                 }
             } else if people.isEmpty {
-                ContentUnavailableView("No People", systemImage: "person.crop.square",
+                ContentUnavailableView("No People", systemImage: "person.2",
                                        description: Text(error ?? String(localized: "People recognized by Immich appear here.")))
             } else {
                 ScrollView {
@@ -123,7 +123,7 @@ struct PeopleView: View {
                 .disabled(show == .hidden)
         } label: {
             MimmichToolbarIcon(title: "View Options", symbol: includeHidden && show != .hidden
-                ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                ? "line.3.horizontal.decrease.circle.fill" : MimmichSymbol.viewOptions)
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)

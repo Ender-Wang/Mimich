@@ -57,7 +57,7 @@ struct AlbumDetailView: View {
                 albumMenu(album, compact: true)
                     .menuStyle(.button).buttonStyle(.plain)
             } else {
-                Image(systemName: "rectangle.stack")
+                Image(systemName: "rectangle.stack").mimmichIcon(.toolbar)
                     .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
                     .opacity(0.35)
                     .accessibilityHidden(true)
@@ -67,9 +67,9 @@ struct AlbumDetailView: View {
             let compact = MimmichChromeMetrics.usesCompactPageActions(windowWidth: windowWidth)
             let controlWidth = compact ? MimmichChromeMetrics.compactPageActionControlWidth : MimmichChromeMetrics.primaryControlHeight
             HStack(spacing: compact ? 0 : 2) {
-                Image(systemName: "rotate.left").frame(width: controlWidth)
-                Image(systemName: "arrow.down.to.line").frame(width: controlWidth)
-                Image(systemName: "line.3.horizontal.decrease").frame(width: controlWidth)
+                Image(systemName: "rotate.left").mimmichIcon(.toolbar).frame(width: controlWidth)
+                Image(systemName: "arrow.down.to.line").mimmichIcon(.toolbar).frame(width: controlWidth)
+                Image(systemName: MimmichSymbol.viewOptions).mimmichIcon(.toolbar).frame(width: controlWidth)
             }
             .frame(width: MimmichChromeMetrics.pageActionWidth(windowWidth: windowWidth), height: MimmichChromeMetrics.primaryPillHeight)
             .opacity(0.35)
@@ -149,7 +149,7 @@ struct AlbumDetailView: View {
             }
         } label: {
             if compact {
-                Image(systemName: "rectangle.stack")
+                Image(systemName: "rectangle.stack").mimmichIcon(.toolbar)
                     .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
             } else {
                 Label("Album", systemImage: "rectangle.stack")
@@ -199,7 +199,7 @@ struct AlbumDetailView: View {
             }
             if isOwner {
                 Button { sharing = true } label: {
-                    Image(systemName: "plus").font(.callout.weight(.semibold))
+                    Image(systemName: "person.badge.plus").mimmichIcon(.compact)
                         .frame(width: 26, height: 26)
                         .background(.quaternary, in: Circle())
                 }

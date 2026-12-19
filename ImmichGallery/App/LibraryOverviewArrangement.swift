@@ -15,10 +15,10 @@ enum LibraryMode: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .days: "calendar.day.timeline.left"
+        case .days: "sun.max"
         case .weeks: "7.circle"
         case .months: "calendar"
-        case .years: "calendar.circle"
+        case .years: "square.grid.4x3.fill"
         }
     }
 }

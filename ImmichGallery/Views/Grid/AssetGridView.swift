@@ -693,7 +693,7 @@ struct AssetGridHost<Header: View>: View {
     /// Assign Location… for the selection, as in the Image menu and the More menu.
     private func assignLocationButton(_ ids: [String], compact: Bool = false) -> some View {
         Button { session.metadata.present(.location, ids: ids.sorted()) } label: {
-            toolbarActionLabel("Assign Location…", symbol: "mappin.and.ellipse", compact: compact)
+            toolbarActionLabel("Assign Location…", symbol: MimmichSymbol.location, compact: compact)
         }
         .disabled(ids.isEmpty || !model.canMutate(ids))
         .help("Assign Location…")
@@ -744,7 +744,7 @@ struct AssetGridHost<Header: View>: View {
     @ViewBuilder private func toolbarActionLabel(_ title: LocalizedStringKey, symbol: String, compact: Bool,
                                                  controlWidth: CGFloat = MimmichChromeMetrics.primaryControlHeight) -> some View {
         if compact {
-            Label(title, systemImage: symbol).labelStyle(.iconOnly)
+            Label(title, systemImage: symbol).labelStyle(.iconOnly).mimmichIcon(.toolbar)
                 .frame(width: controlWidth, height: MimmichChromeMetrics.primaryControlHeight)
                 .contentShape(Circle())
         } else {
@@ -914,7 +914,7 @@ struct AssetGridView: View {
     private var defaultEmptyState: some View {
         let (title, symbol): (LocalizedStringKey, String) = switch model.source {
         case .favorites: ("No Favorites", "heart")
-        case .videos: ("No Videos", "video")
+        case .videos: ("No Videos", "play.rectangle")
         case .archive: ("Archive Is Empty", "archivebox")
         case .trash: ("No Recently Deleted Items", "trash")
         case .locked: ("Locked Folder Is Empty", "lock")
@@ -1693,7 +1693,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
 
     private func badgeIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 15, weight: .semibold))
+            .mimmichIcon(.tab)
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.8), radius: 2)
     }

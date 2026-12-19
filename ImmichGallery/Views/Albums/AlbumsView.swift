@@ -155,7 +155,7 @@ struct AlbumsView: View {
         HStack(spacing: 2) {
             viewOptions
             Button { session.albumActions.newAlbum() } label: {
-                Image(systemName: "plus")
+                Image(systemName: "plus").mimmichIcon(.toolbar)
                     .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
                     .contentShape(Circle())
             }
@@ -173,7 +173,7 @@ struct AlbumsView: View {
             MimmichUITrace.action(.albumScope, "change")
             filter = scope
         } label: {
-            Label { Text(title) } icon: { Image(systemName: symbol) }
+            Label { Text(title) } icon: { Image(systemName: symbol).mimmichIcon(.compact) }
                 .font(.callout)
                 .padding(.horizontal, 10)
                 .frame(minHeight: 28)
@@ -231,7 +231,7 @@ struct AlbumsView: View {
                 }
             }
         } label: {
-            Image(systemName: "arrow.up.arrow.down")
+            Image(systemName: "arrow.up.arrow.down").mimmichIcon(.toolbar)
                 .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
         }
         .menuStyle(.borderlessButton).fixedSize()
@@ -272,7 +272,7 @@ private struct AlbumSearchControl: View {
                 if expanded { close() }
                 else { expanded = true }
             } label: {
-                Image(systemName: expanded ? "xmark" : "magnifyingglass")
+                Image(systemName: expanded ? "xmark" : "magnifyingglass").mimmichIcon(.toolbar)
                     .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
                     .contentShape(Circle())
             }

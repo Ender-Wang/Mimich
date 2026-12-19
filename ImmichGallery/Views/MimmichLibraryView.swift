@@ -13,11 +13,11 @@ struct MimmichLibraryView: View {
                 assetRow(.favorites, title: "Favorites", icon: "heart") { navigation.select(.favorites) }
                 MimmichMemoriesRow()
                 if session.features.facialRecognition { MimmichPeopleBrowseRow() }
-                assetRow(.recentlyTaken, title: "Recently Taken", icon: "clock") {
+                assetRow(.recentlyTaken, title: "Recently Taken", icon: MimmichSymbol.recentlyTaken) {
                     navigation.openTimeline(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
                 }
                 if GridArrangement.supportsDateAdded(session.version) {
-                    assetRow(.recentlyAdded, title: "Recently Added", icon: "arrow.down.to.line") {
+                    assetRow(.recentlyAdded, title: "Recently Added", icon: MimmichSymbol.recentlyAdded) {
                         navigation.openTimeline(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
                     }
                 }
@@ -90,7 +90,7 @@ struct MimmichLibraryView: View {
         if session.services.explorePreferences?.folders?.enabled == true { shortcut("Folders", symbol: "folder", item: .explore(.folders)) }
         shortcut("Duplicates", symbol: "square.on.square", item: .duplicates)
         shortcut("Large Files", symbol: "externaldrive", item: .largeFiles)
-        shortcut("Assign Location", symbol: "mappin", item: .geolocation)
+        shortcut("Assign Location", symbol: MimmichSymbol.location, item: .geolocation)
         if session.libraryWorkflows != nil {
             utilityButton("Workflows", symbol: "arrow.triangle.branch") { navigation.openPage(.workflows) }
         }
@@ -108,7 +108,7 @@ struct MimmichLibraryView: View {
 
     private func utilityButton(_ title: LocalizedStringResource, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label { Text(title) } icon: { Image(systemName: symbol) }
+            Label { Text(title) } icon: { Image(systemName: symbol).mimmichIcon(.compact) }
                 .lineLimit(1)
                 .padding(.horizontal, 10)
                 .frame(minHeight: 28)

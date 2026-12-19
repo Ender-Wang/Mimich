@@ -1,6 +1,53 @@
 import AppKit
 import SwiftUI
 
+/// Keep symbol artwork independent of the surrounding caption and button hit area.
+enum MimmichIconSize {
+    case inline, compact, tab, toolbar
+
+    var font: Font { .system(size: points, weight: .medium) }
+
+    var points: CGFloat {
+        switch self {
+        case .inline: 13
+        case .compact: 14
+        case .tab: 15
+        case .toolbar: 16
+        }
+    }
+}
+
+extension View {
+    nonisolated func mimmichIcon(_ size: MimmichIconSize) -> some View {
+        font(size.font)
+            .imageScale(.medium)
+            .frame(width: ceil(size.points * 1.25), height: size.points + 2)
+    }
+}
+
+struct MimmichIconLabelStyle: LabelStyle {
+    var size: MimmichIconSize = .inline
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.mimmichIcon(size)
+            configuration.title
+        }
+    }
+}
+
+enum MimmichSymbol {
+    static let viewOptions = "slider.horizontal.3"
+    static let location = "mappin.and.ellipse"
+    static let recentlyTaken = "camera.badge.clock"
+    static let recentlyAdded = "photo.badge.plus"
+    static let mediaType = "play.rectangle.on.rectangle"
+    static var similarPhotos: String {
+        if #available(macOS 15.1, *) { return "photo.badge.magnifyingglass" }
+        return "magnifyingglass"
+    }
+}
+
 enum MimmichChromeMetrics {
     static let titlebarHeight: CGFloat = 52
     static let primaryRowHeight: CGFloat = 54

@@ -41,7 +41,7 @@ struct SearchFilterControls: View {
             }
         } label: {
             Image(systemName: filter.symbol)
-                .font(.system(size: 16, weight: .medium))
+                .mimmichIcon(.toolbar)
                 .frame(width: 32, height: 32)
                 .background {
                     if filter.isActive(query) { Circle().fill(.primary.opacity(0.14)) }

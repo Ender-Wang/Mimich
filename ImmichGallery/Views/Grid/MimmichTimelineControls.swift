@@ -21,8 +21,8 @@ private enum PhotosScope: String, CaseIterable, Identifiable {
         switch self {
         case .all: "square.grid.2x2"
         case .favorites: "heart"
-        case .recentlyAdded: "arrow.down.to.line"
-        case .recentlyTaken: "clock"
+        case .recentlyAdded: MimmichSymbol.recentlyAdded
+        case .recentlyTaken: MimmichSymbol.recentlyTaken
         }
     }
 }
@@ -74,7 +74,7 @@ struct MimmichPhotosScope: View {
                     let selected = activeScope == choice
                     Button { selectScope(choice) } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: choice.symbol).frame(width: 16)
+                            Image(systemName: choice.symbol).mimmichIcon(.inline)
                             Text(choice.title)
                             Spacer(minLength: 12)
                             Image(systemName: "checkmark")
@@ -110,7 +110,7 @@ struct MimmichPhotosScope: View {
 
     private func scopeLabel(withTitle: Bool) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: activeScope.symbol)
+            Image(systemName: activeScope.symbol).mimmichIcon(.compact)
             if withTitle { Text(activeScope.title) }
             Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
         }
@@ -164,14 +164,14 @@ struct MimmichTimelineViewOptions: View {
                 AssetActionsMenu(model: model, asset: first, ids: model.selection.sorted(),
                                  onDelete: onDelete, onTags: onTags, includesQuickActions: false)
                 Divider()
-                Button { showingOptions = true } label: { Label("View Options", systemImage: "line.3.horizontal.decrease") }
+                Button { showingOptions = true } label: { Label("View Options", systemImage: MimmichSymbol.viewOptions) }
             } label: { controlIcon("ellipsis") }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .frame(width: width ?? height, height: height)
             .mimmichPageToolGlass(interactive: true).accessibilityLabel("More Actions")
             .traceMimmichElement(.timelineOptions)
         } else {
-            Button { showingOptions.toggle() } label: { controlIcon("line.3.horizontal.decrease") }
+            Button { showingOptions.toggle() } label: { controlIcon(MimmichSymbol.viewOptions) }
                 .buttonStyle(.plain)
                 .mimmichPageToolGlass(interactive: true).accessibilityLabel("View Options")
                 .traceMimmichElement(.timelineOptions)
@@ -180,7 +180,7 @@ struct MimmichTimelineViewOptions: View {
 
     private func controlIcon(_ name: String) -> some View {
         Image(systemName: name)
-            .font(.system(size: 17, weight: .medium))
+            .mimmichIcon(.toolbar)
             .frame(width: width ?? height, height: height)
             .contentShape(Circle())
     }
@@ -191,7 +191,7 @@ struct MimmichTimelineViewOptions: View {
             TimelineThumbnailSizeControl(thumbnailSize: $thumbnailSize, columnZoom: columnZoom)
             Picker("Crop", selection: $aspect) {
                 Label("Square", systemImage: "square").tag(false)
-                Label("Natural Aspect", systemImage: "rectangle.ratio.3.to.2").tag(true)
+                Label("Natural Aspect", systemImage: "rectangle").tag(true)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -258,6 +258,7 @@ private struct TimelineThumbnailSizeControl: View {
         Button { thumbnailSize = columnZoom.steppedSize(step, from: thumbnailSize) } label: {
             Label(title, systemImage: symbol)
                 .labelStyle(.iconOnly)
+                .mimmichIcon(.compact)
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
@@ -283,7 +284,7 @@ struct MimmichTimelineGrouping: View {
         MimmichTabStrip(options: LibraryMode.allCases, selection: showsContent ? current : nil) { mode in
             Button { select(mode) } label: {
                 Label { Text(mode.title) } icon: { Image(systemName: mode.symbol) }
-                    .labelStyle(.titleAndIcon)
+                    .labelStyle(MimmichIconLabelStyle(size: .compact))
                     .font(.callout)
                     .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
                     .frame(height: MimmichChromeMetrics.compactControlHeight)

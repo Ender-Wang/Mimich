@@ -30,7 +30,7 @@ struct AlbumActivityPanel: View {
                     } label: { Label("\(statistics?.likes ?? 0)", systemImage: ownLike == nil ? "heart" : "heart.fill") }
                     Text("\(statistics?.comments ?? 0) comments").font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }.help("Refresh Activity")
+                    Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise").mimmichIcon(.inline) }.help("Refresh Activity")
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
@@ -41,7 +41,7 @@ struct AlbumActivityPanel: View {
                                     Spacer()
                                     if activity.user.id == session.user?.id || album.isOwner(session.user?.id) {
                                         Button(role: .destructive) { mutate { try await session.client.deleteAlbumActivity(activity.id) } }
-                                        label: { Image(systemName: "trash").font(.caption) }.buttonStyle(.borderless).help("Delete Activity")
+                                        label: { Image(systemName: "trash").mimmichIcon(.inline) }.buttonStyle(.borderless).help("Delete Activity")
                                     }
                                 }
                                 Text(activity.comment ?? "Liked \(activity.assetId == nil ? "the album" : "a photo")").font(.callout)

@@ -237,7 +237,7 @@ struct ExploreMapView: View {
             VStack(spacing: 6) {
                 MimmichCatalogCover(route: card) {
                     RemoteThumbnail(pipeline: session.pipeline, assetID: id, size: .preview,
-                                    placeholderSystemImage: "mappin", sizedSurface: .mapPlace)
+                                    placeholderSystemImage: MimmichSymbol.location, sizedSurface: .mapPlace)
                 }
                 .accessibilityHidden(true)
                 Text(verbatim: city)
@@ -258,7 +258,7 @@ struct ExploreMapView: View {
             MimmichUITrace.action(element)
             action()
         } label: {
-            Image(systemName: symbol)
+            Image(systemName: symbol).mimmichIcon(.toolbar)
                 .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
                 .contentShape(Circle())
         }
@@ -447,7 +447,7 @@ private struct ExploreMapFiltersButton: View {
     @State private var showing = false
     var body: some View {
         Button { showing.toggle() } label: {
-            Image(systemName: "slider.horizontal.3")
+            Image(systemName: "slider.horizontal.3").mimmichIcon(.toolbar)
                 .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
                 .contentShape(Circle())
         }

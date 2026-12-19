@@ -21,7 +21,7 @@ struct MimmichBrowseRow<Cards: View>: View {
                 open()
             } label: {
                 HStack(spacing: 8) {
-                    Label { Text(title) } icon: { Image(systemName: symbol) }
+                    Label { Text(title) } icon: { Image(systemName: symbol).mimmichIcon(.compact) }
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 .font(.headline)

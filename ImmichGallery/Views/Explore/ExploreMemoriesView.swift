@@ -41,7 +41,7 @@ struct ExploreMemoriesView: View {
         .modifier(MimmichNavigationInset(slidesContent: true, fadesControls: false) {
             if showsSaved {
                 MimmichSecondaryPicker(options: [false, true], selection: savedOnly, select: { savedOnly = $0 }) { saved in
-                    if saved { Label("Saved", systemImage: "heart") }
+                    if saved { Label("Saved", systemImage: "bookmark") }
                     else { Label("All", systemImage: "sparkles") }
                 }
             }
@@ -126,8 +126,8 @@ struct ExploreMemoryPlayer: View {
                                     do { memory.isSaved = try await session.client.setMemorySaved(memory.id, saved: !saved).isSaved }
                                     catch { self.error = error.localizedDescription; session.handle(error) }
                                 }
-                            } label: { Label(saved ? "Remove from Saved" : "Save Memory", systemImage: saved ? "heart.slash" : "heart") }
-                        } label: { Image(systemName: "ellipsis").frame(width: 30, height: 30) }
+                            } label: { Label(saved ? "Remove from Saved" : "Save Memory", systemImage: saved ? "bookmark.slash" : "bookmark") }
+                        } label: { Image(systemName: "ellipsis").mimmichIcon(.toolbar).frame(width: 30, height: 30) }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(saving)
                         .accessibilityLabel("Memory Actions")
                     }
@@ -135,9 +135,9 @@ struct ExploreMemoryPlayer: View {
                 }
                 Spacer()
                 HStack {
-                    Button("Previous", systemImage: "backward.fill") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+                    Button("Previous", systemImage: "chevron.left") { step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
                     Button(paused ? "Play" : "Pause", systemImage: paused ? "play.fill" : "pause.fill") { paused.toggle() }.keyboardShortcut(.space, modifiers: [])
-                    Button("Next", systemImage: "forward.fill") { step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
+                    Button("Next", systemImage: "chevron.right") { step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
                     Text("\(memory.assets.isEmpty ? 0 : index + 1) / \(memory.assets.count)")
                     Button("Remove from Memory") {
                         guard let asset else { return }

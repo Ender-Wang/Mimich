@@ -238,6 +238,7 @@ private struct PartnerSharingPanel<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: 20)
         VStack(alignment: .leading, spacing: 15) {
             Label(title, systemImage: symbol)
+                .labelStyle(MimmichIconLabelStyle(size: .compact))
                 .font(.headline)
                 .frame(minHeight: 22, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)

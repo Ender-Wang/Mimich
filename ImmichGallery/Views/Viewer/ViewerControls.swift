@@ -114,12 +114,12 @@ struct ViewerPresentation: View {
             }
             if state.controlsVisible {
                 HStack(spacing: 20) {
-                    Button { state.close() } label: { Label("Exit Full Screen", systemImage: "xmark") }
-                    Button { state.step(-1) } label: { Label("Previous", systemImage: "backward.end.fill") }
+                    Button { state.close() } label: { Label("Exit Full Screen", systemImage: "arrow.down.right.and.arrow.up.left") }
+                    Button { state.step(-1) } label: { Label("Previous", systemImage: "chevron.left") }
                     if state.slideshow {
                         Button { state.paused.toggle() } label: { Label(state.paused ? "Play" : "Pause", systemImage: state.paused ? "play.fill" : "pause.fill") }
                     }
-                    Button { state.step(1) } label: { Label("Next", systemImage: "forward.end.fill") }
+                    Button { state.step(1) } label: { Label("Next", systemImage: "chevron.right") }
                     if state.model.source != .locked {
                         Button { state.showInLibrary() } label: { Label("Show in All Photos", systemImage: "square.grid.2x2") }
                     }
@@ -127,6 +127,7 @@ struct ViewerPresentation: View {
                         .popover(isPresented: $state.settingsPresented) { ViewerSlideshowSettings(state: state) }
                 }
                 .labelStyle(.iconOnly)
+                .font(MimmichIconSize.toolbar.font)
                 .buttonStyle(.plain)
                 .padding(20)
                 .adaptiveGlass(in: .capsule)

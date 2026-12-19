@@ -106,7 +106,7 @@ struct SearchView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "ellipsis").mimmichIcon(.toolbar)
                 .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
                 .contentShape(Circle())
         }
@@ -151,11 +151,11 @@ struct SearchView: View {
 
     private var recentAssets: some View {
         VStack(alignment: .leading, spacing: 18) {
-            MimmichAssetBrowseRow(source: .recentlyTaken, title: "Recently Taken", symbol: "clock", open: {
+            MimmichAssetBrowseRow(source: .recentlyTaken, title: "Recently Taken", symbol: MimmichSymbol.recentlyTaken, open: {
                 navigation.openTimeline(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
             }, showPreview: { preview = $0 })
             if GridArrangement.supportsDateAdded(session.version) {
-                MimmichAssetBrowseRow(source: .recentlyAdded, title: "Recently Added", symbol: "arrow.down.to.line", open: {
+                MimmichAssetBrowseRow(source: .recentlyAdded, title: "Recently Added", symbol: MimmichSymbol.recentlyAdded, open: {
                     navigation.openTimeline(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
                 }, showPreview: { preview = $0 })
             }
@@ -185,7 +185,7 @@ struct SearchView: View {
                 Divider()
                 Button("Clear History", role: .destructive) { history.clear() }
             } label: {
-                Label("Recent Searches", systemImage: "clock").labelStyle(.iconOnly)
+                Label("Recent Searches", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly).mimmichIcon(.compact)
             }
             .disabled(history.entries.isEmpty)
             .help("Recent Searches")

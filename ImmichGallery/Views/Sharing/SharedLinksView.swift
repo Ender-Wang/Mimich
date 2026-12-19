@@ -105,7 +105,7 @@ struct SharedLinksView: View {
             Toggle("Hide Expired Links", isOn: $hideExpired.animation(.smooth(duration: 0.35)))
         } label: {
             MimmichToolbarIcon(title: "View Options", symbol: arrangement.isFiltered
-                ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                ? "line.3.horizontal.decrease.circle.fill" : MimmichSymbol.viewOptions)
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
