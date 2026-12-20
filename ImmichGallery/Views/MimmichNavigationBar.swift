@@ -238,7 +238,7 @@ struct MimmichPageToolbarHost: View {
                                 target: handoff.target.flatMap { controls[$0]?.catalogTitle },
                                 showsHelp: handoff.target == nil, animatableData: handoff.progress)
         }
-        Color.clear.frame(width: 0, height: 0).toolbar(id: "mimmichWindow") {
+        Color.clear.frame(width: 0, height: 0).toolbar(id: mimmichWindowToolbarID) {
             if showsTools {
                 mimmichWindowToolbarItem(id: "windowTabs", placement: .principal) {
                     principal(shownViewer?.title, shownProgress)

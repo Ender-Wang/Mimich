@@ -36,7 +36,7 @@ struct ViewerIntegration: ViewModifier {
         content
             .environment(\.viewerContext, state)
             .focusedSceneValue(\.viewerState, active ? state : nil)
-            .toolbar(id: "viewer") {
+            .toolbar(id: mimmichWindowToolbarID) {
                 if active, let state {
                     ToolbarItem(id: "slideshow", showsByDefault: false) { // View > Start Slideshow
                         Button { state.present(slideshow: true) } label: { Label("Slideshow", systemImage: "play.rectangle") }

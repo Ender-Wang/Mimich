@@ -328,7 +328,7 @@ struct AssetGridHost<Header: View>: View {
             stage
                 .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? Text(verbatim: headerNamesPage ? "" : title))
                 .navigationSubtitle(headerNamesPage && viewerItem == nil ? "" : subtitle)
-                .toolbar(id: "assetGrid") { toolbar }
+                .toolbar(id: mimmichWindowToolbarID) { toolbar }
         }
     }
 

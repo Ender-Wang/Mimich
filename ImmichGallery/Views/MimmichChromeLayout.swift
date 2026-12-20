@@ -542,6 +542,10 @@ private struct MimmichPageControlsHandoff: ViewModifier {
     }
 }
 
+// Both pages contribute items during a push. A different ID replaces the native
+// toolbar when the outgoing page disappears, detaching views still in layout.
+let mimmichWindowToolbarID = "mimmichWindow"
+
 @ToolbarContentBuilder
 func mimmichWindowToolbarItem<Content: View>(id: String, placement: ToolbarItemPlacement,
                                              @ViewBuilder content: () -> Content) -> some CustomizableToolbarContent {

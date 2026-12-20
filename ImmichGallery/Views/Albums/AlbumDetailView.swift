@@ -43,7 +43,7 @@ struct AlbumDetailView: View {
                         }
                     }
                 }
-                .toolbar(id: "album") {
+                .toolbar(id: mimmichWindowToolbarID) {
                     if !nativeToolbar, model.viewerID == nil {
                         ToolbarItem(id: "albumMenu") { albumMenu(album) }
                     }

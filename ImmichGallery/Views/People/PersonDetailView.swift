@@ -26,7 +26,7 @@ struct PersonDetailView: View {
         .environment(\.mimmichTimelineLeadingControl, timelineChromeTop == nil ? nil : AnyView(
             personMenu(compact: true).menuStyle(.button).buttonStyle(.plain)
         ))
-        .toolbar(id: "person") {
+        .toolbar(id: mimmichWindowToolbarID) {
             if timelineChromeTop == nil, grid.viewerID == nil {
                 ToolbarItem(id: "personMenu") { personMenu() }
             }
