@@ -127,6 +127,7 @@ private struct SearchLayoutProbe: View {
         checkCatalogSearchSizing()
         checkCatalogTitle()
         checkWindowChrome()
+        checkTimelineHandoff()
         checkTimelineViewport()
         let state = LayoutState()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
@@ -172,6 +173,21 @@ private struct SearchLayoutProbe: View {
         }
         window.orderOut(nil)
         print("Window chrome checks passed: primary and secondary rows stay aligned with and without a native toolbar")
+    }
+
+    private static func checkTimelineHandoff() {
+        let days = MimmichSecondaryOptions(width: 330, selection: "days")
+        for progress: CGFloat in [0, 0.25, 0.5, 0.85, 1, 0.65, 0] {
+            let back = MimmichSecondaryHandoff(source: days, target: days, progress: progress, incoming: false)
+            let front = MimmichSecondaryHandoff(source: days, target: days, progress: progress, incoming: true)
+            precondition(!back.drawsCapsule && back.controlsOpacity == 0)
+            precondition(front.drawsCapsule && front.capsuleOpacity == 1 && front.controlsOpacity == 1,
+                         "Photos and Videos must draw one complete grouping bar above both sliding grids")
+            let entering = MimmichSecondaryHandoff(source: nil, target: days, progress: progress, incoming: true)
+            let leaving = MimmichSecondaryHandoff(source: days, target: nil, progress: progress, incoming: false)
+            precondition(entering.drawsCapsule && entering.capsuleOpacity == progress)
+            precondition(leaving.drawsCapsule && leaving.capsuleOpacity == 1 - progress)
+        }
     }
 
     @MainActor private static func checkTimelineViewport() {

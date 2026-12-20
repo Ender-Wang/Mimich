@@ -197,16 +197,18 @@ struct MimmichSecondaryHandoff {
     var progress: CGFloat
     let incoming: Bool
 
-    var drawsCapsule: Bool { !incoming || source == nil }
+    // The incoming page is above the outgoing page. Once measured, it owns the
+    // shared glass and matching labels so restored content slides underneath.
+    var drawsCapsule: Bool { incoming == (target != nil) }
 
     var capsuleOpacity: Double {
-        if incoming { return Double(progress) }
-        return target == nil ? Double(1 - progress) : 1
+        if source != nil, target != nil { return 1 }
+        return Double(incoming ? progress : 1 - progress)
     }
 
     var controlsOpacity: Double {
         if let source, let target {
-            if source.selection != nil, source == target { return incoming ? 0 : 1 }
+            if source.selection != nil, source == target { return incoming ? 1 : 0 }
             // Clear the departing labels before revealing a different set in the same space.
             let handoff = 0.45
             let position = Double(progress)
