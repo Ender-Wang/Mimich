@@ -57,6 +57,10 @@ struct ExploreMemory: Decodable, Identifiable, Sendable {
 
     var title: String {
         if type == "birthday" { return "\(data.personName ?? "Birthday") • \(data.year)" }
+        return yearsAgo
+    }
+
+    var yearsAgo: String {
         let years = max(0, Calendar.current.component(.year, from: Date()) - data.year)
         return years == 1 ? String(localized: "1 year ago") : String(localized: "\(years) years ago")
     }

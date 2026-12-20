@@ -123,11 +123,8 @@ struct MimmichBrowseCard: View {
     var subtitle: String?
     var icon = "photo.on.rectangle"
     var circle = false
-    var aspectRatio: CGFloat = 144.0 / 90
     var thumbnailSurface: DisplayThumbnail.Surface?
     var cardRevealID: SidebarItem?
-    var memoryCover: MemoryCover?
-    var isSelected = false
     private var visibleAssetID: String? {
         assetID.flatMap { session.services.hiddenAssetIDs.contains($0) ? nil : $0 }
     }
@@ -135,7 +132,7 @@ struct MimmichBrowseCard: View {
     var body: some View {
         let cardWidth = alignedWidth ?? (circle ? 82 : 144)
         let diameter = cardWidth * (64.0 / 82)
-        let size = circle ? CGSize(width: diameter, height: diameter) : CGSize(width: cardWidth, height: cardWidth / aspectRatio)
+        let size = circle ? CGSize(width: diameter, height: diameter) : CGSize(width: cardWidth, height: cardWidth * (90.0 / 144))
         let rendition = thumbnailSurface.map {
             DisplayThumbnail(size: .thumbnail, pixelWidth: size.width * displayScale,
                              pixelHeight: size.height * displayScale, surface: $0)
@@ -146,10 +143,6 @@ struct MimmichBrowseCard: View {
         VStack(alignment: circle ? .center : .leading, spacing: 5) {
             if circle {
                 thumbnail.clipShape(Circle())
-            } else if let memoryCover {
-                thumbnail.clipShape(.rect(cornerRadius: 7))
-                    .timelineSelection(isSelected, corner: 7)
-                    .modifier(memoryCover)
             } else {
                 thumbnail.clipShape(.rect(cornerRadius: 7))
                     .mimmichCardSource(cardRevealID, cornerRadius: 7)
@@ -160,18 +153,6 @@ struct MimmichBrowseCard: View {
         .frame(width: cardWidth, alignment: circle ? .center : .leading)
         .contentShape(Rectangle())
         .traceMimmichElement(.libraryCard)
-    }
-}
-
-struct MemoryCover: ViewModifier {
-    let id: String
-    let anchors: MimmichBrowseAnchors
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(anchors.movingID == id ? 0 : 1)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.frames[id] = $0 }
-            .onDisappear { anchors.frames[id] = nil }
     }
 }
 
@@ -442,11 +423,39 @@ private struct MimmichPersonCard: View {
     }
 }
 
-extension ExploreMemory {
-    var libraryTitle: String {
-        guard type == "on_this_day", let timestamp = memoryAt ?? assets.first?.localDateTime,
-              let date = ImmichDate.parse(String(timestamp.prefix(10))) else { return title }
+struct MimmichMemoryCard: View {
+    @Environment(LibrarySession.self) private var session
+    @Environment(\.mimmichBrowseCardWidth) private var rowWidth
+    let memory: ExploreMemory
+    let anchors: MimmichBrowseAnchors
+    var isTimeline = false
+    var isSelected = false
+
+    private var heading: String {
+        if memory.type == "birthday" { return memory.title }
+        guard !isTimeline, let timestamp = memory.memoryAt ?? memory.assets.first?.localDateTime,
+              let date = ImmichDate.parse(String(timestamp.prefix(10))) else { return String(localized: "On This Day") }
         return date.formatted(Date.FormatStyle(timeZone: .gmt).month(.abbreviated).day().year())
+    }
+
+    var body: some View {
+        let cover = memory.assets.first { !session.services.hiddenAssetIDs.contains($0.id) }
+        let photos = String(localized: "\(memory.assets.count) photos")
+        VStack(alignment: .leading, spacing: 5) {
+            RemoteThumbnail(pipeline: session.pipeline, assetID: cover?.id, size: rowWidth == nil ? .preview : .thumbnail,
+                            placeholderSystemImage: "photo.on.rectangle")
+                .aspectRatio(16.0 / 9, contentMode: .fit)
+                .clipShape(.rect(cornerRadius: 7))
+                .timelineSelection(isSelected, corner: 7)
+                .opacity(anchors.movingID == memory.id ? 0 : 1)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.frames[memory.id] = $0 }
+                .onDisappear { anchors.frames[memory.id] = nil }
+            Text(heading).font(.callout.weight(.medium)).lineLimit(1)
+            Text(verbatim: "\(memory.yearsAgo) · \(photos)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(width: rowWidth, alignment: .leading)
+        .contentShape(Rectangle())
+        .traceMimmichElement(.libraryCard)
     }
 }
 
@@ -528,7 +537,7 @@ struct MimmichMemoriesRow: View {
             Group {
                 if let timeline {
                     let selected = timeline.selectedMemoryID == memory.id
-                    card(memory, selected: selected)
+                    MimmichMemoryCard(memory: memory, anchors: anchors, isTimeline: true, isSelected: selected)
                         .timelineClicks {
                             timeline.selectMemory(memory.id)
                             focusedID = memory.id
@@ -551,21 +560,13 @@ struct MimmichMemoriesRow: View {
                         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                         .accessibilityAction { play(memory) }
                 } else {
-                    Button { play(memory) } label: { card(memory, selected: false) }
+                    Button { play(memory) } label: { MimmichMemoryCard(memory: memory, anchors: anchors) }
                         .buttonStyle(.plain)
                 }
             }
             .browseItem(memory.id)
             .focused($focusedID, equals: memory.id)
         }
-    }
-
-    private func card(_ memory: ExploreMemory, selected: Bool) -> some View {
-        let photos = String(localized: "\(memory.assets.count) photos")
-        return MimmichBrowseCard(assetID: memory.assets.first?.id,
-                                 title: timeline == nil ? memory.libraryTitle : String(localized: "On This Day"),
-                                 subtitle: timeline == nil ? photos : "\(memory.title) · \(photos)", aspectRatio: 16.0 / 9,
-                                 memoryCover: MemoryCover(id: memory.id, anchors: anchors), isSelected: selected)
     }
 
     private func play(_ memory: ExploreMemory) {

@@ -65,15 +65,7 @@ struct ExploreMemoriesView: View {
                         session.widgetMemoryID = nil
                         if let duration { show(memory, duration: duration) }
                     } label: {
-                        VStack(alignment: .leading) {
-                            RemoteThumbnail(pipeline: session.pipeline, assetID: memory.assets.first {
-                                !session.services.hiddenAssetIDs.contains($0.id)
-                            }?.id, size: .preview).aspectRatio(1.4, contentMode: .fit).clipShape(.rect(cornerRadius: 12))
-                                .modifier(MemoryCover(id: memory.id, anchors: anchors))
-                            Text(memory.libraryTitle).font(.headline)
-                            Text("\(memory.assets.count) photos").foregroundStyle(.secondary)
-                        }
-                        .contentShape(Rectangle())
+                        MimmichMemoryCard(memory: memory, anchors: anchors)
                     }.buttonStyle(.plain)
                     .browseItem(memory.id)
                     .focused($focusedID, equals: memory.id)
