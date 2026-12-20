@@ -151,7 +151,7 @@ private struct AdminView: View {
                     Text(user.email).foregroundStyle(.secondary)
                     if user.isDeleted { Text("Deleted · \(user.status ?? "pending removal")").foregroundStyle(.red) }
                     else if user.isAdmin { Text("Administrator").foregroundStyle(.secondary) }
-                    Text("Used: \(ByteCountFormatter.string(fromByteCount: user.quotaUsageInBytes ?? 0, countStyle: .file)) · Quota: \(user.quotaSizeInBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "Unlimited")")
+                    Text("Used: \(ImmichByteCount.format(user.quotaUsageInBytes ?? 0)) · Quota: \(user.quotaSizeInBytes.map(ImmichByteCount.format) ?? "Unlimited")")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -277,7 +277,7 @@ struct AdminValueView: View {
                 switch fields[key]! {
                 case .object, .array:
                     DisclosureGroup(key) { AdminValueView(value: fields[key]!) }
-                default: LabeledContent(key, value: fields[key]!.display(forKey: key)).textSelection(.enabled)
+                default: LabeledContent(key, value: fields[key]!.readable(forKey: key)).textSelection(.enabled)
                 }
             }
         case .array(let values):
@@ -293,7 +293,7 @@ extension AdminValue {
     func readable(forKey key: String) -> String {
         switch self {
         case .object, .array: readable
-        default: display(forKey: key)
+        default: byteCount(forKey: key).map(ImmichByteCount.format) ?? display(forKey: key)
         }
     }
     var readable: String {

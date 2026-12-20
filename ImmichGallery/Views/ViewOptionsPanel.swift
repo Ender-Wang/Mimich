@@ -24,6 +24,7 @@ struct ViewOptionsButton<Options: View>: View {
 
 struct ViewOptionsPanel<Content: View>: View {
     var title: LocalizedStringKey = "View Options"
+    var minimumWidth: CGFloat? = 244
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -31,7 +32,7 @@ struct ViewOptionsPanel<Content: View>: View {
             Text(title).font(.headline)
             content
         }
-        .frame(minWidth: 244, alignment: .leading)
+        .frame(minWidth: minimumWidth, alignment: .leading)
         .padding(PopoverMetrics.inset)
     }
 }

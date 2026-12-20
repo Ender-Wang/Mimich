@@ -124,12 +124,12 @@ indirect enum AdminValue: Codable, Sendable {
     var boolValue: Bool { if case .bool(let value) = self { value } else { false } }
     func display(forKey key: String) -> String {
         if case .string = self, ["password", "clientSecret", "apiKey", "secret"].contains(key) { return "Hidden" }
-        if case .number(let bytes) = self,
-           (key.hasPrefix("usage") || key.hasSuffix("Raw")), bytes.isFinite,
-           bytes >= Double(Int64.min), bytes < Double(Int64.max) {
-            return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
-        }
         return display
+    }
+
+    func byteCount(forKey key: String) -> Int64? {
+        guard case .number(let bytes) = self, key.hasPrefix("usage") || key.hasSuffix("Raw") else { return nil }
+        return Int64(exactly: bytes)
     }
 
     var display: String {

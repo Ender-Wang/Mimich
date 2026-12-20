@@ -15,6 +15,7 @@ models = [f'ImmichGallery/API/{s}.swift' for s in ['Models', 'Models+Albums', 'M
 app = lambda s: f'ImmichGallery/App/{s}.swift'
 support = lambda s: f'ImmichGallery/Support/{s}.swift'
 cases = {
+    'storage-sizes': ['Shared/ImmichByteCount.swift', 'Tests/ImmichByteCountChecks.swift'],
     'quick-look-downloads': ['ImmichGallery/Views/MacIntegration/MacQuickLook.swift', 'Tests/QuickLookDownloadChecks.swift'],
     'password-banner': api + ['Tests/PasswordBannerChecks.swift'],
     'metadata-state': models + ['ImmichGallery/API/Models+Metadata.swift', app('MetadataState'), 'scripts/verify-metadata-state.swift'],

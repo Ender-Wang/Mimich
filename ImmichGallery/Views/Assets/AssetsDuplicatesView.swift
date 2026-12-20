@@ -29,7 +29,7 @@ struct AssetsDuplicatesView: View {
                                             VStack(alignment: .leading, spacing: 8) {
                                                 AssetsPreview(asset: asset, clickToPlay: true).id(asset.id).frame(width: 280, height: 240)
                                                 Text(asset.originalFileName).lineLimit(1)
-                                                Text(asset.exifInfo?.fileSizeInByte.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "Size unavailable")
+                                                Text(asset.exifInfo?.fileSizeInByte.map(ImmichByteCount.format) ?? "Size unavailable")
                                                     .foregroundStyle(.secondary)
                                                 Toggle("Keep", isOn: Binding(get: { keep[group.id, default: []].contains(asset.id) }, set: { value in
                                                     if value { keep[group.id, default: []].insert(asset.id) }

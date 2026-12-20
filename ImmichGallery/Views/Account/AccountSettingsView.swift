@@ -42,10 +42,10 @@ struct AccountSettingsView: View {
             if usageOnly {
                 Section("Storage") {
                     if let used = session.user?.quotaUsageInBytes {
-                        LabeledContent("Used", value: used.formatted(.byteCount(style: .file)))
+                        LabeledContent("Used", value: ImmichByteCount.format(used))
                         if let quota = session.user?.quotaSizeInBytes, quota > 0 {
                             ProgressView(value: Double(min(max(used, 0), quota)), total: Double(quota))
-                            LabeledContent("Quota", value: quota.formatted(.byteCount(style: .file)))
+                            LabeledContent("Quota", value: ImmichByteCount.format(quota))
                         } else { LabeledContent("Quota", value: "Unlimited") }
                     } else { Text("Storage usage is unavailable.").foregroundStyle(.secondary) }
                 }
@@ -302,7 +302,7 @@ nonisolated func accountProfileJPEG(url: URL) throws -> Data {
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: 512
           ] as CFDictionary) else {
-        throw ImmichError.http(400, String(localized: "Choose a supported image smaller than 50 MB."))
+        throw ImmichError.http(400, String(localized: "Choose a supported image up to 50 MiB."))
     }
     let side = min(image.width, image.height)
     guard let square = image.cropping(to: CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side)) else {

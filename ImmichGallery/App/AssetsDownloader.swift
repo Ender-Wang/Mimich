@@ -64,7 +64,7 @@ enum AssetsDownloader {
                         Task { @MainActor in
                             bar.isIndeterminate = info.totalSize <= 0
                             if info.totalSize > 0 { bar.doubleValue = min(100, Double(previousBytes + written) / Double(info.totalSize) * 100) }
-                            label.stringValue = String(localized: "\(part) · \(ByteCountFormatter.string(fromByteCount: previousBytes + written, countStyle: .file)) of \(ByteCountFormatter.string(fromByteCount: info.totalSize, countStyle: .file))")
+                            label.stringValue = String(localized: "\(part) · \(ImmichByteCount.format(previousBytes + written)) of \(ImmichByteCount.format(info.totalSize))")
                         }
                     }
                     let (temp, response) = try await session.client.download(for: session.client.assetsArchiveRequest(archive.assetIds, archiveName: "\(baseName)-\(timestamp)-\(index + 1)"), delegate: delegate)

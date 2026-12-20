@@ -259,7 +259,7 @@ private struct AssetInfoPopover: View {
                         row("Resolution", "\(String(format: "%.1f", Double(w * h) / 1_000_000)) MP")
                     }
                     if let bytes = exif?.fileSizeInByte {
-                        row("Size", bytes.formatted(.byteCount(style: .file)))
+                        row("Size", ImmichByteCount.format(bytes))
                     }
                     if let duration = asset.duration?.milliseconds, asset.type == .video {
                         row("Duration", Duration.formatMilliseconds(duration))

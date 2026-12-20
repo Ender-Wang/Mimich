@@ -85,7 +85,7 @@ struct SettingsView: View {
             }
             if section == "storage", let session = app.services {
                 Section {
-                    LabeledContent("Image Cache", value: cacheSize.formatted(.byteCount(style: .file)))
+                    LabeledContent("Image Cache", value: ImmichByteCount.format(cacheSize))
                     Button("Clear Cache") {
                         session.pipeline.removeAll()
                         session.metadata.imageRevision += 1
@@ -124,7 +124,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Offline Photos")
                     } footer: {
-                        Text("Saves recent months of your own timeline, up to 800 assets and 2 GB. Video playback is saved when available and within the storage limit.")
+                        Text("Saves recent months of your own timeline, up to 800 assets and 2 GiB. Video playback is saved when available and within the storage limit.")
                     }
                     .task { await offline.load() }
                 }

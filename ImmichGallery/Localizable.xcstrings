@@ -3154,12 +3154,12 @@
         }
       }
     },
-    "Choose a supported image smaller than 50 MB." : {
+    "Choose a supported image up to 50 MiB." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scegli un'immagine supportata di dimensioni inferiori a 50 MB."
+            "value" : "Scegli un'immagine supportata di dimensioni fino a 50 MiB."
           }
         }
       }
@@ -9691,8 +9691,15 @@
         }
       }
     },
-    "Saves recent months of your own timeline, up to 800 assets and 2 GB. Video playback is saved when available and within the storage limit." : {
-
+    "Saves recent months of your own timeline, up to 800 assets and 2 GiB. Video playback is saved when available and within the storage limit." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salva gli ultimi mesi della tua cronologia, fino a 800 elementi e 2 GiB. I video vengono salvati per la riproduzione se disponibili e se lo spazio lo consente."
+          }
+        }
+      }
     },
     "Saving assets… %lld" : {
 

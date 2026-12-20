@@ -73,7 +73,7 @@ struct UploadProgressView: View {
                                 }
                                 if item.state == .uploading {
                                     ProgressView(value: Double(item.sent), total: Double(max(1, item.total)))
-                                    Text("\(ByteCountFormatter.string(fromByteCount: item.sent, countStyle: .file)) of \(ByteCountFormatter.string(fromByteCount: item.total, countStyle: .file))")
+                                    Text("\(ImmichByteCount.format(item.sent)) of \(ImmichByteCount.format(item.total))")
                                         .font(.caption).monospacedDigit()
                                 }
                                 if let error = item.error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }

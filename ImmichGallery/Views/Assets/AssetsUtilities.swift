@@ -159,7 +159,7 @@ struct AssetsLargeFileBadge: View {
     let source: GridSource
     var body: some View {
         if source == .largeFiles, let bytes = asset?.fileSizeInBytes {
-            Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+            Text(ImmichByteCount.format(bytes))
                 .font(.caption).foregroundStyle(.white).padding(5)
                 .background(.black.opacity(0.65), in: .rect(cornerRadius: 4)).padding(5)
         }

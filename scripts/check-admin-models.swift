@@ -33,10 +33,10 @@ import Foundation
         assert(AdminValue.string("client_secret_post").display(forKey: "tokenEndpointAuthMethod") == "client_secret_post")
         assert(AdminValue.bool(true).display(forKey: "passwordLogin") == "Yes")
         let bytes = AdminValue.number(1_610_612_736)
-        let formatted = ByteCountFormatter.string(fromByteCount: 1_610_612_736, countStyle: .file)
         for key in ["usage", "usagePhotos", "diskSizeRaw", "diskAvailableRaw"] {
-            assert(bytes.display(forKey: key) == formatted)
+            assert(bytes.byteCount(forKey: key) == 1_610_612_736)
         }
+        assert(bytes.byteCount(forKey: "photos") == nil)
         assert(bytes.display(forKey: "photos") == "1610612736")
         if let directory = CommandLine.arguments.dropFirst().first {
             func data(_ name: String) throws -> Data { try Data(contentsOf: URL(fileURLWithPath: directory).appendingPathComponent("immich-admin-\(name).json")) }

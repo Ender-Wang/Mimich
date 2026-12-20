@@ -80,7 +80,7 @@ struct LibraryWidgetView: View {
             Spacer(minLength: 0)
             if let storage = storage(stats) { storageBar(storage, compact: false) }
             if let bytes = stats.libraryBytes {
-                Text("Your library: \(bytes.formatted(.byteCount(style: .file)))")
+                Text("Your library: \(ImmichByteCount.format(bytes))")
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }
@@ -105,8 +105,8 @@ struct LibraryWidgetView: View {
         VStack(alignment: .leading, spacing: 3) {
             ProgressView(value: Double(storage.used), total: Double(storage.size))
                 .tint(Double(storage.used) / Double(storage.size) > 0.9 ? .red : .accentColor)
-            Text(compact ? "Server \(storage.used.formatted(.byteCount(style: .file)))"
-                         : "Server storage: \(storage.used.formatted(.byteCount(style: .file))) of \(storage.size.formatted(.byteCount(style: .file)))")
+            Text(compact ? "Server \(ImmichByteCount.format(storage.used))"
+                         : "Server storage: \(ImmichByteCount.format(storage.used)) of \(ImmichByteCount.format(storage.size))")
                 .font(.caption2).foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)

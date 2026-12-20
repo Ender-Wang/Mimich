@@ -69,11 +69,16 @@ struct AccountMenu: View {
     }
 
     private var accountOptions: some View {
-        ViewOptionsPanel(title: "Account") {
+        ViewOptionsPanel(title: "Account", minimumWidth: nil) {
             if let user = services.user {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(user.email).textSelection(.enabled)
-                    if let storage = storageText(user) { Text(storage).font(.caption).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: user.email).textSelection(.enabled)
+                    if let used = user.quotaUsageInBytes {
+                        storageUsage(used: used, quota: user.quotaSizeInBytes)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityElement(children: .combine)
+                    }
                 }
                 Divider()
             }
@@ -119,18 +124,31 @@ struct AccountMenu: View {
             }
             .disabled(app.switching)
         }
-        .frame(width: 300)
+        .lineLimit(1)
+        .fixedSize()
         .buttonStyle(.plain)
         .labelStyle(MimmichIconLabelStyle())
     }
 
-    private func storageText(_ user: User) -> String? {
-        guard let used = user.quotaUsageInBytes else { return nil }
-        let usedText = used.formatted(.byteCount(style: .file))
-        if let quota = user.quotaSizeInBytes, quota > 0 {
-            return String(localized: "\(usedText) of \(quota.formatted(.byteCount(style: .file))) used")
+    @ViewBuilder
+    private func storageUsage(used: Int64, quota: Int64?) -> some View {
+        let usedText = ImmichByteCount.format(used)
+        if let quota, quota > 0 {
+            let fraction = Double(max(0, used)) / Double(quota)
+            Text("\(usedText) of \(ImmichByteCount.format(quota)) used")
+            HStack(spacing: 8) {
+                ProgressView(value: min(fraction, 1))
+                    .progressViewStyle(.linear)
+                    .controlSize(.small)
+                    .frame(idealWidth: 0, maxWidth: .infinity)
+                    .accessibilityHidden(true)
+                Text(fraction, format: .percent.precision(.fractionLength(0)))
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+            }
+        } else {
+            Text("\(usedText) used")
         }
-        return String(localized: "\(usedText) used")
     }
 }
 
