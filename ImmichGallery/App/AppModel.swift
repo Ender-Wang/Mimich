@@ -645,7 +645,7 @@ final class LibrarySession {
     }
 
     func endSelection() {
-        for model in gridModels.values where !model.selection.isEmpty || model.infoAnchor != nil {
+        for model in gridModels.values where !model.selection.isEmpty || model.selectedMemoryID != nil || model.infoAnchor != nil {
             model.endSelection()
         }
     }

@@ -123,19 +123,19 @@ struct MimmichBrowseCard: View {
     var subtitle: String?
     var icon = "photo.on.rectangle"
     var circle = false
-    var width = 144.0
+    var aspectRatio: CGFloat = 144.0 / 90
     var thumbnailSurface: DisplayThumbnail.Surface?
     var cardRevealID: SidebarItem?
     var memoryCover: MemoryCover?
+    var isSelected = false
     private var visibleAssetID: String? {
         assetID.flatMap { session.services.hiddenAssetIDs.contains($0) ? nil : $0 }
     }
 
     var body: some View {
-        let naturalWidth = circle ? 82 : width
-        let cardWidth = alignedWidth ?? naturalWidth
-        let scale = cardWidth / naturalWidth
-        let size = circle ? CGSize(width: 64 * scale, height: 64 * scale) : CGSize(width: cardWidth, height: 90 * scale)
+        let cardWidth = alignedWidth ?? (circle ? 82 : 144)
+        let diameter = cardWidth * (64.0 / 82)
+        let size = circle ? CGSize(width: diameter, height: diameter) : CGSize(width: cardWidth, height: cardWidth / aspectRatio)
         let rendition = thumbnailSurface.map {
             DisplayThumbnail(size: .thumbnail, pixelWidth: size.width * displayScale,
                              pixelHeight: size.height * displayScale, surface: $0)
@@ -147,7 +147,9 @@ struct MimmichBrowseCard: View {
             if circle {
                 thumbnail.clipShape(Circle())
             } else if let memoryCover {
-                thumbnail.clipShape(.rect(cornerRadius: 7)).modifier(memoryCover)
+                thumbnail.clipShape(.rect(cornerRadius: 7))
+                    .timelineSelection(isSelected, corner: 7)
+                    .modifier(memoryCover)
             } else {
                 thumbnail.clipShape(.rect(cornerRadius: 7))
                     .mimmichCardSource(cardRevealID, cornerRadius: 7)
@@ -444,7 +446,8 @@ struct MimmichMemoriesRow: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.browsePreview) private var browsePreview
-    var showHeading = true
+    var timeline: AssetGridModel?
+    var topInset: CGFloat = 0
     @State private var memories: [ExploreMemory] = []
     @State private var loading = true
     @State private var duration = 5
@@ -454,16 +457,17 @@ struct MimmichMemoriesRow: View {
     var body: some View {
         Group {
             if !memories.isEmpty {
-                if showHeading {
+                if timeline == nil {
                     MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
                                      open: { navigation.select(.explore(.memories)) }, ids: memories.map(\.id), returnTarget: anchors.target,
                                      measureViewport: { anchors.viewport = $0 }) { cards }
                 } else {
                     MimmichBrowseRail(title: "Memories", indicators: .hidden, returnTarget: anchors.target,
                                       measureViewport: { anchors.viewport = $0 }) { cards }
-                        .padding(.vertical, 8)
+                        .padding(.vertical, MimmichChromeMetrics.dateRowInset)
+                        .padding(.top, topInset)
                 }
-            } else if showHeading {
+            } else if timeline == nil {
                 MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
                                  open: { navigation.select(.explore(.memories)) }) { EmptyView() }
             }
@@ -482,23 +486,57 @@ struct MimmichMemoriesRow: View {
 
     private var cards: some View {
         ForEach(memories) { memory in
-            Button {
-                if let preview = MimmichBrowsePreview.memory(memory, duration: duration, session: session, anchors: anchors, cards: $memories) {
-                    browsePreview?.wrappedValue = preview
+            Group {
+                if let timeline {
+                    let selected = timeline.selectedMemoryID == memory.id
+                    card(memory, selected: selected)
+                        .timelineClicks {
+                            timeline.selectMemory(memory.id)
+                            focusedID = memory.id
+                        } open: {
+                            play(memory)
+                        }
+                        .focusable()
+                        .focusEffectDisabled(selected)
+                        .onKeyPress(keys: [.return, .space], phases: .down) { _ in
+                            play(memory)
+                            return .handled
+                        }
+                        .onKeyPress(.escape) {
+                            guard selected else { return .ignored }
+                            timeline.endSelection()
+                            focusedID = nil
+                            return .handled
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { play(memory) }
+                } else {
+                    Button { play(memory) } label: { card(memory, selected: false) }
+                        .buttonStyle(.plain)
                 }
-            } label: {
-                let month = memory.assets.first.flatMap { ImmichDate.parse($0.localDateTime) }
-                    .map { $0.formatted(.dateTime.month(.abbreviated).year()) } ?? String(memory.data.year)
-                let years = max(0, Calendar.current.component(.year, from: Date()) - memory.data.year)
-                let age = years == 1 ? String(localized: "1 year ago") : String(localized: "\(years) years ago")
-                MimmichBrowseCard(assetID: memory.assets.first?.id,
-                                  title: memory.data.personName ?? String(localized: "On This Day"),
-                                  subtitle: "\(age) · \(month) · \(memory.assets.count) photos", width: 200,
-                                  memoryCover: MemoryCover(id: memory.id, anchors: anchors))
             }
-            .buttonStyle(.plain)
             .browseItem(memory.id)
             .focused($focusedID, equals: memory.id)
+        }
+    }
+
+    private func card(_ memory: ExploreMemory, selected: Bool) -> some View {
+        let month = memory.assets.first.flatMap { ImmichDate.parse($0.localDateTime) }
+            .map { $0.formatted(.dateTime.month(.abbreviated).year()) } ?? String(memory.data.year)
+        let years = max(0, Calendar.current.component(.year, from: Date()) - memory.data.year)
+        let age = years == 1 ? String(localized: "1 year ago") : String(localized: "\(years) years ago")
+        return MimmichBrowseCard(assetID: memory.assets.first?.id,
+                                 title: memory.data.personName ?? String(localized: "On This Day"),
+                                 subtitle: "\(age) · \(month) · \(memory.assets.count) photos", aspectRatio: 16.0 / 9,
+                                 memoryCover: MemoryCover(id: memory.id, anchors: anchors), isSelected: selected)
+    }
+
+    private func play(_ memory: ExploreMemory) {
+        if let preview = MimmichBrowsePreview.memory(memory, duration: duration, session: session, anchors: anchors, cards: $memories) {
+            // Tab and accessibility actions can activate a card without a preceding click.
+            if let timeline, timeline.selectedMemoryID != memory.id { timeline.selectMemory(memory.id) }
+            browsePreview?.wrappedValue = preview
         }
     }
 }

@@ -455,7 +455,8 @@ struct AssetGridHost<Header: View>: View {
     private var scrollingHeader: AnyView? {
         if model.source == .library, model.arrangement?.show != .favorites,
            model.arrangement?.sortBy != .dateAdded {
-            return AnyView(MimmichMemoriesRow(showHeading: false))
+            // The date chip shares the controls row. Only a populated Memories strip needs to clear it.
+            return AnyView(MimmichMemoriesRow(timeline: model, topInset: timelineContentMargin - timelineDateMargin))
         }
         if headerScrolls { return AnyView(header) }
         guard usesTitlebarTimelineControls, !usesInlineToolbar, fixedToolbarTitle == nil else { return nil }
@@ -1417,6 +1418,26 @@ struct AssetGridTile: View {
     }
 }
 
+extension View {
+    func timelineClicks(select: @escaping () -> Void, open: @escaping () -> Void) -> some View {
+        onTapGesture(perform: select)
+            .simultaneousGesture(TapGesture(count: 2).onEnded { open() })
+    }
+
+    func timelineSelection(_ selected: Bool, corner: CGFloat, fit: Bool = false) -> some View {
+        overlay {
+            if selected {
+                // Fitted photos get a ring just outside them. Cropped thumbnails get a frame and tint.
+                RoundedRectangle(cornerRadius: fit ? corner + 3 : corner)
+                    .strokeBorder(Color.accentColor, lineWidth: 3)
+                    .padding(fit ? -4 : 0)
+                    .background { if !fit { RoundedRectangle(cornerRadius: corner).fill(Color.accentColor.opacity(0.12)) } }
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
     let asset: AssetItem?
     let model: AssetGridModel
@@ -1428,14 +1449,13 @@ private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
             dragSource(content, for: asset)
                 .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
                 .traceMimmichElement(.thumbnail)
-                .onTapGesture {
+                .timelineClicks {
                     MimmichUITrace.action(.thumbnail, "select")
                     model.click(asset.id)
-                }
-                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                } open: {
                     MimmichUITrace.action(.thumbnail, "open")
                     model.open(asset.id)
-                })
+                }
                 .deferredContextMenu { menu(asset) }
         } else {
             content.allowsHitTesting(false)
@@ -1532,18 +1552,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
             .overlay(alignment: .bottomLeading) { liveBadge }
             .overlay(alignment: .bottomTrailing) { videoBadge }
             .clipShape(.rect(cornerRadius: corner))
-            .overlay {
-                Group {
-                    if isSelected {
-                        // Fitted photos get Photos' ring just outside them; squares a frame and a tint.
-                        RoundedRectangle(cornerRadius: fit ? corner + 3 : 0)
-                            .strokeBorder(Color.accentColor, lineWidth: 3)
-                            .padding(fit ? -4 : 0)
-                        Color.accentColor.opacity(fit ? 0 : 0.12)
-                    }
-                }
-                .allowsHitTesting(false)
-            }
+            .timelineSelection(isSelected, corner: corner, fit: fit)
     }
 
     private struct TaskKey: Equatable {

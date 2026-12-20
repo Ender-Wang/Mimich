@@ -178,8 +178,11 @@ final class AssetGridModel {
     private(set) var state: LoadState = .idle
     private(set) var searchResultsLoaded = 0
     @ObservationIgnored private var sortedSmartResults: [AssetResponse]?
+    // A memory is a playback target. Its cover must never become the target of an asset command.
+    private(set) var selectedMemoryID: String?
     var selection: Set<String> = [] {
         didSet {
+            selectedMemoryID = nil
             if selection != oldValue { keyboardMoveGeneration = UUID() }
             if selection.count != 1, infoAnchor == .grid { infoAnchor = nil }
         }
@@ -972,6 +975,12 @@ final class AssetGridModel {
     }
 
     // MARK: Selection
+
+    func selectMemory(_ id: String) {
+        endSelection()
+        cursorID = nil
+        selectedMemoryID = id
+    }
 
     func click(_ id: String) {
         keyboardMoveGeneration = UUID()
