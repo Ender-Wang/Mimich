@@ -976,7 +976,8 @@ struct MimmichBackButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "chevron.left")
+            Label("Back", systemImage: "chevron.left")
+                .labelStyle(.iconOnly)
                 .mimmichIcon(.toolbar)
                 .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
                 .contentShape(Circle())
