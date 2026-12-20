@@ -68,6 +68,8 @@ enum MimmichChromeMetrics {
     static let toolbarTrailingPadding: CGFloat = windowSideInset - 4
     static let dateRowInset: CGFloat = 8
     static let albumSearchTitle: LocalizedStringResource = "Search Albums"
+    static let catalogSearchSpacing: CGFloat = 6
+    static let catalogSearchInsets = catalogSearchSpacing + pillLabelInset
     static let backControlInset = primaryPillHeight + pillClusterInset
     static let backAnimation = Animation.smooth(duration: 0.24)
     static func albumControlWidth(windowWidth: CGFloat) -> CGFloat {
@@ -89,14 +91,16 @@ enum MimmichChromeMetrics {
         return available < toolbarGroupWidth(count: 4, controlWidth: primaryControlHeight) ? 0 : toolbarButtonSpacing
     }
 
-    static var albumSearchTextWidth: CGFloat {
-        let title = String(localized: albumSearchTitle) as NSString
-        return ceil(title.size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width)
+    static func searchTextWidth(_ prompt: LocalizedStringResource) -> CGFloat {
+        let title = String(localized: prompt) as NSString
+        let font = NSFont.preferredFont(forTextStyle: .body)
+        // Allow for the field editor's two-point inset on each side of the text.
+        return ceil(title.size(withAttributes: [.font: font]).width) + 4
     }
 
     static func pageLeadingWidth(windowWidth: CGFloat) -> CGFloat {
         let mapTools = toolbarGroupWidth(count: 3, controlWidth: primaryControlHeight)
-        let expandedSearch = primaryPillHeight + 16 + albumSearchTextWidth
+        let expandedSearch = primaryPillHeight + catalogSearchInsets + searchTextWidth(albumSearchTitle)
         let preferredWidth = max(expandedSearch, MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
         return min(max(mapTools, preferredWidth), mapTools + max(0, windowWidth - 780) / 2)
     }

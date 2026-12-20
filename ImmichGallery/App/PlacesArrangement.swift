@@ -22,14 +22,25 @@ struct PlacesGroup: Identifiable {
 struct PlacesArrangement {
     var groupBy = PlacesGroupBy.none
 
-    func groups(_ places: [AssetResponse]) -> [PlacesGroup] {
+    func groups(_ places: [AssetResponse], matching term: String = "") -> [PlacesGroup] {
         guard !places.isEmpty else { return [] }
-        guard groupBy == .country else { return [PlacesGroup(id: "places", header: nil, places: places)] }
+        func matches(_ place: AssetResponse) -> Bool {
+            place.exifInfo?.city?.localizedStandardContains(term) == true ||
+                place.exifInfo?.country?.localizedStandardContains(term) == true
+        }
+        guard groupBy == .country else {
+            let cities = term.isEmpty ? places : places.filter(matches)
+            return cities.isEmpty ? [] : [PlacesGroup(id: "places", header: nil, places: cities)]
+        }
         // Countries by name, places without one last.
         let countries = Dictionary(grouping: places) { place -> String? in
             place.exifInfo?.country.flatMap { $0.isEmpty ? nil : $0 }
         }
-        return countries.sorted { a, b in
+        // Match a country by its name or a city in it. Keep its full cover, count and contents.
+        return countries.filter { country, members in
+            term.isEmpty || members.contains(where: matches) ||
+                (country == nil && String(localized: "Unknown Country").localizedStandardContains(term))
+        }.sorted { a, b in
             switch (a.key, b.key) {
             case let (x?, y?): x.localizedCompare(y) == .orderedAscending
             case (_?, nil): true

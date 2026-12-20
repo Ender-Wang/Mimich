@@ -4,6 +4,8 @@ struct PeopleView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @Binding var search: CatalogSearch
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var people: [Person] = []
     // People: the Immich web app's favorite and hidden filters, as view options.
@@ -26,6 +28,8 @@ struct PeopleView: View {
         Group {
             if people.isEmpty && isLoading {
                 ProgressView().controlSize(.large)
+            } else if people.isEmpty && !search.term.isEmpty && error == nil {
+                ContentUnavailableView.search(text: search.term)
             } else if people.isEmpty && arrangement.isFiltered && error == nil {
                 ContentUnavailableView {
                     Label("No Matching People", systemImage: "line.3.horizontal.decrease.circle")
@@ -102,20 +106,26 @@ struct PeopleView: View {
         }
         .navigationTitle("People")
         .mimmichSlidingPageContent()
-        .mimmichPageToolbar {
+        .mimmichPageToolbar { peopleSearch } actions: {
             MimmichToolbarButtonGroup { viewOptions }
         }
         .toolbar {
             if !nativeToolbar {
+                ToolbarItem(placement: .navigation) { peopleSearch }
                 ToolbarItem(placement: .primaryAction) { viewOptions }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { _ in revision += 1 }
-        .task(id: "\(show.rawValue)-\(includeHidden)-\(revision)") {
+        .task(id: "\(show.rawValue)-\(includeHidden)-\(revision)-\(search.term)") {
             requestID = UUID(); isLoading = false
             replacing = !people.isEmpty; page = 1; hasMore = true; error = nil
-            await loadMore()
+            await loadMore(debounce: !search.term.isEmpty)
         }
+    }
+
+    private var peopleSearch: some View {
+        CatalogSearchControl(search: $search, title: "Search People", compactTitle: "People",
+                             closeTitle: "Close People Search", element: .peopleSearch, windowWidth: nativeToolbar ? windowWidth : nil)
     }
 
     private var arrangement: PeopleArrangement { PeopleArrangement(show: show, includeHidden: includeHidden) }
@@ -150,22 +160,25 @@ struct PeopleView: View {
         }
     }
 
-    private func loadMore() async {
+    private func loadMore(debounce: Bool = false) async {
         guard hasMore, !isLoading else { return }
         let currentRequest = requestID
         isLoading = true
         defer { if currentRequest == requestID { isLoading = false } }
         let arrangement = arrangement
+        let name = search.term
         do {
+            if debounce { try await Task.sleep(for: .milliseconds(250)) }
             // A filtered page can come back empty in the app; keep going so the next one can load.
             var added = 0
             repeat {
                 let response = try await session.client.peoplePage(page: page, withHidden: arrangement.withHidden,
+                                                                   name: name.isEmpty ? nil : name,
                                                                    filters: arrangement.filters(server: session.version))
                 try Task.checkCancellation()
-                guard currentRequest == requestID, arrangement.show == show else { return }
+                guard currentRequest == requestID, arrangement == self.arrangement, name == search.term else { return }
                 let known = replacing ? [] : Set(people.map(\.id))
-                let shown = response.people.filter { arrangement.includes(isFavorite: $0.isFavorite, isHidden: $0.isHidden) && !known.contains($0.id) }
+                let shown = response.people.filter { !known.contains($0.id) && arrangement.includes($0, matching: name) }
                 loadedShow = arrangement.show
                 if replacing {
                     replacing = false
@@ -179,7 +192,7 @@ struct PeopleView: View {
             } while added == 0 && hasMore
         } catch is CancellationError {
         } catch {
-            guard currentRequest == requestID else { return }
+            guard !Task.isCancelled, currentRequest == requestID, arrangement == self.arrangement, name == search.term else { return }
             session.handle(error)
             self.error = error.localizedDescription
             hasMore = false

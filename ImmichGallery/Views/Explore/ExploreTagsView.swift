@@ -3,6 +3,9 @@ import SwiftUI
 struct ExploreTagsView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
+    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @Binding var search: CatalogSearch
     @State private var editing: ExploreTag?
     @State private var deleting: ExploreTag?
     @State private var name = ""
@@ -10,23 +13,36 @@ struct ExploreTagsView: View {
     @State private var showingEditor = false
     @State private var error: String?
     var body: some View {
-        List(ExploreTagNode.tree(session.exploreTags), children: \.children) { node in
+        let term = search.term
+        let nodes = ExploreTagNode.tree(session.exploreTags, matching: term)
+        List(nodes, children: \.children) { node in
             let tag = node.tag
             Button { navigation.openTimeline(GridRoute(source: .explore(.tag(tag.id)), title: tag.value)) } label: {
-                Label(tag.name, systemImage: "tag").foregroundStyle(tagColor(tag.color))
+                Label(term.isEmpty ? tag.name : tag.value, systemImage: "tag")
+                    .foregroundStyle(tagColor(tag.color))
+                    .lineLimit(1).truncationMode(.middle)
             }
             .buttonStyle(.plain)
+            .help(tag.value)
             .contextMenu {
                 Button("Edit Tag…") { editing = tag; name = tag.name; color = tag.color ?? ""; showingEditor = true }
                 Button("Delete Tag…", role: .destructive) { deleting = tag }
             }
         }
-        .timelinePageTitle(String(localized: ExplorePage.tags.title))
-        .mimmichPageToolbar {
+        .overlay {
+            if !term.isEmpty && nodes.isEmpty { ContentUnavailableView.search(text: term) }
+        }
+        .timelinePageTitle(String(localized: ExplorePage.tags.title), isEmpty: nodes.isEmpty)
+        .mimmichPageToolbar { tagSearch } actions: {
             MimmichToolbarButtonGroup {
                 Button { editing = nil; name = ""; color = ""; showingEditor = true } label: {
                     MimmichToolbarIcon(title: "New Tag", symbol: "plus")
                 }
+            }
+        }
+        .toolbar {
+            if !nativeToolbar {
+                ToolbarItem(placement: .navigation) { tagSearch }
             }
         }
         .task { await reload() }
@@ -57,6 +73,11 @@ struct ExploreTagsView: View {
         } message: { Text("Photos are kept. Tag assignments are removed.") }
         .alert("Tags", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} } message: { Text(error ?? "") }
     }
+    private var tagSearch: some View {
+        CatalogSearchControl(search: $search, title: "Search Tags", compactTitle: "Tags",
+                             closeTitle: "Close Tag Search", element: .tagsSearch, windowWidth: nativeToolbar ? windowWidth : nil)
+    }
+
     private var valid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (editing == nil || !name.contains("/")) &&
         (color.isEmpty || color.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil)

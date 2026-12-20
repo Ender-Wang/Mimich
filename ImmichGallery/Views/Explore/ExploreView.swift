@@ -26,6 +26,7 @@ enum ExplorePage: String, CaseIterable, Hashable {
 
 struct ExploreView: View {
     let page: ExplorePage
+    @Binding var search: CatalogSearch
     var body: some View {
         if page == .map { ExploreMapView() }
         else if page == .places { ExplorePlacesView() }
@@ -37,8 +38,8 @@ struct ExploreView: View {
             switch page {
             case .map, .places: EmptyView()
             case .memories: ExploreMemoriesView()
-            case .tags: ExploreTagsView()
-            case .folders: ExploreFoldersView()
+            case .tags: ExploreTagsView(search: $search)
+            case .folders: ExploreFoldersView(search: $search)
             case .locked: ExploreLockedView()
             }
         }
@@ -64,6 +65,8 @@ struct ExplorePlacesView: View {
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     @Environment(\.mimmichTimelineChromeTop) private var chromeTop
+    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @State private var search = CatalogSearch()
     @State private var cities: [AssetResponse] = []
     @State private var error: String?
     @FocusState private var focusedCard: SidebarItem?
@@ -76,24 +79,28 @@ struct ExplorePlacesView: View {
 
     var body: some View {
         MimmichCardReveal(destination: navigation.card(for: route), cover: cover, onReturn: { focusedCard = $0 }) { phase in
+            let groups = PlacesArrangement(groupBy: groupBy).groups(cities, matching: search.term)
             placesGrid(title: String(localized: ExplorePage.places.title), phase: phase) {
-                if groupBy == .country {
-                    ForEach(countries) { group in
-                        if let country = group.header { countryCard(group, country: country) }
-                    }
-                } else { cityCards(cities) }
+                ForEach(groups) { group in
+                    if let country = group.header { countryCard(group, country: country) }
+                    else { cityCards(group.places) }
+                }
             }
             .mimmichSecondaryPage(groupBy)
             .mimmichSlidingPageContent()
             .safeAreaPadding(.top, catalogTop)
-            .mimmichPageToolbar { MimmichToolbarButtonGroup { groupingControl } }
+            .mimmichPageToolbar { placesSearch } actions: { MimmichToolbarButtonGroup { groupingControl } }
             .toolbar {
                 if !nativeToolbar {
+                    ToolbarItem(placement: .navigation) { placesSearch }
                     ToolbarItem(placement: .primaryAction) { groupingControl }
                 }
             }
             .overlay {
                 if let error { ContentUnavailableView("Places Unavailable", systemImage: "globe", description: Text(error)) }
+                else if !search.term.isEmpty && groups.isEmpty && !cities.isEmpty {
+                    ContentUnavailableView.search(text: search.term)
+                }
             }
         } detail: { card in
             switch card {
@@ -106,6 +113,11 @@ struct ExplorePlacesView: View {
             do { cities = try await session.client.exploreCities().filter { $0.visibility != "locked" } }
             catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
+    }
+
+    private var placesSearch: some View {
+        CatalogSearchControl(search: $search, title: "Search Places", compactTitle: "Places",
+                             closeTitle: "Close Places Search", element: .placesSearch, windowWidth: nativeToolbar ? windowWidth : nil)
     }
 
     private var groupingControl: some View {
@@ -253,21 +265,54 @@ private struct ExplorePlaceCell: View {
 struct ExploreFoldersView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @State private var roots: [ExploreFolderNode] = []
+    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @Binding var search: CatalogSearch
+    @State private var roots: [ExploreFolderNode]?
     @State private var error: String?
+
     var body: some View {
-        List(roots, children: \.children) { node in
-            Button { navigation.openPage(.folderTimeline(node)) } label: {
-                Label(node.name, systemImage: "folder")
+        let term = search.term
+        let matches = term.isEmpty ? [] : ExploreFolderNode.matches(in: roots ?? [], term: term)
+        let noResults = roots != nil && !term.isEmpty && matches.isEmpty
+        List {
+            if term.isEmpty {
+                OutlineGroup(roots ?? [], children: \.children) { node in
+                    folderButton(node, title: node.name)
+                }
+            } else {
+                ForEach(matches) { node in
+                    folderButton(node, title: node.id)
+                }
             }
-            .buttonStyle(.plain).help(node.id)
         }
-        .timelinePageTitle(String(localized: ExplorePage.folders.title))
-        .overlay { if let error { ContentUnavailableView("Folders Unavailable", systemImage: "folder", description: Text(error)) } }
+        .overlay {
+            if let error { ContentUnavailableView("Folders Unavailable", systemImage: "folder", description: Text(error)) }
+            else if noResults { ContentUnavailableView.search(text: term) }
+        }
+        .timelinePageTitle(String(localized: ExplorePage.folders.title), isEmpty: noResults)
+        .mimmichPageToolbar(showsActions: false) { folderSearch } actions: { EmptyView() }
+        .toolbar {
+            if !nativeToolbar {
+                ToolbarItem(placement: .navigation) { folderSearch }
+            }
+        }
         .task {
             do { roots = ExploreFolderNode.tree(try await session.client.explorePaths()) }
-            catch { self.error = error.localizedDescription }
+            catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
+    }
+
+    private var folderSearch: some View {
+        CatalogSearchControl(search: $search, title: "Search Folders", compactTitle: "Folders",
+                             closeTitle: "Close Folder Search", element: .foldersSearch, windowWidth: nativeToolbar ? windowWidth : nil)
+    }
+
+    private func folderButton(_ node: ExploreFolderNode, title: String) -> some View {
+        Button { navigation.openPage(.folderTimeline(node)) } label: {
+            Label(title, systemImage: "folder").lineLimit(1).truncationMode(.middle)
+        }
+        .buttonStyle(.plain).help(node.id)
     }
 }
 

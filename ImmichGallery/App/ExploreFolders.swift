@@ -7,6 +7,19 @@ struct ExploreFolderNode: Identifiable, Hashable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
+    /// Keep the original nodes so opening a result still shows its complete subtree.
+    static func matches(in roots: [Self], term: String) -> [Self] {
+        var matches: [Self] = []
+        func visit(_ nodes: [Self]) {
+            for node in nodes {
+                if node.id.localizedStandardContains(term) { matches.append(node) }
+                if let children = node.children { visit(children) }
+            }
+        }
+        visit(roots)
+        return matches
+    }
+
     static func tree(_ paths: [String]) -> [Self] {
         var children: [String: Set<String>] = [:]
         for path in paths {

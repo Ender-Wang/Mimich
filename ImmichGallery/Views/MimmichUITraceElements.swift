@@ -6,6 +6,7 @@ enum MimmichUIElement: String, CaseIterable {
     case photosScope, timelineGrouping, timelineOptions, gridInfo, thumbnailSize, thumbnailCrop
     case searchField, searchCollapse, searchMode, searchFilter, searchPicker, searchResults
     case albumScope, albumSearch, albumOptions, albumCover, newAlbum
+    case peopleSearch, placesSearch, tagsSearch, foldersSearch
     case mapZoomIn, mapZoomOut, mapArea, mapFilters, mapCluster, mapTimeMachine
     case libraryRow, libraryCard, libraryShortcut
     case viewer, viewerBack, viewerPrevious, viewerNext, viewerInfo, viewerShare, viewerMore, filmstrip

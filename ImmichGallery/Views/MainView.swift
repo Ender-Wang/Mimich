@@ -49,6 +49,8 @@ struct MainView: View {
     @State private var navigation: PageNavigation
     private var search: SearchFieldModel { navigation.search }
     @State private var showSearchFilters = false
+    // A detail page replaces its catalog. Keep each query through the return trip.
+    @State private var catalogSearches: [SidebarItem: CatalogSearch] = [:]
     @State private var tabDestinations: [MimmichTab: SidebarItem] = [:]
     @State private var movingBack = false
     @State private var backdropSelections: [MimmichBackdropSelection] = []
@@ -208,7 +210,9 @@ struct MainView: View {
     }
 
     @ViewBuilder private func destination(_ item: SidebarItem) -> some View {
-        let page = WindowDestinationView(item: item, search: search, showSearchFilters: $showSearchFilters)
+        let catalogSearch = Binding(get: { catalogSearches[item] ?? CatalogSearch() }, set: { catalogSearches[item] = $0 })
+        let page = WindowDestinationView(item: item, search: search, showSearchFilters: $showSearchFilters,
+                                         catalogSearch: catalogSearch)
         switch item {
         case .library, .videos, .albums, .search, .discovery, .people, .explore(.map), .explore(.places), .explore(.memories):
             page // These pages slide their content below their own fixed controls.
@@ -284,6 +288,7 @@ private struct WindowDestinationView: View {
     let item: SidebarItem
     @Bindable var search: SearchFieldModel
     @Binding var showSearchFilters: Bool
+    @Binding var catalogSearch: CatalogSearch
 
     var body: some View {
         switch item {
@@ -301,7 +306,7 @@ private struct WindowDestinationView: View {
         case .trash:
             AssetGridContainer(source: .trash, title: String(localized: "Recently Deleted"))
         case .people:
-            PeopleView()
+            PeopleView(search: $catalogSearch)
         case .albums:
             AlbumsView()
         case .album(let id):
@@ -315,7 +320,7 @@ private struct WindowDestinationView: View {
         case .duplicates: AssetsDuplicatesView()
         case .largeFiles: AssetGridContainer(source: .largeFiles, title: String(localized: "Large Files"))
         case .geolocation: AssetGridContainer(source: .geolocation, title: String(localized: "Assign Location"))
-        case .explore(let page): ExploreView(page: page) // Explore
+        case .explore(let page): ExploreView(page: page, search: $catalogSearch) // Explore
         case .scopedTimeline(_, let route):
             AssetGridContainer(source: route.source, title: route.title)
         case .personTimeline(let person):

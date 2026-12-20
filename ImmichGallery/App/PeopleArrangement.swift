@@ -23,6 +23,11 @@ struct PeopleArrangement: Equatable {
     var isFiltered: Bool { show != .all || includeHidden }
     var withHidden: Bool { includeHidden || show == .hidden }
 
+    func includes(_ person: Person, matching term: String) -> Bool {
+        includes(isFavorite: person.isFavorite, isHidden: person.isHidden) &&
+            (term.isEmpty || person.name.localizedStandardContains(term))
+    }
+
     func includes(isFavorite: Bool?, isHidden: Bool) -> Bool {
         switch show {
         case .all: withHidden || !isHidden

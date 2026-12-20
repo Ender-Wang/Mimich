@@ -15,8 +15,7 @@ struct AlbumsView: View {
     @AppStorage("albums.sortOrder") private var sortOrder = AlbumsSortOrder.ascending
     @AppStorage("albums.collapsedGroups") private var collapsedGroups = "{}"
     @State private var showingOptions = false
-    @State private var searchExpanded = false
-    @State private var query = ""
+    @State private var search = CatalogSearch()
     @FocusState private var focusedAlbum: String?
 
     private var arrangement: AlbumsArrangement {
@@ -60,7 +59,8 @@ struct AlbumsView: View {
     }
 
     private func catalog(active: Bool) -> some View {
-        let matches = session.albums.filter { query.isEmpty || $0.albumName.localizedCaseInsensitiveContains(query) }
+        let term = search.term
+        let matches = session.albums.filter { term.isEmpty || $0.albumName.localizedCaseInsensitiveContains(term) }
         let groups = arrangement.groups(matches, userID: session.user?.id)
         return Group {
             if groups.isEmpty && !session.albums.isEmpty {
@@ -69,7 +69,7 @@ struct AlbumsView: View {
                 } description: {
                     Text("No albums match the selected filter.")
                 } actions: {
-                    Button("Show All Albums") { closeSearch(); filter = .all }
+                    Button("Show All Albums") { search = CatalogSearch(); filter = .all }
                 }
             } else if groups.isEmpty {
                 ContentUnavailableView("No Albums", systemImage: "rectangle.stack",
@@ -134,8 +134,8 @@ struct AlbumsView: View {
     }
 
     private var albumSearch: some View {
-        AlbumSearchControl(expanded: $searchExpanded, query: $query, maximumWidth: usesNativeToolbar
-            ? MimmichChromeMetrics.pageLeadingWidth(windowWidth: windowWidth) : nil)
+        CatalogSearchControl(search: $search, title: MimmichChromeMetrics.albumSearchTitle, compactTitle: "Albums",
+                             closeTitle: "Close Album Search", element: .albumSearch, windowWidth: usesNativeToolbar ? windowWidth : nil)
     }
 
     private var albumActions: some View {
@@ -154,8 +154,6 @@ struct AlbumsView: View {
         }
         .mimmichPageToolGlass()
     }
-
-    private func closeSearch() { searchExpanded = false; query = "" }
 
     private var viewOptions: some View {
         ViewOptionsPanel {
@@ -232,59 +230,6 @@ struct AlbumsView: View {
         case .mine: String(localized: "My Albums")
         case .owner(let name): name
         }
-    }
-}
-
-private struct AlbumSearchControl: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Binding var expanded: Bool
-    @Binding var query: String
-    let maximumWidth: CGFloat?
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        let fieldWidth = maximumWidth.map { $0 - MimmichChromeMetrics.primaryPillHeight - 16 }
-        let title: LocalizedStringResource = (fieldWidth ?? .infinity) < MimmichChromeMetrics.albumSearchTextWidth
-            ? "Albums" : MimmichChromeMetrics.albumSearchTitle
-        HStack(spacing: 6) {
-            Button {
-                if expanded { close() }
-                else { expanded = true }
-            } label: {
-                Image(systemName: expanded ? "xmark" : "magnifyingglass").mimmichIcon(.toolbar)
-                    .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(expanded ? "Close Album Search" : "Search Albums")
-            .traceMimmichElement(.albumSearch)
-            if expanded {
-                Text(title).fixedSize()
-                    .frame(maxWidth: fieldWidth)
-                    .hidden()
-                    .overlay {
-                        TextField(text: $query) { Text(title) }
-                            .textFieldStyle(.plain)
-                            .accessibilityLabel("Search Albums")
-                            .focused($focused)
-                            .onAppear { focused = true }
-                            .onExitCommand(perform: close)
-                    }
-                    .font(.body)
-                    .padding(.trailing, 10)
-                    .traceMimmichFrame("albumSearch.field", duringPush: true)
-            }
-        }
-        .mimmichPageToolGlass(interactive: true)
-        .traceMimmichFrame("albumSearch", duringPush: true)
-        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: expanded)
-        .onChange(of: expanded) { _, expanded in MimmichUITrace.state(.albumSearch, "expanded", expanded) }
-    }
-
-    private func close() {
-        focused = false
-        expanded = false
-        query = ""
     }
 }
 

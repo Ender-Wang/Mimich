@@ -18,6 +18,12 @@ import Foundation
         let hidden = PeopleArrangement(show: .hidden)
         precondition(hidden.withHidden && hidden.includes(isFavorite: nil, isHidden: true) && !hidden.includes(isFavorite: true, isHidden: false))
 
+        let person = Person(id: "1", name: "Zoë Lee", isHidden: false, isFavorite: true)
+        precondition(favorites.includes(person, matching: "ZOE") && all.includes(person, matching: "lee"))
+        precondition(!hidden.includes(person, matching: "Lee") && !all.includes(person, matching: "Ana"))
+        let unnamed = Person(id: "2", name: "", isHidden: true)
+        precondition(hidden.includes(unnamed, matching: "") && !hidden.includes(unnamed, matching: "Ana"))
+
         // Server filters only where Immich understands them.
         let v32 = ServerVersion(major: 3, minor: 2, patch: 9), v33 = ServerVersion(major: 3, minor: 3, patch: 0)
         let v4 = ServerVersion(major: 4, minor: 0, patch: 0)

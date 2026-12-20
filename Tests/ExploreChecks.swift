@@ -29,6 +29,7 @@ import MapKit
         }
         let tags = [ExploreTag(id: "parent", name: "parent", value: "parent"), ExploreTag(id: "child", name: "child", value: "parent/child", parentId: "parent")]
         precondition(ExploreTagNode.tree(tags).first?.children?.first?.id == "child")
+        checkCatalogSearch()
         let mapQuery = ExploreMapQuery(bbox: "1,2,3,4", favorites: true, archived: true, partners: true, after: Date(timeIntervalSince1970: 10), before: Date(timeIntervalSince1970: 20))
         precondition(mapQuery.timeline.parameters["bbox"]! == "1,2,3,4")
         precondition(mapQuery.timeline.visibility == nil && mapQuery.timeline.isFavorite == true)
@@ -110,6 +111,28 @@ import MapKit
                          && bounds.width.isFinite && bounds.height.isFinite)
         }
         print("Explore checks passed: preferences, auth, folder deduplication, place sorting, 50,000-marker clustering, stable identities/grid, initial bounds, poles and dateline")
+    }
+
+    static func checkCatalogSearch() {
+        let tags = [
+            ExploreTag(id: "a", name: "Family", value: "Family"),
+            ExploreTag(id: "b", name: "Café", value: "Family/Café", parentId: "a"),
+            ExploreTag(id: "c", name: "Trips", value: "Trips"),
+            ExploreTag(id: "d", name: "Café", value: "Trips/Café", parentId: "c"),
+        ]
+        let cafes = ExploreTagNode.tree(tags, matching: "CAFE")
+        precondition(cafes.map(\.tag.value) == ["Family/Café", "Trips/Café"])
+        precondition(ExploreTagNode.tree(tags, matching: "trips/c").map(\.id) == ["d"])
+        precondition(ExploreTagNode.tree(tags, matching: "family").allSatisfy { $0.children == nil })
+        precondition(ExploreTagNode.tree(tags, matching: "missing").isEmpty)
+        precondition(ExploreTagNode.tree(tags, matching: "").first?.children?.first?.id == "b")
+
+        let roots = ExploreFolderNode.tree(["/Photos/2025/Winter", "/Photos/2025/Winter", "/Videos/2025"])
+        let years = ExploreFolderNode.matches(in: roots, term: "2025")
+        precondition(years.map(\.id) == ["/Photos/2025", "/Photos/2025/Winter", "/Videos/2025"])
+        precondition(years.first?.children?.first?.name == "Winter")
+        precondition(ExploreFolderNode.matches(in: roots, term: "2025/WIN").map(\.name) == ["Winter"])
+        precondition(ExploreFolderNode.matches(in: roots, term: "missing").isEmpty)
     }
 
     static func checkMapPlaces() {

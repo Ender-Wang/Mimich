@@ -124,6 +124,7 @@ private struct SearchLayoutProbe: View {
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
         checkPrincipalPlacement()
+        checkCatalogSearchSizing()
         checkWindowChrome()
         checkTimelineViewport()
         let state = LayoutState()
@@ -193,6 +194,27 @@ private struct SearchLayoutProbe: View {
                      "The date chip must stay pinned below the control rows")
         window.orderOut(nil)
         print("Timeline viewport checks passed: scrolled tiles extend behind the chrome and the date stays pinned")
+    }
+
+    @MainActor private static func checkCatalogSearchSizing() {
+        let field = NSTextField()
+        field.isBordered = false
+        field.isBezeled = false
+        field.font = .preferredFont(forTextStyle: .body)
+        field.cell?.usesSingleLineMode = true
+        let labels: [(LocalizedStringResource, LocalizedStringResource)] = [
+            ("Search Albums", "Albums"), ("Search People", "People"), ("Search Places", "Places"),
+            ("Search Tags", "Tags"), ("Search Folders", "Folders"),
+        ]
+        for (full, compact) in labels {
+            for (window, prompt) in [(1180.0, full), (780.0, compact)] {
+                field.placeholderString = String(localized: prompt)
+                let width = MimmichChromeMetrics.searchTextWidth(prompt)
+                let pill = MimmichChromeMetrics.primaryPillHeight + MimmichChromeMetrics.catalogSearchInsets + width
+                precondition(width >= field.cell!.cellSize.width, "The complete placeholder must fit in the editor")
+                precondition(pill <= MimmichChromeMetrics.pageLeadingWidth(windowWidth: window), "Search must fit before the tabs")
+            }
+        }
     }
 
     private static func checkPrincipalPlacement() {

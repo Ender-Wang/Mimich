@@ -33,6 +33,16 @@ import Foundation
         precondition(countries[1].places.map(\.id) == ["1", "4"])
         precondition(countries[3].places.map(\.id) == ["2", "5"])
 
+        let cities = PlacesArrangement()
+        precondition(cities.groups(places, matching: "DENMARK").first?.places.map(\.id) == ["1", "4"])
+        precondition(cities.groups(places, matching: "arhus").first?.places.map(\.id) == ["1", "6"])
+        precondition(cities.groups(places, matching: "unknown city").isEmpty)
+        let byCountry = PlacesArrangement(groupBy: .country)
+        let match = byCountry.groups(places, matching: "copen")
+        precondition(match.map(\.header) == [.country("Denmark")] && match[0].places.map(\.id) == ["1", "4"])
+        precondition(byCountry.groups(places, matching: "italy").map(\.header) == [.country("Italy")])
+        precondition(byCountry.groups(places, matching: "Atlantis").map(\.header) == [.unknownCountry])
+
         // Settings saved by the app use Immich's names.
         precondition(PlacesGroupBy(rawValue: "Country") == .country && PlacesGroupBy(rawValue: "None") == PlacesGroupBy.none)
         print("Places grouping checks passed.")

@@ -3381,6 +3381,18 @@
     "Close Album Search" : {
 
     },
+    "Close Folder Search" : {
+
+    },
+    "Close People Search" : {
+
+    },
+    "Close Places Search" : {
+
+    },
+    "Close Tag Search" : {
+
+    },
     "Collapse" : {
       "localizations" : {
         "it" : {
@@ -9770,6 +9782,9 @@
         }
       }
     },
+    "Search Folders" : {
+
+    },
     "Search for a place" : {
       "localizations" : {
         "it" : {
@@ -9823,6 +9838,9 @@
           }
         }
       }
+    },
+    "Search Places" : {
+
     },
     "Search Tags" : {
       "localizations" : {

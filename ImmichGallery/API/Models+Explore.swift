@@ -93,7 +93,11 @@ struct ExploreTagNode: Identifiable {
     var id: String { tag.id }
     let tag: ExploreTag
     var children: [ExploreTagNode]?
-    static func tree(_ tags: [ExploreTag]) -> [ExploreTagNode] {
+    static func tree(_ tags: [ExploreTag], matching term: String = "") -> [ExploreTagNode] {
+        // A match should be visible even when its parent is collapsed.
+        if !term.isEmpty {
+            return tags.filter { $0.value.localizedStandardContains(term) }.map { ExploreTagNode(tag: $0) }
+        }
         let ids = Set(tags.map(\.id))
         let byParent = Dictionary(grouping: tags) { tag in tag.parentId.flatMap { ids.contains($0) ? $0 : nil } ?? "" }
         func nodes(_ parent: String, ancestors: Set<String>) -> [ExploreTagNode] {
