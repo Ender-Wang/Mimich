@@ -7,17 +7,22 @@ struct MacWindowRoute: Codable, Hashable {
     var query: String?
     var asTab: Bool?
     var photoID: String? // Widget: open this photo in All Photos.
+    var memoryID: String?
+
+    var widgetLink: WidgetFeed.Link? {
+        memoryID.map(WidgetFeed.Link.memory) ?? photoID.map(WidgetFeed.Link.photo)
+    }
 }
 
 struct MacWindowRoot: View {
     let app: AppModel
     let route: MacWindowRoute?
-    var photoOpened: () -> Void = {} // Widget
+    var widgetOpened: () -> Void = {}
     @AppStorage(MimmichAppearance.key) private var appearance = MimmichAppearance.system
     var body: some View {
         Group {
             if let services = app.services {
-                MacSignedInWindow(services: services, route: route, photoOpened: photoOpened)
+                MacSignedInWindow(services: services, route: route, widgetOpened: widgetOpened)
                     .id(ObjectIdentifier(services))
             } else { RootView() }
         }
@@ -31,13 +36,13 @@ struct MacWindowRoot: View {
 struct MacSignedInWindow: View {
     let services: AccountServices
     let route: MacWindowRoute?
-    var photoOpened: () -> Void = {} // Widget
+    var widgetOpened: () -> Void = {}
     @State private var session: LibrarySession?
     var body: some View {
         Group {
             if let session {
                 MainView(initialAlbumID: route?.albumID, initialSearch: route?.query).environment(session)
-                    .modifier(WidgetPhotoOpener(session: session, photoID: route?.photoID, opened: photoOpened)) // Widget
+                    .modifier(WidgetLinkOpener(session: session, link: route?.widgetLink, opened: widgetOpened))
             } else { ProgressView() }
         }
         .task { if session == nil { session = LibrarySession(services: services) } }

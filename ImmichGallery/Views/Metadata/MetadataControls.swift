@@ -120,14 +120,15 @@ struct MetadataInspectorControls: View {
 struct MetadataHost: ViewModifier {
     @Environment(LibrarySession.self) private var session
     let model: AssetGridModel
+    let presentsSheets: Bool
 
     func body(content: Content) -> some View {
         @Bindable var metadata = session.metadata
         content
-            .sheet(item: $metadata.presentation) { request in
+            .sheet(item: presentsSheets ? $metadata.presentation : .constant(nil)) { request in
                 MetadataSheet(request: request)
             }
-            .alert("Metadata", isPresented: Binding(get: { metadata.error != nil }, set: { if !$0 { metadata.error = nil } })) {
+            .alert("Metadata", isPresented: Binding(get: { presentsSheets && metadata.error != nil }, set: { if !$0 { metadata.error = nil } })) {
                 Button("OK") { metadata.error = nil }
             } message: { Text(metadata.error ?? "") }
             .task(id: model.viewerID.map { [$0] } ?? Array(model.selection).sorted()) {

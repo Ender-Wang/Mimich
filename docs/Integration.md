@@ -6,7 +6,7 @@ Implemented on `feature/web-parity`. No app launch, production-server calls, pro
 
 AppModel owns one AccountServices while signed in. It owns the client, user, capabilities, version, preferences, albums, tags, image pipeline, upload queue, sharing data, metadata work status/revisions, notification results/poller and a weak window registry. Bootstrap runs once per service lifetime. Restore callers await one stored task.
 
-Each library window lazily creates a LibrarySession, keyed by AccountServices identity. The session owns its grids, navigation/selection through those grids, album presentations, metadata presentation/snapshot and sharing presentation. MainView publishes FocusedValues.librarySession; app and upload commands resolve the active window from it. Viewer commands retain their existing focused-viewer/full-screen context. Settings and Admin consume AccountServices. Memory windows create only thin presentation sessions and reset on account identity changes.
+Each library window lazily creates a LibrarySession, keyed by AccountServices identity. The session owns its grids, navigation/selection through those grids, album presentations, metadata presentation/snapshot and sharing presentation. MainView publishes FocusedValues.librarySession so app and upload commands can resolve the active window. Viewer commands retain their existing focused-viewer/full-screen context. Settings and Admin consume AccountServices. Memories use the active library window’s viewer and session.
 
 Account teardown cancels uploads/bootstrap/polling, closes viewers and Quick Look, requests Locked Folder relocking, purges the shared pipeline and clears queued intent routes. Switching and current-account removal use this path, as does sign-out. Intents require both the selected vault entry and the matching live AppModel account, checking again after album lookup.
 
@@ -23,7 +23,7 @@ Account teardown cancels uploads/bootstrap/polling, closes viewers and Quick Loo
 | 7 | Delegated by the brief to the localization agent. Localizable.xcstrings remains untouched. |
 | 8 | Fixed. Show in All Photos notifications carry the originating LibrarySession and listeners filter by it. |
 | 9 | Fixed. Ownership/source gating covers mutation methods, menus, toolbar, viewer and stack controls. Location uses MetadataSheet; the second editor was deleted. Context exports share one Export submenu and the redundant selection ZIP toolbar entry was removed. Temporary rotation labels are explicit and remain in View commands. |
-| 10 | Fixed. Memory sessions share services and reset with the account identity. |
+| 10 | Fixed. Switching accounts resets inline memory playback with the library session. |
 | 11 | Fixed. Bootstrap and polling run once per account; window sessions initialize lazily. Explore sidebar preferences/capabilities come from shared services. Notification polling preserves error reporting/backoff. |
 | 12 | Fixed. Image edits evict only their asset variants. Refresh invalidates grids/inspector without deleting disk cache. Explicit Clear Cache still purges the account cache and updates visible images. |
 | 13 | Fixed. Preference changes increment shared preferencesRevision, refresh tags/sidebar preferences and reload sharing availability. |

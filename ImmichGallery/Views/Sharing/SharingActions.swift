@@ -48,9 +48,10 @@ struct SharingMenuItems: View {
 
 private struct SharingPresentationModifier: ViewModifier {
     @Environment(LibrarySession.self) private var session
+    let enabled: Bool
     func body(content: Content) -> some View {
         @Bindable var sharing = session.sharing
-        content.sheet(item: $sharing.presentation) { presentation in
+        content.sheet(item: enabled ? $sharing.presentation : .constant(nil)) { presentation in
             switch presentation.kind {
             case .create: SharedLinkEditor(albumID: presentation.albumID, assetIDs: presentation.assetIDs)
             case .add: AddToSharedLinkView(assetIDs: presentation.assetIDs)
@@ -60,7 +61,7 @@ private struct SharingPresentationModifier: ViewModifier {
     }
 }
 extension View {
-    func sharingPresentation() -> some View { modifier(SharingPresentationModifier()) }
+    func sharingPresentation(enabled: Bool) -> some View { modifier(SharingPresentationModifier(enabled: enabled)) }
 }
 
 private struct AddToSharedLinkView: View {

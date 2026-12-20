@@ -71,6 +71,16 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        if request.url!.path.hasSuffix("/memories/demo/assets") || request.url!.path.hasSuffix("/memories/demo") {
+            let removal = request.url!.path.hasSuffix("/assets")
+            assert(request.httpMethod == (removal ? "DELETE" : "PUT"))
+            let response = removal ? #"[{"id":"a","success":true}]"#
+                : #"{"id":"demo","type":"on_this_day","data":{"year":2025},"assets":[],"isSaved":true}"#
+            client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client!.urlProtocol(self, didLoad: Data(response.utf8))
+            client!.urlProtocolDidFinishLoading(self)
+            return
+        }
         if request.url!.path.hasSuffix("users/me"), Self.holdIdentity.withLock({ $0 }) {
             Self.delayed.withLock { $0 = self }
             return
@@ -437,6 +447,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         } catch is CancellationError {}
         assert(!FileManager.default.fileExists(atPath: lockedRoot.path))
         checkAssetInfo(session)
+        await checkMemoryPlayback(session)
         try await checkKeyboardNavigation(session)
         print("Offline paging, concurrent restore, shared services, local presentation, ownership, locked visibility and location scan checks passed")
     }
@@ -574,6 +585,44 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
                        "A stale month must not restore the old GPS badge")
             }
         }
+    }
+
+    @MainActor static func checkMemoryPlayback(_ session: LibrarySession) async {
+        let assets = ["a", "private", "hidden", "trashed", "b"].map { id in
+            AssetResponse(id: id, ownerId: "owner", type: id == "b" ? .video : .image, originalFileName: id,
+                          fileCreatedAt: "2025-01-01", localDateTime: "2025-01-01", isFavorite: false,
+                          isTrashed: id == "trashed", visibility: id == "private" ? "locked" : "timeline")
+        }
+        let memory = ExploreMemory(id: "demo", type: "on_this_day", data: .init(year: 2025), assets: assets, isSaved: false)
+        session.services.hiddenAssetIDs.insert("hidden")
+        defer { session.services.hiddenAssetIDs.remove("hidden") }
+        assert(memory.visible(excluding: ["a", "b", "hidden"]) == nil)
+        var card = memory
+        guard let model = AssetGridModel(memory: memory, duration: 0, session: session, changed: { card = $0 }),
+              let playback = model.memoryPlayback else { fatalError("Missing memory viewer") }
+        await model.reload()
+        assert(model.source == .memory(memory.id) && !model.source.excludesArchived && !model.source.supportsDateGrouping)
+        assert(playback.duration == 1 && model.viewerID == "a")
+        assert(model.filmstrip(around: "a").map(\.id) == ["a", "b"])
+        playback.toggle(in: model)
+        playback.advance(from: "a", in: model)
+        assert(model.viewerID == "a" && playback.status == .paused)
+        playback.toggle(in: model)
+        playback.advance(from: "a", in: model)
+        playback.advance(from: "a", in: model)
+        assert(model.viewerID == "b" && model.selection == ["b"] && playback.status == .playing)
+        playback.advance(from: "b", in: model)
+        assert(playback.status == .finished)
+        playback.toggle(in: model)
+        assert(model.viewerID == "a" && playback.status == .playing)
+        await playback.toggleSaved(in: model)
+        assert(card.isSaved == true && card.assets.count == 2)
+        await playback.removeAsset("a", in: model)
+        assert(model.viewerID == "b" && model.selection == ["b"] && card.assets.map(\.id) == ["b"])
+        assert(!session.services.hiddenAssetIDs.contains("a"))
+        model.removeMemoryItems(["b"])
+        playback.advance(from: "b", in: model)
+        assert(card.assets.isEmpty && model.viewerID == nil && model.selection.isEmpty)
     }
 
     @MainActor static func checkAssetInfo(_ session: LibrarySession) {

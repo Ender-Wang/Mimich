@@ -29,14 +29,15 @@ extension FocusedValues {
 struct ViewerIntegration: ViewModifier {
     @Environment(LibrarySession.self) private var session
     let model: AssetGridModel
+    let active: Bool
     @State private var state: ViewerState?
 
     func body(content: Content) -> some View {
         content
             .environment(\.viewerContext, state)
-            .focusedSceneValue(\.viewerState, state)
+            .focusedSceneValue(\.viewerState, active ? state : nil)
             .toolbar(id: "viewer") {
-                if let state {
+                if active, let state {
                     ToolbarItem(id: "slideshow", showsByDefault: false) { // View > Start Slideshow
                         Button { state.present(slideshow: true) } label: { Label("Slideshow", systemImage: "play.rectangle") }
                             .disabled(model.totalCount == 0 || state.preparing)
@@ -51,8 +52,6 @@ struct ViewerIntegration: ViewModifier {
             .onKeyPress(keys: ["c"]) { copyViewerImage($0, state: state) }
             .onAppear {
                 if state == nil { state = ViewerState(model: model, session: session) }
-                let current = state
-                session.closeViewer = { [weak current] in current?.close() }
             }
             .onChange(of: model.viewerID) { state?.rotation = 0; state?.elapsed = 0 }
             .onDisappear { state?.close() }

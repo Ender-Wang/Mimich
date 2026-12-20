@@ -570,6 +570,7 @@ final class AccountServices {
 @MainActor @Observable
 final class LibrarySession {
     let services: AccountServices
+    var widgetMemoryID: String?
     var albumViewportID: Album.ID?
     var libraryWorkflows: [ImmichWorkflowSummary]?
     /// Set for the session that shows an unlocked Locked Folder inside a window.

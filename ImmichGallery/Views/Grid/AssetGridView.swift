@@ -82,6 +82,7 @@ extension AssetGridContainer where Header == EmptyView {
 }
 
 struct AssetGridHost<Header: View>: View {
+    @Environment(\.browsePreview) private var browsePreview
     @Environment(\.mimmichCardDetailInteractive) private var cardInteractive
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
@@ -124,6 +125,9 @@ struct AssetGridHost<Header: View>: View {
     @State private var viewportWidth: CGFloat = 0
 
     private var columnZoom: GridMetrics.ColumnZoom { .init(viewportWidth: viewportWidth) }
+
+    // The source grid stays mounted for the return flight. Only the front grid owns commands and sheets.
+    private var coveredByPreview: Bool { browsePreview?.wrappedValue != nil }
 
     private var viewerItem: AssetItem? {
         model.viewerID.flatMap { id in model.item(id) ?? (session.metadata.viewerSnapshot?.id == id ? session.metadata.viewerSnapshot : nil) }
@@ -280,7 +284,7 @@ struct AssetGridHost<Header: View>: View {
         if usesInlineToolbar || usesTitlebarTimelineControls {
             let showsSelectionActions = model.source.supportsDateGrouping && !model.selection.isEmpty
             stage
-                .mimmichPageToolbar(enabled: usesTitlebarTimelineControls,
+                .mimmichPageToolbar(enabled: usesTitlebarTimelineControls && externalTileFrames == nil,
                                     showsLeading: model.source != .videos,
                                     actionAppearance: showsSelectionActions || model.currentAssetID != nil ? nil : .timelineOptions) {
                     if model.source == .library {
@@ -328,7 +332,7 @@ struct AssetGridHost<Header: View>: View {
         stageWithWindowToolbar
         .preference(key: MimmichBackdropSelections.self, value: backdropSelection)
         .preference(key: MimmichViewerRoutes.self, value: Set([viewerItem == nil ? nil : backdropRoute].compactMap { $0 }))
-        .modifier(MetadataHost(model: model)) // Metadata
+        .modifier(MetadataHost(model: model, presentsSheets: !coveredByPreview)) // Metadata
         // An open photo has its own Back, to the photos; the page's Back returns with them.
         .navigationBarBackButtonHidden(model.viewerID != nil)
         .sheet(item: $tagRequest) { request in
@@ -345,7 +349,7 @@ struct AssetGridHost<Header: View>: View {
                 await model.reload()
             }
         }
-        .sharingPresentation() // Sharing
+        .sharingPresentation(enabled: !coveredByPreview) // Sharing
         .modifier(AssetsGridUtilities(model: model, utilities: utilities))
         .gridHeader(header, shown: !headerScrolls && viewerItem == nil)
         .safeAreaPadding(.top, windowToolbarInset ?? 0)
@@ -361,7 +365,7 @@ struct AssetGridHost<Header: View>: View {
         .onChange(of: session.upload.revision) {
             if externalTileFrames == nil { Task { await model.reload() } } // Upload
         }
-        .focusedSceneValue(\.gridModel, model)
+        .focusedSceneValue(\.gridModel, coveredByPreview ? nil : model)
         .focusedSceneValue(\.gridColumnZoom, viewportWidth > 0 && externalTileFrames == nil ? columnZoom : nil)
         .focusedSceneValue(\.faceNamesAvailable, canShowFaces ? true : nil)
         .focusedSceneValue(\.photoZoom, viewerItem?.isVideo == false ? PhotoZoomAction(zoom: zoomPhoto) : nil)
@@ -370,7 +374,7 @@ struct AssetGridHost<Header: View>: View {
             if canShowFaces && faceNamesShown, let id = viewerItem?.id { await photoFaces.load(id, session: session) }
         }
         .modifier(PhotoFacesSheets(faces: photoFaces, assetID: canShowFaces ? viewerItem?.id : nil, showingList: $showingFaceList))
-        .focusedSceneValue(\.libraryMode, model.source.supportsDateGrouping
+        .focusedSceneValue(\.libraryMode, model.source.supportsDateGrouping && externalTileFrames == nil
             ? Binding(get: { model.timelineMode }, set: { changeMode($0) }) : nil)
         .selectAllTarget(model)
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
@@ -405,20 +409,20 @@ struct AssetGridHost<Header: View>: View {
             MimmichLayoutLog.event("viewer presented=\(id != nil)")
             MimmichUITrace.state(.viewer, "presented", id != nil)
             playLive = false
+            if let flight, id != flight.assetID, !(id == nil && flight.returning) {
+                flightAnimation = UUID()
+                self.flight = nil
+            }
             if id == nil {
                 preparingReturn?.cancel()
                 preparingReturn = nil
                 presentedAssetID = nil
                 if flight == nil { previewClosed?() }
             }
-            if let flight, id != flight.assetID, !(id == nil && flight.returning) {
-                flightAnimation = UUID()
-                self.flight = nil
-            }
         }
         .onChange(of: flight?.assetID) { _, id in externalFlightDidChange?(id) }
         .onDisappear { model.infoAnchor = nil; preparingReturn?.cancel(); externalFlightDidChange?(nil) }
-        .modifier(ViewerIntegration(model: model))
+        .modifier(ViewerIntegration(model: model, active: !coveredByPreview))
     }
 
     private var scrollingHeader: AnyView? {

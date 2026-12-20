@@ -209,6 +209,7 @@ enum WidgetFeed {
 
     static func isID(_ text: String) -> Bool { UUID(uuidString: text) != nil }
 
-    /// Every photo, memories included, opens in the app's All Photos at its place in the timeline.
-    static func link(for photo: Photo) -> Link { .photo(photo.assetID) }
+    static func link(for photo: Photo) -> Link {
+        photo.memoryID.map(Link.memory) ?? .photo(photo.assetID)
+    }
 }

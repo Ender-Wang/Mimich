@@ -16,7 +16,10 @@ struct ImmichGalleryApp: App {
 
     var body: some Scene {
         WindowGroup("Mimmich", id: "main", for: MacWindowRoute.self) { route in
-            MacWindowRoot(app: app, route: route.wrappedValue, photoOpened: { route.wrappedValue?.photoID = nil })
+            MacWindowRoot(app: app, route: route.wrappedValue, widgetOpened: {
+                route.wrappedValue?.photoID = nil
+                route.wrappedValue?.memoryID = nil
+            })
                 .environment(app)
                 .frame(minWidth: 780, minHeight: 500)
         }
@@ -36,8 +39,6 @@ struct ImmichGalleryApp: App {
         .commands { AppCommands(app: app); AdminCommands(app: app); UploadCommands(app: app); ViewerCommands(); MacIntegrationCommands(); UpdateCommands(updater: .shared) }
 
         AdminScene(app: app) // Admin
-
-        ExploreMemoryScene(app: app) // Explore
 
         WidgetPhotoScene(app: app) // Widget
 
@@ -95,17 +96,11 @@ struct ImmichGalleryApp: App {
         guard app.services != nil, !router.widgetLinks.isEmpty else { return }
         let links = router.widgetLinks
         router.widgetLinks.removeAll()
-        for link in links {
-            switch link {
-            case .memory(let id): openWindow(id: "explore-memory", value: id)
-            case .photo(let id): openWidgetPhoto(id)
-            case .open: break
-            }
-        }
+        for link in links { openWidgetLink(link) }
     }
 
-    /// Opens the photo in All Photos, in the frontmost library window or a new one.
-    private func openWidgetPhoto(_ id: String) {
+    /// Route both kinds of widget content through the frontmost library window.
+    private func openWidgetLink(_ link: WidgetFeed.Link) {
         Task {
             // At launch, the first library window may still be setting up its session.
             for attempt in 0..<10 {
@@ -115,13 +110,17 @@ struct ImmichGalleryApp: App {
                 if let window, let session = app.services?.windows.allObjects.first(where: { $0.macWindow === window }) {
                     if window.isMiniaturized { window.deminiaturize(nil) }
                     window.makeKeyAndOrderFront(nil)
-                    session.openFromWidget(id) { openWindow(id: "widget-photo", value: id) }
+                    session.openFromWidget(link) { openWindow(id: "widget-photo", value: $0) }
                     return
                 }
                 if window == nil && attempt >= 4 { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            openWindow(id: "main", value: MacWindowRoute(photoID: id))
+            switch link {
+            case .memory(let id): openWindow(id: "main", value: MacWindowRoute(memoryID: id))
+            case .photo(let id): openWindow(id: "main", value: MacWindowRoute(photoID: id))
+            case .open: break
+            }
         }
     }
 }

@@ -53,6 +53,17 @@ struct AssetViewer: View {
     @State private var resolvedPlace: (assetID: String, name: String)?
     @State private var stackID: String?
 
+    private var playback: MemoryPlayback? { isPresentation ? nil : model.memoryPlayback }
+
+    private var memoryPlaying: Bool {
+        guard let playback else { return false }
+        return playback.status == .playing && !playback.editing && viewer?.window == nil &&
+            session.sharing.presentation == nil && session.metadata.presentation == nil &&
+            model.infoAnchor == nil && model.lastError == nil && !isZoomed && !playLive && stackID == nil
+    }
+
+    private var timedSlide: String? { memoryPlaying && !item.isVideo ? item.id : nil }
+
     var body: some View {
         media.anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
             isPresentation ? [:] : [ViewerFrameAnchors.stageKey: anchor]
@@ -69,7 +80,7 @@ struct AssetViewer: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isPresentation { filmstrip }
+            if !isPresentation { inlineFilmstrip }
         }
         .deferredContextMenu {
             if isPresentation, let viewer {
@@ -112,8 +123,20 @@ struct AssetViewer: View {
             if let stackID { AssetsStackBrowser(stackID: stackID, model: model) }
         }
         .task(id: item.id) { await prefetchNeighbours() }
+        .task(id: timedSlide) {
+            guard let id = timedSlide, let playback else { return }
+            do {
+                try await Task.sleep(for: .seconds(playback.duration))
+                // Hold the current photo while a slow preview finishes loading.
+                if let next = await model.neighbor(of: id, delta: 1), !next.isVideo {
+                    _ = await session.pipeline.thumbnail(next.id, size: .preview)
+                }
+                try Task.checkCancellation()
+                playback.advance(from: id, in: model)
+            } catch {}
+        }
         .task(id: PlaceRequest(assetID: item.id, endpoint: photonEndpoint, language: photonLanguage, automatic: photonAutomatic)) {
-            await resolvePlace()
+            if playback == nil { await resolvePlace() }
         }
     }
 
@@ -141,7 +164,7 @@ struct AssetViewer: View {
             }
         }
         .clipped()
-        .animation(reduceMotion || isPresentation ? nil : .easeInOut(duration: 0.26), value: item.id)
+        .animation(reduceMotion || isPresentation ? nil : .easeInOut(duration: playback == nil ? 0.26 : 0.5), value: item.id)
         .background(ViewerSwipeNavigation(
             isEnabled: !item.isVideo && !isZoomed && (isPresentation || viewer?.window == nil),
             isCurrent: { [model, id = item.id] in model.viewerID == id },
@@ -152,6 +175,7 @@ struct AssetViewer: View {
 
     private var mediaTransition: AnyTransition {
         if reduceMotion || isPresentation { return .identity }
+        if playback != nil { return .opacity }
         let forward = model.viewerDirection >= 0
         return .asymmetric(insertion: .move(edge: forward ? .trailing : .leading),
                            removal: .move(edge: forward ? .leading : .trailing))
@@ -163,13 +187,16 @@ struct AssetViewer: View {
                 Color.clear
             } else if item.isVideo {
                 AssetVideoPlayer(client: session.client, assetID: item.id,
-                                playing: isPresentation ? (viewer?.slideshow != true || viewer?.paused != true) : autoplay,
+                                playing: videoPlaying,
                                 posterPipeline: session.pipeline, posterRatio: item.ratio,
                                 fitsVideoFrame: !isPresentation,
                                 onFinished: videoFinished,
                                 onProgress: { viewer?.videoStalledElapsed = 0 },
-                                onFailed: { if viewer?.slideshow == true && viewer?.paused != true { viewer?.step(1) } })
-                    .id("\(item.id)-\(viewer?.playbackGeneration ?? 0)")
+                                onFailed: {
+                                    if let playback { playback.advance(from: item.id, in: model) }
+                                    else if viewer?.slideshow == true && viewer?.paused != true { viewer?.step(1) }
+                                })
+                    .id("\(item.id)-\(playback?.replay ?? viewer?.playbackGeneration ?? 0)")
                     .modifier(ViewerVideoOptionsPlacement(visible: !isPresentation || viewer?.controlsVisible != false))
                     .draggable(OriginalTransfer(id: item.id, isVideo: true, client: session.client))
             } else {
@@ -205,10 +232,10 @@ struct AssetViewer: View {
     }
 
     private var viewerTools: MimmichViewerTools {
-        MimmichViewerTools(item: item, place: placeTitle, isPrivate: model.source == .locked,
+        MimmichViewerTools(item: item, place: playback?.memory.title ?? placeTitle, isPrivate: model.source == .locked,
                           back: AnyView(viewerBack),
                           leading: hasLeadingTools ? AnyView(viewerLeading) : nil,
-                          title: item.date == nil ? nil : AnyView(viewerTitle),
+                          title: item.date == nil && playback == nil ? nil : AnyView(viewerTitle),
                           actions: AnyView(viewerActions.environment(session)))
     }
 
@@ -231,12 +258,18 @@ struct AssetViewer: View {
     }
 
     @ViewBuilder private var viewerTitle: some View {
-        if let date = item.date {
+        if item.date != nil || playback != nil {
             let place = model.isTrashPreview ? nil : placeTitle
             VStack(spacing: 1) {
-                if let place { Label(place, systemImage: MimmichSymbol.location).labelStyle(MimmichIconLabelStyle()).font(.headline) }
-                Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
-                    .font(place == nil ? .headline : .caption)
+                if let playback {
+                    Label(playback.memory.title, systemImage: "sparkles.rectangle.stack").labelStyle(MimmichIconLabelStyle()).font(.headline)
+                } else if let place {
+                    Label(place, systemImage: MimmichSymbol.location).labelStyle(MimmichIconLabelStyle()).font(.headline)
+                }
+                if let date = item.date {
+                    Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
+                        .font(place == nil && playback == nil ? .headline : .caption)
+                }
             }
             .lineLimit(1)
             .frame(idealWidth: 180, maxWidth: 240)
@@ -286,6 +319,10 @@ struct AssetViewer: View {
                 .traceMimmichElement(.favorite)
             }
             Menu {
+                if let playback {
+                    MemoryActions(playback: playback, model: model, assetID: item.id)
+                    Divider()
+                }
                 if let stackCount = item.stackCount {
                     Button { openStack() } label: {
                         Label("Browse Stack (\(stackCount))", systemImage: "square.stack.3d.up")
@@ -369,6 +406,31 @@ struct AssetViewer: View {
         }
     }
 
+    @ViewBuilder private var inlineFilmstrip: some View {
+        if let playback, let position = model.position(of: item.id) {
+            HStack(spacing: 8) {
+                Button { playback.toggle(in: model) } label: {
+                    switch playback.status {
+                    case .playing: MimmichToolbarIcon(title: "Pause", symbol: "pause.fill")
+                    case .paused: MimmichToolbarIcon(title: "Play", symbol: "play.fill")
+                    case .finished: MimmichToolbarIcon(title: "Replay", symbol: "arrow.counterclockwise")
+                    }
+                }
+                .buttonStyle(.plain)
+                .adaptiveGlass(in: .circle, interactive: true)
+                .frame(width: 72)
+                filmstrip
+                Text("\(position.item + 1) / \(model.totalCount)")
+                    .font(.callout.monospacedDigit())
+                    .frame(width: 72)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+        } else {
+            filmstrip
+        }
+    }
+
     private var filmstrip: some View {
         let items = model.filmstrip(around: item.id)
         return GeometryReader { geometry in
@@ -412,7 +474,13 @@ struct AssetViewer: View {
         .traceMimmichElement(.filmstrip)
     }
 
+    private var videoPlaying: Bool {
+        if playback != nil { return memoryPlaying }
+        return isPresentation ? (viewer?.slideshow != true || viewer?.paused != true) : autoplay
+    }
+
     private var videoFinished: (@MainActor @Sendable () -> Void)? {
+        if let playback { return { playback.advance(from: item.id, in: model) } }
         guard let viewer, viewer.slideshow else { return nil }
         return { viewer.step(1) }
     }
@@ -471,6 +539,7 @@ struct AssetViewer: View {
         switch press.key {
         case .leftArrow: step(-1)
         case .rightArrow: step(1)
+        case .space where model.memoryPlayback != nil: model.memoryPlayback?.toggle(in: model)
         case .space where !item.isVideo, .escape, .return: dismissAsset()
         case .delete, .deleteForward:
             guard press.modifiers.isDisjoint(with: [.shift, .option, .control]) else { return .ignored }
@@ -492,6 +561,26 @@ struct AssetViewer: View {
         if isPresentation { viewer?.close() }
         else if let closeAction { closeAction() }
         else { model.viewerID = nil }
+    }
+}
+
+private struct MemoryActions: View {
+    let playback: MemoryPlayback
+    let model: AssetGridModel
+    let assetID: String
+
+    var body: some View {
+        Group {
+            if let saved = playback.memory.isSaved {
+                Button { Task { await playback.toggleSaved(in: model) } } label: {
+                    Label(saved ? "Remove from Saved" : "Save Memory", systemImage: saved ? "bookmark.slash" : "bookmark")
+                }
+            }
+            Button { Task { await playback.removeAsset(assetID, in: model) } } label: {
+                Label("Remove from Memory", systemImage: "minus.circle")
+            }
+        }
+        .disabled(playback.editing)
     }
 }
 

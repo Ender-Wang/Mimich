@@ -8,6 +8,7 @@ enum GridSource: Hashable {
     case locked // Explore: only shown in an unlocked Locked Folder session
     case largeFiles, geolocation // Assets
     case album(String)
+    case memory(String) // A fixed preview in the server's playback order.
     case partner(String) // Sharing
     case person(String)
     case search(String)
@@ -41,7 +42,7 @@ enum GridSource: Hashable {
         case .explore(.tag(let id)): TimelineQuery(visibility: nil, tagId: id)
         case .explore(.map(let query)): query.timeline
         case .explore: nil
-        case .videos, .search, .filteredSearch, .largeFiles, .recentlyTaken: nil
+        case .videos, .search, .filteredSearch, .largeFiles, .recentlyTaken, .memory: nil
         }
     }
 }
@@ -178,8 +179,10 @@ final class AssetGridModel {
     var viewerID: String? {
         didSet {
             if (oldValue == nil) != (viewerID == nil) { infoAnchor = nil }
+            if oldValue != viewerID, memoryPlayback?.status == .finished { memoryPlayback?.status = .paused }
         }
     }
+    private(set) var memoryPlayback: MemoryPlayback?
     // A grid and its viewer can both be mounted during transitions. Only one toolbar owns Info.
     enum InfoAnchor { case grid, viewer, fullScreen }
     var infoAnchor: InfoAnchor?
@@ -257,6 +260,20 @@ final class AssetGridModel {
         state = .loaded
         rebuildIndex()
     }
+
+    convenience init?(memory: ExploreMemory, duration: Int, session: LibrarySession, changed: @escaping (ExploreMemory) -> Void) {
+        guard let visible = memory.visible(excluding: session.services.hiddenAssetIDs), let first = visible.assets.first else { return nil }
+        self.init(source: .memory(visible.id), session: session, preview: visible.assets.map(AssetItem.init))
+        memoryPlayback = MemoryPlayback(memory: visible, duration: duration, changed: changed)
+        open(first.id)
+    }
+
+    func removeMemoryItems(_ ids: Set<String>) {
+        guard memoryPlayback != nil else { return }
+        let removed = ids.filter { index[$0] != nil }
+        if !removed.isEmpty { remove(Array(removed)) }
+    }
+
     func viewerLoadSection(_ section: Int) async {
         guard sections.indices.contains(section), sections[section].assets == nil else { return }
         await loadSection(id: sections[section].id).value
@@ -501,6 +518,7 @@ final class AssetGridModel {
     }
 
     func reload() async {
+        if case .memory = source { return }
         loadGeneration = UUID()
         videoPageTask?.cancel()
         videoPageTask = nil
@@ -1201,6 +1219,7 @@ final class AssetGridModel {
                 remove(ids)
             } else {
                 update(ids) { $0.isFavorite = value }
+                memoryPlayback?.setFavorite(Set(ids), value)
             }
             session.invalidateGrids(except: self)
         } catch { report(error) }
@@ -1322,6 +1341,10 @@ final class AssetGridModel {
         sections.removeAll { $0.count == 0 && $0.assets != nil }
         selection.subtract(removed)
         rebuildIndex()
+        if let memoryPlayback {
+            if let viewerID { open(viewerID) }
+            memoryPlayback.remove(removed)
+        }
         removals += 1
     }
 }

@@ -27,7 +27,11 @@ Targets Immich v3.3.5 and macOS 26. This review pass never launched the app, rea
 | 13 | Fixed. On-this-day titles use localized singular/plural years-ago strings. Load More is hidden until an initial batch has loaded and is disabled while loading. |
 | 14 | Fixed. Locked metadata filtering remains. Counts use visible appended items; pages containing only locked results or empty pages with a continuation advance without depending on a visible cell. |
 
-Additional checks addressed: tag/preferences requests moved out of context menus into a coalesced session cache refreshed after tag edits; map date controls moved into a popover; successful initial marker loading explicitly reclusters; restored memory windows show a sign-in explanation when no session exists.
+The session caches tags and preferences outside context menus and refreshes them after tag edits. Map date controls live in a popover, and the map reclusters after the initial markers load.
+
+## Memories
+
+The Photos and Library rows, the Memories grid and widget links use the [inline asset viewer](Viewer.md). Its filmstrip follows the memory’s order and skips locked, hidden and trashed items. Photos advance at the account’s memory duration. Videos advance when playback ends. Space pauses or resumes, and Back or Escape returns to the source page. The More menu lets you save a memory on supported servers or remove an item from the memory while keeping it in the library.
 
 ## Grid tag actions
 
@@ -39,7 +43,7 @@ The grid's Tags menu offers Add Tag… and Remove Tag… commands. Each opens a 
 
 Ordinary media uses the existing 4 GB HTTP disk cache and 512 MB decoded-image cache. Locked media uses only the view's ephemeral session and SwiftUI image state. Per-ID eviction removes ordinary cached media when moving it into Locked Folder, including stale in-flight completions. Other cached assets are retained.
 
-Touch ID unlocking is described in [MacIntegration.md](MacIntegration.md#locked-folder). Locked video/Live Photo and memory playback still use preview images. The map grid represents the cluster's geographic bounds, so co-located photos inside those bounds can also appear. Date-filtered timeline counts for boundary months become exact as those buckets load.
+Touch ID unlocking is described in [MacIntegration.md](MacIntegration.md#locked-folder). Locked videos and Live Photos still use preview images. The map grid represents the cluster's geographic bounds, so co-located photos inside those bounds can also appear. Date-filtered timeline counts for boundary months become exact as those buckets load.
 
 ## Source evidence
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Opens the photo clicked on the desktop widget (photos from a memory open the memory instead).
+/// Fallback for widget photos that aren't available in All Photos.
 struct WidgetPhotoScene: Scene {
     let app: AppModel
     var body: some Scene {
@@ -76,12 +76,24 @@ struct WidgetChosenMenuItem: View {
     }
 }
 
-// MARK: Opening a widget photo in All Photos
+// MARK: Opening widget links in a library window
 
 extension LibrarySession {
+    func openFromWidget(_ link: WidgetFeed.Link, fallback: @escaping (String) -> Void) {
+        switch link {
+        case .memory(let id):
+            closeViewer()
+            widgetMemoryID = id
+        case .photo(let id):
+            widgetMemoryID = nil
+            openWidgetPhoto(id) { fallback(id) }
+        case .open: break
+        }
+    }
+
     /// Shows All Photos scrolled to the photo, with the photo open as if double-clicked. Photos that
     /// aren't in All Photos (archived, a partner's, from someone else's album) go to `fallback`.
-    func openFromWidget(_ id: String, fallback: @escaping () -> Void) {
+    private func openWidgetPhoto(_ id: String, fallback: @escaping () -> Void) {
         NotificationCenter.default.post(name: .viewerShowLibrary, object: self)
         Task {
             do {
@@ -101,12 +113,10 @@ extension LibrarySession {
     }
 }
 
-/// Remembers the library window of a session, and opens the photo a new window was made for.
-/// `opened` clears the photo from the window's route, so a restored window or an account switch
-/// doesn't open it again.
-struct WidgetPhotoOpener: ViewModifier {
+/// Consume the route once so restoration and account switches don't replay a widget click.
+struct WidgetLinkOpener: ViewModifier {
     let session: LibrarySession
-    let photoID: String?
+    let link: WidgetFeed.Link?
     let opened: () -> Void
     @Environment(\.openWindow) private var openWindow
 
@@ -114,9 +124,9 @@ struct WidgetPhotoOpener: ViewModifier {
         content
             .background(WindowReader { [weak session] in session?.macWindow = $0 })
             .task {
-                guard let photoID else { return }
+                guard let link else { return }
                 opened()
-                session.openFromWidget(photoID) { openWindow(id: "widget-photo", value: photoID) }
+                session.openFromWidget(link) { openWindow(id: "widget-photo", value: $0) }
             }
     }
 }

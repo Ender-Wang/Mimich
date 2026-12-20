@@ -81,6 +81,8 @@ final class ViewerState: NSObject, NSWindowDelegate {
             window.delegate = self
             window.contentView = NSHostingView(rootView: ViewerPresentation(state: self).environment(session).environment(\.viewerContext, self))
             self.window = window
+            // Inline previews can temporarily coexist with their source grid.
+            session.closeViewer = { [weak current = self] in current?.close() }
             window.center()
             window.makeKeyAndOrderFront(nil)
             window.toggleFullScreen(nil)

@@ -2,6 +2,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry fileprivate var mimmichBrowseCardWidth: CGFloat?
+    @Entry var browsePreview: Binding<MimmichBrowsePreview?>?
 }
 
 struct MimmichBrowseRow<Cards: View>: View {
@@ -118,6 +119,7 @@ struct MimmichBrowseCard: View {
     var width = 144.0
     var thumbnailSurface: DisplayThumbnail.Surface?
     var cardRevealID: SidebarItem?
+    var memoryCover: MemoryCover?
     private var visibleAssetID: String? {
         assetID.flatMap { session.services.hiddenAssetIDs.contains($0) ? nil : $0 }
     }
@@ -137,6 +139,8 @@ struct MimmichBrowseCard: View {
         VStack(alignment: circle ? .center : .leading, spacing: 5) {
             if circle {
                 thumbnail.clipShape(Circle())
+            } else if let memoryCover {
+                thumbnail.clipShape(.rect(cornerRadius: 7)).modifier(memoryCover)
             } else {
                 thumbnail.clipShape(.rect(cornerRadius: 7))
                     .mimmichCardSource(cardRevealID, cornerRadius: 7)
@@ -150,10 +154,46 @@ struct MimmichBrowseCard: View {
     }
 }
 
+struct MemoryCover: ViewModifier {
+    let id: String
+    let anchors: MimmichBrowseAnchors
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(anchors.movingID == id ? 0 : 1)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.frames[id] = $0 }
+            .onDisappear { anchors.frames[id] = nil }
+    }
+}
+
+@MainActor
 struct MimmichBrowsePreview: Identifiable {
     let id = UUID()
     let model: AssetGridModel
     let anchors: MimmichBrowseAnchors
+
+    static func memory(_ memory: ExploreMemory, duration: Int, session: LibrarySession, anchors: MimmichBrowseAnchors,
+                       cards: Binding<[ExploreMemory]>, savedOnly: Bool = false) -> Self? {
+        guard let model = AssetGridModel(memory: memory, duration: duration, session: session, changed: { updated in
+            guard let index = cards.wrappedValue.firstIndex(where: { $0.id == updated.id }) else { return }
+            if updated.assets.isEmpty || (savedOnly && updated.isSaved == false) {
+                cards.wrappedValue.remove(at: index)
+            } else {
+                cards.wrappedValue[index] = updated
+            }
+        }) else { return nil }
+        anchors.focusID = nil
+        return Self(model: model, anchors: anchors)
+    }
+
+    // Every slide returns to the same cover, even after stepping away from the first photo.
+    func sourceID(for assetID: String) -> String { model.memoryPlayback?.memory.id ?? assetID }
+
+    var tileFrames: [String: CGRect] {
+        guard model.memoryPlayback != nil else { return anchors.visibleFrames }
+        guard let id = model.viewerID, let frame = anchors.visibleFrames[sourceID(for: id)] else { return [:] }
+        return [id: frame]
+    }
 }
 
 @MainActor @Observable
@@ -186,24 +226,39 @@ struct MimmichBrowsePresentation: ViewModifier {
     func body(content: Content) -> some View {
         ZStack {
             content
+                .environment(\.browsePreview, $preview)
                 .opacity(preview?.model.viewerID == nil ? 1 : 0)
                 .allowsHitTesting(preview?.model.viewerID == nil)
+                .disabled(preview?.model.viewerID != nil)
+                .accessibilityHidden(preview?.model.viewerID != nil)
             if let preview {
                 AssetGridHost(model: preview.model, title: "", header: EmptyView(),
-                              externalTileFrames: preview.anchors.visibleFrames,
-                              prepareExternalReturn: preview.anchors.prepareReturn,
-                              externalFlightDidChange: { preview.anchors.movingID = $0 },
+                              externalTileFrames: preview.tileFrames,
+                              prepareExternalReturn: { await preview.anchors.prepareReturn(preview.sourceID(for: $0)) },
+                              externalFlightDidChange: { preview.anchors.movingID = $0.map(preview.sourceID) },
                               previewClosed: {
+                                  guard self.preview?.id == preview.id else { return }
                                   preview.anchors.movingID = nil
                                   self.preview = nil
-                                  preview.anchors.focusID = preview.model.selection.first
+                                  preview.anchors.focusID = preview.model.selection.first.map(preview.sourceID)
                               })
                     .id(preview.id)
                     .allowsHitTesting(preview.model.viewerID != nil)
+                    .task(id: preview.id) {
+                        guard let memory = preview.model.memoryPlayback?.memory else { return }
+                        do { try await session.client.exploreSeenMemory(memory.id) }
+                        catch {
+                            if !Task.isCancelled { session.handle(error); preview.model.lastError = error.localizedDescription }
+                        }
+                    }
             }
         }
         .onChange(of: session.services.hiddenAssetIDs) { _, hidden in
             guard let preview else { return }
+            if preview.model.memoryPlayback != nil {
+                preview.model.removeMemoryItems(hidden)
+                return
+            }
             if preview.model.sections.contains(where: { section in
                 section.assets?.contains(where: { hidden.contains($0.id) }) == true
             }) { self.preview = nil }
@@ -372,18 +427,23 @@ private struct MimmichPersonCard: View {
 struct MimmichMemoriesRow: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @Environment(\.openWindow) private var openWindow
+    @Environment(\.browsePreview) private var browsePreview
     var showHeading = true
     @State private var memories: [ExploreMemory] = []
+    @State private var duration = 5
+    @State private var anchors = MimmichBrowseAnchors()
+    @FocusState private var focusedID: String?
 
     var body: some View {
         Group {
             if !memories.isEmpty {
                 if showHeading {
                     MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
-                                     open: { navigation.select(.explore(.memories)) }) { cards }
+                                     open: { navigation.select(.explore(.memories)) }, returnTarget: anchors.target,
+                                     measureViewport: { anchors.viewport = $0 }) { cards }
                 } else {
-                    MimmichBrowseRail(title: "Memories", indicators: .hidden) { cards }
+                    MimmichBrowseRail(title: "Memories", indicators: .hidden, returnTarget: anchors.target,
+                                      measureViewport: { anchors.viewport = $0 }) { cards }
                         .padding(.vertical, 8)
                 }
             } else if showHeading {
@@ -394,26 +454,32 @@ struct MimmichMemoriesRow: View {
         .task {
             guard let preferences = try? await session.client.explorePreferences(), preferences.memories?.enabled == true,
                   let response = try? await session.client.exploreMemories(page: 1), !Task.isCancelled else { return }
-            memories = Array(response.compactMap { memory in
-                var visible = memory
-                visible.assets.removeAll { $0.visibility == "locked" || session.services.hiddenAssetIDs.contains($0.id) }
-                return visible.assets.isEmpty ? nil : visible
-            }.sorted { $0.data.year > $1.data.year }.prefix(12))
+            duration = preferences.memories?.duration ?? 5
+            memories = Array(response.compactMap { $0.visible(excluding: session.services.hiddenAssetIDs) }
+                .sorted { $0.data.year > $1.data.year }.prefix(12))
         }
+        .onChange(of: anchors.focusID) { _, id in if let id { focusedID = id } }
     }
 
     private var cards: some View {
         ForEach(memories) { memory in
-            Button { openWindow(id: "explore-memory", value: memory.id) } label: {
+            Button {
+                if let preview = MimmichBrowsePreview.memory(memory, duration: duration, session: session, anchors: anchors, cards: $memories) {
+                    browsePreview?.wrappedValue = preview
+                }
+            } label: {
                 let month = memory.assets.first.flatMap { ImmichDate.parse($0.localDateTime) }
                     .map { $0.formatted(.dateTime.month(.abbreviated).year()) } ?? String(memory.data.year)
                 let years = max(0, Calendar.current.component(.year, from: Date()) - memory.data.year)
                 let age = years == 1 ? String(localized: "1 year ago") : String(localized: "\(years) years ago")
                 MimmichBrowseCard(assetID: memory.assets.first?.id,
                                   title: memory.data.personName ?? String(localized: "On This Day"),
-                                  subtitle: "\(age) · \(month) · \(memory.assets.count) photos", width: 200)
+                                  subtitle: "\(age) · \(month) · \(memory.assets.count) photos", width: 200,
+                                  memoryCover: MemoryCover(id: memory.id, anchors: anchors))
             }
             .buttonStyle(.plain)
+            .id(memory.id)
+            .focused($focusedID, equals: memory.id)
         }
     }
 }

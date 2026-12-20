@@ -100,6 +100,9 @@ struct MainView: View {
             find: { revealSearchControls(); navigation.selectRoot(.search); search.focus() },
             filters: { revealSearchControls(); navigation.selectRoot(.search); showSearchFilters = true }))
         .onReceive(NotificationCenter.default.publisher(for: .viewerShowLibrary, object: session)) { _ in navigation.select(.library) }
+        .onChange(of: session.widgetMemoryID, initial: true) { _, id in
+            if id != nil { navigation.selectRoot(.explore(.memories)) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .crosslinkShow, object: session)) { note in // Crosslink
             if let item = note.userInfo?["item"] as? Crosslink.Item { showCrosslink(item) }
         }
@@ -283,6 +286,7 @@ struct MainView: View {
 private struct WindowDestinationView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
+    @State private var preview: MimmichBrowsePreview?
     let item: SidebarItem
     let search: SearchFieldModel
     @Binding var submittedSearch: String
@@ -293,6 +297,7 @@ private struct WindowDestinationView: View {
         switch item {
         case .library:
             AssetGridContainer(source: .library, title: String(localized: "Photos"))
+                .modifier(MimmichBrowsePresentation(preview: $preview))
         case .discovery:
             MimmichLibraryView()
         case .favorites:

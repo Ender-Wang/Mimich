@@ -41,7 +41,13 @@ struct KeyPress {
     var modifiers: PressModifiers = []
     var characters = ""
 }
+@MainActor final class MemoryPlayback {
+    var paused = false
+    func toggle(in model: AssetGridModel) { paused.toggle() }
+}
 @MainActor final class AssetGridModel {
+    var memoryPlayback: MemoryPlayback?
+    var infoAnchor: String?
     var viewerID: String? = "a"
     var selection: Set<String> = ["a"]
     var ids = ["a", "b", "c"]
@@ -123,7 +129,15 @@ harness += r'''
         keys.isPresentation = false
         var returned = false
         keys.closeAction = { returned = true }
+        keyboardState.model.memoryPlayback = MemoryPlayback()
+        assert(keys.handleKey(KeyPress(key: .space)) == .handled)
+        assert(keyboardState.model.memoryPlayback?.paused == true && !returned)
+        assert(keys.handleKey(KeyPress(key: .space)) == .handled)
+        assert(keyboardState.model.memoryPlayback?.paused == false && !returned)
+        keyboardState.model.infoAnchor = "viewer"
+        assert(keys.handleKey(KeyPress(key: .escape)) == .handled && !returned && keyboardState.model.infoAnchor == nil)
         assert(keys.handleKey(KeyPress(key: .escape)) == .handled && returned, "Inline dismissal uses the transition owner")
+        keyboardState.model.memoryPlayback = nil
         keys.closeAction = nil
         keys.isPresentation = true
 

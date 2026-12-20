@@ -6850,19 +6850,6 @@
         }
       }
     },
-    "Memory" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ricordo"
-          }
-        }
-      }
-    },
-    "Memory Actions" : {
-
-    },
     "Memory Duration: %lld seconds" : {
       "localizations" : {
         "en" : {
@@ -9201,7 +9188,14 @@
       }
     },
     "Remove from Saved" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuovi dai salvati"
+          }
+        }
+      }
     },
     "Remove from Stack" : {
       "localizations" : {
@@ -9368,6 +9362,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rinomina…"
+          }
+        }
+      }
+    },
+    "Replay" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riproduci di nuovo"
           }
         }
       }
@@ -9624,7 +9628,14 @@
       }
     },
     "Save Memory" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salva ricordo"
+          }
+        }
+      }
     },
     "Save Name" : {
       "localizations" : {
@@ -10651,16 +10662,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Accedi per mostrare un account nel Finder."
-          }
-        }
-      }
-    },
-    "Sign In to View Memories" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Accedi per visualizzare i ricordi"
           }
         }
       }
