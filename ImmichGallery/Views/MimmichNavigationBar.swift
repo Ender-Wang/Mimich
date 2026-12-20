@@ -878,6 +878,8 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
         }
         .padding(.leading, SearchSlotMetrics.fieldInset)
         .padding(.trailing, SearchSlotMetrics.spacing)
+        .frame(height: MimmichChromeMetrics.primaryControlHeight)
+        .background { SearchFieldClickArea(model: search) }
     }
 }
 

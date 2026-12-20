@@ -98,9 +98,9 @@ struct SearchView: View {
     }
 
     private func selectQuery(_ value: SearchQuery) {
-        query = value
-        query.clampMode(smartEnabled: session.features.smartSearch, ocrEnabled: session.features.ocr, pathEnabled: supportsPathSearch)
-        searchField.text = query.text
+        var selected = value
+        selected.clampMode(smartEnabled: session.features.smartSearch, ocrEnabled: session.features.ocr, pathEnabled: supportsPathSearch)
+        searchField.restore(selected)
     }
 
     private var searchModeControl: some View {

@@ -8,27 +8,34 @@ import SwiftUI
     let filterPopover = SearchFilterPopoverState()
     private(set) var submissions = 0
     var hasResultsRequest: Bool { !query.text.isEmpty || !query.filterChips.isEmpty }
-    /// In a narrow window the field is a button until it is clicked, and again once it is left empty.
+    /// Escape can hide the editor without dismissing the results.
     var expanded = false
-    /// The field takes the keyboard when it next updates (⌘F, or the button in a narrow window).
+    /// Only an explicit request to edit should take keyboard focus.
     var pendingFocus = false
 
-    /// Return or the clear button.
+    /// Return, the clear button, or a new window opened with a search.
     func submit(_ text: String) {
         self.text = text
         query.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.text.isEmpty { expanded = true }
         submissions += 1
     }
 
-    func dismissResults() {
-        // A late popover dismissal must not reapply the filters we just cleared.
+    /// History and browse shortcuts replace the whole search. Filter-only entries use chips.
+    func restore(_ value: SearchQuery) {
+        // A late popover dismissal must not overwrite the new query with the old draft.
         filterPopover.category = nil
+        query = value
+        text = value.text
+        expanded = !text.isEmpty
+        pendingFocus = false
+    }
+
+    func dismissResults() {
         var empty = SearchQuery()
         empty.mode = query.mode
         empty.sort = query.sort
-        query = empty
-        text = ""
-        collapse()
+        restore(empty)
     }
 
     func collapse() {
@@ -68,6 +75,68 @@ private struct SearchToolbarField: View {
             NativeSearchField(model: model, prompt: session.features.smartSearch ? String(localized: "Search photos") : String(localized: "Search file names"))
                 .frame(minWidth: 140, idealWidth: 200, maxWidth: 320)
                 .help("Search")
+        }
+    }
+}
+
+/// A click in the page can leave the toolbar editor as first responder. Track the whole
+/// pill, including the magnifier and Clear's empty slot, without intercepting the click.
+struct SearchFieldClickArea: NSViewRepresentable {
+    let model: SearchFieldModel
+
+    func makeNSView(context: Context) -> ClickView { ClickView() }
+
+    func updateNSView(_ view: ClickView, context: Context) { view.model = model }
+
+    static func dismantleNSView(_ view: ClickView, coordinator: ()) {
+        view.stopMonitoring()
+    }
+
+    final class ClickView: NSView {
+        weak var model: SearchFieldModel?
+        private var monitor: Any?
+        private var pressedOutside = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopMonitoring()
+            guard window != nil else { return }
+            let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .otherMouseDown]
+            monitor = NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
+                self?.handleClick(event)
+                return event
+            }
+        }
+
+        private func handleClick(_ event: NSEvent) {
+            guard let window, event.window === window, let model else { return }
+            if event.type == .leftMouseUp {
+                // A history button can fill the field on release. Let its action run first.
+                guard pressedOutside else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.pressedOutside else { return }
+                    self.pressedOutside = false
+                    if model.expanded, model.text.isEmpty { model.collapse() }
+                }
+                return
+            }
+            pressedOutside = false
+            guard model.expanded, model.text.isEmpty else { return }
+            if bounds.contains(convert(event.locationInWindow, from: nil)) {
+                model.focus()
+            } else if event.type == .leftMouseDown {
+                pressedOutside = true
+            } else {
+                model.collapse()
+            }
+        }
+
+        func stopMonitoring() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            pressedOutside = false
         }
     }
 }
@@ -133,7 +202,7 @@ struct NativeSearchField: NSViewRepresentable {
             DispatchQueue.main.async { [weak self, weak field] in
                 guard self?.model === requestedModel, requestedModel.pendingFocus,
                       let field, let window = field.window else { return }
-                if window.makeFirstResponder(field) { requestedModel.pendingFocus = false }
+                if field.currentEditor() != nil || window.makeFirstResponder(field) { requestedModel.pendingFocus = false }
             }
         }
 
@@ -145,7 +214,8 @@ struct NativeSearchField: NSViewRepresentable {
 
         func controlTextDidEndEditing(_ notification: Notification) {
             // Clearing the field ends the old edit before AppKit restores keyboard focus.
-            guard !model.pendingFocus, let field = notification.object as? NSTextField, field.stringValue.isEmpty else { return }
+            guard !model.pendingFocus, model.text.isEmpty,
+                  let field = notification.object as? NSTextField, field.stringValue.isEmpty else { return }
             model.collapse()
         }
 

@@ -9,6 +9,7 @@ import SwiftUI
         ownPagesKeepLinkCurrent()
         backStaysInActiveTab()
         backDismissesSearchResults()
+        restoringSearchHistory()
         explicitRootSelectionClearsDetail()
         userMovesMakeLinkStale()
         await personOpensInOneGo()
@@ -126,6 +127,36 @@ import SwiftUI
         check(navigation.item == .search && !navigation.canGoBack, "Back stops on the Search landing page")
         check(search.text.isEmpty && !search.expanded && !search.pendingFocus && !search.hasResultsRequest, "Back clears draft and filters")
         check(search.query.mode == .fileName && search.query.sort == .oldest, "Back preserves search preferences")
+    }
+
+    @MainActor static func restoringSearchHistory() {
+        let navigation = PageNavigation(selection: .search)
+        let search = navigation.search
+        var saved = SearchQuery()
+        saved.text = "Munich"
+        saved.mode = .fileName
+        saved.sort = .oldest
+        saved.favorites = true
+        for startExpanded in [false, true] {
+            if startExpanded { search.focus() }
+            search.restore(saved)
+            check(search.expanded && search.text == "Munich", "history reveals the saved text from either field state")
+            check(search.query == saved && navigation.canGoBack, "history restores the full query in one step")
+            check(!search.pendingFocus && search.submissions == 0, "history does not request editing or resubmit")
+            navigation.goBack()
+            check(!search.expanded && search.text.isEmpty && !navigation.canGoBack, "Back resets the restored search")
+        }
+
+        search.submit("Munich")
+        check(search.expanded, "a window opened with a query shows its text")
+        search.collapse()
+        search.restore(search.query)
+        check(search.expanded, "selecting the same query after Escape reopens the field")
+        var place = SearchQuery()
+        place.city = "Munich"
+        search.restore(place)
+        check(!search.expanded && search.text.isEmpty && search.query.city == "Munich" && navigation.canGoBack,
+              "filter-only history uses its chip and clears stale text")
     }
 
     @MainActor static func explicitRootSelectionClearsDetail() {
