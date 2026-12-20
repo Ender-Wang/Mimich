@@ -59,6 +59,7 @@ private struct MimmichBrowseRail<Cards: View>: View {
     var indicators: ScrollIndicatorVisibility = .automatic
     var returnTarget: String?
     var measureViewport: ((CGRect) -> Void)?
+    var onBackgroundTap: (() -> Void)?
     @ViewBuilder let cards: Cards
 
     private var cardWidth: CGFloat {
@@ -74,6 +75,12 @@ private struct MimmichBrowseRail<Cards: View>: View {
                 LazyHStack(alignment: .top, spacing: GridMetrics.tileSpacing) { cards }
                     .scrollTargetLayout()
                     .environment(\.mimmichBrowseCardWidth, cardWidth)
+                    .background {
+                        // The horizontal scroll view intercepts taps before they reach the grid's background.
+                        if let onBackgroundTap {
+                            Color.clear.contentShape(Rectangle()).onTapGesture(perform: onBackgroundTap)
+                        }
+                    }
             }
             .contentMargins(.horizontal, GridMetrics.tileInset, for: .scrollContent)
             .rememberPosition(rowPosition ?? localPosition, ids: ids, axis: .horizontal, leadingMargin: GridMetrics.tileInset)
@@ -446,15 +453,19 @@ struct MimmichMemoryCard: View {
                             placeholderSystemImage: "photo.on.rectangle")
                 .aspectRatio(16.0 / 9, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: 7))
+                .contentShape(.rect(cornerRadius: 7))
                 .timelineSelection(isSelected, corner: 7)
                 .opacity(anchors.movingID == memory.id ? 0 : 1)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.frames[memory.id] = $0 }
                 .onDisappear { anchors.frames[memory.id] = nil }
-            Text(heading).font(.callout.weight(.medium)).lineLimit(1)
-            Text(verbatim: "\(memory.yearsAgo) · \(photos)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Group {
+                Text(heading).font(.callout.weight(.medium))
+                Text(verbatim: "\(memory.yearsAgo) · \(photos)").font(.caption).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .allowsHitTesting(false)
         }
         .frame(width: rowWidth, alignment: .leading)
-        .contentShape(Rectangle())
         .traceMimmichElement(.libraryCard)
     }
 }
@@ -493,7 +504,7 @@ struct MimmichMemoriesRow: View {
                 }
             } else if !memories.isEmpty {
                 MimmichBrowseRail(title: "Memories", indicators: .hidden, returnTarget: anchors.target,
-                                  measureViewport: { anchors.viewport = $0 }) { cards }
+                                  measureViewport: { anchors.viewport = $0 }, onBackgroundTap: clearSelection) { cards }
                     .mimmichBackdropSelection(selectedCoverID, in: backdropRoute)
                     .padding(.vertical, MimmichChromeMetrics.dateRowInset)
                     .padding(.top, topInset)
@@ -542,6 +553,8 @@ struct MimmichMemoriesRow: View {
                             timeline.selectMemory(memory.id)
                             focusedID = memory.id
                         } open: {
+                            // A caption tap can clear the first click while SwiftUI still tracks the double-click.
+                            guard timeline.selectedMemoryID == memory.id else { return }
                             play(memory)
                         }
                         .focusable()
@@ -552,8 +565,7 @@ struct MimmichMemoriesRow: View {
                         }
                         .onKeyPress(.escape) {
                             guard selected else { return .ignored }
-                            timeline.endSelection()
-                            focusedID = nil
+                            clearSelection()
                             return .handled
                         }
                         .accessibilityElement(children: .combine)
@@ -567,6 +579,11 @@ struct MimmichMemoriesRow: View {
             .browseItem(memory.id)
             .focused($focusedID, equals: memory.id)
         }
+    }
+
+    private func clearSelection() {
+        timeline?.endSelection()
+        focusedID = nil
     }
 
     private func play(_ memory: ExploreMemory) {
