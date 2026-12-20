@@ -1,11 +1,9 @@
 import SwiftUI
 
-struct SearchLandingView<Controls: View>: View {
-    @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
+struct SearchLandingView: View {
     let query: SearchQuery
     let recent: [SearchQuery]
     let places: [SearchExploreGroup.Item]
-    let controls: Controls
     let select: (SearchQuery) -> Void
     let clearHistory: () -> Void
     var peopleRow: AnyView?
@@ -25,10 +23,7 @@ struct SearchLandingView<Controls: View>: View {
             .padding(.vertical, 24)
         }
         .trackMimmichNavigationScroll(canDockControls)
-        .modifier(MimmichNavigationInset(slidesContent: true) {
-            controls.frame(maxWidth: .infinity)
-        })
-        .safeAreaPadding(.top, windowToolbarInset ?? 0)
+        .mimmichSlidingPageContent()
     }
 
     private var history: some View {

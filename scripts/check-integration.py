@@ -76,7 +76,9 @@ cases = {
                                + ['FileProviderShared/FinderAccessShared.swift', 'Tests/FileProviderFrameworkChecks.swift'],
     'crosslink-navigation': [app('Crosslink'), app('CrosslinkNavigation'), 'Tests/CrosslinkNavigationChecks.swift'],
     'similar-photos': api + [app('SimilarPhotos'), app('SimilarPhotosAnalyzer'), app('SimilarPhotosModel'), app('AssetsStackMutation'), support('ImagePipeline'), support('Formatters'), 'Tests/SimilarPhotosChecks.swift'],
-    'crosslink-page-navigation': [app('Crosslink'), app('CrosslinkNavigation'), 'ImmichGallery/Views/PageNavigation.swift', 'ImmichGallery/Views/PageNavigation+Crosslink.swift', 'Tests/CrosslinkPageNavigationChecks.swift'],
+    'crosslink-page-navigation': [app('Crosslink'), app('CrosslinkNavigation'), 'ImmichGallery/API/Models+Search.swift',
+                                  'ImmichGallery/Views/Search/SearchToolbar.swift', 'ImmichGallery/Views/PageNavigation.swift',
+                                  'ImmichGallery/Views/PageNavigation+Crosslink.swift', 'Tests/CrosslinkPageNavigationChecks.swift'],
 }
 
 def check(item):

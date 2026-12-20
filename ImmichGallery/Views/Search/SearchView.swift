@@ -6,9 +6,9 @@ struct SearchView: View {
     @Environment(\.mimmichNavigationScroll) private var navigationScroll
     @Environment(\.mimmichBackdropRoute) private var route
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(SearchFieldModel.self) private var searchField
-    let text: String
-    var chooseText: (String) -> Void = { _ in }
     @Binding var query: SearchQuery
     @State private var draft = SearchQuery()
     @Binding var showFilters: Bool
@@ -30,20 +30,28 @@ struct SearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let displayedResults {
-                AssetGridHost(model: displayedResults, title: String(localized: "Search"), header: searchControls)
-                    .id(displayedResults.source)
+            if searchField.hasResultsRequest {
+                if let displayedResults {
+                    AssetGridHost(model: displayedResults, title: String(localized: "Search"), header: EmptyView(), hasSearchHeader: true)
+                        .id(displayedResults.source)
+                } else {
+                    ProgressView().accessibilityLabel("Searching")
+                }
             } else {
                 SearchLandingView(
                     query: query,
                     recent: history.entries, places: Array(explore.flatMap(\.items).filter { $0.data.visibility != "locked" }.prefix(12)),
-                    controls: searchControlRow(), select: selectQuery, clearHistory: history.clear,
+                    select: selectQuery, clearHistory: history.clear,
                     peopleRow: session.features.facialRecognition ? AnyView(peopleRow) : nil,
                     recentAssets: AnyView(recentAssets),
                     openPlaces: { navigation.select(.explore(.map)) },
                     canDockControls: !searchField.expanded && preview == nil)
             }
         }
+        .mimmichSecondaryPage(index: searchField.hasResultsRequest ? 1 : 0)
+        .gridHeader(searchControls)
+        .safeAreaPadding(.top, windowToolbarInset ?? 0)
+        .ignoresSafeArea(.container, edges: windowToolbarInset == nil ? [] : .top)
         .modifier(MimmichBrowsePresentation(preview: $preview))
         .mimmichPageToolbar {
             searchModeControl.modifier(GridInfoTool(model: displayedResults))
@@ -64,7 +72,6 @@ struct SearchView: View {
             }
         }
         .task {
-            query.text = text
             query.clampMode(smartEnabled: session.features.smartSearch, ocrEnabled: session.features.ocr, pathEnabled: supportsPathSearch)
             if showFilters { draft = query }
             history.load(session: session)
@@ -75,26 +82,25 @@ struct SearchView: View {
             // Explore is places in v3.3.5; only expose fields we can search accurately.
             explore = await suggestions?.filter { $0.fieldName == "exifInfo.city" } ?? []
         }
-        .task(id: query) {
-            if query.text.isEmpty, query.chips.isEmpty {
+        .task(id: query) { [request = query] in
+            guard searchField.hasResultsRequest else {
                 displayedResults = nil
                 loadingQuery = false
                 return
             }
             loadingQuery = true
-            if let result = await session.prepareSearch(query), !Task.isCancelled {
+            if let result = await session.prepareSearch(request), !Task.isCancelled, query == request {
                 displayedResults = result
                 loadingQuery = false
             }
         }
-        .onChange(of: text) { _, value in query.text = value }
         .onChange(of: query) { _, value in history.remember(value) }
     }
 
     private func selectQuery(_ value: SearchQuery) {
         query = value
         query.clampMode(smartEnabled: session.features.smartSearch, ocrEnabled: session.features.ocr, pathEnabled: supportsPathSearch)
-        chooseText(query.text)
+        searchField.text = query.text
     }
 
     private var searchModeControl: some View {
@@ -127,7 +133,7 @@ struct SearchView: View {
         }
     }
 
-    private func searchControlRow(showsResultOptions: Bool = false) -> some View {
+    private var searchControlRow: some View {
         let canDock = !searchField.expanded && preview == nil
         let docksInTitlebar = canDock && usesNativeToolbar && navigationScroll?.docked(for: route) == true
         return ZStack {
@@ -138,8 +144,11 @@ struct SearchView: View {
             HStack {
                 if !usesNativeToolbar { searchModeControl }
                 Spacer()
-                if showsResultOptions { resultOptions }
+                if searchField.hasResultsRequest {
+                    resultOptions.transition(.scale(scale: 0.9, anchor: .trailing).combined(with: .opacity))
+                }
             }
+            .animation(reduceMotion ? nil : MimmichChromeMetrics.backAnimation, value: searchField.hasResultsRequest)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
@@ -169,12 +178,17 @@ struct SearchView: View {
     }
 
     private var resultOptions: some View {
-        HStack(spacing: 12) {
-            if loadingQuery { ProgressView().controlSize(.mini).accessibilityLabel("Searching") }
+        HStack(spacing: 8) {
+            if loadingQuery, displayedResults != nil { ProgressView().controlSize(.mini).accessibilityLabel("Searching") }
             Button { showingSort.toggle() } label: {
                 Label(String(localized: query.sort.title), systemImage: "arrow.up.arrow.down")
                     .labelStyle(MimmichIconLabelStyle())
+                    .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+                    .frame(height: MimmichChromeMetrics.primaryControlHeight)
+                    .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .adaptiveGlass(in: Capsule(), interactive: true)
             .fixedSize()
             .accessibilityLabel("Sort Results")
             .popover(isPresented: $showingSort, arrowEdge: .top) {
@@ -187,8 +201,13 @@ struct SearchView: View {
             }
             .help("Default order uses relevance for smart search and newest first for other searches. Date sorting uses up to the 500 most relevant smart search results.")
             Button { showingHistory.toggle() } label: {
-                Label("Recent Searches", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly).mimmichIcon(.compact)
+                Label("Recent Searches", systemImage: "clock.arrow.circlepath")
+                    .labelStyle(.iconOnly).mimmichIcon(.toolbar)
+                    .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+                    .contentShape(Circle())
             }
+            .buttonStyle(.plain)
+            .adaptiveGlass(in: Circle(), interactive: true)
             .disabled(history.entries.isEmpty)
             .help("Recent Searches")
             .popover(isPresented: $showingHistory, arrowEdge: .top) {
@@ -221,12 +240,18 @@ struct SearchView: View {
         }
         .modifier(GridInfoTool(model: usesNativeToolbar ? nil : displayedResults,
                                width: MimmichChromeMetrics.primaryControlHeight,
-                               height: MimmichChromeMetrics.primaryControlHeight, spacing: 12))
+                               height: MimmichChromeMetrics.primaryControlHeight, spacing: 8))
     }
 
-    private var searchControls: some View {
+    @ViewBuilder private var searchControls: some View {
+        if displayedResults?.viewerID == nil {
+            visibleControls
+        }
+    }
+
+    private var visibleControls: some View {
         VStack(spacing: 0) {
-            searchControlRow(showsResultOptions: true)
+            searchControlRow
             if !query.chips.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
@@ -250,7 +275,6 @@ struct SearchView: View {
                 Text("Showing up to the 500 most relevant smart search results, sorted by date.")
                     .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.bottom, 8)
             }
-            Divider()
         }
     }
 }

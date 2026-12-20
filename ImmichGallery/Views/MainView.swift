@@ -43,13 +43,11 @@ struct MainView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(MimmichTabStyle.key) private var tabStyle = MimmichTabStyle.iconAndText
-    @State private var search = SearchFieldModel()
     @State private var toolbarCompact = false
     @State private var windowWidth: CGFloat = 780
     @State private var secondaryBarOffset: CGFloat = 0
     @State private var navigation: PageNavigation
-    @State private var submittedSearch = ""
-    @State private var searchQuery = SearchQuery()
+    private var search: SearchFieldModel { navigation.search }
     @State private var showSearchFilters = false
     @State private var tabDestinations: [MimmichTab: SidebarItem] = [:]
     @State private var movingBack = false
@@ -63,11 +61,9 @@ struct MainView: View {
 
     init(initialAlbumID: String? = nil, initialSearch: String? = nil) {
         let destination = initialAlbumID.map(SidebarItem.album) ?? (initialSearch == nil ? .library : .search)
-        _navigation = State(initialValue: PageNavigation(selection: destination))
-        let search = SearchFieldModel()
-        search.text = initialSearch ?? ""
-        _search = State(initialValue: search)
-        _submittedSearch = State(initialValue: initialSearch ?? "")
+        let navigation = PageNavigation(selection: destination)
+        if let initialSearch { navigation.search.submit(initialSearch) }
+        _navigation = State(initialValue: navigation)
     }
 
     var body: some View {
@@ -111,9 +107,7 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: .crosslinkArrived)) { _ in navigation.links.invalidate() }
         .onDisappear { navigation.links.invalidate() }
         .onChange(of: search.submissions) {
-            let query = search.text.trimmingCharacters(in: .whitespaces)
-            guard selection == .search || !query.isEmpty else { return }
-            submittedSearch = query
+            guard selection == .search || !search.query.text.isEmpty else { return }
             navigation.selectRoot(.search)
         }
         .onChange(of: selection, initial: true) { _, newValue in
@@ -140,8 +134,8 @@ struct MainView: View {
             if navigation.item == displayedPage { navigation.select(.partners) }
             else { navigation.removeCard(displayedPage, from: navigation.item) }
         }
-        .onChange(of: search.text) { _, text in
-            if text.isEmpty, selection == .search { submittedSearch = "" }
+        .onChange(of: search.hasResultsRequest) {
+            if displayedPage == .search { navigationScroll.reveal() }
         }
         .transaction { transaction in
             if reduceMotion { transaction.animation = nil; transaction.disablesAnimations = true }
@@ -214,9 +208,7 @@ struct MainView: View {
     }
 
     @ViewBuilder private func destination(_ item: SidebarItem) -> some View {
-        let page = WindowDestinationView(item: item, search: search,
-                                         submittedSearch: $submittedSearch, searchQuery: $searchQuery,
-                                         showSearchFilters: $showSearchFilters)
+        let page = WindowDestinationView(item: item, search: search, showSearchFilters: $showSearchFilters)
         switch item {
         case .library, .videos, .albums, .search, .discovery, .people, .explore(.map), .explore(.places), .explore(.memories):
             page // These pages slide their content below their own fixed controls.
@@ -227,6 +219,7 @@ struct MainView: View {
     }
 
     private func navigationBar(nativeWindowWidth: CGFloat? = nil, viewerTitle: AnyView? = nil, viewerProgress: CGFloat = 0) -> some View {
+        @Bindable var search = navigation.search
         let alignsSecondary = nativeWindowWidth != nil
         let windowCenter = (nativeWindowWidth ?? windowWidth) / 2
         let viewerPresented = !alignsSecondary && viewerRoutes.contains(displayedPage)
@@ -244,7 +237,7 @@ struct MainView: View {
                     model.changeTimelineMode(mode)
                 }
             } else if navigation.item == .search {
-                SearchFilterControls(query: $searchQuery, popover: search.filterPopover, showsContent: false)
+                SearchFilterControls(query: $search.query, popover: search.filterPopover, showsContent: false)
             }
         }
         .environment(\.mimmichNavigationScroll, navigationScroll)
@@ -262,8 +255,9 @@ struct MainView: View {
     }
 
     private func revealSearchControls() {
+        @Bindable var search = navigation.search
         if let active = search.filterPopover.category {
-            search.filterPopover.dismiss(active, applyingTo: $searchQuery)
+            search.filterPopover.dismiss(active, applyingTo: $search.query)
         }
         navigationScroll.reveal()
     }
@@ -288,9 +282,7 @@ private struct WindowDestinationView: View {
     @Environment(PageNavigation.self) private var navigation
     @State private var preview: MimmichBrowsePreview?
     let item: SidebarItem
-    let search: SearchFieldModel
-    @Binding var submittedSearch: String
-    @Binding var searchQuery: SearchQuery
+    @Bindable var search: SearchFieldModel
     @Binding var showSearchFilters: Bool
 
     var body: some View {
@@ -335,8 +327,7 @@ private struct WindowDestinationView: View {
         case .placeCard:
             EmptyView() // Places renders these destinations inside its card reveal.
         case .search:
-            SearchView(text: submittedSearch, chooseText: { search.text = $0; submittedSearch = $0 },
-                       query: $searchQuery, showFilters: $showSearchFilters)
+            SearchView(query: $search.query, showFilters: $showSearchFilters)
         }
     }
 }

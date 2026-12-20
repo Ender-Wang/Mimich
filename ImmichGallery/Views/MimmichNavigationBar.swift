@@ -849,49 +849,34 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: SearchSlotMetrics.spacing) {
-            HStack(spacing: SearchSlotMetrics.clearSpacing) {
-                NativeSearchField(model: search, prompt: "", embeddedInNavigation: true)
-                    .frame(minWidth: 0, maxWidth: .infinity)
-                    .frame(height: 18)
-                    .accessibilityLabel("Search")
-                    .traceMimmichElement(.searchField)
-                    .traceMimmichFrame("globalSearch.field", duringPush: true)
-                Button {
-                    search.submit("")
-                    search.focus()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .mimmichIcon(.inline)
-                        .foregroundStyle(.secondary)
-                        .frame(width: SearchSlotMetrics.clearWidth, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .opacity(search.text.isEmpty ? 0 : 1)
-                .disabled(search.text.isEmpty)
-                .allowsHitTesting(!search.text.isEmpty)
-                .accessibilityHidden(search.text.isEmpty)
-                .accessibilityLabel("Clear Search Text")
-                .help("Clear Search Text")
-            }
-            .padding(.leading, SearchSlotMetrics.fieldInset)
+        HStack(spacing: SearchSlotMetrics.clearSpacing) {
+            NativeSearchField(model: search, prompt: "", embeddedInNavigation: true)
+                .frame(minWidth: 0, maxWidth: .infinity)
+                .frame(height: 18)
+                .accessibilityLabel("Search")
+                .accessibilityAction(named: "Collapse Search") { search.collapse() }
+                .traceMimmichElement(.searchField)
+                .traceMimmichFrame("globalSearch.field", duringPush: true)
             Button {
-                MimmichUITrace.action(.searchCollapse)
-                search.expanded = false
-                search.pendingFocus = false
+                search.submit("")
+                search.focus()
             } label: {
-                Image(systemName: "xmark")
+                Image(systemName: "xmark.circle.fill")
                     .mimmichIcon(.inline)
                     .foregroundStyle(.secondary)
-                    .frame(width: SearchSlotMetrics.collapseWidth, height: 28)
-                    .contentShape(Circle())
+                    .frame(width: SearchSlotMetrics.clearWidth, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Collapse Search")
-            .traceMimmichElement(.searchCollapse)
-            .help("Collapse Search")
+            .opacity(search.text.isEmpty ? 0 : 1)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: search.text.isEmpty)
+            .disabled(search.text.isEmpty)
+            .allowsHitTesting(!search.text.isEmpty)
+            .accessibilityHidden(search.text.isEmpty)
+            .accessibilityLabel("Clear Search Text")
+            .help("Clear Search Text")
         }
+        .padding(.leading, SearchSlotMetrics.fieldInset)
         .padding(.trailing, SearchSlotMetrics.spacing)
     }
 }
@@ -905,13 +890,11 @@ private extension MimmichTabStyle {
 
 private enum SearchSlotMetrics {
     static let fieldInset: CGFloat = 28
-    static let fieldWidth: CGFloat = 84
     static let clearWidth: CGFloat = 24
-    static let collapseWidth: CGFloat = 28
     static let clearSpacing: CGFloat = 6
     static let spacing: CGFloat = 4
-    static let width = fieldInset + fieldWidth + clearSpacing + clearWidth + spacing + collapseWidth + spacing
-    static let minimumWidth = width - fieldWidth + 42
+    static let width: CGFloat = 178
+    static let minimumWidth: CGFloat = 136
 }
 
 private struct SearchArtworkLayout: Layout {

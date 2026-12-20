@@ -4,8 +4,10 @@ import SwiftUI
 /// The window's search field and what it searches for. The window owns one and hands it to its pages.
 @MainActor @Observable final class SearchFieldModel {
     var text = ""
+    var query = SearchQuery()
     let filterPopover = SearchFilterPopoverState()
     private(set) var submissions = 0
+    var hasResultsRequest: Bool { !query.text.isEmpty || !query.filterChips.isEmpty }
     /// In a narrow window the field is a button until it is clicked, and again once it is left empty.
     var expanded = false
     /// The field takes the keyboard when it next updates (⌘F, or the button in a narrow window).
@@ -14,7 +16,24 @@ import SwiftUI
     /// Return or the clear button.
     func submit(_ text: String) {
         self.text = text
+        query.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         submissions += 1
+    }
+
+    func dismissResults() {
+        // A late popover dismissal must not reapply the filters we just cleared.
+        filterPopover.category = nil
+        var empty = SearchQuery()
+        empty.mode = query.mode
+        empty.sort = query.sort
+        query = empty
+        text = ""
+        collapse()
+    }
+
+    func collapse() {
+        expanded = false
+        pendingFocus = false
     }
 
     func focus() {
@@ -121,11 +140,21 @@ struct NativeSearchField: NSViewRepresentable {
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
             model.text = field.stringValue
+            if model.text.isEmpty { model.query.text = "" }
         }
 
         func controlTextDidEndEditing(_ notification: Notification) {
-            guard let field = notification.object as? NSSearchField, field.stringValue.isEmpty else { return }
-            model.expanded = false
+            // Clearing the field ends the old edit before AppKit restores keyboard focus.
+            guard !model.pendingFocus, let field = notification.object as? NSTextField, field.stringValue.isEmpty else { return }
+            model.collapse()
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard control is InlineField, commandSelector == #selector(NSResponder.cancelOperation(_:)),
+                  !textView.hasMarkedText() else { return false }
+            MimmichUITrace.action(.searchCollapse)
+            model.collapse()
+            return true
         }
 
         @objc func submit(_ field: NSTextField) {

@@ -98,6 +98,7 @@ struct AssetGridHost<Header: View>: View {
     let title: String
     let header: Header
     var headerScrolls = false
+    var hasSearchHeader = false
     var externalTileFrames: [String: CGRect]?
     var prepareExternalReturn: ((String) async -> Void)?
     var externalFlightDidChange: ((String?) -> Void)?
@@ -133,10 +134,8 @@ struct AssetGridHost<Header: View>: View {
         model.viewerID.flatMap { id in model.item(id) ?? (session.metadata.viewerSnapshot?.id == id ? session.metadata.viewerSnapshot : nil) }
     }
 
-    private var hasSearchHeader: Bool {
-        if case .filteredSearch = model.source { return Header.self != EmptyView.self }
-        return false
-    }
+    // Search keeps a single, stationary header above its landing page and results.
+    private var gridToolbarInset: CGFloat? { hasSearchHeader ? nil : windowToolbarInset }
 
     private var usesInlineToolbar: Bool {
         model.source == .library || model.source == .videos || hasSearchHeader || externalTileFrames != nil
@@ -352,8 +351,8 @@ struct AssetGridHost<Header: View>: View {
         .sharingPresentation(enabled: !coveredByPreview) // Sharing
         .modifier(AssetsGridUtilities(model: model, utilities: utilities))
         .gridHeader(header, shown: !headerScrolls && viewerItem == nil)
-        .safeAreaPadding(.top, windowToolbarInset ?? 0)
-        .ignoresSafeArea(.container, edges: windowToolbarInset != nil || (cardInteractive != nil && timelineChromeTop == 0) ? .top : [])
+        .safeAreaPadding(.top, gridToolbarInset ?? 0)
+        .ignoresSafeArea(.container, edges: gridToolbarInset != nil || (cardInteractive != nil && timelineChromeTop == 0) ? .top : [])
         .task(id: session.macGridRevision) {
             if externalTileFrames == nil, model.source.gridPage == nil { await model.loadIfNeeded() }
         }

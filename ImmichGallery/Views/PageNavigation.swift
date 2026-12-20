@@ -5,6 +5,7 @@ import SwiftUI
     /// Each destination keeps its stack when another destination is active.
     private var paths: [SidebarItem: NavigationPath] = [:]
     private var cards: [SidebarItem: [SidebarItem]] = [:]
+    let search = SearchFieldModel()
     private(set) var selection: SidebarItem?
     private(set) var isGoingBack = false
     var item: SidebarItem { selection ?? .library }
@@ -30,7 +31,8 @@ import SwiftUI
 
     private var tabHome: SidebarItem { MimmichTab(item: item).destination }
 
-    var canGoBack: Bool { !path(for: item).isEmpty || cards[item]?.last != nil || item != tabHome }
+    private var canDismissSearch: Bool { item == .search && search.hasResultsRequest }
+    var canGoBack: Bool { !path(for: item).isEmpty || cards[item]?.last != nil || item != tabHome || canDismissSearch }
 
     /// The stack's own changes: the user pushing or going back on the page shown.
     func setPath(_ path: NavigationPath, for item: SidebarItem) {
@@ -104,6 +106,8 @@ import SwiftUI
             paths[item] = path
         } else if cards[item]?.isEmpty == false {
             cards[item]?.removeLast()
+        } else if canDismissSearch {
+            search.dismissResults()
         } else {
             linkShow(tabHome)
         }

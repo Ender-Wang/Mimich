@@ -8,6 +8,7 @@ import SwiftUI
     @MainActor static func main() async {
         ownPagesKeepLinkCurrent()
         backStaysInActiveTab()
+        backDismissesSearchResults()
         explicitRootSelectionClearsDetail()
         userMovesMakeLinkStale()
         await personOpensInOneGo()
@@ -92,6 +93,39 @@ import SwiftUI
         check(navigation.displayedItem == .explore(.places), "Back from the parent timeline returns to Places")
         navigation.goBack()
         check(navigation.item == .explore(.map) && !navigation.canGoBack, "Back from Places stops at Map")
+    }
+
+    @MainActor static func backDismissesSearchResults() {
+        let navigation = PageNavigation(selection: .search)
+        let search = navigation.search
+        search.focus()
+        search.text = "Munich"
+        check(!navigation.canGoBack, "a draft alone leaves Search at its root")
+        search.submit(search.text)
+        check(navigation.canGoBack, "Back is available before the first result arrives")
+        search.collapse()
+        check(navigation.canGoBack && search.query.text == "Munich", "collapsing preserves the submitted search")
+        navigation.goBack()
+        check(!navigation.canGoBack && search.text.isEmpty && !search.hasResultsRequest, "Back dismisses a text search")
+
+        search.query.mode = .fileName
+        search.query.sort = .oldest
+        search.query.favorites = true
+        search.submit("Munich")
+        search.submit("")
+        check(navigation.canGoBack && search.query.favorites, "clearing text leaves filter-only results")
+        navigation.select(.library)
+        check(!navigation.canGoBack, "a search in another tab does not expose Back")
+        navigation.select(.search)
+        navigation.openTimeline(GridRoute(source: .favorites, title: "Favorites"))
+        navigation.goBack()
+        check(navigation.displayedItem == .search && search.hasResultsRequest, "Back closes the detail before the search")
+        search.focus()
+        search.text = "draft"
+        navigation.goBack()
+        check(navigation.item == .search && !navigation.canGoBack, "Back stops on the Search landing page")
+        check(search.text.isEmpty && !search.expanded && !search.pendingFocus && !search.hasResultsRequest, "Back clears draft and filters")
+        check(search.query.mode == .fileName && search.query.sort == .oldest, "Back preserves search preferences")
     }
 
     @MainActor static func explicitRootSelectionClearsDetail() {
@@ -265,11 +299,12 @@ struct FakePerson: Hashable { let id: String }
 enum ExplorePage: Hashable { case map, places }
 
 enum MimmichTab: Hashable {
-    case photos, albums, map, library
+    case photos, albums, map, library, search
 
     init(item: SidebarItem) {
         switch item {
         case .library: self = .photos
+        case .search: self = .search
         case .album, .albums: self = .albums
         case .explore: self = .map
         case .scopedTimeline(let tab, _): self = tab
@@ -280,6 +315,7 @@ enum MimmichTab: Hashable {
     var destination: SidebarItem {
         switch self {
         case .photos: .library
+        case .search: .search
         case .albums: .albums
         case .map: .explore(.map)
         case .library: .discovery
@@ -288,7 +324,7 @@ enum MimmichTab: Hashable {
 }
 
 enum SidebarItem: Hashable {
-    case library, discovery, favorites, people, albums, archive
+    case library, discovery, favorites, people, albums, archive, search
     case album(String)
     case explore(ExplorePage)
     case scopedTimeline(MimmichTab, GridRoute)
@@ -302,9 +338,18 @@ enum SidebarItem: Hashable {
     }
 }
 
-struct SearchQuery: Hashable {
-    var city = ""
-    var country = ""
+struct AssetResponse: Decodable {}
+enum ImmichClient {
+    struct SearchPage { var page: Int?; var cursor: String? }
+}
+@Observable final class LibrarySession {
+    struct Features { let smartSearch = true }
+    let features = Features()
+}
+final class SearchFilterPopoverState { var category: String? }
+enum MimmichUITrace {
+    enum Element { case searchCollapse }
+    static func action(_ element: Element) {}
 }
 
 enum GridSource: Hashable {
