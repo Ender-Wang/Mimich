@@ -192,11 +192,13 @@ struct AssetGridHost<Header: View>: View {
                     if externalTileFrames != nil {
                         Color.clear
                     } else {
+                        // The album activity panel can narrow the grid independently of the window.
+                        let albumWidth = usesAlbumToolbar ? viewport.size.width : nil
                         AssetGridView(model: model, onDelete: requestDelete, onTags: requestTagChange,
                                       onRemove: requestRemoval, scrollHeader: scrollingHeader,
                                       viewport: viewport.size, topContentMargin: timelineDateMargin,
                                       timelineRail: hasRail ? timelineRail : nil,
-                                      timelineViewportWidth: usesTitlebarTimelineControls ? windowWidth : nil)
+                                      timelineViewportWidth: usesTitlebarTimelineControls ? windowWidth : albumWidth)
                             .timelineTitleOverlay(title, showsHelp: model.viewerID == nil && cardInteractive != false)
                     }
                 }
@@ -749,6 +751,7 @@ struct AssetGridView: View {
     @State private var viewportPrefetch = ViewportThumbnailPrefetch()
     @State private var scrollPosition: ScrollPosition
     @State private var restoresAnchorByPosition: Bool
+    @State private var pendingAlbumOffset: CGFloat?
     @State private var emptyHeaderHeight: CGFloat = 0
     @FocusState private var gridFocused: Bool
 
@@ -768,17 +771,21 @@ struct AssetGridView: View {
 
         var position = ScrollPosition()
         var restoresPosition = false
+        var albumOffset: CGFloat?
         if let width = timelineViewportWidth, let saved = model.timelineViewport {
             let size = UserDefaults.standard.object(forKey: GridMetrics.thumbnailSizeKey) as? Double ?? GridMetrics.defaultSize
             if saved.offset == nil || (abs(saved.width - width) < 1 && saved.thumbnailSize == size) {
                 restoresPosition = true
                 if let offset = saved.offset, model.viewerScrollTarget == nil, model.timelineJump == nil {
-                    position.scrollTo(point: CGPoint(x: 0, y: offset))
+                    // Before the album header is laid out, SwiftUI adds its height to the initial point.
+                    if model.source.albumID != nil { albumOffset = offset }
+                    else { position.scrollTo(point: CGPoint(x: 0, y: offset)) }
                 }
             }
         }
         _scrollPosition = State(initialValue: position)
         _restoresAnchorByPosition = State(initialValue: restoresPosition)
+        _pendingAlbumOffset = State(initialValue: albumOffset)
     }
 
     var body: some View {
@@ -961,11 +968,17 @@ struct AssetGridView: View {
         .scrollPosition($scrollPosition)
         .onScrollGeometryChange(for: TimelineViewport?.self) { geometry in
             guard let width = timelineViewportWidth, geometry.containerSize.width >= width - 1 else { return nil }
-            let offset = geometry.contentOffset.y
-            return TimelineViewport(offset: offset + geometry.contentInsets.top > 0.5 ? offset : nil,
-                                    width: width, thumbnailSize: shownSize)
+            // The first album layout can precede the toolbar's safe-area padding.
+            if model.source.albumID != nil, geometry.contentInsets.top == 0 { return nil }
+            return TimelineViewport(offset: geometry.contentOffset.y, topInset: geometry.contentInsets.top,
+                                    width: width, thumbnailSize: shownSize, source: model.source)
         } action: { _, viewport in
             visibleCells.timelineViewport = viewport
+            if let pendingAlbumOffset, viewport != nil {
+                self.pendingAlbumOffset = nil
+                withAnimation(nil) { scrollPosition.scrollTo(point: CGPoint(x: 0, y: pendingAlbumOffset)) }
+                return
+            }
             // The restored position is a one-time request. Let the native scroll view own subsequent input.
             if let point = scrollPosition.point, let offset = viewport?.offset, abs(point.y - offset) < 1 {
                 scrollPosition = ScrollPosition()

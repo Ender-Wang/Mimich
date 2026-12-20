@@ -143,10 +143,18 @@ struct GridSection: Identifiable, Sendable {
 }
 
 struct TimelineViewport: Equatable {
-    /// Nil represents the top edge. Other values use the scroll view's document coordinates.
+    /// Nil keeps the header above the first visible photo on return.
     let offset: CGFloat?
     let width: CGFloat
     let thumbnailSize: Double
+
+    init(offset: CGFloat, topInset: CGFloat, width: CGFloat, thumbnailSize: Double, source: GridSource) {
+        // Albums use safe-area padding. A scroll request after layout measures from the padded top.
+        let distance = offset + topInset
+        self.offset = distance > 0.5 ? (source.albumID == nil ? offset : distance) : nil
+        self.width = width
+        self.thumbnailSize = thumbnailSize
+    }
 }
 
 @MainActor @Observable

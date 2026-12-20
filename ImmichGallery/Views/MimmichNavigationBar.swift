@@ -399,14 +399,14 @@ private struct MimmichPageToolSlot: View, Animatable {
         let routes: [AnyHashable] = target.map { [current, $0] } ?? [current]
         let hasBoth = source != nil && incoming != nil
         let shellOpacity = hasBoth || target == nil ? 1 : Double(source == nil ? t : 1 - t)
-        let measuresLeadingTools = leading && (target == nil || routes.contains { controls[$0]?.catalogTitle != nil })
         MimmichPageToolLayout(width: width, leading: leading, progress: t, isTransitioning: target != nil,
                              sourceInset: sourceInset, targetInset: targetInset) {
             if drawsGlass {
                 Color.clear.adaptiveGlass(in: Capsule())
                     .traceMimmichFrame(leading ? "pageLeading.glass" : "pageActions.glass", duringPush: true)
                     .onGeometryChange(for: CGRect.self) { proxy in
-                        guard measuresLeadingTools else { return .zero }
+                        // A restored timeline title can already be visible while Back slides in.
+                        guard leading else { return .zero }
                         let frame = proxy.frame(in: .global)
                         // A tool can shrink away during a page handoff. Keep the title at full height.
                         let height = MimmichChromeMetrics.primaryPillHeight

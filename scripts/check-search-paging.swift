@@ -454,10 +454,16 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
 
     @MainActor private static func checkDateModes(_ model: AssetGridModel, assetID: String) {
         let requests = PagingProtocol.requests.withLock { $0 }
+        // The first photo can stay visible throughout a round trip to the album title.
+        for (offset, expected): (CGFloat, CGFloat?) in [(-54, nil), (86, 140), (-46, 8), (-54, nil)] {
+            let saved = TimelineViewport(offset: offset, topInset: 54, width: 800, thumbnailSize: 120, source: .album("fixture"))
+            assert(saved.offset == expected)
+        }
         model.selection = [assetID]
         model.viewportAnchor = (assetID, model.sections[0].id, 0)
         for mode in [LibraryMode.weeks, .months, .years, .days] {
-            model.timelineViewport = .init(offset: 120, width: 800, thumbnailSize: 120)
+            model.timelineViewport = .init(offset: 120, topInset: 96, width: 800, thumbnailSize: 120, source: model.source)
+            assert(model.timelineViewport?.offset == 120)
             model.changeTimelineMode(mode)
             assert(model.timelineMode == mode && model.timelineViewport == nil)
             assert(model.viewportAnchor?.asset == assetID && model.selection == [assetID])
