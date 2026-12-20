@@ -6,7 +6,7 @@ struct ExploreMapTimeline: View {
     let before: Date?
     let apply: (Date?, Date?) -> Void
 
-    @AppStorage(GridPage.library.key("order")) private var order = GridOrder.newestFirst
+    @WindowValue(\.[GridSource.library].order) private var order
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var drag: DragGesture.Value?
 

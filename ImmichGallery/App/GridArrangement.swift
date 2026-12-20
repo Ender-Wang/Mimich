@@ -4,12 +4,10 @@ import Foundation
 // they stay with what the server filters and orders: the timeline API (GET /timeline/buckets) and, for
 // Videos and Large Files, the search API.
 
-/// The grid pages with view options. Each saves its own settings.
-enum GridPage: String {
+/// The page determines the available filters and the default ordering for new windows.
+enum GridPage: String, CaseIterable {
     case library, favorites, archive, partner, person, tag, locked
     case videos, largeFiles, geolocation
-
-    static let libraryCameraFilterKey = library.key("cameraModelOnly")
 
     /// A Favorites filter adds nothing on Favorites, and partners' favorites are their own.
     /// Assign Location filters by location instead.
@@ -27,14 +25,6 @@ enum GridPage: String {
     var offersOrder: Bool { self != .largeFiles }
 
     func key(_ setting: String) -> String { "grid.\(rawValue).\(setting)" }
-
-    /// Clear membership filters without changing the page's ordering or presentation.
-    func showAllItems(defaults: UserDefaults = .standard) {
-        if offersFavoritesFilter { defaults.set(GridShow.all.rawValue, forKey: key("show")) }
-        if offersMediaTypeFilter { defaults.set(GridMediaType.all.rawValue, forKey: key("mediaType")) }
-        if offersLocationFilter { defaults.set(GridLocation.all.rawValue, forKey: key("location")) }
-        if self == .library { defaults.set(false, forKey: Self.libraryCameraFilterKey) }
-    }
 }
 
 enum GridShow: String, CaseIterable, Identifiable {
@@ -93,15 +83,13 @@ struct GridArrangement: Equatable {
         self.cameraMetadataOnly = cameraMetadataOnly
     }
 
-    /// The settings a page saved with `@AppStorage`, limited to the options it offers.
-    init(page: GridPage, defaults: UserDefaults = .standard) {
-        let value = { (setting: String) in defaults.string(forKey: page.key(setting)) }
-        show = page.offersFavoritesFilter ? value("show").flatMap(GridShow.init) ?? .all : .all
-        mediaType = page.offersMediaTypeFilter ? value("mediaType").flatMap(GridMediaType.init) ?? .all : .all
-        sortBy = page.offersSortBy ? value("sortBy").flatMap(GridSortBy.init) ?? .dateTaken : .dateTaken
-        order = page.offersOrder ? value("order").flatMap(GridOrder.init) ?? .newestFirst : .newestFirst
-        location = page.offersLocationFilter ? value("location").flatMap(GridLocation.init) ?? page.defaultLocation : .all
-        cameraMetadataOnly = page == .library && defaults.bool(forKey: GridPage.libraryCameraFilterKey)
+    init(page: GridPage, sortBy: GridSortBy = .dateTaken, order: GridOrder = .newestFirst) {
+        self.init(sortBy: page.offersSortBy ? sortBy : .dateTaken,
+                  order: page.offersOrder ? order : .newestFirst, location: page.defaultLocation)
+    }
+
+    mutating func showAllItems() {
+        self = GridArrangement(sortBy: sortBy, order: order)
     }
 
     var filterTitles: [LocalizedStringResource] {

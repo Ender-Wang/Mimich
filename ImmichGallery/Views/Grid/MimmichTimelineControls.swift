@@ -30,11 +30,7 @@ struct MimmichPhotosScope: View {
     let supportsDateAdded: Bool
     let height: CGFloat
     var labelWidth: CGFloat?
-    @AppStorage(GridPage.library.key("show")) private var show = GridShow.all
-    @AppStorage(GridPage.library.key("mediaType")) private var mediaType = GridMediaType.all
-    @AppStorage(GridPage.library.key("sortBy")) private var sortBy = GridSortBy.dateTaken
-    @AppStorage(GridPage.library.key("order")) private var order = GridOrder.newestFirst
-    @AppStorage(GridPage.libraryCameraFilterKey) private var cameraMetadataOnly = false
+    @WindowValue(\.[GridSource.library]) private var options
     @State private var showingScopes = false
 
     var body: some View {
@@ -98,10 +94,10 @@ struct MimmichPhotosScope: View {
         showingScopes = false
         guard activeScope != choice else { return }
         MimmichUITrace.action(.photosScope, "change")
-        cameraMetadataOnly = choice == .recentlyTaken
-        show = choice == .favorites ? .favorites : .all
-        sortBy = choice == .recentlyAdded ? .dateAdded : .dateTaken
-        order = .newestFirst
+        options.cameraMetadataOnly = choice == .recentlyTaken
+        options.show = choice == .favorites ? .favorites : .all
+        options.sortBy = choice == .recentlyAdded ? .dateAdded : .dateTaken
+        options.order = .newestFirst
     }
 
     private func scopeLabel(withTitle: Bool) -> some View {
@@ -116,16 +112,17 @@ struct MimmichPhotosScope: View {
         .contentShape(Capsule())
     }
 
-    private var dateAddedAvailable: Bool { supportsDateAdded && mediaType == .all }
+    private var dateAddedAvailable: Bool { supportsDateAdded && options.mediaType == .all }
 
     private var activeScope: PhotosScope {
-        if show == .favorites { return .favorites }
-        if sortBy == .dateAdded && dateAddedAvailable { return .recentlyAdded }
-        return cameraMetadataOnly ? .recentlyTaken : .all
+        if options.show == .favorites { return .favorites }
+        if options.sortBy == .dateAdded && dateAddedAvailable { return .recentlyAdded }
+        return options.cameraMetadataOnly ? .recentlyTaken : .all
     }
 }
 
 struct MimmichTimelineViewOptions: View {
+    @Environment(LibrarySession.self) private var session
     @Environment(\.mimmichNavigationScroll) private var navigationScroll
     @Environment(\.mimmichBackdropRoute) private var route
     let model: AssetGridModel
@@ -196,7 +193,8 @@ struct MimmichTimelineViewOptions: View {
             .labelsHidden()
             .traceMimmichElement(.thumbnailCrop)
             if let page = model.source.gridPage {
-                GridViewOptions(page: page, dateAddedAvailable: supportsDateAdded)
+                @Bindable var browsing = session.browsing
+                GridViewOptions(page: page, dateAddedAvailable: supportsDateAdded, options: $browsing[model.source])
             }
             if showsUtilities, AssetsUtilitiesMenu.hasItems(for: model.source) {
                 Divider()

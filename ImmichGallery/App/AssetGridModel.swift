@@ -204,6 +204,7 @@ final class AssetGridModel {
     var viewerScrollTarget: String? // Viewer
     var viewerDirection = 1
     @ObservationIgnored var viewportAnchor: (asset: String?, section: String, item: Int)?
+    @ObservationIgnored private var unrestrictedAnchor: (asset: String?, section: String, item: Int, loaded: Int)?
     @ObservationIgnored var timelineViewport: TimelineViewport?
     private(set) var timelineMode = LibraryMode.days
     // A page push can render two modes at once. Keep their grouping work independent.
@@ -219,6 +220,7 @@ final class AssetGridModel {
     private(set) var isTrashPreview = false
     struct TimelineJump: Equatable {
         let section: String
+        var item = 0
         var atStart = false
         var animated = true
         private let ticket = UUID()
@@ -439,12 +441,66 @@ final class AssetGridModel {
 
     var selectedItems: [AssetItem] { selection.compactMap(item) }
 
+    func endSelection() {
+        selection.removeAll()
+        anchorID = nil
+        infoAnchor = nil
+        keyboardMoveGeneration = UUID()
+    }
+
+    func restartBrowsing() {
+        endSelection()
+        cursorID = nil
+        viewportAnchor = nil
+        timelineViewport = nil
+        if let first = sections.first {
+            timelineJump = .init(section: first.id, atStart: true, animated: false)
+        }
+    }
+
+    private var requestedArrangement: GridArrangement? {
+        guard source.gridPage != nil else { return nil }
+        return session?.browsing[source]
+    }
+
+    /// A change in membership starts a new result set. Remember just one
+    /// unfiltered location, valid only while the ordering is unchanged.
+    private func changeArrangement(to next: GridArrangement?) {
+        defer { arrangement = next }
+        guard let previous = arrangement, let next, previous != next else { return }
+        if previous.sortBy != next.sortBy || previous.order != next.order {
+            unrestrictedAnchor = nil
+        } else if !previous.isFiltered && next.isFiltered {
+            let atTop = timelineViewport != nil && timelineViewport?.offset == nil
+            unrestrictedAnchor = atTop ? nil : viewportAnchor.map { ($0.asset, $0.section, $0.item, index.count) }
+        }
+        endSelection()
+        cursorID = nil
+        viewportAnchor = nil
+        timelineViewport = nil
+    }
+
+    private func revealArrangement() {
+        guard let first = sections.first, viewerScrollTarget == nil else { return }
+        var jump = TimelineJump(section: first.id, atStart: true, animated: false)
+        if arrangement?.isFiltered == false, let saved = unrestrictedAnchor {
+            unrestrictedAnchor = nil
+            if let id = saved.asset, let position = index[id] {
+                jump = .init(section: sections[position.section].id, item: position.item, animated: false)
+            } else if let section = sections.first(where: { $0.id == saved.section && $0.count > 0 }) {
+                jump = .init(section: section.id, item: min(saved.item, section.count - 1), animated: false)
+            }
+        }
+        visibleSectionID = jump.section
+        timelineJump = jump
+    }
+
     // MARK: Loading
 
     func loadIfNeeded() async {
         if let loadTask { await loadTask.value }
         // View options changed while this grid was off screen.
-        let arrangementChanged = arrangement != source.gridPage.map { GridArrangement(page: $0) }
+        let arrangementChanged = arrangement != requestedArrangement
         guard state == .idle || isStale || arrangementChanged else { return }
         await reload()
     }
@@ -455,6 +511,16 @@ final class AssetGridModel {
         let candidate = AssetGridModel(source: source, session: session)
         return await withTaskCancellationHandler {
             await candidate.loadIfNeeded()
+            // Videos arrive in pages. When clearing Favorites, fetch only as far
+            // as the previous visit, even if the saved video has been deleted.
+            if source == .videos, !options.isFiltered, options.order == arrangement?.order,
+               let saved = unrestrictedAnchor, let id = saved.asset {
+                do {
+                    while candidate.item(id) == nil, candidate.index.count < saved.loaded, candidate.nextPage != nil {
+                        try await candidate.fetchNextPage()
+                    }
+                } catch { return nil }
+            }
             for index in candidate.sections.indices.prefix(2) {
                 guard !Task.isCancelled else { return nil }
                 await candidate.viewerLoadSection(index)
@@ -468,16 +534,10 @@ final class AssetGridModel {
     }
 
     func applyPreparedViewOptions(_ candidate: AssetGridModel) {
-        guard let session, let page = source.gridPage,
-              candidate.arrangement == GridArrangement(page: page), candidate.arrangement != arrangement else { return }
-        let previousSection = visibleSectionID
-        let changesScope = arrangement?.show != candidate.arrangement?.show
-            || arrangement?.sortBy != candidate.arrangement?.sortBy
-            || arrangement?.order != candidate.arrangement?.order
-            || arrangement?.filtersByCameraMetadata != candidate.arrangement?.filtersByCameraMetadata
+        guard let session, candidate.arrangement == requestedArrangement, candidate.arrangement != arrangement else { return }
         cancelLoading()
         pageTask = nil
-        arrangement = candidate.arrangement
+        changeArrangement(to: candidate.arrangement)
         sections = candidate.sections
         nextPage = candidate.nextPage
         let hidden = session.services.hiddenAssetIDs
@@ -490,12 +550,7 @@ final class AssetGridModel {
         state = .loaded
         isStale = false
         pageFailed = false
-        selection.formIntersection(index.keys)
-        viewportAnchor = nil
-        timelineViewport = nil
-        let target = changesScope ? nil : sections.first { $0.id == previousSection }?.id
-        visibleSectionID = target ?? sections.first?.id
-        if let visibleSectionID { timelineJump = .init(section: visibleSectionID, atStart: target == nil, animated: false) }
+        revealArrangement()
     }
 
     // Explore: remove sensitive items immediately from every cached grid and viewer.
@@ -557,7 +612,8 @@ final class AssetGridModel {
         loadAllTask = nil
         checkingLocations = false
         if sections.isEmpty { state = .loading }
-        arrangement = source.gridPage.map { GridArrangement(page: $0) }
+        let changed = arrangement != nil && arrangement != requestedArrangement
+        changeArrangement(to: requestedArrangement)
         do {
             if let query = timelineQuery, !isPaged {
                 var buckets = try await source.albumID != nil
@@ -584,6 +640,7 @@ final class AssetGridModel {
                 guard generation == loadGeneration else { return }
                 state = .loaded
             }
+            if changed { revealArrangement() }
         } catch {
             guard generation == loadGeneration else { return }
             if error.isCancellation {

@@ -578,6 +578,7 @@ final class LibrarySession {
     let services: AccountServices
     var widgetMemoryID: String?
     var albumViewportID: Album.ID?
+    let browsing: WindowBrowsing
     var libraryWorkflows: [ImmichWorkflowSummary]?
     /// Set for the session that shows an unlocked Locked Folder inside a window.
     let lockedFolder: LockedFolderMedia?
@@ -585,7 +586,13 @@ final class LibrarySession {
     @ObservationIgnored var closeViewer: () -> Void = {}
     /// The library window showing this session (Widget: clicks open photos in the frontmost one).
     @ObservationIgnored weak var macWindow: NSWindow?
-    func endSession() { lockFolder(); closeViewer(); lockFolder = {}; closeViewer = {} }
+    func endSession() {
+        lockFolder()
+        closeViewer()
+        for model in gridModels.values { model.cancelLoading() }
+        lockFolder = {}
+        closeViewer = {}
+    }
     let albumActions = AlbumsActions()
     let metadata: MetadataState
     let sharing: SharingModel
@@ -604,6 +611,7 @@ final class LibrarySession {
     var cacheUserID: String { services.cacheUserID }
     init(services: AccountServices, lockedFolder: LockedFolderMedia? = nil) {
         self.services = services
+        browsing = WindowBrowsing(account: services.client.apiURL.absoluteString + "|" + services.cacheUserID)
         self.lockedFolder = lockedFolder
         metadata = MetadataState(shared: services.metadata)
         sharing = SharingModel(client: services.client, data: services.sharing.data)
@@ -630,6 +638,21 @@ final class LibrarySession {
         #else
         return nil
         #endif
+    }
+
+    func discardGrid(_ source: GridSource) {
+        gridModels.removeValue(forKey: source)?.cancelLoading()
+        browsing.discard(source)
+    }
+
+    func endSelection() {
+        for model in gridModels.values where !model.selection.isEmpty || model.infoAnchor != nil {
+            model.endSelection()
+        }
+    }
+
+    func restartSearch(_ query: SearchQuery) {
+        gridModels[.filteredSearch(query)]?.restartBrowsing()
     }
 
     /// Grid models are cached per source so switching sidebar items keeps loaded data.

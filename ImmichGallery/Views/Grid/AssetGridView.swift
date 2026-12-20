@@ -856,13 +856,13 @@ struct AssetGridView: View {
                         Button("Try Again") { model.retryLocationCheck() }
                     }
                 case .loaded:
-                    if let page = model.source.gridPage, model.arrangement?.hidesLocated == true {
+                    if model.source.gridPage != nil, model.arrangement?.hidesLocated == true {
                         ContentUnavailableView {
                             Label("All Items Have a Location", systemImage: "mappin.circle")
                         } description: {
                             Text("Every photo and video you own has GPS coordinates, so it shows on the map.")
                         } actions: {
-                            Button("Show All Items") { page.showAllItems() }
+                            Button("Show All Items") { session.browsing[model.source].showAllItems() }
                         }
                     } else if let clear = ViewOptionsScope.timeline(model, in: session).clear {
                         ContentUnavailableView {
@@ -1197,7 +1197,8 @@ struct AssetGridView: View {
             if jump.atStart, scrollHeader != nil, model.sections.first?.id == id {
                 proxy.scrollTo(GridTop.id, anchor: .top)
             } else {
-                proxy.scrollTo(GridCellKey(section: id, index: 0, asset: section.assets?.first?.id).id, anchor: .top)
+                let item = min(jump.item, model.shownCount(section) - 1)
+                proxy.scrollTo(GridCellKey(section: id, index: item, asset: model.asset(index, item)?.id).id, anchor: .top)
             }
         }
     }

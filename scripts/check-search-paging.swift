@@ -164,15 +164,17 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         }
         let body = try! JSONSerialization.jsonObject(with: requestData) as! [String: Any]
         if Self.filteredLibrary.withLock({ $0 }) {
-            assert(body["type"] as? String == "IMAGE")
+            let type = body["type"] as! String
+            assert(type == "IMAGE" || type == "VIDEO")
             assert(body["visibility"] as? String == "timeline")
             let page = body["page"] as! Int
-            let item: [String: Any] = ["id": "filtered-\(page)", "ownerId": "owner", "type": "IMAGE",
-                "originalFileName": "a.jpg", "fileCreatedAt": "2025-01-01T00:00:00Z",
-                "localDateTime": "2025-01-01T00:00:00Z", "isFavorite": body["isFavorite"] as? Bool ?? false, "isTrashed": false,
+            let date = type == "VIDEO" ? "2025-0\(4 - page)-01T00:00:00Z" : "2025-01-01T00:00:00Z"
+            let item: [String: Any] = ["id": "filtered-\(page)", "ownerId": "owner", "type": type,
+                "originalFileName": type == "VIDEO" ? "a.mp4" : "a.jpg", "fileCreatedAt": date,
+                "localDateTime": date, "isFavorite": body["isFavorite"] as? Bool ?? false, "isTrashed": false,
                 "visibility": page == 2 ? "hidden" : "timeline"]
             var assets: [String: Any] = ["items": [item]]
-            if page < 3 { assets["nextPage"] = String(page + 1) }
+            if page < 3 && !(type == "VIDEO" && body["isFavorite"] as? Bool == true) { assets["nextPage"] = String(page + 1) }
             let data = try! JSONSerialization.data(withJSONObject: ["assets": assets])
             if page == 2, Self.delayPage.withLock({ $0 }) {
                 delayedData = data
@@ -246,7 +248,61 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
 }
 
 @main struct CheckSearchPaging {
+    @MainActor static func checkBrowsing() {
+        let name = "WindowBrowsingChecks." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("Shared", forKey: "albums.filter")
+        defaults.set("Title", forKey: "albums.sortBy")
+        defaults.set(true, forKey: "people.includeHidden")
+        defaults.set("Favorites", forKey: "grid.library.show")
+        defaults.set("invalid", forKey: "grid.tag.order")
+
+        let first = WindowBrowsing(account: "one", defaults: defaults)
+        let second = WindowBrowsing(account: "one", defaults: defaults)
+        assert(first.albumSort == .title && first.albumFilter == .all)
+        assert(!first.peopleOptions.withHidden && !first[.library].isFiltered)
+        assert(first[.explore(.tag("a"))].order == .newestFirst)
+        first.albumFilter = .owned
+        first.albumGrouping = .year
+        first.albumSort = .itemCount
+        first.savedMemories = true
+        first.hideExpired = true
+        first.expandedFolders = ["folder"]
+        first.placesGroup = .country
+        first.placeSort = .mostItems
+        first.heatmap = true
+        first.peopleOptions.show = .favorites
+        first.peopleOptions.includeHidden = true
+        first.leavePeople()
+        assert(first.peopleOptions.show == .favorites && !first.peopleOptions.withHidden)
+        first.peopleOptions.show = .hidden
+        first.leavePeople()
+        assert(!first.peopleOptions.isFiltered)
+        first.library.row("people").update(.init()) { $0.offset = 180 }
+        first[.person("a")].show = .favorites
+        first[.person("a")].order = .oldestFirst
+        first[.explore(.tag("a"))].mediaType = .videos
+        first[.geolocation].showAllItems()
+        assert(!first[.person("b")].isFiltered && !first[.explore(.tag("b"))].isFiltered)
+        assert(!first[.geolocation].hidesLocated)
+        assert(second.albumFilter == .all && second.albumSort == .title && !second.heatmap)
+        assert(second.library.row("people").mark(for: .init()).offset == 0)
+        assert(second[.person("a")].order == .newestFirst && !second[.person("a")].isFiltered)
+
+        let reopened = WindowBrowsing(account: "one", defaults: defaults)
+        let other = WindowBrowsing(account: "two", defaults: defaults)
+        assert(reopened.albumFilter == .all && reopened.albumGrouping == .year && reopened.albumSort == .itemCount)
+        assert(!reopened.savedMemories && !reopened.hideExpired && reopened.expandedFolders.isEmpty)
+        assert(reopened.heatmap && reopened.placesGroup == .country && reopened.placeSort == .mostItems)
+        assert(reopened[.person("a")].order == .oldestFirst && !reopened[.person("a")].isFiltered)
+        assert(reopened[.geolocation].hidesLocated && !reopened[.explore(.tag("a"))].isFiltered)
+        assert(other.albumSort == .title && other.albumGrouping == .none && !other.heatmap)
+        assert(other[.person("a")].order == .newestFirst)
+    }
+
     @MainActor static func main() async throws {
+        checkBrowsing()
         assert(GridSource.geolocation.excludesArchived && GridSource.largeFiles.excludesArchived)
         assert(!GridSource.explore(.tag("tag")).excludesArchived)
         let app = AppModel()
@@ -273,6 +329,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         }
         let session = LibrarySession(services: services)
         let secondWindow = LibrarySession(services: services)
+        try await checkVideoPosition(secondWindow)
         assert(session.pipeline === secondWindow.pipeline && session.upload === secondWindow.upload)
         assert(session.metadata !== secondWindow.metadata && session.sharing !== secondWindow.sharing)
         session.albumActions.newAlbum()
@@ -348,10 +405,8 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         assert(AssetItem.from(columns).map(\.id) == ["public"])
         let library = session.gridModel(for: .library)
         // Reveal must page past a fully hidden page, also when the target shares a loaded month.
-        let mediaKey = GridPage.library.key("mediaType")
-        let savedMedia = UserDefaults.standard.object(forKey: mediaKey)
-        defer { UserDefaults.standard.set(savedMedia, forKey: mediaKey) }
-        UserDefaults.standard.set(GridMediaType.photos.rawValue, forKey: mediaKey)
+        session.browsing[.library].mediaType = .photos
+        assert(secondWindow.browsing[.library].mediaType == .all)
         PagingProtocol.filteredLibrary.withLock { $0 = true }
         await library.reload()
         assert(library.totalCount == 1)
@@ -374,10 +429,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let reveal = Task { try await library.loadForReveal(target) }
         for _ in 0..<100 where PagingProtocol.delayed.withLock({ $0 == nil }) { try await Task.sleep(for: .milliseconds(10)) }
         let delayed = PagingProtocol.delayed.withLock { value in let result = value; value = nil; return result }!
-        let showKey = GridPage.library.key("show")
-        let savedShow = UserDefaults.standard.object(forKey: showKey)
-        defer { UserDefaults.standard.set(savedShow, forKey: showKey) }
-        UserDefaults.standard.set(GridShow.favorites.rawValue, forKey: showKey)
+        session.browsing[.library].show = .favorites
         await library.reload()
         delayed.finishDelayed()
         do { try await reveal.value; assertionFailure("Stale reveal should cancel") } catch is CancellationError {}
@@ -387,10 +439,10 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         assert(PagingProtocol.requests.withLock { $0 } == beforeExcluded, "Non-favorites must not scan a favorites-filtered library")
         await library.setFavorite(["filtered-1"], false)
         assert(library.totalCount == 0, "Unfavoriting must remove an item from a favorites-filtered grid")
-        UserDefaults.standard.set(savedShow, forKey: showKey)
+        session.browsing[.library].show = .all
         PagingProtocol.delayPage.withLock { $0 = false }
         PagingProtocol.filteredLibrary.withLock { $0 = false }
-        UserDefaults.standard.set(savedMedia, forKey: mediaKey)
+        session.browsing[.library].mediaType = .all
         try await checkAssignLocation(session)
         let largeFavorites = try await client.assetsLargeFiles(type: "IMAGE", isFavorite: true)
         assert(largeFavorites.map(\.id) == ["larger-favorite", "large-favorite"], "Legacy ranking must include matching favorites from later pages")
@@ -465,6 +517,25 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         print("Offline paging, concurrent restore, shared services, local presentation, ownership, locked visibility and location scan checks passed")
     }
 
+    @MainActor static func checkVideoPosition(_ window: LibrarySession) async throws {
+        PagingProtocol.filteredLibrary.withLock { $0 = true }
+        defer { PagingProtocol.filteredLibrary.withLock { $0 = false } }
+        let model = window.gridModel(for: .videos)
+        await model.loadIfNeeded()
+        let items = try await model.viewerAllItems()
+        assert(items.map(\.id) == ["filtered-1", "filtered-3"])
+        let month = model.sections.last!.id
+        model.viewportAnchor = ("filtered-3", month, 0)
+        window.browsing[.videos].show = .favorites
+        let favorites = await model.prepareViewOptions(window.browsing[.videos])!
+        model.applyPreparedViewOptions(favorites)
+        assert(model.timelineJump?.atStart == true && model.totalCount == 1)
+        window.browsing[.videos].showAllItems()
+        let all = await model.prepareViewOptions(window.browsing[.videos])!
+        model.applyPreparedViewOptions(all)
+        assert(model.timelineJump?.section == month && model.item("filtered-3") != nil)
+    }
+
     @MainActor private static func checkDateModes(_ model: AssetGridModel, assetID: String) {
         let requests = PagingProtocol.requests.withLock { $0 }
         // The first photo can stay visible throughout a round trip to the album title.
@@ -518,10 +589,9 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
 
     /// Assign Location: a month that fails isn't counted as checked, and only failed months are retried.
     @MainActor static func checkAssignLocation(_ session: LibrarySession) async throws {
-        let key = GridPage.geolocation.key("location")
-        let saved = UserDefaults.standard.object(forKey: key)
-        defer { UserDefaults.standard.set(saved, forKey: key) }
-        UserDefaults.standard.removeObject(forKey: key) // Without Location is the default.
+        let saved = session.browsing[.geolocation]
+        defer { session.browsing[.geolocation] = saved }
+        assert(saved.location == .missing)
         let model = session.gridModel(for: .geolocation)
         func scanned() async throws {
             for _ in 0..<300 where model.checkingLocations { try await Task.sleep(for: .milliseconds(10)) }
@@ -582,7 +652,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
 
         // Another window confirms a location while an older month response is still in flight.
         for location in [GridLocation.missing, .all] {
-            UserDefaults.standard.set(location.rawValue, forKey: key)
+            session.browsing[.geolocation].location = location
             PagingProtocol.holdMonth.withLock { $0 = "2026-01-01" }
             await model.reload()
             await model.viewerLoadSection(0)
@@ -671,12 +741,11 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     }
 
     @MainActor static func checkKeyboardNavigation(_ session: LibrarySession) async throws {
-        let key = GridPage.geolocation.key("location")
-        let saved = UserDefaults.standard.object(forKey: key)
-        UserDefaults.standard.set(GridLocation.missing.rawValue, forKey: key)
+        let saved = session.browsing[.geolocation]
+        session.browsing[.geolocation].location = .missing
         PagingProtocol.keyboardFixture.withLock { $0 = true }
         defer {
-            UserDefaults.standard.set(saved, forKey: key)
+            session.browsing[.geolocation] = saved
             PagingProtocol.keyboardFixture.withLock { $0 = false }
             PagingProtocol.holdMonth.withLock { $0 = nil }
         }

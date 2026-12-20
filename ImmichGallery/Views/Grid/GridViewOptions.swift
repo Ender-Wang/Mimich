@@ -3,9 +3,9 @@ import SwiftUI
 extension ViewOptionsScope {
     @MainActor static func timeline(_ model: AssetGridModel, in session: LibrarySession) -> Self {
         if case .explore(.map) = model.source { return ExploreMapFilters.forWindow(session).scope }
-        guard let page = model.source.gridPage else { return Self() }
-        let arrangement = model.arrangement ?? GridArrangement(page: page)
-        return Self(filters: arrangement.filterTitles) { page.showAllItems() }
+        guard model.source.gridPage != nil else { return Self() }
+        let arrangement = model.arrangement ?? session.browsing[model.source]
+        return Self(filters: arrangement.filterTitles) { session.browsing[model.source].showAllItems() }
     }
 }
 
@@ -13,39 +13,25 @@ extension ViewOptionsScope {
 struct GridViewOptions: View {
     let page: GridPage
     let dateAddedAvailable: Bool
-    @AppStorage private var show: GridShow
-    @AppStorage private var mediaType: GridMediaType
-    @AppStorage private var sortBy: GridSortBy
-    @AppStorage private var order: GridOrder
-    @AppStorage private var location: GridLocation
-
-    init(page: GridPage, dateAddedAvailable: Bool) {
-        self.page = page
-        self.dateAddedAvailable = dateAddedAvailable
-        _show = AppStorage(wrappedValue: .all, page.key("show"))
-        _mediaType = AppStorage(wrappedValue: .all, page.key("mediaType"))
-        _sortBy = AppStorage(wrappedValue: .dateTaken, page.key("sortBy"))
-        _order = AppStorage(wrappedValue: .newestFirst, page.key("order"))
-        _location = AppStorage(wrappedValue: page.defaultLocation, page.key("location"))
-    }
+    @Binding var options: GridArrangement
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if page.offersLocationFilter {
                 ViewOptionsGroup("Location", symbol: MimmichSymbol.location) {
-                    Picker("Location", selection: $location) {
+                    Picker("Location", selection: $options.location) {
                         ForEach(GridLocation.allCases) { Text($0.title).tag($0) }
                     }
                 }
             }
             if page.offersFavoritesFilter, page != .library {
-                Toggle(isOn: Binding(get: { show == .favorites }, set: { show = $0 ? .favorites : .all })) {
+                Toggle(isOn: Binding(get: { options.show == .favorites }, set: { options.show = $0 ? .favorites : .all })) {
                     Label("Favorites Only", systemImage: "heart").labelStyle(MimmichIconLabelStyle())
                 }
             }
             if page.offersMediaTypeFilter {
                 ViewOptionsGroup("Media Type", symbol: MimmichSymbol.mediaType) {
-                    Picker("Media Type", selection: $mediaType) {
+                    Picker("Media Type", selection: $options.mediaType) {
                         ForEach(GridMediaType.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.radioGroup)
@@ -53,9 +39,9 @@ struct GridViewOptions: View {
             }
             if page.offersSortBy {
                 // Photos or videos only come from search, which can't order by upload date.
-                let dateAdded = dateAddedAvailable && mediaType == .all
+                let dateAdded = dateAddedAvailable && options.mediaType == .all
                 ViewOptionsGroup("Sort By", symbol: "calendar") {
-                    Picker("Sort By", selection: Binding(get: { dateAdded ? sortBy : .dateTaken }, set: { sortBy = $0 })) {
+                    Picker("Sort By", selection: Binding(get: { dateAdded ? options.sortBy : .dateTaken }, set: { options.sortBy = $0 })) {
                         ForEach(GridSortBy.allCases) { option in
                             Text(option.title).tag(option).disabled(option == .dateAdded && !dateAdded)
                         }
@@ -65,7 +51,7 @@ struct GridViewOptions: View {
             }
             if page.offersOrder {
                 ViewOptionsGroup("Order", symbol: "arrow.up.arrow.down") {
-                    Picker("Order", selection: $order) {
+                    Picker("Order", selection: $options.order) {
                         ForEach(GridOrder.allCases) { Text($0.title).tag($0) }
                     }
                 }
@@ -74,44 +60,19 @@ struct GridViewOptions: View {
     }
 }
 
-/// Reloads a grid when its page's view options change, in this window or another.
+/// Apply only the options requested by this window and collection.
 struct GridViewOptionsReloader: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(LibrarySession.self) private var session
-    let page: GridPage
     let model: AssetGridModel
     @Binding var contentOpacity: Double
-    @AppStorage private var show: GridShow
-    @AppStorage private var mediaType: GridMediaType
-    @AppStorage private var sortBy: GridSortBy
-    @AppStorage private var order: GridOrder
-    @AppStorage private var location: GridLocation
-    @AppStorage(GridPage.libraryCameraFilterKey) private var cameraMetadataOnly = false
-
     private struct Request: Equatable {
         let options: GridArrangement
         let libraryRevision: Int
     }
 
-    init(page: GridPage, model: AssetGridModel, contentOpacity: Binding<Double>) {
-        self.page = page
-        self.model = model
-        _contentOpacity = contentOpacity
-        _show = AppStorage(wrappedValue: .all, page.key("show"))
-        _mediaType = AppStorage(wrappedValue: .all, page.key("mediaType"))
-        _sortBy = AppStorage(wrappedValue: .dateTaken, page.key("sortBy"))
-        _order = AppStorage(wrappedValue: .newestFirst, page.key("order"))
-        _location = AppStorage(wrappedValue: page.defaultLocation, page.key("location"))
-    }
-
     private var request: Request {
-        let options = GridArrangement(show: page.offersFavoritesFilter ? show : .all,
-                                      mediaType: page.offersMediaTypeFilter ? mediaType : .all,
-                                      sortBy: page.offersSortBy ? sortBy : .dateTaken,
-                                      order: page.offersOrder ? order : .newestFirst,
-                                      location: page.offersLocationFilter ? location : .all,
-                                      cameraMetadataOnly: page == .library && cameraMetadataOnly)
-        return Request(options: options, libraryRevision: session.macGridRevision)
+        Request(options: session.browsing[model.source], libraryRevision: session.macGridRevision)
     }
 
     func body(content: Content) -> some View {
@@ -125,15 +86,10 @@ struct GridViewOptionsReloader: ViewModifier {
                 }
                 let candidate = await model.prepareViewOptions(request.options)
                 guard !Task.isCancelled, session.macGridRevision == request.libraryRevision,
-                      GridArrangement(page: page) == request.options else { return }
+                      session.browsing[model.source] == request.options else { return }
                 guard let candidate else {
                     guard model.arrangement != request.options else { return }
-                    show = applied.show
-                    mediaType = applied.mediaType
-                    sortBy = applied.sortBy
-                    order = applied.order
-                    location = applied.location
-                    if page == .library { cameraMetadataOnly = applied.cameraMetadataOnly }
+                    session.browsing[model.source] = applied
                     model.lastError = String(localized: "Couldn’t load the requested timeline. Your previous view options were restored.")
                     return
                 }
@@ -157,8 +113,8 @@ struct GridViewOptionsReloader: ViewModifier {
 extension View {
     @ViewBuilder
     func gridViewOptionsReloader(_ model: AssetGridModel, contentOpacity: Binding<Double>, enabled: Bool = true) -> some View {
-        if enabled, let page = model.source.gridPage {
-            modifier(GridViewOptionsReloader(page: page, model: model, contentOpacity: contentOpacity))
+        if enabled, model.source.gridPage != nil {
+            modifier(GridViewOptionsReloader(model: model, contentOpacity: contentOpacity))
         } else {
             self
         }
