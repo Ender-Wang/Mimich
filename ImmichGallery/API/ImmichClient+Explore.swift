@@ -84,9 +84,21 @@ extension ImmichClient {
         let result: [ExploreBulkResult] = try await send(remove ? "DELETE" : "PUT", "tags/\(tag)/assets", body: ExploreIDs(ids: ids))
         if result.contains(where: { !$0.isAccepted(removing: remove) }) { throw ImmichError.http(400, String(localized: "Some items could not be updated. Refresh and try again.")) }
     }
-    func exploreMemories(page: Int, savedOnly: Bool = false) async throws -> [ExploreMemory] {
-        try await get("memories", query: ["for": savedOnly ? nil : String(Date().ISO8601Format().prefix(10)),
-            "page": String(page), "size": "100", "isTrashed": "false", "isUpcoming": "false", "isSaved": savedOnly ? "true" : nil])
+    func exploreMemories(page: Int, scope: MemoryScope) async throws -> [ExploreMemory] {
+        var query = ["page": String(page), "size": String(MemoryScope.pageSize), "isTrashed": "false"]
+        switch scope {
+        case .onThisDay(let day):
+            // A local calendar day can start before Immich's UTC midnight.
+            query["for"] = day
+            query["type"] = "on_this_day"
+        case .featured(let day):
+            query["for"] = day
+            query["isUpcoming"] = "false"
+        case .all, .saved:
+            query["isUpcoming"] = "false"
+            if scope == .saved { query["isSaved"] = "true" }
+        }
+        return try await get("memories", query: query)
     }
     func setMemorySaved(_ id: String, saved: Bool) async throws -> ExploreMemory {
         try await send("PUT", "memories/\(id)", body: ["isSaved": saved])

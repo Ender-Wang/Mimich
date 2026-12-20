@@ -274,7 +274,7 @@ final class WidgetFeedUpdater {
         switch source {
         case .featured:
             if (try? await client.explorePreferences())?.memories?.enabled == true,
-               let memories = try? await client.exploreMemories(page: 1) {
+               let memories = try? await client.exploreMemories(page: 1, scope: .featured(MemoryScope.calendarDay(timeZone: .gmt))) {
                 for memory in memories {
                     let photos = memory.assets.filter { $0.type == .image && !$0.isTrashed && $0.visibility != "locked" && WidgetFeed.isID($0.id) }
                     candidates += photos.prefix(maxPerMemory).map { Candidate(assetID: $0.id, memoryID: memory.id, caption: memory.title) }

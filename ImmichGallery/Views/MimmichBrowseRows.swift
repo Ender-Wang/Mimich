@@ -442,6 +442,14 @@ private struct MimmichPersonCard: View {
     }
 }
 
+extension ExploreMemory {
+    var libraryTitle: String {
+        guard type == "on_this_day", let timestamp = memoryAt ?? assets.first?.localDateTime,
+              let date = ImmichDate.parse(String(timestamp.prefix(10))) else { return title }
+        return date.formatted(Date.FormatStyle(timeZone: .gmt).month(.abbreviated).day().year())
+    }
+}
+
 struct MimmichMemoriesRow: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
@@ -449,6 +457,8 @@ struct MimmichMemoriesRow: View {
     var timeline: AssetGridModel?
     var topInset: CGFloat = 0
     @State private var memories: [ExploreMemory] = []
+    @State private var day = MemoryScope.calendarDay()
+    @State private var nextPage: Int?
     @State private var loading = true
     @State private var duration = 5
     @State private var anchors = MimmichBrowseAnchors()
@@ -456,32 +466,53 @@ struct MimmichMemoriesRow: View {
 
     var body: some View {
         Group {
-            if !memories.isEmpty {
-                if timeline == nil {
-                    MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
-                                     open: { navigation.select(.explore(.memories)) }, ids: memories.map(\.id), returnTarget: anchors.target,
-                                     measureViewport: { anchors.viewport = $0 }) { cards }
-                } else {
-                    MimmichBrowseRail(title: "Memories", indicators: .hidden, returnTarget: anchors.target,
-                                      measureViewport: { anchors.viewport = $0 }) { cards }
-                        .padding(.vertical, MimmichChromeMetrics.dateRowInset)
-                        .padding(.top, topInset)
-                }
-            } else if timeline == nil {
+            if timeline == nil {
                 MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
-                                 open: { navigation.select(.explore(.memories)) }) { EmptyView() }
+                                 open: { navigation.select(.explore(.memories)) }, ids: memories.map(\.id), returnTarget: anchors.target,
+                                 measureViewport: { anchors.viewport = $0 }) {
+                    cards
+                    if let nextPage {
+                        Button("Load More") { Task { await load(page: nextPage) } }.disabled(loading)
+                    }
+                }
+            } else if !memories.isEmpty {
+                MimmichBrowseRail(title: "Memories", indicators: .hidden, returnTarget: anchors.target,
+                                  measureViewport: { anchors.viewport = $0 }) { cards }
+                    .padding(.vertical, MimmichChromeMetrics.dateRowInset)
+                    .padding(.top, topInset)
             }
         }
         .reserveBrowseHeight(loading: loading)
-        .task {
-            defer { if !Task.isCancelled { loading = false } }
-            guard let preferences = try? await session.client.explorePreferences(), preferences.memories?.enabled == true,
-                  let response = try? await session.client.exploreMemories(page: 1), !Task.isCancelled else { return }
-            duration = preferences.memories?.duration ?? 5
-            memories = Array(response.compactMap { $0.visible(excluding: session.services.hiddenAssetIDs) }
-                .sorted { $0.data.year > $1.data.year }.prefix(12))
+        .task(id: day) { await load(page: 1) }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            let today = MemoryScope.calendarDay()
+            guard let timeline, day != today else { return }
+            if timeline.selectedMemoryID != nil { timeline.endSelection() }
+            memories = []
+            day = today
         }
         .onChange(of: anchors.focusID) { _, id in if let id { focusedID = id } }
+    }
+
+    private func load(page: Int) async {
+        guard page == 1 || (page == nextPage && !loading) else { return }
+        loading = true
+        defer { if !Task.isCancelled { loading = false } }
+        if page == 1 {
+            guard let preferences = try? await session.client.explorePreferences(),
+                  preferences.memories?.enabled == true, !Task.isCancelled else { return }
+            duration = preferences.memories?.duration ?? 5
+        }
+        let scope: MemoryScope = timeline == nil ? .all : .onThisDay(day)
+        guard let batch = try? await session.client.exploreMemories(page: page, scope: scope), !Task.isCancelled else { return }
+        let visible = batch.compactMap { $0.visible(excluding: session.services.hiddenAssetIDs) }
+        if let timeline {
+            memories = visible.filter { $0.isAnniversary(on: day) }.sorted { $0.data.year > $1.data.year }
+            if let id = timeline.selectedMemoryID, !memories.contains(where: { $0.id == id }) { timeline.endSelection() }
+        } else {
+            if page == 1 { memories = visible } else { memories += visible }
+            nextPage = batch.count == MemoryScope.pageSize ? page + 1 : nil
+        }
     }
 
     private var cards: some View {
@@ -522,13 +553,10 @@ struct MimmichMemoriesRow: View {
     }
 
     private func card(_ memory: ExploreMemory, selected: Bool) -> some View {
-        let month = memory.assets.first.flatMap { ImmichDate.parse($0.localDateTime) }
-            .map { $0.formatted(.dateTime.month(.abbreviated).year()) } ?? String(memory.data.year)
-        let years = max(0, Calendar.current.component(.year, from: Date()) - memory.data.year)
-        let age = years == 1 ? String(localized: "1 year ago") : String(localized: "\(years) years ago")
+        let photos = String(localized: "\(memory.assets.count) photos")
         return MimmichBrowseCard(assetID: memory.assets.first?.id,
-                                 title: memory.data.personName ?? String(localized: "On This Day"),
-                                 subtitle: "\(age) · \(month) · \(memory.assets.count) photos", aspectRatio: 16.0 / 9,
+                                 title: timeline == nil ? memory.libraryTitle : String(localized: "On This Day"),
+                                 subtitle: timeline == nil ? photos : "\(memory.title) · \(photos)", aspectRatio: 16.0 / 9,
                                  memoryCover: MemoryCover(id: memory.id, anchors: anchors), isSelected: selected)
     }
 

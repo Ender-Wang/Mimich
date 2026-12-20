@@ -68,7 +68,7 @@ struct ExploreMemoriesView: View {
                                 !session.services.hiddenAssetIDs.contains($0.id)
                             }?.id, size: .preview).aspectRatio(1.4, contentMode: .fit).clipShape(.rect(cornerRadius: 12))
                                 .modifier(MemoryCover(id: memory.id, anchors: anchors))
-                            Text(memory.title).font(.headline)
+                            Text(memory.libraryTitle).font(.headline)
                             Text("\(memory.assets.count) photos").foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
@@ -182,11 +182,11 @@ struct ExploreMemoriesView: View {
             var visible: [ExploreMemory] = []
             var more = false
             repeat {
-                let batch = try await session.client.exploreMemories(page: current, savedOnly: saved)
+                let batch = try await session.client.exploreMemories(page: current, scope: saved ? .saved : .all)
                 guard !Task.isCancelled, token == request, saved == savedOnly else { return }
                 if saved || batch.contains(where: { $0.isSaved != nil }) { showsSaved = true }
                 visible += batch.compactMap { $0.visible(excluding: session.services.hiddenAssetIDs) }
-                more = batch.count == 100
+                more = batch.count == MemoryScope.pageSize
                 current += 1
             } while more && current <= through
             if replace {

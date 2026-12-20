@@ -22,14 +22,33 @@ struct ExploreTag: Decodable, Identifiable, Hashable, Sendable {
     var parentId: String?
 }
 
+enum MemoryScope: Equatable, Sendable {
+    case onThisDay(String), featured(String), all, saved
+
+    static let pageSize = 100
+
+    static func calendarDay(at date: Date = Date(), timeZone: TimeZone = .current) -> String {
+        Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day().format(date)
+    }
+}
+
 struct ExploreMemory: Decodable, Identifiable, Sendable {
     struct Details: Decodable, Sendable { let year: Int; var personName: String? }
     let id: String
     let type: String
     let data: Details
     var assets: [AssetResponse]
+    var memoryAt: String?
     var seenAt: String?
     var isSaved: Bool?
+
+    // Immich's "for" checks the display window, which may be open-ended.
+    func isAnniversary(on day: String) -> Bool {
+        guard type == "on_this_day", let year = Int(day.prefix(4)), data.year < year,
+              let timestamp = memoryAt ?? assets.first?.localDateTime else { return false }
+        return timestamp.prefix(10).suffix(5) == day.suffix(5)
+    }
+
     func visible(excluding hidden: Set<String>) -> Self? {
         var result = self
         result.assets.removeAll { $0.visibility == "locked" || hidden.contains($0.id) || $0.isTrashed }

@@ -183,17 +183,32 @@ private func checkRequestsAndCache() async throws {
     defer { session.invalidateAndCancel() }
     let url = URL(string: "https://example.invalid/api")!
     let client = ImmichClient(serverURL: url, apiURL: url, credential: .accessToken("test"), session: session)
+    let instant = try Date("2026-12-19T16:05:00Z", strategy: .iso8601)
+    let day = MemoryScope.calendarDay(at: instant, timeZone: TimeZone(secondsFromGMT: 8 * 3600)!)
+    let utc = MemoryScope.calendarDay(at: instant, timeZone: .gmt)
+    precondition(day == "2026-12-20" && utc == "2026-12-19")
+    for (scope, filters) in [(MemoryScope.onThisDay(day), ["for": day, "type": "on_this_day"]),
+                             (.featured(utc), ["for": utc, "isUpcoming": "false"]),
+                             (.all, ["isUpcoming": "false"]),
+                             (.saved, ["isUpcoming": "false", "isSaved": "true"])] {
+        ExploreMockProtocol.handler = { request in
+            precondition(request.url!.path.hasSuffix("/memories"))
+            let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+            precondition(query == filters.merging(["page": "2", "size": "100", "isTrashed": "false"]) { _, _ in preconditionFailure() })
+            return Data(#"[{"id":"m","type":"on_this_day","data":{"year":2020},"memoryAt":"2020-12-20T00:00:00Z","assets":[]}]"#.utf8)
+        }
+        let batch = try await client.exploreMemories(page: 2, scope: scope)
+        precondition(batch.count == 1 && batch[0].isAnniversary(on: day))
+        precondition(!batch[0].isAnniversary(on: "2026-12-19") && !batch[0].isAnniversary(on: "2020-12-20"))
+    }
+    let birthday = ExploreMemory(id: "b", type: "birthday", data: .init(year: 2020), assets: [])
+    precondition(!birthday.isAnniversary(on: day))
     ExploreMockProtocol.handler = { request in
         let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
-        if request.url!.path.hasSuffix("memories") {
-            let date = query.first { $0.name == "for" }?.value
-            precondition(date?.count == 10)
-        } else {
-            precondition(query.first { $0.name == "isArchived" }?.value == "true")
-        }
+        precondition(query.first { $0.name == "isArchived" }?.value == "true")
         return Data("[]".utf8)
     }
-    _ = try await client.exploreMemories(page: 1)
     _ = try await client.exploreMarkers(favorites: false, archived: true, partners: true, after: nil, before: nil)
     let privateClient = client.explorePrivateClient()
     precondition(privateClient.session.configuration.urlCache == nil)
