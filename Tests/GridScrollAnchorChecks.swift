@@ -7,6 +7,8 @@ private struct Key: Hashable { let section: Int; let index: Int }
 
 @MainActor @Observable private final class Probe {
     var size: CGFloat = 80
+    var firstAsset: Int?
+    @ObservationIgnored var visible: [GridCellKey] = []
     @ObservationIgnored var target = Key(section: 0, index: 0)
     @ObservationIgnored var builds = 0
     @ObservationIgnored var scrolled = false
@@ -18,7 +20,7 @@ private let sections = 40, items = 300
 /// (`AssetGridView.grid`).
 private struct AnchorGrid<Cell: View>: View {
     let probe: Probe
-    @ViewBuilder let cell: (Key) -> Cell
+    @ViewBuilder let cell: (GridCellKey) -> Cell
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -27,7 +29,10 @@ private struct AnchorGrid<Cell: View>: View {
                           spacing: 2, pinnedViews: [.sectionHeaders]) {
                     ForEach(0..<sections, id: \.self) { s in
                         Section {
-                            ForEach((0..<items).map { Key(section: s, index: $0) }, id: \.self) { key in
+                            let first = probe.firstAsset
+                            ForEach((0..<items).map { index in
+                                GridCellKey(section: String(s), index: index, asset: first.map { "\(s)-\($0 + index)" })
+                            }) { key in
                                 let _ = probe.builds += 1
                                 cell(key).onTapGesture {}
                             }
@@ -38,9 +43,10 @@ private struct AnchorGrid<Cell: View>: View {
                 }
                 .scrollTargetLayout()
             }
+            .onPreferenceChange(VisibleGridCells.self) { probe.visible = $0 }
             .onChange(of: probe.size) {
                 probe.builds = 0
-                proxy.scrollTo(probe.target, anchor: .topLeading)
+                proxy.scrollTo(GridCellKey.ID.placeholder(String(probe.target.section), probe.target.index), anchor: .topLeading)
                 probe.scrolled = true
             }
         }
@@ -48,7 +54,7 @@ private struct AnchorGrid<Cell: View>: View {
 }
 
 /// As the grid's cell: availability branches inside an optional asset's branch.
-@MainActor @ViewBuilder private func content(_ key: Key) -> some View {
+@MainActor @ViewBuilder private func content(_ key: GridCellKey) -> some View {
     if key.index.isMultiple(of: 7) {
         Color.gray.aspectRatio(1, contentMode: .fit)
     } else if #available(macOS 26, *) {
@@ -66,8 +72,34 @@ private extension View {
 }
 
 @main private struct GridScrollAnchorChecks {
+    @MainActor static func visibleCellsFollowLoadedPhotos() {
+        let probe = Probe()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: AnchorGrid(probe: probe) { key in
+            gridCell { content(key) }.modifier(GridCellVisibility(key: key))
+        }.frame(width: 800, height: 600))
+        window.contentView = host
+        defer { window.orderOut(nil) }
+
+        func settle() {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        settle()
+        let placeholders = probe.visible
+        precondition(!placeholders.isEmpty && placeholders.allSatisfy { $0.asset == nil })
+        probe.firstAsset = 0
+        settle()
+        precondition(probe.visible.count == placeholders.count && probe.visible.allSatisfy { $0.asset != nil },
+                     "Loaded photos must replace all visible placeholders")
+        probe.firstAsset = 1
+        settle()
+        precondition(probe.visible.first == GridCellKey(section: "0", index: 0, asset: "0-1"),
+                     "The next photo must move to index zero when the first is removed")
+    }
+
     /// The cells built, and the seconds taken, by the zoom's scroll to `target`.
-    @MainActor static func zoom<Cell: View>(to target: Key, @ViewBuilder cell: @escaping (Key) -> Cell) -> (Int, TimeInterval) {
+    @MainActor static func zoom<Cell: View>(to target: Key, @ViewBuilder cell: @escaping (GridCellKey) -> Cell) -> (Int, TimeInterval) {
         let probe = Probe()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: AnchorGrid(probe: probe, cell: cell).frame(width: 800, height: 600))
@@ -87,19 +119,24 @@ private extension View {
 
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        visibleCellsFollowLoadedPhotos()
         let deep = Key(section: sections - 1, index: items - 10), total = sections * items
         let (baseline, baselineTime) = zoom(to: deep) { key in Group { content(key) }.overlay { Color.clear }.conditionalDrag() }
         print(String(format: "Group cells, scroll to the last section: %d of %d cells built, %.3fs", baseline, total, baselineTime))
         precondition(baseline >= total * 9 / 10, "Baseline must reproduce building the cells before the anchor")
         for target in [Key(section: 0, index: 3), Key(section: sections / 2, index: items / 2), deep] {
-            let (builds, time) = zoom(to: target) { key in gridCell { Group { content(key) }.overlay { Color.clear }.conditionalDrag() } }
+            let (builds, time) = zoom(to: target) { key in
+                gridCell { Group { content(key) }.overlay { Color.clear }.conditionalDrag() }
+                    .modifier(GridCellVisibility(key: key))
+            }
             print(String(format: "gridCell cells, scroll to section %d item %d: %d cells built, %.3fs", target.section, target.index, builds, time))
             precondition(builds < 1_000, "Scrolling to a cell must not build the cells before it")
         }
         let grid = try! String(contentsOfFile: "ImmichGallery/Views/Grid/AssetGridView.swift", encoding: .utf8)
         precondition(grid.contains("return gridCell {"), "AssetGridView's cell must be a gridCell")
         let cell = grid.components(separatedBy: "return gridCell {")[1].components(separatedBy: ".onAppear")[0]
-        precondition(cell.contains(".macOriginalContainerItem") && cell.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("}"), "The conditional drag modifier must be inside gridCell")
+        precondition(cell.contains("AssetGridTile(") && cell.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("}"),
+                     "The tile and its conditional drag modifier must be inside gridCell")
         print("Grid scroll anchor checks passed")
     }
 }

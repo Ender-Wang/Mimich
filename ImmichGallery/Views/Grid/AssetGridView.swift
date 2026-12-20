@@ -987,7 +987,7 @@ struct AssetGridView: View {
         }
         .traceMimmichFrame("timelineViewport")
         .trackMimmichNavigationScroll(canDockNavigation)
-        .onScrollTargetVisibilityChange(idType: CellKey.self, threshold: 0.3) { keys in
+        .onPreferenceChange(VisibleGridCells.self) { keys in
             guard isCurrentMode else { return }
             let work = model.source == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
             defer { MimmichPerformanceTrace.photosWorkFinished(work, .visibility, items: keys.count) }
@@ -1006,7 +1006,7 @@ struct AssetGridView: View {
             let anchor = visibleCells.first(in: model.sections)
             withAnimation(.smooth(duration: 0.35)) {
                 shownSize = size
-                if let anchor { proxy.scrollTo(anchor, anchor: .topLeading) }
+                if let anchor { proxy.scrollTo(anchor.id, anchor: .topLeading) }
             }
         }
         .onChange(of: aspectRatio) { _, fit in
@@ -1041,7 +1041,7 @@ struct AssetGridView: View {
                 jumpToSection(jump, proxy: proxy)
                 model.timelineJump = nil
             } else if !restoresAnchorByPosition, let anchor = model.viewportAnchor {
-                proxy.scrollTo(CellKey(section: anchor.section, index: anchor.item, asset: anchor.asset),
+                proxy.scrollTo(GridCellKey(section: anchor.section, index: anchor.item, asset: anchor.asset).id,
                                anchor: timelineViewportWidth == nil ? .topLeading : .top)
             }
         }
@@ -1055,20 +1055,20 @@ struct AssetGridView: View {
         .onChange(of: model.viewerID) { old, current in
             if current != nil { viewportPrefetch.cancel() }
             guard current == nil, let old else { return }
-            if let position = model.position(of: old),
+            if model.position(of: old) != nil,
                !visibleCells.keys.contains(where: { $0.asset == old }) {
-                proxy.scrollTo(CellKey(section: position.section, index: position.item, asset: old), anchor: .center)
+                proxy.scrollTo(GridCellKey.ID.asset(old), anchor: .center)
             }
             gridFocused = true
         }
         .onChange(of: model.keyboardScrollTarget) { _, id in
             // Only as far as needed to show it, as Finder and Photos scroll with the arrow keys.
-            guard isCurrentMode, let id, let position = model.position(of: id) else { return }
+            guard isCurrentMode, let id, model.position(of: id) != nil else { return }
             if scrollHeader != nil, model.isFirst(id) {
                 // The first item: back to the top, with the page's header, as Home does.
                 proxy.scrollTo(GridTop.id, anchor: .top)
             } else {
-                proxy.scrollTo(CellKey(section: position.section, index: position.item, asset: id))
+                proxy.scrollTo(GridCellKey.ID.asset(id))
             }
             model.keyboardScrollTarget = nil
         }
@@ -1102,8 +1102,9 @@ struct AssetGridView: View {
             // One visual section can span several months. Retain the bucket indices for paging and rail jumps.
             ForEach(group.slices, id: \.section) { slice in
                 let section = sections[slice.section]
-                ForEach(slice.indices.map { CellKey(section: section.id, index: $0, asset: section.assets?[$0].id) }, id: \.self) { key in
+                ForEach(slice.indices.map { GridCellKey(section: section.id, index: $0, asset: section.assets?[$0].id) }) { key in
                     cell(slice.section, key.index)
+                        .modifier(GridCellVisibility(key: key))
                         .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
                             guard showsGridWash, slice.section == group.slices.last?.section,
                                   key.index == slice.indices.upperBound - 1,
@@ -1121,7 +1122,7 @@ struct AssetGridView: View {
         }
     }
 
-    private func updateViewportPrefetch(first: CellKey, keys: [CellKey]) {
+    private func updateViewportPrefetch(first: GridCellKey, keys: [GridCellKey]) {
         guard ViewportThumbnailPrefetch.enabled,
               model.source == .library || model.source == .videos,
               !pagePushInProgress,
@@ -1174,14 +1175,9 @@ struct AssetGridView: View {
     }
 
     private func scrollToViewerTarget(_ proxy: ScrollViewProxy) {
-        guard let id = model.viewerScrollTarget else { return }
-        for section in model.sections {
-            if let index = section.assets?.firstIndex(where: { $0.id == id }) {
-                proxy.scrollTo(CellKey(section: section.id, index: index, asset: id), anchor: .center)
-                model.viewerScrollTarget = nil
-                return
-            }
-        }
+        guard let id = model.viewerScrollTarget, model.position(of: id) != nil else { return }
+        proxy.scrollTo(GridCellKey.ID.asset(id), anchor: .center)
+        model.viewerScrollTarget = nil
     }
 
     private func jumpToSection(_ jump: AssetGridModel.TimelineJump, proxy: ScrollViewProxy) {
@@ -1193,7 +1189,7 @@ struct AssetGridView: View {
             if jump.atStart, scrollHeader != nil, model.sections.first?.id == id {
                 proxy.scrollTo(GridTop.id, anchor: .top)
             } else {
-                proxy.scrollTo(CellKey(section: id, index: 0, asset: section.assets?.first?.id), anchor: .top)
+                proxy.scrollTo(GridCellKey(section: id, index: 0, asset: section.assets?.first?.id).id, anchor: .top)
             }
         }
     }
@@ -1301,31 +1297,14 @@ extension GridColumns {
 /// The top of the grid's scroll view, for scrolling back to the page's header.
 private enum GridTop { static let id = "grid-top" }
 
-/// A cell: its photo once its month has loaded, so removing photos moves the others to their new places, as Photos
-/// does; until then its place.
-private struct CellKey: Hashable {
-    let section: String
-    let index: Int
-    let asset: String?
-
-    static func == (a: Self, b: Self) -> Bool {
-        if let asset = a.asset { return asset == b.asset }
-        return b.asset == nil && a.section == b.section && a.index == b.index
-    }
-
-    func hash(into hasher: inout Hasher) {
-        if let asset { hasher.combine(asset) } else { hasher.combine(section); hasher.combine(index) }
-    }
-}
-
 /// The cells in view, kept without redrawing the grid as it scrolls.
 private final class VisibleCells {
-    var keys: [CellKey] = []
+    var keys: [GridCellKey] = []
     var prefetchBackwards = false
     var timelineViewport: TimelineViewport?
 
     /// The first cell in the grid's order.
-    func first(in sections: [GridSection]) -> CellKey? {
+    func first(in sections: [GridSection]) -> GridCellKey? {
         let shown = Set(keys.map(\.section))
         guard let section = sections.first(where: { shown.contains($0.id) }) else { return nil }
         return keys.filter { $0.section == section.id }.min { $0.index < $1.index }

@@ -29,3 +29,41 @@ struct GridColumns: Equatable {
 func gridCell<Content: View>(@ViewBuilder _ content: () -> Content) -> ZStack<Content> {
     ZStack(content: content)
 }
+
+/// A photo keeps its scroll target when it moves, but its visible position must reflect the new index.
+struct GridCellKey: Identifiable, Equatable {
+    let section: String
+    let index: Int
+    let asset: String?
+
+    enum ID: Hashable {
+        case asset(String)
+        case placeholder(String, Int)
+    }
+
+    var id: ID {
+        if let asset { return .asset(asset) }
+        return .placeholder(section, index)
+    }
+}
+
+/// During a bucket load SwiftUI's scroll target list can contain both placeholders and their replacements.
+/// Collect visibility from the cells in the current layout instead.
+struct VisibleGridCells: PreferenceKey {
+    static let defaultValue: [GridCellKey] = []
+
+    static func reduce(value: inout [GridCellKey], nextValue: () -> [GridCellKey]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+struct GridCellVisibility: ViewModifier {
+    let key: GridCellKey
+    @State private var visible = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollVisibilityChange(threshold: 0.3) { visible = $0 }
+            .preference(key: VisibleGridCells.self, value: visible ? [key] : [])
+    }
+}
