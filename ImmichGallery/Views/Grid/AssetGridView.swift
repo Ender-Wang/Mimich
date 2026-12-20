@@ -143,6 +143,12 @@ struct AssetGridHost<Header: View>: View {
         model.viewerID.flatMap { id in model.item(id) ?? (session.metadata.viewerSnapshot?.id == id ? session.metadata.viewerSnapshot : nil) }
     }
 
+    // Keep the same filmstrip mounted for the return, without keeping the viewer open.
+    private var returningItem: AssetItem? {
+        guard model.viewerID == nil, let flight, flight.returning else { return nil }
+        return model.item(flight.assetID)
+    }
+
     // Search keeps a single, stationary header above its landing page and results.
     private var gridToolbarInset: CGFloat? { hasSearchHeader ? nil : windowToolbarInset }
 
@@ -215,12 +221,13 @@ struct AssetGridHost<Header: View>: View {
             .opacity(model.viewerID == nil ? contentOpacity : 0)
             .allowsHitTesting(model.viewerID == nil)
             .environment(\.movingViewerAsset, flight?.assetID)
-            if let item = viewerItem {
+            if let item = viewerItem ?? returningItem {
                 AssetViewer(model: model, item: item, playLive: $playLive, onDelete: requestDelete, onTags: requestTagChange,
                             onRemove: requestRemoval, zoomRequest: photoZoom, onZoom: zoomPhoto,
                             faces: faceNamesShown ? photoFaces.boxes(for: item.id) : [],
-                            closeAction: closeInlineViewer, manageFaces: canShowFaces ? { showingFaceList = true } : nil)
-                    .opacity(presentedAssetID == nil || flight?.returning == false ? 0 : 1)
+                            closeAction: closeInlineViewer, manageFaces: canShowFaces ? { showingFaceList = true } : nil,
+                            showsMedia: presentedAssetID != nil && flight == nil,
+                            showsControls: flight == nil ? presentedAssetID != nil : flightFitted)
                     .padding(.top, viewerTopInset)
                     .ignoresSafeArea(.container, edges: windowToolbarInset == nil ? [] : .top)
                     .traceMimmichFrame("viewer")

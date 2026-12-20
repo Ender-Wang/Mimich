@@ -48,15 +48,18 @@ struct AssetViewer: View {
     @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
     @AppStorage(PhotonPlaceLookup.languageKey) private var photonLanguage = ""
     var isPresentation = false
+    var showsMedia = true
+    var showsControls = true
     @FocusState private var isFocused: Bool
     @State private var isZoomed = false
     @State private var resolvedPlace: (assetID: String, name: String)?
     @State private var stackID: String?
 
     private var playback: MemoryPlayback? { isPresentation ? nil : model.memoryPlayback }
+    private var returning: Bool { !isPresentation && model.viewerID == nil }
 
     private var memoryPlaying: Bool {
-        guard let playback else { return false }
+        guard !returning, let playback else { return false }
         return playback.status == .playing && !playback.editing && viewer?.window == nil &&
             session.sharing.presentation == nil && session.metadata.presentation == nil &&
             model.infoAnchor == nil && model.lastError == nil && !isZoomed && !playLive && stackID == nil
@@ -71,16 +74,21 @@ struct AssetViewer: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if !isPresentation {
                 if nativeToolbar { Color.clear.frame(height: primaryChromeHeight) }
-                else { header }
+                else { header.opacity(showsControls ? 1 : 0) }
             }
         }
         .transformPreference(MimmichPageToolbarKey.self) { toolbar in
-            if !isPresentation, nativeToolbar, let route = cardRoute ?? page {
+            if !isPresentation, !returning, nativeToolbar, let route = cardRoute ?? page {
                 toolbar.viewers[route] = viewerTools
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isPresentation { inlineFilmstrip }
+            if !isPresentation {
+                // Move the controls without changing the fitted image's available height.
+                inlineFilmstrip
+                    .opacity(showsControls ? 1 : 0)
+                    .offset(y: showsControls || reduceMotion ? 0 : 12)
+            }
         }
         .deferredContextMenu {
             if isPresentation, let viewer {
@@ -102,7 +110,9 @@ struct AssetViewer: View {
                 AssetActionsMenu(model: model, asset: item, ids: [item.id], onDelete: onDelete, onTags: onTags)
             }
         }
-        .focusable()
+        .allowsHitTesting(showsMedia)
+        .accessibilityHidden(!showsMedia)
+        .focusable(!returning)
         .focused($isFocused)
         .focusEffectDisabled()
         .onAppear {
@@ -153,6 +163,7 @@ struct AssetViewer: View {
             mediaItem
                 .id("\(item.id)-\(session.metadata.imageRevision)")
                 .transition(mediaTransition)
+                .opacity(showsMedia ? 1 : 0)
 
             if !isPresentation {
                 HStack {
@@ -161,12 +172,13 @@ struct AssetViewer: View {
                     navButton("chevron.right", delta: 1)
                 }
                 .padding(.horizontal, 16)
+                .opacity(showsControls ? 1 : 0)
             }
         }
         .clipped()
         .animation(reduceMotion || isPresentation ? nil : .easeInOut(duration: playback == nil ? 0.26 : 0.5), value: item.id)
         .background(ViewerSwipeNavigation(
-            isEnabled: !item.isVideo && !isZoomed && (isPresentation || viewer?.window == nil),
+            isEnabled: showsMedia && !item.isVideo && !isZoomed && (isPresentation || viewer?.window == nil),
             isCurrent: { [model, id = item.id] in model.viewerID == id },
             onNavigate: { delta in
                 if isPresentation { viewer?.stepWithoutWrapping(delta) } else { step(delta) }
@@ -183,7 +195,7 @@ struct AssetViewer: View {
 
     @ViewBuilder private var mediaItem: some View {
         ZStack {
-            if viewer?.window != nil && !isPresentation {
+            if returning || viewer?.window != nil && !isPresentation {
                 Color.clear
             } else if item.isVideo {
                 AssetVideoPlayer(client: session.client, assetID: item.id,
