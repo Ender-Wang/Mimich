@@ -739,13 +739,6 @@ final class AssetGridModel {
                 guard self?.loadGeneration == generation else { return }
                 self?.searchResultsLoaded = count
             }
-            try Task.checkCancellation()
-            guard generation == loadGeneration else { throw CancellationError() }
-            if query.mode == .context, session.features.smartSearch,
-               !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               query.sort != .automatic, result.nextPage == nil, result.nextCursor == nil {
-                sortedSmartResults = result.items.filter { $0.visibility != "locked" }
-            }
         case .explore(let source):
             result = try await session.client.exploreAssets(source, page: page)
         default:
@@ -758,8 +751,13 @@ final class AssetGridModel {
         // Search without a visibility also finds Live Photos' hidden video parts.
         let keepsLocked = source == .locked
         let visibleItems = result.items.filter {
-            (keepsLocked || ($0.visibility != "locked" && !session.services.hiddenAssetIDs.contains($0.id)))
-                && !(searchesTimeline && $0.visibility == "hidden")
+            $0.visibility != "hidden"
+                && (keepsLocked || ($0.visibility != "locked" && !session.services.hiddenAssetIDs.contains($0.id)))
+        }
+        if case .filteredSearch(let query) = source, query.mode == .context, session.features.smartSearch,
+           !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           query.sort != .automatic, result.nextPage == nil, result.nextCursor == nil {
+            sortedSmartResults = visibleItems
         }
         append(visibleItems.map(AssetItem.init))
         MimmichPerformanceTrace.sectionCommitted(commit, items: visibleItems.count)
@@ -820,7 +818,7 @@ final class AssetGridModel {
         init(_ responses: [AssetResponse], appendingTo snapshot: [GridSection], hidden: Set<String>) throws {
             sections = snapshot
             positions.reserveCapacity(responses.count)
-            for response in responses where response.visibility != "locked" && !hidden.contains(response.id) {
+            for response in responses where response.visibility != "hidden" && response.visibility != "locked" && !hidden.contains(response.id) {
                 try Task.checkCancellation()
                 let asset = AssetItem(response)
                 let key = asset.date.map(ImmichDate.monthKey) ?? "unknown"

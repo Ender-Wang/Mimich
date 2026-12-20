@@ -220,9 +220,16 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             var assets = object["assets"] as! [String: Any]
             assets.removeValue(forKey: "nextPage")
             var items = assets["items"] as! [[String: Any]]
+            if body["type"] as? String == "VIDEO" {
+                items[0]["type"] = "VIDEO"; items[0]["visibility"] = "timeline"
+                items[0]["duration"] = "00:00:01.000"
+            }
             var locked = items[0]
             locked["id"] = "locked-asset"; locked["visibility"] = "locked"
             items.append(locked)
+            var motion = items[0]
+            motion["id"] = "live-photo-motion"; motion["type"] = "VIDEO"; motion["visibility"] = "hidden"
+            items.append(motion)
             assets["items"] = items; object["assets"] = assets
             responseData = try! JSONSerialization.data(withJSONObject: object)
         }
@@ -300,6 +307,12 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         services.notificationTask?.cancel()
         assert(session.features.smartSearch)
         PagingProtocol.completeSearch.withLock { $0 = true }
+        var videos = SearchQuery()
+        videos.mediaType = "VIDEO"
+        let filteredVideos = session.gridModel(for: .filteredSearch(videos))
+        await filteredVideos.reload()
+        assert(filteredVideos.totalCount == 1 && filteredVideos.item("asset-a")?.isVideo == true,
+               "Keep short standalone videos and exclude hidden Live Photo motion clips")
         var sortedQuery = SearchQuery()
         sortedQuery.text = "cached"
         sortedQuery.sort = .newest

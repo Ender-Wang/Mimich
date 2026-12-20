@@ -90,6 +90,22 @@ final class SearchSortProtocol: URLProtocol, @unchecked Sendable {
         assert((pathBody["orderBy"] as? [String: String])?["direction"] == "asc" && pathBody["withExif"] as? Bool == true)
         assert(smart["withExif"] == nil)
         let start = Calendar.current.startOfDay(for: query.takenAfter!)
+        let nextDay = Calendar.current.dateInterval(of: .day, for: start)!.end
+        for request in [smart, try body(false)] {
+            assert(request["takenAfter"] as? String == start.ISO8601Format())
+            let before = request["takenBefore"] as! String
+            assert(before.hasSuffix(".999Z"), "Immich requires a time zone and the final millisecond must be included")
+            let end = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(before)
+            assert(abs(nextDay.timeIntervalSince(end) - 0.001) < 0.0001)
+        }
+        var videos = SearchQuery()
+        videos.mediaType = "VIDEO"
+        for smart in [false, true] {
+            let request = AdvancedSearchRequest(videos, smart: smart, page: .init(page: 1))
+            assert(request.type == "VIDEO" && request.visibility == "timeline")
+        }
+        videos.archived = true
+        assert(AdvancedSearchRequest(videos, smart: false, page: .init(page: 2)).visibility == "archive")
         query.takenAfter = start.addingTimeInterval(3600)
         query.takenBefore = start
         assert(query.validDates, "Same calendar day must be valid regardless of time")

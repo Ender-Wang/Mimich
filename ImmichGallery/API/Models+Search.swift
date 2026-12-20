@@ -182,14 +182,21 @@ struct AdvancedSearchRequest: Encodable {
         personIds = search.personIDs.isEmpty ? nil : search.personIDs.sorted()
         country = value(search.country); state = value(search.state); city = value(search.city)
         make = value(search.make); model = value(search.model); lensModel = value(search.lensModel)
-        // Match the web's inclusive calendar-day range in local wall-clock time.
+        // Immich compares both bounds inclusively. End at the last millisecond of the local day.
         let calendar = Calendar.current
         takenAfter = search.takenAfter.map { calendar.startOfDay(for: $0).ISO8601Format() }
-        takenBefore = search.takenBefore.map {
-            (calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: $0))!.addingTimeInterval(-0.001)).ISO8601Format(.iso8601(timeZone: .gmt, includingFractionalSeconds: true))
+        if let date = search.takenBefore, let day = calendar.dateInterval(of: .day, for: date) {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            takenBefore = formatter.string(from: day.end.addingTimeInterval(-0.001))
         }
         type = value(search.mediaType)
-        visibility = search.archived ? "archive" : nil
+        if search.archived {
+            visibility = "archive"
+        } else if type == AssetType.video.rawValue {
+            // Match the Videos tab and keep hidden Live Photo motion clips out of search pages.
+            visibility = "timeline"
+        }
         isFavorite = search.favorites ? true : nil
         isNotInAlbum = search.notInAlbum ? true : nil
         rating = search.rating
