@@ -35,10 +35,10 @@ struct ExploreMemoriesView: View {
                 }
             }
             .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
-            .padding(.top, 8)
             .padding(.bottom)
             if hasMore { Button("Load More") { Task { await load() } }.disabled(busy || loadedSavedOnly != savedOnly) }
         }
+        .timelinePageTitle(String(localized: ExplorePage.memories.title))
         .mimmichSecondaryPage(index: loadedSavedOnly ? 1 : 0)
         .mimmichSlidingPageContent()
         .mimmichPageToolbar(enabled: showsSaved) {

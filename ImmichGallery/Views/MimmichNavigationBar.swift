@@ -399,7 +399,8 @@ private struct MimmichPageToolSlot: View, Animatable {
                     .onGeometryChange(for: CGRect.self) { proxy in
                         measuresLeadingTools ? proxy.frame(in: .global) : .zero
                     } action: { frame in
-                        if !frame.isEmpty { scroll?.leadingToolsFrame = frame }
+                        // A settled, zero-width slot still marks the space just after Back.
+                        if frame.height > 0 { scroll?.leadingToolsFrame = frame }
                     }
                     .opacity(shellOpacity)
                     .allowsHitTesting(false)

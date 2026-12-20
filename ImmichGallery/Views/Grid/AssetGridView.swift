@@ -428,13 +428,7 @@ struct AssetGridHost<Header: View>: View {
         }
         if headerScrolls { return AnyView(header) }
         guard usesTitlebarTimelineControls, !usesInlineToolbar else { return nil }
-        return AnyView(Text(verbatim: title).font(.largeTitle.bold())
-            .lineLimit(1)
-            .accessibilityAddTraits(.isHeader)
-            .timelineTitle()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
-            .padding(.top, 16))
+        return AnyView(TimelineHeading(title: title).padding(.top, 16))
     }
 
     private func changeMode(_ mode: LibraryMode) {

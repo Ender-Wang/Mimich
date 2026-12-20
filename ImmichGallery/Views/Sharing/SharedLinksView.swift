@@ -61,6 +61,7 @@ struct SharedLinksView: View {
                 }
             }
         }
+        .timelinePageTitle(String(localized: "Shared Links"), isEmpty: !sharing.linksAvailable || links.isEmpty)
         .navigationTitle("Shared Links")
         .mimmichPageToolbar {
             MimmichToolbarButtonGroup {
@@ -121,6 +122,7 @@ struct SharedLinkAssetsView: View {
     @State private var selected: Set<String> = []
 
     var body: some View {
+        let title = link?.title ?? "Shared Photos"
         List(selection: $selected) {
             Text("To add photos, select them in Library and choose Share → Add to Public Link.")
                 .foregroundStyle(.secondary)
@@ -132,7 +134,8 @@ struct SharedLinkAssetsView: View {
                 }.tag(asset.id)
             }
         }
-        .navigationTitle(link?.title ?? "Shared Photos")
+        .timelinePageTitle(title)
+        .navigationTitle(title)
         .mimmichPageToolbar {
             MimmichToolbarButtonGroup {
                 Button {

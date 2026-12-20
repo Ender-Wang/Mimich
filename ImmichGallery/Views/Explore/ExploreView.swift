@@ -75,8 +75,8 @@ struct ExplorePlacesView: View {
     private var catalogTop: CGFloat { (chromeTop ?? 0) + primaryChromeHeight }
 
     var body: some View {
-        MimmichCardReveal(destination: navigation.card(for: route), cover: cover, onReturn: { focusedCard = $0 }) { _ in
-            placesGrid {
+        MimmichCardReveal(destination: navigation.card(for: route), cover: cover, onReturn: { focusedCard = $0 }) { phase in
+            placesGrid(title: String(localized: ExplorePage.places.title), phase: phase) {
                 if groupBy == .country {
                     ForEach(countries) { group in
                         if let country = group.header { countryCard(group, country: country) }
@@ -120,19 +120,12 @@ struct ExplorePlacesView: View {
         }
     }
 
-    private func placesGrid<Cards: View>(country: String? = nil, @ViewBuilder cards: () -> Cards) -> some View {
+    private func placesGrid<Cards: View>(title: String, phase: MimmichCardCatalogPhase, @ViewBuilder cards: () -> Cards) -> some View {
         ScrollView {
-            if let country {
-                Text(country).font(.title2.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-            }
             LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing, content: cards)
                 .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
-                .padding(.top, country == nil ? 8 : MimmichChromeMetrics.catalogSideInset)
         }
+        .timelinePageTitle(title, showsHelp: phase == .interactive)
     }
 
     private func cityCards(_ places: [AssetResponse], in parent: SidebarItem? = nil) -> some View {
@@ -158,8 +151,8 @@ struct ExplorePlacesView: View {
 
     private func countryDetail(card: SidebarItem, country: PlacesGroup.Header) -> some View {
         let places = countries.first { $0.header == country }?.places ?? []
-        return MimmichCardReveal(destination: navigation.card(for: route, inside: card), cover: cover, onReturn: { focusedCard = $0 }) { _ in
-            placesGrid(country: Self.title(country)) { cityCards(places, in: card) }
+        return MimmichCardReveal(destination: navigation.card(for: route, inside: card), cover: cover, onReturn: { focusedCard = $0 }) { phase in
+            placesGrid(title: Self.title(country), phase: phase) { cityCards(places, in: card) }
                 .mimmichSlidingPageContent()
                 .safeAreaPadding(.top, catalogTop)
         } detail: { city in
@@ -269,6 +262,7 @@ struct ExploreFoldersView: View {
             }
             .buttonStyle(.plain).help(node.id)
         }
+        .timelinePageTitle(String(localized: ExplorePage.folders.title))
         .overlay { if let error { ContentUnavailableView("Folders Unavailable", systemImage: "folder", description: Text(error)) } }
         .task {
             do { roots = ExploreFolderNode.tree(try await session.client.explorePaths()) }

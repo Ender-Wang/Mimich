@@ -36,6 +36,7 @@ struct PartnersView: View {
             .padding(.vertical, 28)
             .frame(maxWidth: .infinity)
         }
+        .timelineTitleOverlay(String(localized: "Partner Sharing"), showsHelp: true)
         .navigationTitle("Partner Sharing")
         .mimmichPageToolbar {
             MimmichToolbarButtonGroup {
@@ -67,8 +68,9 @@ struct PartnersView: View {
                 .background(Color.accentColor.opacity(0.14), in: .rect(cornerRadius: 16))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
-                Text("Partner Sharing").font(.largeTitle.weight(.semibold))
+                Text("Partner Sharing").font(.largeTitle.bold())
                     .accessibilityAddTraits(.isHeader)
+                    .timelineTitle()
                 Text("Partner sharing gives another user access to your library and its metadata, including locations. Sharing is one-way.")
                     .font(.callout)
                     .foregroundStyle(.secondary)

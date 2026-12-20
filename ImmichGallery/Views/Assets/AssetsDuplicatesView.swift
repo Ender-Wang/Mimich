@@ -49,10 +49,11 @@ struct AssetsDuplicatesView: View {
                         }
                     }
                     .safeAreaPadding(.horizontal, contentInset)
-                    .padding(.vertical, contentInset)
+                    .padding(.bottom, contentInset)
                 }
             }
         }
+        .timelinePageTitle(String(localized: "Duplicates"), isEmpty: groups.isEmpty)
         .navigationTitle("Duplicates")
         .disabled(busy)
         .mimmichPageToolbar {

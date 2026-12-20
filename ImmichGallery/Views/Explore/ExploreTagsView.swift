@@ -21,6 +21,7 @@ struct ExploreTagsView: View {
                 Button("Delete Tag…", role: .destructive) { deleting = tag }
             }
         }
+        .timelinePageTitle(String(localized: ExplorePage.tags.title))
         .mimmichPageToolbar {
             MimmichToolbarButtonGroup {
                 Button { editing = nil; name = ""; color = ""; showingEditor = true } label: {

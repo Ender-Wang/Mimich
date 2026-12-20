@@ -59,11 +59,11 @@ struct PeopleView: View {
                         }
                     }
                     .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
-                    .padding(.top, 8)
                 }
                 .fastWheelScrolling()
             }
         }
+        .timelinePageTitle(String(localized: "People"), isEmpty: people.isEmpty)
         .mimmichSecondaryPage(loadedShow ?? show)
         .safeAreaInset(edge: .bottom) {
             if let error {

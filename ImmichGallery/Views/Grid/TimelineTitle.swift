@@ -6,6 +6,11 @@ extension View {
         modifier(TimelineTitleSource())
     }
 
+    /// Add a scrolling heading to a secondary page that has no custom header.
+    func timelinePageTitle(_ title: String, isEmpty: Bool = false, showsHelp: Bool = true) -> some View {
+        modifier(TimelinePageTitle(title: title, isEmpty: isEmpty, showsHelp: showsHelp))
+    }
+
     func timelineTitleOverlay(_ title: String, showsHelp: Bool) -> some View {
         overlayPreferenceValue(TimelineTitleAnchor.self) { transfer in
             if let transfer {
@@ -24,6 +29,47 @@ extension View {
     }
 }
 
+struct TimelineHeading: View {
+    let title: String
+
+    var body: some View {
+        Text(verbatim: title).font(.largeTitle.bold())
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+            .timelineTitle()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+    }
+}
+
+private struct TimelinePageTitle: ViewModifier {
+    @Environment(\.mimmichCardDetailInteractive) private var cardInteractive
+    @State private var travel: CGFloat = 0
+    let title: String
+    let isEmpty: Bool
+    let showsHelp: Bool
+
+    func body(content: Content) -> some View {
+        // One source survives both List row recycling and a switch to empty results.
+        ZStack { content }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                TimelineHeading(title: title)
+                    .padding(.vertical, 12)
+                    .offset(y: -travel)
+                    .allowsHitTesting(false)
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                // Stop updating once the entire inset is above the viewport.
+                min(geometry.contentOffset.y, 0) + geometry.contentInsets.top
+            } action: { _, offset in
+                travel = offset
+            }
+            .onChange(of: isEmpty) { if isEmpty { travel = 0 } }
+            .timelineTitleOverlay(title, showsHelp: showsHelp && cardInteractive != false)
+    }
+}
+
 private struct TimelineTitleSource: ViewModifier {
     @Environment(\.mimmichNavigationScroll) private var scroll
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
@@ -33,9 +79,11 @@ private struct TimelineTitleSource: ViewModifier {
     func body(content: Content) -> some View {
         let tools = scroll?.leadingToolsFrame ?? .zero
         let gap = MimmichChromeMetrics.pillClusterInset
-        let width = (scroll?.primaryTabsLeading ?? 0) - tools.maxX - 2 * gap
-        let target = CGRect(x: tools.maxX + gap, y: tools.minY, width: max(0, width), height: tools.height)
-        let enabled = nativeToolbar && !tools.isEmpty && width >= tools.height
+        // The slot already includes the gap after Back. Only add another gap for visible tools.
+        let leading = tools.maxX + (tools.width > 0 ? gap : 0)
+        let width = (scroll?.primaryTabsLeading ?? 0) - leading - gap
+        let target = CGRect(x: leading, y: tools.minY, width: max(0, width), height: tools.height)
+        let enabled = nativeToolbar && tools.height > 0 && width >= tools.height
         let threshold = tools.maxY + TimelineTitleAnchor.clearance
         content
             .modifier(TimelineTitleTransfer(target: target, progress: enabled && docked ? 1 : 0))
