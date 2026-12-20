@@ -21,6 +21,7 @@ cases = {
     'metadata-state': models + ['ImmichGallery/API/Models+Metadata.swift', app('MetadataState'), 'scripts/verify-metadata-state.swift'],
     'admin-refresh': models + ['ImmichGallery/API/Models+Admin.swift', 'ImmichGallery/API/ImmichClient+Admin.swift', app('AdminModel'), 'scripts/check-admin-refresh.swift'],
     'browse-position': ['ImmichGallery/Views/BrowsePosition.swift', 'ImmichGallery/Views/BrowseList.swift', 'Tests/BrowsePositionChecks.swift'],
+    'collection-crossfade': ['ImmichGallery/Views/MimmichCollectionCrossfade.swift', 'Tests/CollectionCrossfadeChecks.swift'],
     'paging-and-services': api + ['ImmichGallery/Views/BrowsePosition.swift'] + [app(s) for s in [
         'WindowBrowsing', 'AlbumsArrangement', 'PeopleArrangement', 'PlacesArrangement', 'SharedLinksArrangement',
         'DuplicatesArrangement', 'ExploreClustering', 'AppModel', 'AssetGridModel', 'MemoryPlayback', 'GridArrangement', 'TimelineGrouping', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel', 'OfflinePhotoStore', 'OfflineLibrary']] + [support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'ImmichGallery/Views/MimmichPerformanceTrace.swift', 'scripts/check-search-paging.swift'],

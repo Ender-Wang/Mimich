@@ -3,6 +3,7 @@ import SwiftUI
 struct PeopleView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     @Environment(\.mimmichWindowWidth) private var windowWidth
     @Binding var search: CatalogSearch
@@ -10,9 +11,8 @@ struct PeopleView: View {
     @State private var people: [Person] = []
     // People: the Immich web app's favorite and hidden filters, as view options.
     @WindowValue(\.peopleOptions.show) private var show
-    @State private var loadedShow: PeopleShow?
     @WindowValue(\.peopleOptions.includeHidden) private var includeHidden
-    @State private var loadedScope = BrowseScope()
+    @State private var loadedScope: BrowseScope?
     @FocusState private var focusedPerson: String?
     @State private var revision = 0
     @State private var page = 1
@@ -27,8 +27,9 @@ struct PeopleView: View {
     @State private var mergePair: (target: Person, source: Person)?
 
     var body: some View {
+        let displayedScope = loadedScope ?? browseScope
         Group {
-            if people.isEmpty && (isLoading || (loadedShow == nil && error == nil)) {
+            if people.isEmpty && (isLoading || (loadedScope == nil && error == nil)) {
                 ProgressView().controlSize(.large)
             } else if people.isEmpty, let error {
                 CatalogLoadFailure(title: "Couldn’t Load People", message: error) { revision += 1 }
@@ -48,36 +49,40 @@ struct PeopleView: View {
                     LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) {
                         ForEach(people) { person in
                             Button {
-                                session.browsing.people.update(loadedScope) { $0.focus = person.id }
+                                session.browsing.people.update(displayedScope) { $0.focus = person.id }
                                 navigation.openPage(.personTimeline(person))
-                            } label: { PersonCell(person: person) }
-                                .buttonStyle(.plain)
-                                .focused($focusedPerson, equals: person.id)
-                                .browseItem(person.id)
-                                .contextMenu {
-                                    Button("Rename…") { editing = person }
-                                    Button(person.isHidden ? "Unhide Person" : "Hide Person") {
-                                        update(person, PersonEdit(isHidden: !person.isHidden))
-                                    }
-                                    Button("Merge…") { merging = person }
-                                    Button(person.isFavorite == true ? "Unfavorite Person" : "Favorite Person") {
-                                        update(person, PersonEdit(isFavorite: person.isFavorite != true))
-                                    }
-                                    Divider()
-                                    CrosslinkMenuItems(item: .person(person.id)) // Crosslink
+                            } label: {
+                                // A departing grid can outlive a change to hidden-person visibility.
+                                if !person.isHidden || arrangement.withHidden { PersonCell(person: person) }
+                            }
+                            .buttonStyle(.plain)
+                            .focused($focusedPerson, equals: person.id)
+                            .browseItem(person.id)
+                            .contextMenu {
+                                Button("Rename…") { editing = person }
+                                Button(person.isHidden ? "Unhide Person" : "Hide Person") {
+                                    update(person, PersonEdit(isHidden: !person.isHidden))
                                 }
-                                .onAppear { if person.id == people.last?.id { Task { await loadMore() } } }
+                                Button("Merge…") { merging = person }
+                                Button(person.isFavorite == true ? "Unfavorite Person" : "Favorite Person") {
+                                    update(person, PersonEdit(isFavorite: person.isFavorite != true))
+                                }
+                                Divider()
+                                CrosslinkMenuItems(item: .person(person.id)) // Crosslink
+                            }
+                            .onAppear { if person.id == people.last?.id { Task { await loadMore() } } }
                         }
                     }
                     .scrollTargetLayout()
                     .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
                     .padding(.top, MimmichChromeMetrics.catalogTopInset)
                 }
-                .rememberPosition(session.browsing.people, ids: people.map(\.id), scope: loadedScope, thumbnailSize: thumbnailSize)
+                .rememberPosition(session.browsing.people, ids: people.map(\.id), scope: displayedScope, thumbnailSize: thumbnailSize)
                 .fastWheelScrolling()
             }
         }
-        .mimmichSecondaryPage(loadedShow ?? show)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .mimmichCollectionCrossfade(displayedScope.filter)
         .catalogPageTitle(search: peopleSearch)
         .safeAreaInset(edge: .bottom) {
             if let error, !people.isEmpty {
@@ -91,7 +96,7 @@ struct PeopleView: View {
                 .transition(.opacity)
             }
         }
-        .animation(.smooth(duration: 0.25), value: error)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: error)
         .sheet(item: $editing) { person in
             PersonEditSheet(person: person) { _ in session.peopleChanged() }
         }
@@ -210,11 +215,11 @@ struct PeopleView: View {
                 hasMore = response.hasNextPage ?? (!response.people.isEmpty && page * 100 < response.total)
                 page += 1
             } while (batch.isEmpty || page <= lastPage) && hasMore
-            loadedShow = arrangement.show
-            loadedScope = browseScope
+            let scope = browseScope
+            loadedScope = scope
             people = replacing ? batch : people + batch
             replacing = false
-            session.browsing.people.update(loadedScope) { $0.page = page - 1 }
+            session.browsing.people.update(scope) { $0.page = page - 1 }
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled, currentRequest == requestID, arrangement == self.arrangement, name == search.term else { return }
@@ -229,6 +234,7 @@ struct PeopleView: View {
 
 struct PersonCell: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let person: Person
     /// Off in the person's own header, which shows the name itself.
     var showsName = true
@@ -257,7 +263,7 @@ struct PersonCell: View {
         .contentShape(Rectangle())
         .task(id: person.id) {
             let loaded = await session.pipeline.personThumbnail(person.id)
-            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { image = loaded }
         }
         .onReceive(NotificationCenter.default.publisher(for: .personThumbnailChanged, object: session.services)) { notification in
             guard notification.userInfo?["personID"] as? String == person.id else { return }

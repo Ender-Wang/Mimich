@@ -8,7 +8,10 @@ struct ExploreMemoriesView: View {
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var memories: [ExploreMemory] = []
     @State private var preview: MimmichBrowsePreview?
-    @State private var anchors = MimmichBrowseAnchors()
+    // A saved cover can appear in both grids until the crossfade finishes.
+    @State private var allAnchors = MimmichBrowseAnchors()
+    @State private var savedAnchors = MimmichBrowseAnchors()
+    private var anchors: MimmichBrowseAnchors { loadedSavedOnly ? savedAnchors : allAnchors }
     @FocusState private var focusedID: String?
     @State private var error: String?
     @State private var duration: Int?
@@ -25,8 +28,7 @@ struct ExploreMemoriesView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            grid
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.viewport = $0 }
+            grid(anchors: anchors)
                 .onChange(of: anchors.target) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
                 .onChange(of: anchors.focusID) { _, id in if let id { focusedID = id } }
         }
@@ -55,7 +57,7 @@ struct ExploreMemoriesView: View {
         preview = next
     }
 
-    private var grid: some View {
+    private func grid(anchors: MimmichBrowseAnchors) -> some View {
         ScrollView {
             LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) {
                 ForEach(memories) { memory in
@@ -71,6 +73,7 @@ struct ExploreMemoriesView: View {
                             Text(memory.libraryTitle).font(.headline)
                             Text("\(memory.assets.count) photos").foregroundStyle(.secondary)
                         }
+                        .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     .browseItem(memory.id)
                     .focused($focusedID, equals: memory.id)
@@ -88,7 +91,8 @@ struct ExploreMemoriesView: View {
         .rememberPosition(session.browsing.memories, ids: memories.map(\.id),
                           scope: BrowseScope(filter: loadedSavedOnly ? "saved" : ""), thumbnailSize: thumbnailSize)
         .overlay { if memories.isEmpty && !hasMore { emptyState } }
-        .mimmichSecondaryPage(index: loadedSavedOnly ? 1 : 0)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.viewport = $0 }
+        .mimmichCollectionCrossfade(loadedSavedOnly)
         .catalogPageTitle(String(localized: ExplorePage.memories.title))
         .mimmichSlidingPageContent()
         .mimmichPageToolbar(enabled: showsSaved) {

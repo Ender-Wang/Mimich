@@ -4,6 +4,7 @@ import SwiftUI
 struct RemoteThumbnail: View {
     @Environment(\.mimmichPagePerformanceRun) private var performanceRun
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pipeline: ImagePipeline
     let assetID: String?
     var size: ImmichClient.ThumbnailSize = .thumbnail
@@ -43,6 +44,8 @@ struct RemoteThumbnail: View {
                 }
             }
             .clipped()
+            // A scaled-to-fill image can otherwise intercept clicks on neighboring cards.
+            .contentShape(Rectangle())
             .onGeometryChange(for: DisplayThumbnail?.self) { geometry in
                 guard needsMeasurement, geometry.size.width > 0, geometry.size.height > 0 else { return nil }
                 return DisplayThumbnail(size: sourceSize, pixelWidth: geometry.size.width * scale,
@@ -61,7 +64,7 @@ struct RemoteThumbnail: View {
                     let loaded = await pipeline.displayThumbnail(assetID, rendition: rendition)
                     guard !Task.isCancelled else { return }
                     // Fades in when it arrives; from the cache it is just there.
-                    if let loaded { withAnimation(.easeOut(duration: 0.2)) { image = loaded } }
+                    if let loaded { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { image = loaded } }
                     if loaded != nil { result = .pipeline }
                 }
             }

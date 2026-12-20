@@ -31,6 +31,7 @@ struct AlbumsView: View {
             if case .album(let id) = route { focusedAlbum = id }
         }) { phase in
             catalog(active: phase == .interactive)
+                .mimmichCollectionCrossfade(filter)
                 .modifier(MimmichNavigationInset(slidesContent: true) {
                     if !usesNativeToolbar {
                         HStack {

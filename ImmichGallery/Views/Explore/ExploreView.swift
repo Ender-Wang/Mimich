@@ -91,7 +91,12 @@ struct ExplorePlacesView: View {
             .rememberPosition(session.browsing.places.row(groupBy.rawValue),
                               ids: groups.flatMap { $0.header == nil ? $0.places.map(\.id) : [$0.id] },
                               scope: BrowseScope(query: search.term, order: groupBy.rawValue), thumbnailSize: thumbnailSize)
-            .mimmichSecondaryPage(groupBy)
+            .overlay {
+                if !cities.isEmpty && !search.term.isEmpty && groups.isEmpty {
+                    ContentUnavailableView.search(text: search.term)
+                }
+            }
+            .mimmichCollectionCrossfade(groupBy)
             .catalogPageTitle(search: placesSearch)
             .mimmichSlidingPageContent()
             .safeAreaPadding(.top, catalogTop)
@@ -108,8 +113,6 @@ struct ExplorePlacesView: View {
                     CatalogLoadFailure(title: "Places Unavailable", message: error) { retry += 1 }
                 } else if cities.isEmpty {
                     ContentUnavailableView("No Places", systemImage: "globe")
-                } else if !search.term.isEmpty && groups.isEmpty {
-                    ContentUnavailableView.search(text: search.term)
                 }
             }
         } detail: { card in
