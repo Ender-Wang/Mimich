@@ -91,6 +91,26 @@ import Foundation
         defaults.set("Missing", forKey: "grid.library.location")
         precondition(!GridArrangement(page: .library, defaults: defaults).hidesLocated)
         precondition(GridPage.geolocation.defaultLocation == .missing && GridPage.library.defaultLocation == .all)
+
+        // Only effective filters are advertised. Recently Added only changes sorting.
+        precondition(!GridArrangement(sortBy: .dateAdded, order: .oldestFirst, cameraMetadataOnly: true).isFiltered)
+        precondition(GridArrangement(cameraMetadataOnly: true).filterTitles == ["Recently Taken"])
+        precondition(GridArrangement(show: .favorites, mediaType: .videos, cameraMetadataOnly: true).filterTitles == ["Favorites", "Videos"])
+        precondition(located.filterTitles == ["Without Location"])
+
+        // Clearing one timeline keeps its sort, other timelines' filters, and the protected source.
+        defaults.set(true, forKey: GridPage.libraryCameraFilterKey)
+        GridPage.library.showAllItems(defaults: defaults)
+        let cleared = GridArrangement(page: .library, defaults: defaults)
+        precondition(cleared == GridArrangement(sortBy: .dateAdded, order: .oldestFirst))
+        precondition(!cleared.isFiltered && GridArrangement(page: .videos, defaults: defaults).isFiltered)
+        precondition(GridArrangement(page: .locked, defaults: defaults).isFiltered)
+        GridPage.locked.showAllItems(defaults: defaults)
+        let locked = GridArrangement(page: .locked, defaults: defaults)
+        precondition(!locked.isFiltered && locked.applied(to: TimelineQuery(visibility: "locked"), dateAdded: true).visibility == "locked")
+        defaults.set("Missing", forKey: "grid.geolocation.location")
+        GridPage.geolocation.showAllItems(defaults: defaults)
+        precondition(GridArrangement(page: .geolocation, defaults: defaults) == everything)
         defaults.removePersistentDomain(forName: "GridArrangementChecks")
         print("Grid view options checks passed.")
     }

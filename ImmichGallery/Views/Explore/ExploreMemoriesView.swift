@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ExploreMemoriesView: View {
+    private enum LoadState { case loading, disabled, loaded, failed(String) }
+
     @Environment(LibrarySession.self) private var session
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
@@ -17,6 +19,8 @@ struct ExploreMemoriesView: View {
     @State private var savedOnly = false
     @State private var loadedSavedOnly = false
     @State private var showsSaved = false
+    @State private var loadState = LoadState.loading
+    @State private var retry = 0
     @State private var token = UUID()
 
     var body: some View {
@@ -80,6 +84,7 @@ struct ExploreMemoriesView: View {
             .padding(.bottom)
             if hasMore { Button("Load More") { Task { await load() } }.disabled(busy || loadedSavedOnly != savedOnly) }
         }
+        .overlay { if memories.isEmpty && !hasMore { emptyState } }
         .mimmichSecondaryPage(index: loadedSavedOnly ? 1 : 0)
         .catalogPageTitle(String(localized: ExplorePage.memories.title))
         .mimmichSlidingPageContent()
@@ -91,7 +96,8 @@ struct ExploreMemoriesView: View {
                 ToolbarItem(placement: .primaryAction) { viewOptions }
             }
         }
-        .task(id: savedOnly) {
+        .task(id: "\(savedOnly)-\(retry)") {
+            loadState = .loading
             do {
                 let preferences = try await session.client.explorePreferences()
                 try Task.checkCancellation()
@@ -100,13 +106,14 @@ struct ExploreMemoriesView: View {
                     duration = nil
                     memories = []
                     hasMore = false
-                    error = String(localized: "Memories are disabled in Immich Account Settings.")
+                    showsSaved = false
+                    loadState = .disabled
                     return
                 }
                 duration = preferences.memories?.duration ?? 5
                 await load(replace: true)
             } catch {
-                if !Task.isCancelled { session.widgetMemoryID = nil; self.error = error.localizedDescription }
+                if !Task.isCancelled { session.widgetMemoryID = nil; loadFailed(error) }
             }
         }
         .confirmationDialog("Delete Memory?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
@@ -121,8 +128,34 @@ struct ExploreMemoriesView: View {
         .alert("Memories", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} } message: { Text(error ?? "") }
     }
 
+    @ViewBuilder private var emptyState: some View {
+        switch loadState {
+        case .loading:
+            ProgressView().controlSize(.large)
+        case .disabled:
+            ContentUnavailableView("Memories are disabled in Immich Account Settings.", systemImage: "sparkles.rectangle.stack")
+        case .failed(let message):
+            CatalogLoadFailure(title: "Couldn’t Load Memories", message: message) { retry += 1 }
+        case .loaded where loadedSavedOnly:
+            ContentUnavailableView {
+                Label("No Saved Memories", systemImage: "bookmark")
+            } actions: {
+                Button("Show All Memories") { savedOnly = false }
+            }
+        case .loaded:
+            ContentUnavailableView("No Memories", systemImage: "sparkles.rectangle.stack")
+        }
+    }
+
+    private func loadFailed(_ error: Error) {
+        memories = []
+        hasMore = false
+        loadState = .failed(error.localizedDescription)
+    }
+
     private var viewOptions: some View {
-        ViewOptionsButton(filtered: savedOnly) {
+        let scope = ViewOptionsScope(filters: [savedOnly ? "Saved Memories" : nil], fallback: "All Memories") { savedOnly = false }
+        return ViewOptionsButton(scope: scope) {
             ViewOptionsGroup("Memories", symbol: "sparkles.rectangle.stack") {
                 Picker("Memories", selection: $savedOnly) {
                     Text("All").tag(false)
@@ -148,8 +181,13 @@ struct ExploreMemoriesView: View {
             if replace {
                 loadedSavedOnly = saved
                 memories = visible
+                loadState = .loaded
             } else { memories += visible }
             page = current + 1; hasMore = batch.count == 100
-        } catch { if !Task.isCancelled, token == request { self.error = error.localizedDescription } }
+        } catch {
+            guard !Task.isCancelled, token == request, saved == savedOnly else { return }
+            if replace { loadFailed(error) }
+            else { self.error = error.localizedDescription }
+        }
     }
 }

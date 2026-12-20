@@ -69,6 +69,8 @@ struct ExplorePlacesView: View {
     @State private var search = CatalogSearch()
     @State private var cities: [AssetResponse] = []
     @State private var error: String?
+    @State private var loading = true
+    @State private var retry = 0
     @FocusState private var focusedCard: SidebarItem?
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage("places.groupBy") private var groupBy = PlacesGroupBy.none
@@ -97,8 +99,13 @@ struct ExplorePlacesView: View {
                 }
             }
             .overlay {
-                if let error { ContentUnavailableView("Places Unavailable", systemImage: "globe", description: Text(error)) }
-                else if !search.term.isEmpty && groups.isEmpty && !cities.isEmpty {
+                if cities.isEmpty && loading {
+                    ProgressView().controlSize(.large)
+                } else if let error {
+                    CatalogLoadFailure(title: "Places Unavailable", message: error) { retry += 1 }
+                } else if cities.isEmpty {
+                    ContentUnavailableView("No Places", systemImage: "globe")
+                } else if !search.term.isEmpty && groups.isEmpty {
                     ContentUnavailableView.search(text: search.term)
                 }
             }
@@ -109,7 +116,10 @@ struct ExplorePlacesView: View {
             default: EmptyView()
             }
         }
-        .task {
+        .task(id: retry) {
+            loading = true
+            error = nil
+            defer { loading = false }
             do { cities = try await session.client.exploreCities().filter { $0.visibility != "locked" } }
             catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
@@ -121,7 +131,7 @@ struct ExplorePlacesView: View {
     }
 
     private var groupingControl: some View {
-        ViewOptionsButton {
+        ViewOptionsButton(scope: ViewOptionsScope(groupBy.title)) {
             ViewOptionsGroup("Group By", symbol: "globe.europe.africa") {
                 Picker("Group By", selection: $groupBy) {
                     ForEach(PlacesGroupBy.allCases) { mode in

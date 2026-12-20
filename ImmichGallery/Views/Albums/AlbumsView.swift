@@ -7,6 +7,9 @@ struct AlbumsView: View {
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
     @Environment(\.mimmichWindowWidth) private var windowWidth
+    #if DEBUG
+    @Environment(\.mimmichPagePushInProgress) private var pushing
+    #endif
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage("albums.filter") private var filter = AlbumsFilter.all
     @AppStorage("albums.groupBy") private var groupBy = AlbumsGroupBy.none
@@ -14,8 +17,9 @@ struct AlbumsView: View {
     @AppStorage("albums.sortBy") private var sortBy = AlbumsSortBy.mostRecentPhoto
     @AppStorage("albums.sortOrder") private var sortOrder = AlbumsSortOrder.ascending
     @AppStorage("albums.collapsedGroups") private var collapsedGroups = "{}"
-    @State private var showingOptions = false
     @State private var search = CatalogSearch()
+    @State private var loading = true
+    @State private var retry = 0
     @FocusState private var focusedAlbum: String?
 
     private var arrangement: AlbumsArrangement {
@@ -40,13 +44,22 @@ struct AlbumsView: View {
                 })
                 .safeAreaPadding(.top, windowToolbarInset ?? 0)
                 .mimmichPageToolbar { albumSearch } actions: { albumActions }
+                #if DEBUG
+                .onChange(of: pushing, initial: true) { _, active in
+                    traceToolbar(active ? "transition" : "settled")
+                }
+                #endif
         } detail: { route in
             if case .album(let id) = route {
                 AlbumDetailView(id: id, onClose: { navigation.removeCard(route, from: .albums) })
                     .mimmichSlidingPageContent()
             }
         }
-        .task { await session.reloadAlbums() }
+        .task(id: retry) {
+            loading = true
+            await session.reloadAlbums()
+            loading = false
+        }
     }
 
     private func cover(_ route: SidebarItem) -> CGImage? {
@@ -63,7 +76,11 @@ struct AlbumsView: View {
         let matches = session.albums.filter { term.isEmpty || $0.albumName.localizedCaseInsensitiveContains(term) }
         let groups = arrangement.groups(matches, userID: session.user?.id)
         return Group {
-            if groups.isEmpty && !session.albums.isEmpty {
+            if groups.isEmpty && loading {
+                ProgressView().controlSize(.large)
+            } else if groups.isEmpty, let error = session.services.albumsLoadError {
+                CatalogLoadFailure(title: "Couldn’t Load Albums", message: error) { retry += 1 }
+            } else if groups.isEmpty && !session.albums.isEmpty {
                 ContentUnavailableView {
                     Label("No Matching Albums", systemImage: "line.3.horizontal.decrease.circle")
                 } description: {
@@ -140,12 +157,9 @@ struct AlbumsView: View {
 
     private var albumActions: some View {
         MimmichToolbarButtonGroup {
-            Button { showingOptions.toggle() } label: {
-                MimmichToolbarIcon(title: "View Options", symbol: MimmichSymbol.viewOptions)
-            }
-            .traceMimmichElement(.albumOptions)
-            .traceMimmichFrame("albumOptions", duringPush: true)
-            .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
+            viewOptions
+                .traceMimmichElement(.albumOptions)
+                .traceMimmichFrame("albumOptions", duringPush: true)
             Button { session.albumActions.newAlbum() } label: {
                 MimmichToolbarIcon(title: "New Album", symbol: "plus")
             }
@@ -153,10 +167,33 @@ struct AlbumsView: View {
             .traceMimmichFrame("albumNew", duringPush: true)
         }
         .mimmichPageToolGlass()
+        #if DEBUG
+        .onAppear { traceToolbar("actions appeared") }
+        .onDisappear { traceToolbar("actions removed") }
+        #endif
     }
 
+    #if DEBUG
+    private func traceToolbar(_ phase: String) {
+        guard let window = session.macWindow, let toolbar = window.toolbar else {
+            MimmichLayoutLog.event("albums toolbar \(phase) unavailable")
+            return
+        }
+        let items = toolbar.items.compactMap { item -> String? in
+            let id = item.itemIdentifier.rawValue
+            guard ["pageLeading", "windowTabs", "pageActions"].contains(id) else { return nil }
+            guard let view = item.view else { return "\(id)=missing" }
+            return "\(id)=\(view.window === window ? "attached" : "detached")"
+        }
+        MimmichLayoutLog.event("albums toolbar \(phase) window=\(window.windowNumber) \(items.joined(separator: " "))")
+    }
+    #endif
+
     private var viewOptions: some View {
-        ViewOptionsPanel {
+        let scope = ViewOptionsScope(filters: [filter == .all ? nil : filter.title], fallback: AlbumsFilter.all.title) {
+            filter = .all
+        }
+        return ViewOptionsButton(scope: scope) {
             ViewOptionsGroup("Show", symbol: "rectangle.stack") {
                 Picker("Show", selection: $filter) {
                     Text("All").tag(AlbumsFilter.all)
@@ -166,6 +203,10 @@ struct AlbumsView: View {
                 .traceMimmichElement(.albumScope)
                 .onChange(of: filter) { MimmichUITrace.action(.albumScope, "change") }
             }
+            #if DEBUG
+            .onAppear { traceToolbar("options appeared") }
+            .onDisappear { traceToolbar("options disappeared") }
+            #endif
             Divider()
             ViewOptionsGroup("Sort By", symbol: "list.bullet") {
                 Picker("Sort By", selection: $sortBy) {

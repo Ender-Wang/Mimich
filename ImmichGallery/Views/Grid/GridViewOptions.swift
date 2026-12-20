@@ -1,5 +1,14 @@
 import SwiftUI
 
+extension ViewOptionsScope {
+    @MainActor static func timeline(_ model: AssetGridModel, in session: LibrarySession) -> Self {
+        if case .explore(.map) = model.source { return ExploreMapFilters.forWindow(session).scope }
+        guard let page = model.source.gridPage else { return Self() }
+        let arrangement = model.arrangement ?? GridArrangement(page: page)
+        return Self(filters: arrangement.filterTitles) { page.showAllItems() }
+    }
+}
+
 /// The page's saved grid options, shown directly inside the timeline popover.
 struct GridViewOptions: View {
     let page: GridPage
@@ -153,15 +162,5 @@ extension View {
         } else {
             self
         }
-    }
-}
-
-extension GridPage {
-    /// Back to all items, from an empty filtered page.
-    func showAllItems(defaults: UserDefaults = .standard) {
-        defaults.set(GridShow.all.rawValue, forKey: key("show"))
-        defaults.set(GridMediaType.all.rawValue, forKey: key("mediaType"))
-        defaults.set(GridLocation.all.rawValue, forKey: key("location"))
-        if self == .library { defaults.set(false, forKey: Self.libraryCameraFilterKey) }
     }
 }

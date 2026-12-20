@@ -55,6 +55,7 @@ struct ExploreMapView: View {
     @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
     @AppStorage(PhotonPlaceLookup.languageKey) private var photonLanguage = ""
     @State private var error: String?
+    @State private var retry = 0
     @State private var styleError: String?
     @State private var placeError: String?
     @State private var scrollOffset: CGFloat = 0
@@ -83,7 +84,7 @@ struct ExploreMapView: View {
         } detail: { card in
             if case .placeCard(.city(_, let city)) = card { ExplorePlaceTimeline(city: city) }
         }
-        .task(id: filterKey) { await loadMarkers() }
+        .task(id: "\(filterKey)-\(retry)") { await loadMarkers() }
         .task(id: histogramKey) { await loadHistogram() }
         .onDisappear { clusterTask?.cancel() }
         .onChange(of: placeSort, initial: true) { _, sort in
@@ -184,9 +185,29 @@ struct ExploreMapView: View {
             .padding(.bottom, MimmichChromeMetrics.primaryPillHeight + MimmichChromeMetrics.dateRowInset)
         }
         .overlay {
-            if let error = error ?? styleError {
-                ContentUnavailableView("Map Unavailable", systemImage: "map", description: Text(error))
+            if let error {
+                ContentUnavailableView {
+                    Label("Map Unavailable", systemImage: "map")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Retry") { retry += 1 }
+                }
+            } else if let styleError {
+                ContentUnavailableView("Map Unavailable", systemImage: "map", description: Text(styleError))
                     .allowsHitTesting(false)
+            } else if state.markerKey != filterKey {
+                ProgressView().controlSize(.small).allowsHitTesting(false)
+            } else if state.markers.isEmpty {
+                VStack(spacing: 8) {
+                    if let clear = filters.scope.clear {
+                        Text("No Matching Items").font(.headline)
+                        Button("Clear Filters", action: clear)
+                    } else {
+                        Text("No Items with a Location").font(.headline)
+                    }
+                }
+                .padding().background(.regularMaterial, in: .rect(cornerRadius: 14))
             }
         }
     }
@@ -274,9 +295,7 @@ struct ExploreMapView: View {
     }
 
     private func open(bbox: String) {
-        navigation.openTimeline(GridRoute(source: .explore(.map(ExploreMapQuery(bbox: bbox, favorites: filters.favorites,
-            archived: filters.archived, partners: filters.partners, after: filters.afterDay, before: filters.beforeDay))),
-            title: String(localized: "Map Photos")))
+        navigation.openTimeline(GridRoute(source: .explore(.map(filters.query(bbox: bbox))), title: String(localized: "Map Photos")))
     }
 
     private func removeHiddenMarkers(_ hidden: Set<String>) {
@@ -286,6 +305,7 @@ struct ExploreMapView: View {
 
     private func loadMarkers() async {
         let key = filterKey
+        error = nil
         guard state.markerKey != key else { return }
         do {
             try await Task.sleep(for: .milliseconds(120))
@@ -307,7 +327,6 @@ struct ExploreMapView: View {
                 state.places = sort == placeSort ? places : places.sorted(by: placeSort.precedes)
             }
             state.markerKey = key
-            error = nil
             if !state.didFitMarkers, let bounds = ExploreMapCluster.initialBounds(state.markers) {
                 state.didFitMarkers = true
                 if !state.cameraMovedByUser {
@@ -426,23 +445,53 @@ final class ExploreMapFilters {
 
     var afterDay: Date? { dateRange == .custom ? Calendar.current.startOfDay(for: after) : rangeStart }
     var beforeDay: Date? { dateRange == .custom ? Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: before)) : nil }
+
+    func query(bbox: String) -> ExploreMapQuery {
+        ExploreMapQuery(bbox: bbox, favorites: favorites, archived: archived, partners: partners, after: afterDay, before: beforeDay)
+    }
+
+    private var dateTitle: LocalizedStringResource? {
+        switch dateRange {
+        case .all: nil
+        case .custom: "\(after.formatted(date: .abbreviated, time: .omitted)) – \(before.formatted(date: .abbreviated, time: .omitted))"
+        default: dateRange.title
+        }
+    }
+
+    var scope: ViewOptionsScope {
+        ViewOptionsScope(filters: [
+            favorites ? "Favorites Only" : nil,
+            archived ? "Include Archived" : nil,
+            partners ? nil : "Exclude Partners",
+            dateTitle,
+        ]) {
+            self.favorites = false
+            self.archived = false
+            self.partners = true
+            self.select(.all)
+        }
+    }
+
+    static func forWindow(_ session: LibrarySession) -> ExploreMapFilters {
+        ExploreMapWindowState.forWindow(session).filters
+    }
 }
 
 private struct ExploreMapFiltersButton: View {
     let filters: ExploreMapFilters
     @State private var showing = false
     var body: some View {
+        let size = MimmichChromeMetrics.primaryPillHeight
+        let scope = filters.scope
         Button { showing.toggle() } label: {
-            Image(systemName: "slider.horizontal.3").mimmichIcon(.toolbar)
-                .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+            ViewOptionsIcon(scope: scope, width: size, height: size)
                 .contentShape(Circle())
         }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Map Filters")
-            .traceMimmichElement(.mapFilters)
-            .help("Map Filters")
-            .popover(isPresented: $showing, arrowEdge: .top) { ExploreMapFiltersForm(filters: filters) }
-            .onChange(of: showing) { _, presented in MimmichUITrace.state(.mapFilters, "presented", presented) }
+        .buttonStyle(.plain)
+        .viewOptionsHelp(scope, title: "Map Filters")
+        .traceMimmichElement(.mapFilters)
+        .popover(isPresented: $showing, arrowEdge: .top) { ExploreMapFiltersForm(filters: filters) }
+        .onChange(of: showing) { _, presented in MimmichUITrace.state(.mapFilters, "presented", presented) }
     }
 }
 
@@ -461,7 +510,7 @@ private struct ExploreMapFiltersForm: View {
     }
 
     private var panel: some View {
-        ViewOptionsPanel(title: "Map Filters") {
+        ViewOptionsPanel(title: "Map Filters", scope: filters.scope) {
             ViewOptionsGroup("Show", symbol: "map") {
                 Picker("Show", selection: $heatmap) {
                     Text("Thumbnails").tag(false)

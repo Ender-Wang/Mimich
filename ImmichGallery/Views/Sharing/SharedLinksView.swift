@@ -19,6 +19,8 @@ struct SharedLinksView: View {
     // Shared links: the Immich web app's tabs, as view options.
     @AppStorage("sharedLinks.filter") private var filter = SharedLinksFilter.all
     @AppStorage("sharedLinks.hideExpired") private var hideExpired = false
+    @State private var loading = true
+    @State private var refresh = 0
 
     private var arrangement: SharedLinksArrangement { SharedLinksArrangement(filter: filter, hideExpired: hideExpired) }
 
@@ -26,15 +28,19 @@ struct SharedLinksView: View {
         @Bindable var sharing = session.sharing
         let links = arrangement.links(sharing.links)
         Group {
-            if !sharing.linksAvailable {
+            if links.isEmpty && loading {
+                ProgressView().controlSize(.large)
+            } else if !sharing.linksAvailable {
                 ContentUnavailableView("Shared Links Unavailable", systemImage: "link", description: Text("Shared links are disabled or unavailable on this server."))
+            } else if links.isEmpty, let error = sharing.linksLoadError {
+                CatalogLoadFailure(title: "Couldn’t Load Shared Links", message: error) { refresh += 1 }
             } else if links.isEmpty && !sharing.links.isEmpty {
                 ContentUnavailableView {
                     Label("No Matching Links", systemImage: "line.3.horizontal.decrease.circle")
                 } description: {
                     Text("No links match the selected view options.")
                 } actions: {
-                    Button("Show All Links") { filter = .all; hideExpired = false }
+                    Button("Show All Links", action: showAllLinks)
                 }
             } else {
                 List {
@@ -78,9 +84,10 @@ struct SharedLinksView: View {
             }
         } actions: {
             MimmichToolbarButtonGroup {
-                Button { Task { await sharing.reload() } } label: {
+                Button { refresh += 1 } label: {
                     MimmichToolbarIcon(title: "Refresh", symbol: "arrow.clockwise")
                 }
+                .disabled(loading)
                 viewOptions.disabled(!sharing.linksAvailable)
             }
         }
@@ -93,11 +100,24 @@ struct SharedLinksView: View {
             }
         } message: { Text("Anyone with this link will lose access. The photos remain in your library.") }
         .sharingError()
-        .task { await sharing.reload() }
+        .task(id: refresh) {
+            loading = true
+            await sharing.reload()
+            loading = false
+        }
+    }
+
+    private func showAllLinks() {
+        filter = .all
+        hideExpired = false
     }
 
     private var viewOptions: some View {
-        ViewOptionsButton(filtered: arrangement.isFiltered) {
+        let scope = ViewOptionsScope(filters: [
+            filter == .all ? nil : filter.title,
+            hideExpired ? "Hide Expired Links" : nil,
+        ], fallback: SharedLinksFilter.all.title, clear: showAllLinks)
+        return ViewOptionsButton(scope: scope) {
             ViewOptionsGroup("Show", symbol: "link") {
                 Picker("Show", selection: $filter.animation(.smooth(duration: 0.35))) {
                     ForEach(SharedLinksFilter.allCases) { Text($0.title).tag($0) }

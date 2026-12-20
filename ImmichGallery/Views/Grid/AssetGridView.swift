@@ -69,9 +69,17 @@ struct AssetGridContainer<Header: View>: View {
         self.header = header()
     }
 
+    // The route fixes the geographic area. Clearing filters in Map Photos
+    // updates this grid and the map underneath it without pushing a new page.
+    private var currentSource: GridSource {
+        guard case .explore(.map(let area)) = source else { return source }
+        return .explore(.map(ExploreMapFilters.forWindow(session).query(bbox: area.bbox)))
+    }
+
     var body: some View {
-        AssetGridHost(model: session.gridModel(for: source), title: title, header: header, headerScrolls: headerScrolls)
-            .id(source)
+        let current = currentSource
+        AssetGridHost(model: session.gridModel(for: current), title: title, header: header, headerScrolls: headerScrolls)
+            .id(current)
     }
 }
 
@@ -281,7 +289,7 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private func timelineOptions(height: CGFloat, width: CGFloat? = nil) -> some View {
-        MimmichTimelineViewOptions(model: model, supportsDateAdded: supportsDateAdded,
+        MimmichTimelineViewOptions(model: model, scope: .timeline(model, in: session), supportsDateAdded: supportsDateAdded,
                                    showsUtilities: usesTitlebarTimelineControls, utilities: utilities,
                                    onDelete: requestDelete, onTags: requestTagChange,
                                    height: height, width: width, columnZoom: columnZoom)
@@ -856,13 +864,13 @@ struct AssetGridView: View {
                         } actions: {
                             Button("Show All Items") { page.showAllItems() }
                         }
-                    } else if let page = model.source.gridPage, model.arrangement?.isFiltered == true {
+                    } else if let clear = ViewOptionsScope.timeline(model, in: session).clear {
                         ContentUnavailableView {
-                            Label("No Matching Photos", systemImage: "line.3.horizontal.decrease.circle")
+                            Label("No Matching Items", systemImage: "line.3.horizontal.decrease.circle")
                         } description: {
-                            Text("No photos match the selected view options.")
+                            Text("No items match the selected filters.")
                         } actions: {
-                            Button("Show All Items") { page.showAllItems() }
+                            Button("Show All Items", action: clear)
                         }
                     } else {
                         emptyState

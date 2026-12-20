@@ -27,6 +27,14 @@ enum GridPage: String {
     var offersOrder: Bool { self != .largeFiles }
 
     func key(_ setting: String) -> String { "grid.\(rawValue).\(setting)" }
+
+    /// Clear membership filters without changing the page's ordering or presentation.
+    func showAllItems(defaults: UserDefaults = .standard) {
+        if offersFavoritesFilter { defaults.set(GridShow.all.rawValue, forKey: key("show")) }
+        if offersMediaTypeFilter { defaults.set(GridMediaType.all.rawValue, forKey: key("mediaType")) }
+        if offersLocationFilter { defaults.set(GridLocation.all.rawValue, forKey: key("location")) }
+        if self == .library { defaults.set(false, forKey: Self.libraryCameraFilterKey) }
+    }
 }
 
 enum GridShow: String, CaseIterable, Identifiable {
@@ -96,7 +104,16 @@ struct GridArrangement: Equatable {
         cameraMetadataOnly = page == .library && defaults.bool(forKey: GridPage.libraryCameraFilterKey)
     }
 
-    var isFiltered: Bool { show != .all || mediaType != .all || location != .all || filtersByCameraMetadata }
+    var filterTitles: [LocalizedStringResource] {
+        var titles: [LocalizedStringResource] = []
+        if show != .all { titles.append(show.title) }
+        if mediaType != .all { titles.append(mediaType.title) }
+        if location != .all { titles.append(location.title) }
+        if filtersByCameraMetadata { titles.append("Recently Taken") }
+        return titles
+    }
+
+    var isFiltered: Bool { !filterTitles.isEmpty }
 
     var filtersByCameraMetadata: Bool { cameraMetadataOnly && show == .all && (sortBy == .dateTaken || mediaType != .all) }
 

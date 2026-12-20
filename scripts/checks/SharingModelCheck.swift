@@ -14,7 +14,12 @@ struct SharingPresentation {}
         }
         let failing = model("failure")
         await failing.reload()
-        precondition(failing.backgroundError != nil && failing.error == nil)
+        precondition(failing.linksLoadError != nil && failing.backgroundError != nil && failing.error == nil)
+
+        // Partner lookup failure must not turn an empty links filter into a failed request.
+        let partnersOnly = model("partner-failure")
+        await partnersOnly.reload()
+        precondition(partnersOnly.linksLoadError == nil && partnersOnly.backgroundError != nil)
 
         let sharing = model("success")
         sharing.linksAvailable = false
@@ -39,7 +44,7 @@ private final class SharingModelResponses: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let path = request.url!.path
-        let fails = path.hasPrefix("/failure/")
+        let fails = path.hasPrefix("/failure/") || path == "/partner-failure/partners"
         let body = path.hasSuffix("preferences") ? #"{"sharedLinks":{"enabled":false}}"# : "[]"
         let response = HTTPURLResponse(url: request.url!, statusCode: fails ? 503 : 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

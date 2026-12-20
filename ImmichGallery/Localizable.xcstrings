@@ -60,6 +60,16 @@
     "%@" : {
 
     },
+    "%@ – %@" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ – %@"
+          }
+        }
+      }
+    },
     "%@ · %@" : {
       "localizations" : {
         "it" : {
@@ -2401,6 +2411,16 @@
     "All Media" : {
 
     },
+    "All Memories" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutti i ricordi"
+          }
+        }
+      }
+    },
     "All People" : {
       "localizations" : {
         "it" : {
@@ -3678,6 +3698,16 @@
         }
       }
     },
+    "Couldn’t Load Albums" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare gli album"
+          }
+        }
+      }
+    },
     "Couldn't Load Info" : {
       "localizations" : {
         "it" : {
@@ -3688,12 +3718,42 @@
         }
       }
     },
+    "Couldn’t Load Memories" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare i ricordi"
+          }
+        }
+      }
+    },
+    "Couldn’t Load People" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare le persone"
+          }
+        }
+      }
+    },
     "Couldn't Load Photos" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Impossibile caricare le foto"
+          }
+        }
+      }
+    },
+    "Couldn’t Load Shared Links" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare i link condivisi"
           }
         }
       }
@@ -5026,6 +5086,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tutti"
+          }
+        }
+      }
+    },
+    "Exclude Partners" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escludi partner"
           }
         }
       }
@@ -7526,6 +7596,26 @@
         }
       }
     },
+    "No items match the selected filters." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun elemento corrisponde ai filtri selezionati."
+          }
+        }
+      }
+    },
+    "No Items with a Location" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun elemento con posizione"
+          }
+        }
+      }
+    },
     "No Large Files" : {
       "localizations" : {
         "it" : {
@@ -7559,6 +7649,16 @@
         }
       }
     },
+    "No Matching Items" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun elemento corrispondente"
+          }
+        }
+      }
+    },
     "No Matching Links" : {
       "localizations" : {
         "it" : {
@@ -7580,11 +7680,22 @@
       }
     },
     "No Matching Photos" : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nessuna foto corrispondente"
+          }
+        }
+      }
+    },
+    "No Memories" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun ricordo"
           }
         }
       }
@@ -7649,7 +7760,18 @@
         }
       }
     },
+    "No people match the current search or filters." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna persona corrisponde alla ricerca o ai filtri attuali."
+          }
+        }
+      }
+    },
     "No people match the selected view options." : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -7680,6 +7802,7 @@
       }
     },
     "No photos match the selected view options." : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -7719,6 +7842,16 @@
         }
       }
     },
+    "No Places" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun luogo"
+          }
+        }
+      }
+    },
     "No public links. Select photos or choose an album to create one." : {
       "localizations" : {
         "it" : {
@@ -7751,6 +7884,16 @@
     },
     "No Saved Items in This View" : {
 
+    },
+    "No Saved Memories" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun ricordo salvato"
+          }
+        }
+      }
     },
     "No Selection" : {
       "localizations" : {
@@ -9691,6 +9834,16 @@
         }
       }
     },
+    "Saved Memories" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricordi salvati"
+          }
+        }
+      }
+    },
     "Saves recent months of your own timeline, up to 800 assets and 2 GiB. Video playback is saved when available and within the storage limit." : {
       "localizations" : {
         "it" : {
@@ -10396,6 +10549,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostra tutti i link"
+          }
+        }
+      }
+    },
+    "Show All Memories" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra tutti i ricordi"
           }
         }
       }

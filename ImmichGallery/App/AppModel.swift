@@ -382,6 +382,7 @@ final class AccountServices {
     private(set) var features = ServerFeatures()
     private(set) var version: ServerVersion?
     private(set) var albums: [Album] = []
+    private(set) var albumsLoadError: String?
     private(set) var preferences: AccountPreferences? // Account: loaded preferences for feature consumers.
     var explorePreferences: ExplorePreferences?
     var exploreTags: [ExploreTag] = []
@@ -544,7 +545,12 @@ final class AccountServices {
             albums = try await client.albumCollections(legacy: (version?.major ?? 3) < 3).sorted { // Albums
                 ($0.lastModifiedAssetTimestamp ?? "") > ($1.lastModifiedAssetTimestamp ?? "")
             }
-        } catch { handle(error) }
+            albumsLoadError = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            albumsLoadError = error.localizedDescription
+            handle(error)
+        }
     }
 
     func invalidateGrids() {

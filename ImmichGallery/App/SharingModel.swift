@@ -8,6 +8,7 @@ final class SharingModel {
     let data: SharingData
     init(client: ImmichClient, data: SharingData? = nil) { self.client = client; self.data = data ?? SharingData() }
     var links: [SharedLink] { get { data.links } set { data.links = newValue } }
+    var linksLoadError: String? { data.linksLoadError }
     var receivedPartners: [SharingPartner] { get { data.receivedPartners } set { data.receivedPartners = newValue } }
     var outgoingPartners: [SharingPartner] { get { data.outgoingPartners } set { data.outgoingPartners = newValue } }
     var linksAvailable: Bool { get { data.linksAvailable } set { data.linksAvailable = newValue } }
@@ -20,9 +21,18 @@ final class SharingModel {
         var linksAvailable = self.linksAvailable
         var partnersAvailable = self.partnersAvailable
         var backgroundError: String?
-        do { links = try await client.sharedLinks(); linksAvailable = true }
-        catch ImmichError.http(404, _) { linksAvailable = false }
-        catch { backgroundError = error.localizedDescription }
+        do {
+            links = try await client.sharedLinks()
+            linksAvailable = true
+            data.linksLoadError = nil
+        } catch ImmichError.http(404, _) {
+            linksAvailable = false
+            data.linksLoadError = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            data.linksLoadError = error.localizedDescription
+            backgroundError = error.localizedDescription
+        }
         do {
             let received = try await client.sharingPartners(direction: "shared-with")
             let outgoing = try await client.sharingPartners(direction: "shared-by")
@@ -58,6 +68,7 @@ final class SharingModel {
 @MainActor @Observable
 final class SharingData {
     var links: [SharedLink] = []
+    var linksLoadError: String?
     var receivedPartners: [SharingPartner] = []
     var outgoingPartners: [SharingPartner] = []
     var linksAvailable = true

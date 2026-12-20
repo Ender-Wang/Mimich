@@ -26,41 +26,19 @@ enum SearchFilterCategory: String, CaseIterable, Identifiable {
         }
     }
 
-    func isActive(_ query: SearchQuery) -> Bool {
+    var fields: [SearchQuery.Filter] {
         switch self {
-        case .people: !query.personIDs.isEmpty
-        case .location: !query.country.isEmpty || !query.state.isEmpty || !query.city.isEmpty
-        case .dates: query.takenAfter != nil || query.takenBefore != nil
-        case .media: !query.mediaType.isEmpty
-        case .camera: !query.make.isEmpty || !query.model.isEmpty || !query.lensModel.isEmpty
-        case .display: query.notInAlbum || query.archived || query.favorites || query.rating != nil
+        case .people: [.people]
+        case .location: [.country, .state, .city]
+        case .dates: [.takenAfter, .takenBefore]
+        case .media: [.mediaType]
+        case .camera: [.make, .model, .lensModel]
+        case .display: [.notInAlbum, .archived, .favorites, .rating]
         }
     }
 
     func clear(_ query: inout SearchQuery) {
-        switch self {
-        case .people:
-            query.personIDs = []
-            query.personNames = [:]
-        case .location:
-            query.country = ""
-            query.state = ""
-            query.city = ""
-        case .dates:
-            query.takenAfter = nil
-            query.takenBefore = nil
-        case .media:
-            query.mediaType = ""
-        case .camera:
-            query.make = ""
-            query.model = ""
-            query.lensModel = ""
-        case .display:
-            query.notInAlbum = false
-            query.archived = false
-            query.favorites = false
-            query.rating = nil
-        }
+        for field in fields { query.remove(field) }
     }
 }
 

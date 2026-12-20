@@ -129,6 +129,7 @@ struct MimmichTimelineViewOptions: View {
     @Environment(\.mimmichNavigationScroll) private var navigationScroll
     @Environment(\.mimmichBackdropRoute) private var route
     let model: AssetGridModel
+    let scope: ViewOptionsScope
     let supportsDateAdded: Bool
     let showsUtilities: Bool
     let utilities: AssetsUtilities
@@ -160,29 +161,32 @@ struct MimmichTimelineViewOptions: View {
                 AssetActionsMenu(model: model, asset: first, ids: model.selection.sorted(),
                                  onDelete: onDelete, onTags: onTags, includesQuickActions: false)
                 Divider()
-                Button { showingOptions = true } label: { Label("View Options", systemImage: MimmichSymbol.viewOptions) }
-            } label: { controlIcon("ellipsis") }
+                Button { showingOptions = true } label: { Label("View Options", systemImage: scope.symbol) }
+            } label: {
+                ViewOptionsIcon(scope: scope, fixedSymbol: "ellipsis", width: width ?? height, height: height)
+                    .contentShape(Circle())
+            }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .frame(width: width ?? height, height: height)
-            .mimmichPageToolGlass(interactive: true).accessibilityLabel("More Actions")
+            .mimmichPageToolGlass(interactive: true)
+            .viewOptionsHelp(scope, title: "More Actions")
             .traceMimmichElement(.timelineOptions)
         } else {
-            Button { showingOptions.toggle() } label: { controlIcon(MimmichSymbol.viewOptions) }
-                .buttonStyle(.plain)
-                .mimmichPageToolGlass(interactive: true).accessibilityLabel("View Options")
-                .traceMimmichElement(.timelineOptions)
+            Button { showingOptions.toggle() } label: {
+                ViewOptionsIcon(scope: scope, width: width ?? height, height: height)
+            }
+            .buttonStyle(.plain)
+            .mimmichPageToolGlass(interactive: true)
+            .viewOptionsHelp(scope)
+            .traceMimmichElement(.timelineOptions)
         }
     }
 
-    private func controlIcon(_ name: String) -> some View {
-        Image(systemName: name)
-            .mimmichIcon(.toolbar)
-            .frame(width: width ?? height, height: height)
-            .contentShape(Circle())
-    }
-
     private var viewOptions: some View {
-        ViewOptionsPanel {
+        ViewOptionsPanel(scope: scope) {
+            if model.source.gridPage == nil && scope.isFiltered {
+                Text(verbatim: scope.value).font(.callout).foregroundStyle(.secondary)
+            }
             TimelineThumbnailSizeControl(thumbnailSize: $thumbnailSize, columnZoom: columnZoom)
             Picker("Crop", selection: $aspect) {
                 Label("Square", systemImage: "square").tag(false)

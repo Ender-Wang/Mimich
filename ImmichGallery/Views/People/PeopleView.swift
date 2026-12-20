@@ -26,21 +26,21 @@ struct PeopleView: View {
 
     var body: some View {
         Group {
-            if people.isEmpty && isLoading {
+            if people.isEmpty && (isLoading || (loadedShow == nil && error == nil)) {
                 ProgressView().controlSize(.large)
-            } else if people.isEmpty && !search.term.isEmpty && error == nil {
-                ContentUnavailableView.search(text: search.term)
-            } else if people.isEmpty && arrangement.isFiltered && error == nil {
+            } else if people.isEmpty, let error {
+                CatalogLoadFailure(title: "Couldn’t Load People", message: error) { revision += 1 }
+            } else if people.isEmpty && (arrangement.isFiltered || !search.term.isEmpty) {
                 ContentUnavailableView {
                     Label("No Matching People", systemImage: "line.3.horizontal.decrease.circle")
                 } description: {
-                    Text("No people match the selected view options.")
+                    Text("No people match the current search or filters.")
                 } actions: {
-                    Button("Show All People") { show = .all; includeHidden = false }
+                    Button("Show All People") { search = CatalogSearch(); showAllPeople() }
                 }
             } else if people.isEmpty {
                 ContentUnavailableView("No People", systemImage: "person.2",
-                                       description: Text(error ?? String(localized: "People recognized by Immich appear here.")))
+                                       description: Text("People recognized by Immich appear here."))
             } else {
                 ScrollView {
                     LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) {
@@ -71,7 +71,7 @@ struct PeopleView: View {
         .mimmichSecondaryPage(loadedShow ?? show)
         .catalogPageTitle(search: peopleSearch)
         .safeAreaInset(edge: .bottom) {
-            if let error {
+            if let error, !people.isEmpty {
                 HStack {
                     Text(error).foregroundStyle(.secondary)
                     Button("Retry") {
@@ -118,6 +118,7 @@ struct PeopleView: View {
         .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { _ in revision += 1 }
         .task(id: "\(show.rawValue)-\(includeHidden)-\(revision)-\(search.term)") {
             requestID = UUID(); isLoading = false
+            if !arrangement.withHidden { people.removeAll(where: \.isHidden) }
             replacing = !people.isEmpty; page = 1; hasMore = true; error = nil
             await loadMore(debounce: !search.term.isEmpty)
         }
@@ -130,8 +131,17 @@ struct PeopleView: View {
 
     private var arrangement: PeopleArrangement { PeopleArrangement(show: show, includeHidden: includeHidden) }
 
+    private func showAllPeople() {
+        show = .all
+        includeHidden = false
+    }
+
     private var viewOptions: some View {
-        ViewOptionsButton(filtered: arrangement.isFiltered) {
+        let scope = ViewOptionsScope(filters: [
+            show == .all ? nil : show.title,
+            includeHidden && show != .hidden ? "Include Hidden People" : nil,
+        ], fallback: PeopleShow.all.title, clear: showAllPeople)
+        return ViewOptionsButton(scope: scope) {
             ViewOptionsGroup("People", symbol: "person.2") {
                 Picker("People", selection: $show) {
                     ForEach(PeopleShow.allCases) { option in
@@ -194,6 +204,7 @@ struct PeopleView: View {
         } catch {
             guard !Task.isCancelled, currentRequest == requestID, arrangement == self.arrangement, name == search.term else { return }
             session.handle(error)
+            if replacing { people = [] }
             self.error = error.localizedDescription
             hasMore = false
         }

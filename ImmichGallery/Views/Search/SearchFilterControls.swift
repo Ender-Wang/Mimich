@@ -22,15 +22,19 @@ struct SearchFilterControls: View {
     var showsContent = true
 
     var body: some View {
+        let chips = query.filterChips
         HStack(spacing: 8) {
             ForEach(SearchFilterCategory.allCases) { filter in
-                if filter != .people || session.features.facialRecognition { filterButton(filter) }
+                if filter != .people || session.features.facialRecognition {
+                    let values = chips.compactMap { filter.fields.contains($0.id) ? $0.title : nil }
+                    filterButton(filter, scope: ViewOptionsScope(active: values) { filter.clear(&query) })
+                }
             }
         }
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func filterButton(_ filter: SearchFilterCategory) -> some View {
+    private func filterButton(_ filter: SearchFilterCategory, scope: ViewOptionsScope) -> some View {
         let button = Button {
             MimmichUITrace.action(.searchFilter, "togglePicker")
             let active = popover.category
@@ -40,12 +44,7 @@ struct SearchFilterControls: View {
                 popover.category = filter
             }
         } label: {
-            Image(systemName: filter.symbol)
-                .mimmichIcon(.toolbar)
-                .frame(width: 32, height: 32)
-                .background {
-                    if filter.isActive(query) { Circle().fill(.primary.opacity(0.14)) }
-                }
+            ViewOptionsIcon(scope: scope, fixedSymbol: filter.symbol, width: 32, height: 32)
                 .opacity(showsContent ? 1 : 0)
                 .contentShape(Circle())
         }
@@ -54,10 +53,9 @@ struct SearchFilterControls: View {
             if showsContent { button.adaptiveGlass(in: Circle(), interactive: true) }
             else { button }
         }
-        .accessibilityLabel(Text(filter.title))
+        .viewOptionsHelp(scope, title: filter.title)
         .traceMimmichElement(.searchFilter)
-        .accessibilityAddTraits(filter.isActive(query) ? .isSelected : [])
-        .help(Text(filter.title))
+        .accessibilityAddTraits(scope.isFiltered ? .isSelected : [])
         .popover(isPresented: Binding(get: { canPresentPopover && popover.category == filter }, set: { showing in
             if canPresentPopover && !showing { popover.dismiss(filter, applyingTo: $query) }
         }), arrowEdge: .top) {
