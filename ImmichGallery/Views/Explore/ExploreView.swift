@@ -29,7 +29,7 @@ struct ExploreView: View {
     @Binding var search: CatalogSearch
     var body: some View {
         if page == .map { ExploreMapView() }
-        else if page == .places { ExplorePlacesView() }
+        else if page == .places { ExplorePlacesView(search: $search) }
         else { detail.navigationTitle(String(localized: page.title)) }
     }
 
@@ -66,14 +66,14 @@ struct ExplorePlacesView: View {
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     @Environment(\.mimmichTimelineChromeTop) private var chromeTop
     @Environment(\.mimmichWindowWidth) private var windowWidth
-    @State private var search = CatalogSearch()
+    @Binding var search: CatalogSearch
     @State private var cities: [AssetResponse] = []
     @State private var error: String?
     @State private var loading = true
     @State private var retry = 0
     @FocusState private var focusedCard: SidebarItem?
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
-    @AppStorage("places.groupBy") private var groupBy = PlacesGroupBy.none
+    @WindowValue(\.placesGroup) private var groupBy
 
     private let route = SidebarItem.explore(.places)
     private var countries: [PlacesGroup] { PlacesArrangement(groupBy: .country).groups(cities) }
@@ -88,6 +88,9 @@ struct ExplorePlacesView: View {
                     else { cityCards(group.places) }
                 }
             }
+            .rememberPosition(session.browsing.places.row(groupBy.rawValue),
+                              ids: groups.flatMap { $0.header == nil ? $0.places.map(\.id) : [$0.id] },
+                              scope: BrowseScope(query: search.term, order: groupBy.rawValue), thumbnailSize: thumbnailSize)
             .mimmichSecondaryPage(groupBy)
             .catalogPageTitle(search: placesSearch)
             .mimmichSlidingPageContent()
@@ -145,6 +148,7 @@ struct ExplorePlacesView: View {
     private func placesGrid<Cards: View>(@ViewBuilder cards: () -> Cards) -> some View {
         ScrollView {
             LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing, content: cards)
+                .scrollTargetLayout()
                 .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
                 .padding(.top, MimmichChromeMetrics.catalogTopInset)
         }
@@ -158,6 +162,7 @@ struct ExplorePlacesView: View {
                     navigation.openCard(card, inside: parent)
                 }
                 .focused($focusedCard, equals: card)
+                .browseItem(asset.id)
             }
         }
     }
@@ -169,12 +174,16 @@ struct ExplorePlacesView: View {
         }
         .buttonStyle(.plain)
         .focused($focusedCard, equals: card)
+        .browseItem(group.id)
     }
 
     private func countryDetail(card: SidebarItem, country: PlacesGroup.Header) -> some View {
-        let places = countries.first { $0.header == country }?.places ?? []
+        let group = countries.first { $0.header == country }
+        let places = group?.places ?? []
         return MimmichCardReveal(destination: navigation.card(for: route, inside: card), cover: cover, onReturn: { focusedCard = $0 }) { _ in
             placesGrid { cityCards(places, in: card) }
+                .rememberPosition(session.browsing.places.row("country." + (group?.id ?? "")), ids: places.map(\.id),
+                                  thumbnailSize: thumbnailSize)
                 .catalogPageTitle(Self.title(country))
                 .mimmichSlidingPageContent()
                 .safeAreaPadding(.top, catalogTop)
@@ -280,22 +289,16 @@ struct ExploreFoldersView: View {
     @Environment(\.mimmichWindowWidth) private var windowWidth
     @Binding var search: CatalogSearch
     @State private var roots: [ExploreFolderNode]?
+    @WindowValue(\.expandedFolders) private var expanded
     @State private var error: String?
 
     var body: some View {
         let term = search.term
         let matches = term.isEmpty ? [] : ExploreFolderNode.matches(in: roots ?? [], term: term)
         let noResults = roots != nil && !term.isEmpty && matches.isEmpty
-        List {
-            if term.isEmpty {
-                OutlineGroup(roots ?? [], children: \.children) { node in
-                    folderButton(node, title: node.name)
-                }
-            } else {
-                ForEach(matches) { node in
-                    folderButton(node, title: node.id)
-                }
-            }
+        BrowseOutline(roots: term.isEmpty ? (roots ?? []) : matches, children: \.children,
+                      expanded: $expanded, memory: session.browsing.folders, query: term) { node in
+            folderButton(node, title: term.isEmpty ? node.name : node.id)
         }
         .overlay {
             if let error { ContentUnavailableView("Folders Unavailable", systemImage: "folder", description: Text(error)) }

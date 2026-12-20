@@ -9,9 +9,11 @@ struct PeopleView: View {
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var people: [Person] = []
     // People: the Immich web app's favorite and hidden filters, as view options.
-    @AppStorage("people.show") private var show = PeopleShow.all
+    @WindowValue(\.peopleOptions.show) private var show
     @State private var loadedShow: PeopleShow?
-    @AppStorage("people.includeHidden") private var includeHidden = false
+    @WindowValue(\.peopleOptions.includeHidden) private var includeHidden
+    @State private var loadedScope = BrowseScope()
+    @FocusState private var focusedPerson: String?
     @State private var revision = 0
     @State private var page = 1
     @State private var hasMore = true
@@ -45,8 +47,13 @@ struct PeopleView: View {
                 ScrollView {
                     LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) {
                         ForEach(people) { person in
-                            Button { navigation.openPage(.personTimeline(person)) } label: { PersonCell(person: person) }
+                            Button {
+                                session.browsing.people.update(loadedScope) { $0.focus = person.id }
+                                navigation.openPage(.personTimeline(person))
+                            } label: { PersonCell(person: person) }
                                 .buttonStyle(.plain)
+                                .focused($focusedPerson, equals: person.id)
+                                .browseItem(person.id)
                                 .contextMenu {
                                     Button("Rename…") { editing = person }
                                     Button(person.isHidden ? "Unhide Person" : "Hide Person") {
@@ -62,9 +69,11 @@ struct PeopleView: View {
                                 .onAppear { if person.id == people.last?.id { Task { await loadMore() } } }
                         }
                     }
+                    .scrollTargetLayout()
                     .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
                     .padding(.top, MimmichChromeMetrics.catalogTopInset)
                 }
+                .rememberPosition(session.browsing.people, ids: people.map(\.id), scope: loadedScope, thumbnailSize: thumbnailSize)
                 .fastWheelScrolling()
             }
         }
@@ -84,7 +93,7 @@ struct PeopleView: View {
         }
         .animation(.smooth(duration: 0.25), value: error)
         .sheet(item: $editing) { person in
-            PersonEditSheet(person: person) { _ in changed() }
+            PersonEditSheet(person: person) { _ in session.peopleChanged() }
         }
         .sheet(item: $merging) { person in
             PeoplePicker(title: "Merge into \(person.displayName)", excludedID: person.id) {
@@ -98,7 +107,7 @@ struct PeopleView: View {
                 Task {
                     do {
                         try await session.client.mergePeople(into: pair.target.id, ids: [pair.source.id])
-                        changed()
+                        session.peopleChanged()
                     } catch { session.handle(error); self.error = error.localizedDescription }
                 }
             }
@@ -120,7 +129,14 @@ struct PeopleView: View {
             requestID = UUID(); isLoading = false
             if !arrangement.withHidden { people.removeAll(where: \.isHidden) }
             replacing = !people.isEmpty; page = 1; hasMore = true; error = nil
-            await loadMore(debounce: !search.term.isEmpty)
+            let scope = browseScope
+            let mark = session.browsing.people.mark(for: scope)
+            await loadMore(debounce: !search.term.isEmpty, through: mark.page)
+            guard !Task.isCancelled, scope == browseScope else { return }
+            if let id = mark.focus, people.contains(where: { $0.id == id }) {
+                focusedPerson = id
+                session.browsing.people.update(scope) { $0.focus = nil }
+            }
         }
     }
 
@@ -130,6 +146,10 @@ struct PeopleView: View {
     }
 
     private var arrangement: PeopleArrangement { PeopleArrangement(show: show, includeHidden: includeHidden) }
+
+    private var browseScope: BrowseScope {
+        BrowseScope(query: search.term, filter: arrangement.isFiltered ? "\(show.rawValue)-\(includeHidden)" : "")
+    }
 
     private func showAllPeople() {
         show = .all
@@ -158,21 +178,19 @@ struct PeopleView: View {
         }
     }
 
-    private func changed() {
-        session.invalidateGrids()
-        NotificationCenter.default.post(name: .peopleChanged, object: session.services)
-    }
-
     private func update(_ person: Person, _ edit: PersonEdit) {
         Task {
-            do { _ = try await session.client.editPerson(person.id, edit); changed() }
-            catch { session.handle(error); self.error = error.localizedDescription }
+            do {
+                _ = try await session.client.editPerson(person.id, edit)
+                session.peopleChanged(hiddenID: edit.isHidden == true ? person.id : nil)
+            } catch { session.handle(error); self.error = error.localizedDescription }
         }
     }
 
-    private func loadMore(debounce: Bool = false) async {
+    private func loadMore(debounce: Bool = false, through lastPage: Int = 1) async {
         guard hasMore, !isLoading else { return }
         let currentRequest = requestID
+        let firstPage = page
         isLoading = true
         defer { if currentRequest == requestID { isLoading = false } }
         let arrangement = arrangement
@@ -180,30 +198,28 @@ struct PeopleView: View {
         do {
             if debounce { try await Task.sleep(for: .milliseconds(250)) }
             // A filtered page can come back empty in the app; keep going so the next one can load.
-            var added = 0
+            var batch: [Person] = []
+            var known = replacing ? Set<String>() : Set(people.map(\.id))
             repeat {
                 let response = try await session.client.peoplePage(page: page, withHidden: arrangement.withHidden,
                                                                    name: name.isEmpty ? nil : name,
                                                                    filters: arrangement.filters(server: session.version))
                 try Task.checkCancellation()
                 guard currentRequest == requestID, arrangement == self.arrangement, name == search.term else { return }
-                let known = replacing ? [] : Set(people.map(\.id))
-                let shown = response.people.filter { !known.contains($0.id) && arrangement.includes($0, matching: name) }
-                loadedShow = arrangement.show
-                if replacing {
-                    replacing = false
-                    people = shown
-                } else {
-                    people += shown
-                }
-                added += shown.count
+                batch += response.people.filter { arrangement.includes($0, matching: name) && known.insert($0.id).inserted }
                 hasMore = response.hasNextPage ?? (!response.people.isEmpty && page * 100 < response.total)
                 page += 1
-            } while added == 0 && hasMore
+            } while (batch.isEmpty || page <= lastPage) && hasMore
+            loadedShow = arrangement.show
+            loadedScope = browseScope
+            people = replacing ? batch : people + batch
+            replacing = false
+            session.browsing.people.update(loadedScope) { $0.page = page - 1 }
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled, currentRequest == requestID, arrangement == self.arrangement, name == search.term else { return }
             session.handle(error)
+            page = firstPage
             if replacing { people = [] }
             self.error = error.localizedDescription
             hasMore = false

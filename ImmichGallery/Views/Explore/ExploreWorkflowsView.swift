@@ -34,7 +34,9 @@ struct ExploreWorkflowsView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .browseListRow(workflow.id.uuidString)
                 }
+                .rememberListPosition(session.browsing.workflows, ids: workflows.map { $0.id.uuidString })
             }
         }
         .catalogPageTitle(String(localized: "Workflows"))

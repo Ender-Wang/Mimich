@@ -65,7 +65,9 @@ struct CatalogSearchControl: View {
         .traceMimmichFrame(element.rawValue, duringPush: true)
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: search.expanded)
         // A reversed close reuses the editor without another onAppear.
-        .onChange(of: search.expanded, initial: true) { _, expanded in focused = expanded }
+        .onChange(of: search.expanded, initial: true) { old, expanded in
+            focused = expanded && (!old || search.term.isEmpty)
+        }
         .onChange(of: search.expanded) { _, expanded in MimmichUITrace.state(element, "expanded", expanded) }
     }
 

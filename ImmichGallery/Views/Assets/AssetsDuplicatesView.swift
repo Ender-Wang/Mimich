@@ -9,7 +9,7 @@ struct AssetsDuplicatesView: View {
     @State private var error: String?
     @State private var pending: AssetsDuplicate?
     @State private var dismissGroup = false
-    @AppStorage("duplicates.sortBy") private var sortBy = DuplicatesSortBy.server
+    @WindowValue(\.duplicateSort) private var sortBy
     private let contentInset: CGFloat = 24
 
     var body: some View {
@@ -18,9 +18,10 @@ struct AssetsDuplicatesView: View {
             else if groups.isEmpty {
                 ContentUnavailableView(error ?? "No Duplicates", systemImage: "square.on.square")
             } else {
+                let sorted = DuplicatesArrangement(sortBy: sortBy).sorted(groups)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 28) {
-                        ForEach(DuplicatesArrangement(sortBy: sortBy).sorted(groups)) { group in
+                        ForEach(sorted) { group in
                             VStack(alignment: .leading) {
                                 Text("\(group.assets.count) similar items").font(.headline)
                                 ScrollView(.horizontal) {
@@ -36,22 +37,28 @@ struct AssetsDuplicatesView: View {
                                                     else { keep[group.id, default: []].remove(asset.id) }
                                                 }))
                                             }.frame(width: 280)
+                                                .browseItem(asset.id)
                                         }
                                     }
+                                    .scrollTargetLayout()
                                 }
+                                .rememberPosition(session.browsing.duplicates.row(group.id), ids: group.assets.map(\.id), axis: .horizontal)
                                 HStack {
                                     Button(session.features.trash ? "Keep Selected, Trash Others…" : "Keep Selected, Delete Others…") { dismissGroup = false; pending = group }
                                         .disabled(keep[group.id, default: []].isEmpty || keep[group.id]?.count == group.assets.count)
                                     Button("Dismiss Group…") { dismissGroup = true; pending = group }
                                 }
                             }
+                            .browseItem(group.id)
                             Divider()
                         }
                     }
+                    .scrollTargetLayout()
                     .safeAreaPadding(.horizontal, contentInset)
                     .padding(.top, MimmichChromeMetrics.catalogTopInset)
                     .padding(.bottom, contentInset)
                 }
+                .rememberPosition(session.browsing.duplicates, ids: sorted.map(\.id), scope: BrowseScope(order: sortBy.rawValue))
             }
         }
         .catalogPageTitle(String(localized: "Duplicates"))

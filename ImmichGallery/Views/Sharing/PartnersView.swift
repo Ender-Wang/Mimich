@@ -1,5 +1,45 @@
 import SwiftUI
 
+/// A partner can stop sharing while the window is on a different tab.
+/// Check access before mounting a previously cached grid.
+struct PartnerTimeline: View {
+    @Environment(LibrarySession.self) private var session
+    let id: String
+    @State private var partner: SharingPartner?
+    @State private var error: String?
+    @State private var retry = 0
+
+    var body: some View {
+        Group {
+            if let partner {
+                AssetGridContainer(source: .partner(id), title: partner.name)
+            } else if let error {
+                CatalogLoadFailure(title: "Partner Library", message: error) { retry += 1 }
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: retry) {
+            error = nil
+            do {
+                let current = try await session.client.sharingPartners(direction: "shared-with")
+                guard !Task.isCancelled else { return }
+                session.sharing.receivedPartners = current
+                guard let match = current.first(where: { $0.id == id }) else {
+                    session.discardGrid(.partner(id))
+                    error = String(localized: "This library is no longer shared with you.")
+                    return
+                }
+                partner = match
+            } catch {
+                guard !Task.isCancelled else { return }
+                session.handle(error)
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
 struct PartnersView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
@@ -37,6 +77,8 @@ struct PartnersView: View {
             .padding(.bottom, 28)
             .frame(maxWidth: .infinity)
         }
+        .rememberPosition(session.browsing.partners, ids: sharing.receivedPartners.map { "in." + $0.id }
+                          + sharing.outgoingPartners.map { "out." + $0.id })
         .catalogPageTitle(String(localized: "Partner Sharing"))
         .navigationTitle("Partner Sharing")
         .mimmichPageToolbar {
@@ -82,7 +124,7 @@ struct PartnersView: View {
                 Text("No partners are sharing with you.")
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(sharing.receivedPartners) { partner in receivedRow(partner) }
+                ForEach(sharing.receivedPartners) { partner in receivedRow(partner).browseItem("in." + partner.id) }
             }
         }
         PartnerSharingPanel("Sharing My Library With", symbol: "arrow.up.to.line") {
@@ -99,7 +141,7 @@ struct PartnersView: View {
                 .adaptiveGlass(in: Capsule(), interactive: true)
                 .disabled(!canAddPartner)
             } else {
-                ForEach(sharing.outgoingPartners) { partner in outgoingRow(partner) }
+                ForEach(sharing.outgoingPartners) { partner in outgoingRow(partner).browseItem("out." + partner.id) }
             }
         }
     }

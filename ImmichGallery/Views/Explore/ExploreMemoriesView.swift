@@ -16,7 +16,7 @@ struct ExploreMemoriesView: View {
     @State private var hasMore = false
     @State private var busy = false
     @State private var deleting: ExploreMemory?
-    @State private var savedOnly = false
+    @WindowValue(\.savedMemories) private var savedOnly
     @State private var loadedSavedOnly = false
     @State private var showsSaved = false
     @State private var loadState = LoadState.loading
@@ -72,18 +72,21 @@ struct ExploreMemoriesView: View {
                             Text("\(memory.assets.count) photos").foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
-                    .id(memory.id)
+                    .browseItem(memory.id)
                     .focused($focusedID, equals: memory.id)
                     .contextMenu {
                         Button("Delete Memory…", role: .destructive) { deleting = memory }
                     }
                 }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
             .padding(.top, MimmichChromeMetrics.catalogTopInset)
             .padding(.bottom)
             if hasMore { Button("Load More") { Task { await load() } }.disabled(busy || loadedSavedOnly != savedOnly) }
         }
+        .rememberPosition(session.browsing.memories, ids: memories.map(\.id),
+                          scope: BrowseScope(filter: loadedSavedOnly ? "saved" : ""), thumbnailSize: thumbnailSize)
         .overlay { if memories.isEmpty && !hasMore { emptyState } }
         .mimmichSecondaryPage(index: loadedSavedOnly ? 1 : 0)
         .catalogPageTitle(String(localized: ExplorePage.memories.title))
@@ -173,17 +176,27 @@ struct ExploreMemoriesView: View {
         busy = true
         defer { if token == request { busy = false } }
         do {
-            let current = replace ? 1 : page
-            let batch = try await session.client.exploreMemories(page: current, savedOnly: saved)
-            guard !Task.isCancelled, token == request, saved == savedOnly else { return }
-            if batch.contains(where: { $0.isSaved != nil }) { showsSaved = true }
-            let visible = batch.compactMap { $0.visible(excluding: session.services.hiddenAssetIDs) }
+            let scope = BrowseScope(filter: saved ? "saved" : "")
+            let through = session.browsing.memories.mark(for: scope).page
+            var current = replace ? 1 : page
+            var visible: [ExploreMemory] = []
+            var more = false
+            repeat {
+                let batch = try await session.client.exploreMemories(page: current, savedOnly: saved)
+                guard !Task.isCancelled, token == request, saved == savedOnly else { return }
+                if saved || batch.contains(where: { $0.isSaved != nil }) { showsSaved = true }
+                visible += batch.compactMap { $0.visible(excluding: session.services.hiddenAssetIDs) }
+                more = batch.count == 100
+                current += 1
+            } while more && current <= through
             if replace {
                 loadedSavedOnly = saved
                 memories = visible
                 loadState = .loaded
             } else { memories += visible }
-            page = current + 1; hasMore = batch.count == 100
+            page = current
+            hasMore = more
+            session.browsing.memories.update(scope) { $0.page = current - 1 }
         } catch {
             guard !Task.isCancelled, token == request, saved == savedOnly else { return }
             if replace { loadFailed(error) }

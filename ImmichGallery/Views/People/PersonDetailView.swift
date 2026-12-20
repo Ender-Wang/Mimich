@@ -5,6 +5,14 @@ extension Notification.Name {
     static let personThumbnailChanged = Notification.Name("personThumbnailChanged")
 }
 
+extension LibrarySession {
+    func peopleChanged(hiddenID: String? = nil) {
+        invalidateGrids()
+        NotificationCenter.default.post(name: .peopleChanged, object: services,
+                                         userInfo: hiddenID.map { ["hiddenPersonID": $0] })
+    }
+}
+
 struct PersonDetailView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.mimmichTimelineChromeTop) private var timelineChromeTop
@@ -32,11 +40,12 @@ struct PersonDetailView: View {
             }
         }
         .task { await reload() }
-        .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { note in
+            guard note.userInfo?["hiddenPersonID"] as? String != person.id else { return }
             Task { await reload(); await session.gridModel(for: .person(person.id)).reload() }
         }
         .sheet(isPresented: $editing) {
-            PersonEditSheet(person: person) { person = $0; changed() }
+            PersonEditSheet(person: person) { person = $0; session.peopleChanged() }
         }
         .sheet(isPresented: $merging) {
             PeoplePicker(title: "Merge into \(person.displayName)", excludedID: person.id) { mergeCandidate = $0 }
@@ -50,7 +59,7 @@ struct PersonDetailView: View {
                     defer { busy = false }
                     do {
                         try await session.client.mergePeople(into: person.id, ids: [candidate.id])
-                        changed()
+                        session.peopleChanged()
                     } catch { report(error) }
                 }
             }
@@ -148,8 +157,10 @@ struct PersonDetailView: View {
         busy = true
         Task {
             defer { busy = false }
-            do { person = try await session.client.editPerson(person.id, edit); changed() }
-            catch { report(error) }
+            do {
+                person = try await session.client.editPerson(person.id, edit)
+                session.peopleChanged(hiddenID: edit.isHidden == true ? person.id : nil)
+            } catch { report(error) }
         }
     }
     private func reload() async {
@@ -159,10 +170,6 @@ struct PersonDetailView: View {
         } catch { report(error) }
     }
     private func report(_ error: Error) { session.handle(error); self.error = error.localizedDescription }
-    private func changed() {
-        session.invalidateGrids()
-        NotificationCenter.default.post(name: .peopleChanged, object: session.services)
-    }
 }
 
 struct PersonEditSheet: View {

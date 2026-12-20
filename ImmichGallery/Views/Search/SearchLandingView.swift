@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SearchLandingView: View {
+    let memory: BrowsePosition
     let query: SearchQuery
     let recent: [SearchQuery]
     let places: [SearchExploreGroup.Item]
@@ -12,16 +13,20 @@ struct SearchLandingView: View {
     var canDockControls = false
 
     var body: some View {
+        let sections = [recent.isEmpty ? nil : "history", peopleRow == nil ? nil : "people",
+                        places.isEmpty ? nil : "places", recentAssets == nil ? nil : "recent"].compactMap { $0 }
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if !recent.isEmpty { history }
-                if let peopleRow { peopleRow }
-                if !places.isEmpty { placesRow }
-                if let recentAssets { recentAssets }
+                if !recent.isEmpty { history.browseSection("history", in: memory) }
+                if let peopleRow { peopleRow.browseSection("people", in: memory) }
+                if !places.isEmpty { placesRow.browseSection("places", in: memory) }
+                if let recentAssets { recentAssets.browseItem("recent") }
             }
+            .scrollTargetLayout()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 24)
         }
+        .rememberPosition(memory, ids: sections)
         .trackMimmichNavigationScroll(canDockControls)
         .mimmichSlidingPageContent()
     }
@@ -50,7 +55,7 @@ struct SearchLandingView: View {
     }
 
     private var placesRow: some View {
-        MimmichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: openPlaces) {
+        MimmichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: openPlaces, ids: places.map(\.data.id)) {
             ForEach(Array(places.enumerated()), id: \.offset) { _, place in
                 Button {
                     var next = query
@@ -61,6 +66,7 @@ struct SearchLandingView: View {
                 }
                 .buttonStyle(.plain)
                 .help(place.value)
+                .browseItem(place.data.id)
             }
         }
     }

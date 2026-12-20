@@ -8,32 +8,41 @@ struct MimmichLibraryView: View {
     @State private var preview: MimmichBrowsePreview?
 
     var body: some View {
+        let position = session.browsing.library
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 assetRow(.favorites, title: "Favorites", icon: "heart") { navigation.select(.favorites) }
-                MimmichMemoriesRow()
-                if session.features.facialRecognition { MimmichPeopleBrowseRow() }
+                    .browseSection("favorites", in: position)
+                MimmichMemoriesRow().browseSection("memories", in: position)
+                if session.features.facialRecognition { MimmichPeopleBrowseRow().browseSection("people", in: position) }
                 assetRow(.recentlyTaken, title: "Recently Taken", icon: MimmichSymbol.recentlyTaken) {
                     navigation.openTimeline(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
                 }
+                .browseSection("taken", in: position)
                 if GridArrangement.supportsDateAdded(session.version) {
                     assetRow(.recentlyAdded, title: "Recently Added", icon: MimmichSymbol.recentlyAdded) {
                         navigation.openTimeline(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
                     }
+                    .browseSection("added", in: position)
                 }
                 assetRow(.archive, title: "Archive", icon: "archivebox") { navigation.select(.archive) }
+                    .browseSection("archive", in: position)
                 if session.sharing.partnersAvailable {
-                    MimmichBrowseRow(title: "Partner Sharing", symbol: "person.2.badge.plus", open: { navigation.select(.partners) }) {
+                    MimmichBrowseRow(title: "Partner Sharing", symbol: "person.2.badge.plus", open: { navigation.select(.partners) },
+                                     ids: session.sharing.receivedPartners.map(\.id)) {
                         ForEach(session.sharing.receivedPartners) { partner in
                             Button { navigation.select(.partner(partner.id)) } label: {
                                 MimmichBrowseCard(title: partner.name, subtitle: partner.email, icon: "person.2")
                             }
                             .buttonStyle(.plain)
+                            .browseItem(partner.id)
                         }
                     }
+                    .browseSection("partners", in: position)
                 }
                 if session.sharing.linksAvailable {
-                    MimmichBrowseRow(title: "Public Links", symbol: "link", open: { navigation.select(.sharedLinks) }) {
+                    MimmichBrowseRow(title: "Public Links", symbol: "link", open: { navigation.select(.sharedLinks) },
+                                     ids: session.sharing.links.map(\.id)) {
                         ForEach(session.sharing.links) { link in
                             Button {
                                 navigation.select(.sharedLinks)
@@ -44,16 +53,21 @@ struct MimmichLibraryView: View {
                                                   title: link.title, icon: "link")
                             }
                             .buttonStyle(.plain)
+                            .browseItem(link.id)
                         }
                     }
+                    .browseSection("links", in: position)
                 }
                 if session.features.trash {
                     assetRow(.trash, title: "Trash", icon: "trash") { navigation.select(.trash) }
+                        .browseSection("trash", in: position)
                 }
             }
+            .scrollTargetLayout()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 24)
         }
+        .rememberPosition(position, ids: sections)
         .modifier(MimmichNavigationInset(fadesControls: false) { utilitiesBar })
         .mimmichSlidingPageContent()
         .modifier(MimmichBrowsePresentation(preview: $preview))
@@ -66,6 +80,18 @@ struct MimmichLibraryView: View {
                 if !Task.isCancelled { session.libraryWorkflows = nil }
             } catch { if !Task.isCancelled { session.handle(error) } }
         }
+    }
+
+    private var sections: [String] {
+        var ids = ["favorites", "memories"]
+        if session.features.facialRecognition { ids.append("people") }
+        ids.append("taken")
+        if GridArrangement.supportsDateAdded(session.version) { ids.append("added") }
+        ids.append("archive")
+        if session.sharing.partnersAvailable { ids.append("partners") }
+        if session.sharing.linksAvailable { ids.append("links") }
+        if session.features.trash { ids.append("trash") }
+        return ids
     }
 
     private var utilitiesBar: some View {

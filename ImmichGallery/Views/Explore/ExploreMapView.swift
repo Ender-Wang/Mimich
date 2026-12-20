@@ -49,8 +49,8 @@ struct ExploreMapView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
-    @AppStorage("mimmich.map.heatmap") private var heatmap = false
-    @AppStorage("mimmich.map.placeSort") private var placeSort = MapPlaceSort.mostRecentItem
+    @WindowValue(\.heatmap) private var heatmap
+    @WindowValue(\.placeSort) private var placeSort
     @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
     @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
     @AppStorage(PhotonPlaceLookup.languageKey) private var photonLanguage = ""
@@ -113,10 +113,13 @@ struct ExploreMapView: View {
                         else { map }
                     }
                     .frame(height: max(380, geometry.size.height - 86))
+                    .browseItem("map")
                     placesList.padding(.bottom, 18)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .rememberPosition(session.browsing.map, ids: ["map"] + state.places.map { "city." + $0.city },
+                              scope: BrowseScope(order: placeSort.rawValue))
             .background(placesBackground)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                 if !usesNativeToolbar { scrollOffset = offset }
@@ -264,6 +267,7 @@ struct ExploreMapView: View {
         .buttonStyle(.plain)
         .traceMimmichElement(.libraryCard)
         .focused($focusedPlace, equals: card)
+        .browseItem("city." + city)
     }
 
     private func mapButton(_ symbol: String, title: LocalizedStringKey, element: MimmichUIElement,
@@ -498,8 +502,8 @@ private struct ExploreMapFiltersButton: View {
 private struct ExploreMapFiltersForm: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var filters: ExploreMapFilters
-    @AppStorage("mimmich.map.heatmap") private var heatmap = false
-    @AppStorage("mimmich.map.placeSort") private var placeSort = MapPlaceSort.mostRecentItem
+    @WindowValue(\.heatmap) private var heatmap
+    @WindowValue(\.placeSort) private var placeSort
 
     var body: some View {
         if #available(macOS 26, *) {

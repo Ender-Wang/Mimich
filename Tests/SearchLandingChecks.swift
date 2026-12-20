@@ -2,12 +2,43 @@
 import AppKit
 import SwiftUI
 
+// The offline harness has no window toolbar, image pipeline or login session.
+// Exercise the landing page's real scroll hierarchy with fixed-size artwork.
+enum MimmichChromeMetrics { static let catalogSideInset: CGFloat = 20 }
+typealias MimmichIconLabelStyle = TitleAndIconLabelStyle
+
+extension View {
+    func trackMimmichNavigationScroll(_ enabled: Bool) -> some View { self }
+    func mimmichSlidingPageContent() -> some View { self }
+}
+
+struct MimmichBrowseRow<Cards: View>: View {
+    let title: String
+    let symbol: String
+    let open: () -> Void
+    let ids: [String]
+    @ViewBuilder let cards: Cards
+
+    var body: some View {
+        VStack {
+            Button(title, action: open)
+            ScrollView(.horizontal) { LazyHStack { cards }.scrollTargetLayout() }
+        }
+    }
+}
+
+struct MimmichBrowseCard: View {
+    let assetID: String
+    let title: String
+    var body: some View { Text(title).frame(width: 180, height: 150) }
+}
+
 @main private struct SearchLandingChecks {
     @MainActor static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        let asset = try JSONDecoder().decode(AssetResponse.self, from: Data(#"{"id":"fixture","type":"IMAGE","originalFileName":"fixture.jpg","fileCreatedAt":"2026-01-01T00:00:00Z","localDateTime":"2026-01-01T00:00:00Z","isFavorite":false,"isTrashed":false}"#.utf8))
-        let places = ["Bergamo", "Brussels", "Burano", "Berlin", "Chicago", "A place with a longer name"].map {
-            SearchExploreGroup.Item(value: $0, data: asset)
+        let places = try ["Bergamo", "Brussels", "Burano", "Berlin", "Chicago", "A place with a longer name"].map { city in
+            let asset = try JSONDecoder().decode(AssetResponse.self, from: Data(#"{"id":"\#(city)","type":"IMAGE","originalFileName":"fixture.jpg","fileCreatedAt":"2026-01-01T00:00:00Z","localDateTime":"2026-01-01T00:00:00Z","isFavorite":false,"isTrashed":false}"#.utf8))
+            return SearchExploreGroup.Item(value: city, data: asset)
         }
         var scene = SearchQuery(); scene.text = "Blue sky"
         var filtered = SearchQuery(); filtered.favorites = true; filtered.city = "Bergamo"
@@ -17,6 +48,7 @@ import SwiftUI
             for width: CGFloat in [380, 980] {
                 for populated in [false, true] {
                     let content = SearchLandingView(
+                        memory: BrowsePosition(),
                         query: SearchQuery(),
                         recent: populated ? [scene, filtered] : [], places: populated ? places : [],
                         select: { _ in }, clearHistory: {}, openPlaces: {})

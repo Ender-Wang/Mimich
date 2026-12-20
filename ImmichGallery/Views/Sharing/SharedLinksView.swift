@@ -17,8 +17,8 @@ struct SharedLinksView: View {
     @State private var showCreate = false
     @State private var albumID = ""
     // Shared links: the Immich web app's tabs, as view options.
-    @AppStorage("sharedLinks.filter") private var filter = SharedLinksFilter.all
-    @AppStorage("sharedLinks.hideExpired") private var hideExpired = false
+    @WindowValue(\.linkFilter) private var filter
+    @WindowValue(\.hideExpired) private var hideExpired
     @State private var loading = true
     @State private var refresh = 0
 
@@ -63,8 +63,11 @@ struct SharedLinksView: View {
                                 .buttonStyle(.link)
                             }
                         }.padding(.vertical, 6)
+                            .browseListRow(link.id)
                     }
                 }
+                .rememberListPosition(session.browsing.links, ids: links.map(\.id),
+                                      scope: BrowseScope(filter: arrangement.isFiltered ? "\(filter.rawValue)-\(hideExpired)" : ""))
             }
         }
         .catalogPageTitle(String(localized: "Shared Links"))
@@ -151,9 +154,10 @@ struct SharedLinkAssetsView: View {
                 HStack {
                     RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id).frame(width: 48, height: 48)
                     Text(asset.originalFileName)
-                }.tag(asset.id)
+                }.tag(asset.id).browseListRow(asset.id)
             }
         }
+        .rememberListPosition(session.browsing.links.row(linkID), ids: link?.assets.map(\.id) ?? [])
         .catalogPageTitle(title)
         .navigationTitle(title)
         .mimmichPageToolbar {
@@ -173,8 +177,17 @@ struct SharedLinkAssetsView: View {
         .task { await load() }
     }
     private func load() async {
-        do { link = try await session.client.sharedLink(linkID); selected = [] }
-        catch { session.sharing.error = error.localizedDescription }
+        do {
+            let current = try await session.client.sharedLink(linkID)
+            guard !Task.isCancelled else { return }
+            selected = []
+            link = current
+        } catch {
+            guard !Task.isCancelled else { return }
+            selected = []
+            link = nil
+            session.sharing.error = error.localizedDescription
+        }
     }
 }
 

@@ -6,6 +6,7 @@ struct ExploreTagsView: View {
     @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     @Environment(\.mimmichWindowWidth) private var windowWidth
     @Binding var search: CatalogSearch
+    @WindowValue(\.expandedTags) private var expanded
     @State private var editing: ExploreTag?
     @State private var deleting: ExploreTag?
     @State private var name = ""
@@ -15,7 +16,7 @@ struct ExploreTagsView: View {
     var body: some View {
         let term = search.term
         let nodes = ExploreTagNode.tree(session.exploreTags, matching: term)
-        List(nodes, children: \.children) { node in
+        BrowseOutline(roots: nodes, children: \.children, expanded: $expanded, memory: session.browsing.tags, query: term) { node in
             let tag = node.tag
             Button { navigation.openTimeline(GridRoute(source: .explore(.tag(tag.id)), title: tag.value)) } label: {
                 Label(term.isEmpty ? tag.name : tag.value, systemImage: "tag")

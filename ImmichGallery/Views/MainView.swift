@@ -107,12 +107,31 @@ struct MainView: View {
         // Crosslink: another link came, or the window closed (also on signing out or switching accounts): what this
         // window was still doing for a link is stale. Choosing, pushing and popping pages end it in `PageNavigation`.
         .onReceive(NotificationCenter.default.publisher(for: .crosslinkArrived)) { _ in navigation.links.invalidate() }
+        .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { note in
+            // A retained route carries the person's visibility at the time it opened.
+            guard let id = note.userInfo?["hiddenPersonID"] as? String else { return }
+            for root in [SidebarItem.discovery, .people] {
+                if case .personTimeline(let person) = navigation.card(for: root), person.id == id {
+                    navigation.removeCard(.personTimeline(person), from: root)
+                }
+            }
+            session.discardGrid(.person(id))
+        }
         .onDisappear { navigation.links.invalidate() }
         .onChange(of: search.submissions) {
             guard selection == .search || !search.query.text.isEmpty else { return }
+            session.restartSearch(search.query)
             navigation.selectRoot(.search)
         }
-        .onChange(of: selection, initial: true) { _, newValue in
+        .onChange(of: selection, initial: true) { previous, newValue in
+            if previous == .people, newValue != .people {
+                session.browsing.leavePeople()
+                if case .personTimeline(let person) = navigation.card(for: .people), person.isHidden {
+                    navigation.removeCard(.personTimeline(person), from: .people)
+                    session.discardGrid(.person(person.id))
+                }
+            }
+            if let previous, catalogSearches[previous]?.term.isEmpty == true { catalogSearches[previous] = nil }
             if let newValue {
                 let tab = MimmichTab(item: newValue)
                 MimmichLayoutLog.event("route tab=\(tab)")
@@ -121,7 +140,11 @@ struct MainView: View {
             }
             if newValue != .search { showSearchFilters = false }
         }
-        .onChange(of: displayedPage, initial: true) { _, page in navigationScroll.changeRoute(page) }
+        .onChange(of: displayedPage, initial: true) { old, page in
+            if old != page { session.endSelection() }
+            navigationScroll.changeRoute(page)
+        }
+        .onChange(of: navigation.card(for: navigation.item)) { session.endSelection() }
         .onChange(of: search.expanded) { _, expanded in
             if expanded { revealSearchControls() }
             MimmichLayoutLog.event("search fieldExpanded=\(expanded)")
@@ -131,7 +154,8 @@ struct MainView: View {
             navigationScroll.reveal()
             MimmichUITrace.changed("navigation.path")
         }
-        .onChange(of: session.sharing.receivedPartners.map(\.id)) { _, ids in
+        .onChange(of: session.sharing.receivedPartners.map(\.id)) { previous, ids in
+            for id in previous where !ids.contains(id) { session.discardGrid(.partner(id)) }
             guard case .partner(let id) = displayedPage, !ids.contains(id) else { return }
             if navigation.item == displayedPage { navigation.select(.partners) }
             else { navigation.removeCard(displayedPage, from: navigation.item) }
@@ -255,7 +279,10 @@ struct MainView: View {
         MimmichUITrace.action(tab.traceElement)
         movingBack = tab.order < MimmichTab(item: navigation.item).order
         navigation.select(tabDestinations[tab] ?? tab.destination)
-        if tab == .search { search.focus() }
+        if tab == .search {
+            if !search.hasResultsRequest { search.focus() }
+            else if !search.text.isEmpty { search.expanded = true }
+        }
     }
 
     private func revealSearchControls() {
@@ -308,15 +335,13 @@ private struct WindowDestinationView: View {
         case .people:
             PeopleView(search: $catalogSearch)
         case .albums:
-            AlbumsView()
+            AlbumsView(search: $catalogSearch)
         case .album(let id):
             AlbumDetailView(id: id, onClose: { navigation.select(.albums) }) // Albums
         case .sharedLinks: SharedLinksView() // Sharing
         case .sharedLinkAssets(let id): SharedLinkAssetsView(linkID: id)
         case .partners: PartnersView() // Sharing
-        case .partner(let id):
-            let name = session.sharing.receivedPartners.first { $0.id == id }?.name
-            AssetGridContainer(source: .partner(id), title: name ?? "Partner Library") // Sharing
+        case .partner(let id): PartnerTimeline(id: id)
         case .duplicates: AssetsDuplicatesView()
         case .largeFiles: AssetGridContainer(source: .largeFiles, title: String(localized: "Large Files"))
         case .geolocation: AssetGridContainer(source: .geolocation, title: String(localized: "Assign Location"))

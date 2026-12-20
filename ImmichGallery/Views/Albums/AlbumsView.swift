@@ -11,13 +11,13 @@ struct AlbumsView: View {
     @Environment(\.mimmichPagePushInProgress) private var pushing
     #endif
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
-    @AppStorage("albums.filter") private var filter = AlbumsFilter.all
-    @AppStorage("albums.groupBy") private var groupBy = AlbumsGroupBy.none
-    @AppStorage("albums.groupOrder") private var groupOrder = AlbumsSortOrder.descending
-    @AppStorage("albums.sortBy") private var sortBy = AlbumsSortBy.mostRecentPhoto
-    @AppStorage("albums.sortOrder") private var sortOrder = AlbumsSortOrder.ascending
-    @AppStorage("albums.collapsedGroups") private var collapsedGroups = "{}"
-    @State private var search = CatalogSearch()
+    @WindowValue(\.albumFilter) private var filter
+    @WindowValue(\.albumGrouping) private var groupBy
+    @WindowValue(\.groupOrder) private var groupOrder
+    @WindowValue(\.albumSort) private var sortBy
+    @WindowValue(\.albumOrder) private var sortOrder
+    @WindowValue(\.collapsedGroups) private var collapsedGroups
+    @Binding var search: CatalogSearch
     @State private var loading = true
     @State private var retry = 0
     @FocusState private var focusedAlbum: String?
@@ -101,6 +101,12 @@ struct AlbumsView: View {
 
     private func albumGrid(_ groups: [AlbumsGroup], active: Bool) -> some View {
         let groupBy = arrangement.effectiveGroupBy
+        let collapsed = collapsed
+        let ids = groups.flatMap { group in
+            collapsed.isCollapsed(group.id, in: groupBy.collapsingKey) ? [] : group.albums.map(\.id)
+        }
+        let scope = BrowseScope(query: search.term, filter: filter == .all ? "" : filter.rawValue,
+                                order: sortBy.rawValue + sortOrder.rawValue)
         return ScrollView {
             LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize),
                       spacing: MimmichCoverGrid.rowSpacing, pinnedViews: [.sectionHeaders]) {
@@ -115,7 +121,7 @@ struct AlbumsView: View {
                                     .buttonStyle(.plain)
                                     .focused($focusedAlbum, equals: album.id)
                                     .traceMimmichElement(.albumCover)
-                                    .id(album.id)
+                                    .browseItem(album.id)
                                     .contextMenu {
                                         MacAlbumWindowMenu(albumID: album.id) // MacIntegration
                                         Divider()
@@ -146,7 +152,7 @@ struct AlbumsView: View {
             .padding(.bottom, 20)
             .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: groups.flatMap { $0.albums.map(\.id) })
         }
-        .scrollPosition(id: Binding(get: { session.albumViewportID }, set: { session.albumViewportID = $0 }), anchor: .top)
+        .rememberPosition(session.browsing.albums, ids: ids, scope: scope, thumbnailSize: groupBy == .none ? thumbnailSize : nil)
         .fastWheelScrolling(active)
     }
 

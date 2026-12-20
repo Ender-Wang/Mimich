@@ -8460,6 +8460,16 @@
         }
       }
     },
+    "Partner Library" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Libreria del compagno"
+          }
+        }
+      }
+    },
     "Partner Sharing" : {
       "localizations" : {
         "it" : {
@@ -11948,6 +11958,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Questo elemento non è visibile in Tutte le foto con le opzioni vista attuali. Scegli Tutti gli elementi in Opzioni vista per trovarlo."
+          }
+        }
+      }
+    },
+    "This library is no longer shared with you." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa libreria non è più condivisa con te."
           }
         }
       }

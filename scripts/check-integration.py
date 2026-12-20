@@ -54,7 +54,7 @@ cases = {
                       'Tests/SearchLayoutChecks.swift'],
     'media-performance': api + [support('ImagePipeline'), support('ViewportThumbnailPrefetch'), 'ImmichGallery/Views/MimmichPerformanceTrace.swift',
                                 'Tests/MediaPerformanceChecks.swift'],
-    'search-landing': api + [support('ImagePipeline'), 'ImmichGallery/Views/MimmichPerformanceTrace.swift', 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Search/SearchLandingView.swift', 'Tests/SearchLandingChecks.swift'],
+    'search-landing': api + ['ImmichGallery/Views/BrowsePosition.swift', 'ImmichGallery/Views/Search/SearchLandingView.swift', 'Tests/SearchLandingChecks.swift'],
     'metadata': models + ['ImmichGallery/API/Models+Metadata.swift', 'scripts/verify-metadata.swift'],
     'transfer-cache': api + ['scripts/check-mac-transfer-cache.swift'],
     'original-drag': api + ['ImmichGallery/Views/Albums/AlbumAssetTransfer.swift', 'ImmichGallery/Views/Upload/UploadDropPolicy.swift', 'ImmichGallery/Views/MacIntegration/OriginalTransfer.swift', 'Tests/OriginalDragChecks.swift'],

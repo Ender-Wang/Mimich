@@ -39,6 +39,7 @@ struct SearchView: View {
                 }
             } else {
                 SearchLandingView(
+                    memory: session.browsing.search,
                     query: query,
                     recent: history.entries, places: Array(explore.flatMap(\.items).filter { $0.data.visibility != "locked" }.prefix(12)),
                     select: selectQuery, clearHistory: history.clear,
@@ -100,6 +101,7 @@ struct SearchView: View {
     private func selectQuery(_ value: SearchQuery) {
         var selected = value
         selected.clampMode(smartEnabled: session.features.smartSearch, ocrEnabled: session.features.ocr, pathEnabled: supportsPathSearch)
+        session.restartSearch(selected)
         searchField.restore(selected)
     }
 
@@ -169,10 +171,12 @@ struct SearchView: View {
             MimmichAssetBrowseRow(source: .recentlyTaken, title: "Recently Taken", symbol: MimmichSymbol.recentlyTaken, open: {
                 navigation.openTimeline(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
             }, showPreview: { preview = $0 })
+            .environment(\.browseRowPosition, session.browsing.search.row("taken"))
             if GridArrangement.supportsDateAdded(session.version) {
                 MimmichAssetBrowseRow(source: .recentlyAdded, title: "Recently Added", symbol: MimmichSymbol.recentlyAdded, open: {
                     navigation.openTimeline(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
                 }, showPreview: { preview = $0 })
+                .environment(\.browseRowPosition, session.browsing.search.row("added"))
             }
         }
     }

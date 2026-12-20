@@ -577,7 +577,6 @@ final class AccountServices {
 final class LibrarySession {
     let services: AccountServices
     var widgetMemoryID: String?
-    var albumViewportID: Album.ID?
     let browsing: WindowBrowsing
     var libraryWorkflows: [ImmichWorkflowSummary]?
     /// Set for the session that shows an unlocked Locked Folder inside a window.

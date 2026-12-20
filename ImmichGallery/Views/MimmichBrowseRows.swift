@@ -11,6 +11,7 @@ struct MimmichBrowseRow<Cards: View>: View {
     let symbol: String
     let open: () -> Void
     var showsCoverGrid = false
+    var ids: [String] = []
     var returnTarget: String?
     var measureViewport: ((CGRect) -> Void)?
     @ViewBuilder let cards: Cards
@@ -36,9 +37,10 @@ struct MimmichBrowseRow<Cards: View>: View {
 
             if showsCoverGrid {
                 LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) { cards }
+                    .scrollTargetLayout()
                     .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
             } else {
-                MimmichBrowseRail(title: title, returnTarget: returnTarget, measureViewport: measureViewport) {
+                MimmichBrowseRail(title: title, ids: ids, returnTarget: returnTarget, measureViewport: measureViewport) {
                     cards.padding(.bottom, 3)
                 }
             }
@@ -47,10 +49,13 @@ struct MimmichBrowseRow<Cards: View>: View {
 }
 
 private struct MimmichBrowseRail<Cards: View>: View {
+    @Environment(\.browseRowPosition) private var rowPosition
+    @State private var localPosition = BrowsePosition()
     @Environment(\.mimmichTimelineColumns) private var timelineColumns
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var viewportWidth: CGFloat?
     let title: LocalizedStringResource
+    var ids: [String] = []
     var indicators: ScrollIndicatorVisibility = .automatic
     var returnTarget: String?
     var measureViewport: ((CGRect) -> Void)?
@@ -67,9 +72,11 @@ private struct MimmichBrowseRail<Cards: View>: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: GridMetrics.tileSpacing) { cards }
+                    .scrollTargetLayout()
                     .environment(\.mimmichBrowseCardWidth, cardWidth)
             }
             .contentMargins(.horizontal, GridMetrics.tileInset, for: .scrollContent)
+            .rememberPosition(rowPosition ?? localPosition, ids: ids, axis: .horizontal)
             .scrollIndicators(indicators)
             .accessibilityLabel(Text(title))
             .onChange(of: returnTarget) { _, target in
@@ -274,14 +281,15 @@ struct MimmichAssetBrowseRow: View {
     let open: () -> Void
     let showPreview: (MimmichBrowsePreview) -> Void
     @State private var items: [AssetItem] = []
+    @State private var loading = true
     @State private var anchors = MimmichBrowseAnchors()
     @FocusState private var focusedID: String?
 
     var body: some View {
-        MimmichBrowseRow(title: title, symbol: symbol, open: open, returnTarget: anchors.target, measureViewport: { anchors.viewport = $0 }) {
-            ForEach(items.filter { !session.services.hiddenAssetIDs.contains($0.id) }) { asset in
+        let visible = items.filter { !session.services.hiddenAssetIDs.contains($0.id) }
+        MimmichBrowseRow(title: title, symbol: symbol, open: open, ids: visible.map(\.id), returnTarget: anchors.target, measureViewport: { anchors.viewport = $0 }) {
+            ForEach(visible) { asset in
                 Button {
-                    let visible = items.filter { !session.services.hiddenAssetIDs.contains($0.id) }
                     let model = AssetGridModel(source: source, session: session, preview: visible)
                     model.open(asset.id)
                     anchors.focusID = nil
@@ -291,14 +299,18 @@ struct MimmichAssetBrowseRow: View {
                         .opacity(anchors.movingID == asset.id ? 0 : 1)
                 }
                 .buttonStyle(.plain)
-                .id(asset.id)
+                .browseItem(asset.id)
                 .focused($focusedID, equals: asset.id)
                 .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.frames[asset.id] = $0 }
                 .onDisappear { anchors.frames[asset.id] = nil }
             }
         }
-        .task(id: session.macGridRevision) { await load() }
+        .reserveBrowseHeight(loading: loading)
+        .task(id: session.macGridRevision) {
+            await load()
+            if !Task.isCancelled { loading = false }
+        }
         .onChange(of: anchors.focusID) { _, id in if let id { focusedID = id } }
     }
 
@@ -369,10 +381,11 @@ struct MimmichPeopleBrowseRow: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @State private var people: [Person] = []
+    @State private var loading = true
     var choose: ((Person) -> Void)?
 
     var body: some View {
-        MimmichBrowseRow(title: "People", symbol: "person.2", open: { navigation.select(.people) }) {
+        MimmichBrowseRow(title: "People", symbol: "person.2", open: { navigation.select(.people) }, ids: people.map(\.id)) {
             ForEach(people) { person in
                 Button {
                     if let choose { choose(person) }
@@ -381,9 +394,12 @@ struct MimmichPeopleBrowseRow: View {
                     MimmichPersonCard(pipeline: session.pipeline, person: person)
                 }
                 .buttonStyle(.plain)
+                .browseItem(person.id)
             }
         }
+        .reserveBrowseHeight(loading: loading)
         .task {
+            defer { if !Task.isCancelled { loading = false } }
             guard session.features.facialRecognition else { return }
             if let response = try? await session.client.people(page: 1, size: 14), !Task.isCancelled {
                 people = response.people.filter { !$0.isHidden }
@@ -430,6 +446,7 @@ struct MimmichMemoriesRow: View {
     @Environment(\.browsePreview) private var browsePreview
     var showHeading = true
     @State private var memories: [ExploreMemory] = []
+    @State private var loading = true
     @State private var duration = 5
     @State private var anchors = MimmichBrowseAnchors()
     @FocusState private var focusedID: String?
@@ -439,7 +456,7 @@ struct MimmichMemoriesRow: View {
             if !memories.isEmpty {
                 if showHeading {
                     MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
-                                     open: { navigation.select(.explore(.memories)) }, returnTarget: anchors.target,
+                                     open: { navigation.select(.explore(.memories)) }, ids: memories.map(\.id), returnTarget: anchors.target,
                                      measureViewport: { anchors.viewport = $0 }) { cards }
                 } else {
                     MimmichBrowseRail(title: "Memories", indicators: .hidden, returnTarget: anchors.target,
@@ -451,7 +468,9 @@ struct MimmichMemoriesRow: View {
                                  open: { navigation.select(.explore(.memories)) }) { EmptyView() }
             }
         }
+        .reserveBrowseHeight(loading: loading)
         .task {
+            defer { if !Task.isCancelled { loading = false } }
             guard let preferences = try? await session.client.explorePreferences(), preferences.memories?.enabled == true,
                   let response = try? await session.client.exploreMemories(page: 1), !Task.isCancelled else { return }
             duration = preferences.memories?.duration ?? 5
@@ -478,7 +497,7 @@ struct MimmichMemoriesRow: View {
                                   memoryCover: MemoryCover(id: memory.id, anchors: anchors))
             }
             .buttonStyle(.plain)
-            .id(memory.id)
+            .browseItem(memory.id)
             .focused($focusedID, equals: memory.id)
         }
     }
