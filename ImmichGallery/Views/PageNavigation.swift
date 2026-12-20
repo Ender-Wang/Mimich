@@ -22,6 +22,13 @@ import SwiftUI
     }
 
     func path(for item: SidebarItem) -> NavigationPath { paths[item] ?? NavigationPath() }
+
+    // Keep each stack's binding stable when both pages redraw during a transition.
+    fileprivate subscript(path item: SidebarItem) -> NavigationPath {
+        get { path(for: item) }
+        set { setPath(newValue, for: item) }
+    }
+
     func card(for item: SidebarItem, inside parent: SidebarItem? = nil) -> SidebarItem? {
         guard let stack = cards[item] else { return nil }
         guard let parent else { return stack.first }
@@ -138,8 +145,8 @@ struct GridRoute: Hashable {
 extension View {
     /// The detail column's navigation, without the slide.
     func pageNavigation(_ navigation: PageNavigation, item: SidebarItem) -> some View {
-        let path = Binding(get: { navigation.path(for: item) }, set: { navigation.setPath($0, for: item) })
-        return NavigationStack(path: path) {
+        @Bindable var navigation = navigation
+        return NavigationStack(path: $navigation[path: item]) {
             self.navigationDestination(for: GridRoute.self) { route in
                 AssetGridContainer(source: route.source, title: route.title)
             }
