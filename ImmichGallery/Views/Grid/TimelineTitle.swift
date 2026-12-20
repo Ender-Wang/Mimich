@@ -6,9 +6,13 @@ extension View {
         modifier(TimelineTitleSource())
     }
 
-    /// Add a scrolling heading to a secondary page that has no custom header.
-    func timelinePageTitle(_ title: String, isEmpty: Bool = false, showsHelp: Bool = true) -> some View {
-        modifier(TimelinePageTitle(title: title, isEmpty: isEmpty, showsHelp: showsHelp))
+    /// Plain lists and grids keep their title in the toolbar from the first row.
+    func catalogPageTitle(_ title: String) -> some View {
+        modifier(CatalogPageTitle(title: title, search: nil))
+    }
+
+    func catalogPageTitle(search: CatalogSearchControl) -> some View {
+        modifier(CatalogPageTitle(title: String(localized: search.compactTitle), search: search))
     }
 
     func timelineTitleOverlay(_ title: String, showsHelp: Bool) -> some View {
@@ -42,31 +46,63 @@ struct TimelineHeading: View {
     }
 }
 
-private struct TimelinePageTitle: ViewModifier {
-    @Environment(\.mimmichCardDetailInteractive) private var cardInteractive
-    @State private var travel: CGFloat = 0
+private struct CatalogPageTitle: ViewModifier {
+    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
     let title: String
-    let isEmpty: Bool
-    let showsHelp: Bool
+    let search: CatalogSearchControl?
 
     func body(content: Content) -> some View {
-        // One source survives both List row recycling and a switch to empty results.
         ZStack { content }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .top, spacing: 0) {
-                TimelineHeading(title: title)
-                    .padding(.vertical, 12)
-                    .offset(y: -travel)
-                    .allowsHitTesting(false)
+                if !nativeToolbar { TimelineHeading(title: title).padding(.vertical, 12) }
             }
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                // Stop updating once the entire inset is above the viewport.
-                min(geometry.contentOffset.y, 0) + geometry.contentInsets.top
-            } action: { _, offset in
-                travel = offset
+            .mimmichPageToolbar(showsLeading: search != nil, showsActions: false,
+                                catalogTitle: CatalogTitle(name: title, expandedSearchWidth: search?.expandedWidth)) {
+                search
+            } actions: { EmptyView() }
+            .toolbar {
+                if !nativeToolbar, let search { ToolbarItem(placement: .navigation) { search } }
             }
-            .onChange(of: isEmpty) { if isEmpty { travel = 0 } }
-            .timelineTitleOverlay(title, showsHelp: showsHelp && cardInteractive != false)
+    }
+}
+
+struct CatalogTitle {
+    let name: String
+    let expandedSearchWidth: CGFloat?
+
+    var width: CGFloat {
+        let font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+        return ceil((name as NSString).size(withAttributes: [.font: font]).width) + 2 * MimmichChromeMetrics.titlePadding
+    }
+}
+
+/// Stay outside the sliding grid and use the same handoff as its toolbar controls.
+struct CatalogToolbarTitle: View, Animatable {
+    @Environment(\.mimmichNavigationScroll) private var scroll
+    let current: CatalogTitle?
+    let target: CatalogTitle?
+    let showsHelp: Bool
+    nonisolated var animatableData: CGFloat
+
+    var body: some View {
+        let arriving = animatableData >= 0.5
+        if let title = arriving ? target : current, let scroll {
+            let slot = MimmichChromeMetrics.titleSlot(after: scroll.leadingToolsFrame, before: scroll.primaryTabsLeading)
+            let opacity = MimmichChromeMetrics.catalogTitleOpacity(available: slot.width, titleWidth: title.width,
+                                                                   toolsWidth: scroll.leadingToolsFrame.width,
+                                                                   expandedSearchWidth: title.expandedSearchWidth)
+            if opacity > 0 {
+                GeometryReader { proxy in
+                    let frame = slot.offsetBy(dx: -proxy.frame(in: .global).minX, dy: -proxy.frame(in: .global).minY)
+                    TimelineToolbarTitle(title: title.name, showsHelp: showsHelp, source: frame, target: frame, progress: 1)
+                }
+                .opacity(opacity * MimmichToolbarHandoff.scale(progress: animatableData, arriving: arriving))
+                .allowsHitTesting(false)
+                .accessibilityHidden(!showsHelp)
+                .transition(.identity)
+            }
+        }
     }
 }
 
@@ -78,12 +114,8 @@ private struct TimelineTitleSource: ViewModifier {
 
     func body(content: Content) -> some View {
         let tools = scroll?.leadingToolsFrame ?? .zero
-        let gap = MimmichChromeMetrics.pillClusterInset
-        // The slot already includes the gap after Back. Only add another gap for visible tools.
-        let leading = tools.maxX + (tools.width > 0 ? gap : 0)
-        let width = (scroll?.primaryTabsLeading ?? 0) - leading - gap
-        let target = CGRect(x: leading, y: tools.minY, width: max(0, width), height: tools.height)
-        let enabled = nativeToolbar && tools.height > 0 && width >= tools.height
+        let target = MimmichChromeMetrics.titleSlot(after: tools, before: scroll?.primaryTabsLeading ?? 0)
+        let enabled = nativeToolbar && tools.height > 0 && target.width >= tools.height
         let threshold = tools.maxY + TimelineTitleAnchor.clearance
         content
             .modifier(TimelineTitleTransfer(target: target, progress: enabled && docked ? 1 : 0))
@@ -153,7 +185,7 @@ private struct TimelineToolbarTitle: View {
             .font(t == 0 ? .largeTitle.bold() : .system(size: size, weight: .bold))
             .lineLimit(t == 0 ? nil : 1)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 12 * t)
+            .padding(.horizontal, MimmichChromeMetrics.titlePadding * t)
             .frame(height: height, alignment: t == 0 ? .top : .center)
             .clipped()
             .background { Color.clear.adaptiveGlass(in: Capsule()).opacity(t) }

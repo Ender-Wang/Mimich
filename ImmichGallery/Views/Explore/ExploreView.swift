@@ -78,21 +78,21 @@ struct ExplorePlacesView: View {
     private var catalogTop: CGFloat { (chromeTop ?? 0) + primaryChromeHeight }
 
     var body: some View {
-        MimmichCardReveal(destination: navigation.card(for: route), cover: cover, onReturn: { focusedCard = $0 }) { phase in
+        MimmichCardReveal(destination: navigation.card(for: route), cover: cover, onReturn: { focusedCard = $0 }) { _ in
             let groups = PlacesArrangement(groupBy: groupBy).groups(cities, matching: search.term)
-            placesGrid(title: String(localized: ExplorePage.places.title), phase: phase) {
+            placesGrid {
                 ForEach(groups) { group in
                     if let country = group.header { countryCard(group, country: country) }
                     else { cityCards(group.places) }
                 }
             }
             .mimmichSecondaryPage(groupBy)
+            .catalogPageTitle(search: placesSearch)
             .mimmichSlidingPageContent()
             .safeAreaPadding(.top, catalogTop)
-            .mimmichPageToolbar { placesSearch } actions: { MimmichToolbarButtonGroup { groupingControl } }
+            .mimmichPageToolbar { MimmichToolbarButtonGroup { groupingControl } }
             .toolbar {
                 if !nativeToolbar {
-                    ToolbarItem(placement: .navigation) { placesSearch }
                     ToolbarItem(placement: .primaryAction) { groupingControl }
                 }
             }
@@ -115,7 +115,7 @@ struct ExplorePlacesView: View {
         }
     }
 
-    private var placesSearch: some View {
+    private var placesSearch: CatalogSearchControl {
         CatalogSearchControl(search: $search, title: "Search Places", compactTitle: "Places",
                              closeTitle: "Close Places Search", element: .placesSearch, windowWidth: nativeToolbar ? windowWidth : nil)
     }
@@ -132,12 +132,12 @@ struct ExplorePlacesView: View {
         }
     }
 
-    private func placesGrid<Cards: View>(title: String, phase: MimmichCardCatalogPhase, @ViewBuilder cards: () -> Cards) -> some View {
+    private func placesGrid<Cards: View>(@ViewBuilder cards: () -> Cards) -> some View {
         ScrollView {
             LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing, content: cards)
                 .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
+                .padding(.top, MimmichChromeMetrics.catalogTopInset)
         }
-        .timelinePageTitle(title, showsHelp: phase == .interactive)
     }
 
     private func cityCards(_ places: [AssetResponse], in parent: SidebarItem? = nil) -> some View {
@@ -163,8 +163,9 @@ struct ExplorePlacesView: View {
 
     private func countryDetail(card: SidebarItem, country: PlacesGroup.Header) -> some View {
         let places = countries.first { $0.header == country }?.places ?? []
-        return MimmichCardReveal(destination: navigation.card(for: route, inside: card), cover: cover, onReturn: { focusedCard = $0 }) { phase in
-            placesGrid(title: Self.title(country), phase: phase) { cityCards(places, in: card) }
+        return MimmichCardReveal(destination: navigation.card(for: route, inside: card), cover: cover, onReturn: { focusedCard = $0 }) { _ in
+            placesGrid { cityCards(places, in: card) }
+                .catalogPageTitle(Self.title(country))
                 .mimmichSlidingPageContent()
                 .safeAreaPadding(.top, catalogTop)
         } detail: { city in
@@ -290,20 +291,14 @@ struct ExploreFoldersView: View {
             if let error { ContentUnavailableView("Folders Unavailable", systemImage: "folder", description: Text(error)) }
             else if noResults { ContentUnavailableView.search(text: term) }
         }
-        .timelinePageTitle(String(localized: ExplorePage.folders.title), isEmpty: noResults)
-        .mimmichPageToolbar(showsActions: false) { folderSearch } actions: { EmptyView() }
-        .toolbar {
-            if !nativeToolbar {
-                ToolbarItem(placement: .navigation) { folderSearch }
-            }
-        }
+        .catalogPageTitle(search: folderSearch)
         .task {
             do { roots = ExploreFolderNode.tree(try await session.client.explorePaths()) }
             catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
 
-    private var folderSearch: some View {
+    private var folderSearch: CatalogSearchControl {
         CatalogSearchControl(search: $search, title: "Search Folders", compactTitle: "Folders",
                              closeTitle: "Close Folder Search", element: .foldersSearch, windowWidth: nativeToolbar ? windowWidth : nil)
     }

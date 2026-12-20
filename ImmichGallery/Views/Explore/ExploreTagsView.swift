@@ -32,17 +32,12 @@ struct ExploreTagsView: View {
         .overlay {
             if !term.isEmpty && nodes.isEmpty { ContentUnavailableView.search(text: term) }
         }
-        .timelinePageTitle(String(localized: ExplorePage.tags.title), isEmpty: nodes.isEmpty)
-        .mimmichPageToolbar { tagSearch } actions: {
+        .catalogPageTitle(search: tagSearch)
+        .mimmichPageToolbar {
             MimmichToolbarButtonGroup {
                 Button { editing = nil; name = ""; color = ""; showingEditor = true } label: {
                     MimmichToolbarIcon(title: "New Tag", symbol: "plus")
                 }
-            }
-        }
-        .toolbar {
-            if !nativeToolbar {
-                ToolbarItem(placement: .navigation) { tagSearch }
             }
         }
         .task { await reload() }
@@ -73,7 +68,7 @@ struct ExploreTagsView: View {
         } message: { Text("Photos are kept. Tag assignments are removed.") }
         .alert("Tags", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") {} } message: { Text(error ?? "") }
     }
-    private var tagSearch: some View {
+    private var tagSearch: CatalogSearchControl {
         CatalogSearchControl(search: $search, title: "Search Tags", compactTitle: "Tags",
                              closeTitle: "Close Tag Search", element: .tagsSearch, windowWidth: nativeToolbar ? windowWidth : nil)
     }

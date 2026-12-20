@@ -125,6 +125,7 @@ private struct SearchLayoutProbe: View {
         NSApplication.shared.setActivationPolicy(.prohibited)
         checkPrincipalPlacement()
         checkCatalogSearchSizing()
+        checkCatalogTitle()
         checkWindowChrome()
         checkTimelineViewport()
         let state = LayoutState()
@@ -214,6 +215,36 @@ private struct SearchLayoutProbe: View {
                 precondition(width >= field.cell!.cellSize.width, "The complete placeholder must fit in the editor")
                 precondition(pill <= MimmichChromeMetrics.pageLeadingWidth(windowWidth: window), "Search must fit before the tabs")
             }
+        }
+    }
+
+    private static func checkCatalogTitle() {
+        let height = MimmichChromeMetrics.primaryPillHeight
+        let gap = MimmichChromeMetrics.pillClusterInset
+        let afterBack: CGFloat = 134
+        func slot(_ width: CGFloat, tabs: CGFloat) -> CGRect {
+            let tools = CGRect(x: afterBack, y: 7, width: width, height: height)
+            return MimmichChromeMetrics.titleSlot(after: tools, before: tabs)
+        }
+        func opacity(_ width: CGFloat, tabs: CGFloat) -> CGFloat {
+            MimmichChromeMetrics.catalogTitleOpacity(available: slot(width, tabs: tabs).width, titleWidth: 67,
+                                                     toolsWidth: width, expandedSearchWidth: 144)
+        }
+        precondition(slot(0, tabs: 400).minX == afterBack, "Memories must not reserve a search button")
+        for width in stride(from: height, through: 144, by: 2) {
+            let title = slot(width, tabs: 400)
+            precondition(title.minX == afterBack + width + gap && title.maxX == 400 - gap)
+            precondition(title.minY == 7 && title.height == height)
+            precondition(opacity(width, tabs: 400) == 1)
+        }
+        let widths: [CGFloat] = [height, 46, 60, 96, 144, 96, 60, 46, height]
+        let fade = widths.map { opacity($0, tabs: 265) }
+        precondition(fade.first == 1 && fade[1] > 0 && fade[1] < 1 && fade[4] == 0)
+        precondition(fade.elementsEqual(fade.reversed()), "Closing search must retrace the same fade")
+        for tabs in stride(from: CGFloat(240), through: 400, by: 1) {
+            precondition(opacity(height, tabs: tabs) == 1)
+            precondition(opacity(144, tabs: tabs) == (slot(144, tabs: tabs).width >= 67 ? 1 : 0),
+                         "A settled title must be fully legible or hidden")
         }
     }
 

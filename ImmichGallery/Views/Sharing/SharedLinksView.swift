@@ -61,7 +61,7 @@ struct SharedLinksView: View {
                 }
             }
         }
-        .timelinePageTitle(String(localized: "Shared Links"), isEmpty: !sharing.linksAvailable || links.isEmpty)
+        .catalogPageTitle(String(localized: "Shared Links"))
         .navigationTitle("Shared Links")
         .mimmichPageToolbar {
             MimmichToolbarButtonGroup {
@@ -134,7 +134,7 @@ struct SharedLinkAssetsView: View {
                 }.tag(asset.id)
             }
         }
-        .timelinePageTitle(title)
+        .catalogPageTitle(title)
         .navigationTitle(title)
         .mimmichPageToolbar {
             MimmichToolbarButtonGroup {

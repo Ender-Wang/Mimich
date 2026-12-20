@@ -63,12 +63,13 @@ struct PeopleView: View {
                         }
                     }
                     .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
+                    .padding(.top, MimmichChromeMetrics.catalogTopInset)
                 }
                 .fastWheelScrolling()
             }
         }
-        .timelinePageTitle(String(localized: "People"), isEmpty: people.isEmpty)
         .mimmichSecondaryPage(loadedShow ?? show)
+        .catalogPageTitle(search: peopleSearch)
         .safeAreaInset(edge: .bottom) {
             if let error {
                 HStack {
@@ -106,12 +107,11 @@ struct PeopleView: View {
         }
         .navigationTitle("People")
         .mimmichSlidingPageContent()
-        .mimmichPageToolbar { peopleSearch } actions: {
+        .mimmichPageToolbar {
             MimmichToolbarButtonGroup { viewOptions }
         }
         .toolbar {
             if !nativeToolbar {
-                ToolbarItem(placement: .navigation) { peopleSearch }
                 ToolbarItem(placement: .primaryAction) { viewOptions }
             }
         }
@@ -123,7 +123,7 @@ struct PeopleView: View {
         }
     }
 
-    private var peopleSearch: some View {
+    private var peopleSearch: CatalogSearchControl {
         CatalogSearchControl(search: $search, title: "Search People", compactTitle: "People",
                              closeTitle: "Close People Search", element: .peopleSearch, windowWidth: nativeToolbar ? windowWidth : nil)
     }

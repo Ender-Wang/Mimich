@@ -64,6 +64,28 @@ enum MimmichChromeMetrics {
     static let pillLabelInset: CGFloat = 10
     static let windowSideInset: CGFloat = 16
     static let catalogSideInset: CGFloat = 20
+    static let catalogTopInset: CGFloat = 8
+
+    static func titleSlot(after tools: CGRect, before tabs: CGFloat) -> CGRect {
+        // An empty leading slot already includes the gap after Back.
+        let x = tools.maxX + (tools.width > 0 ? pillClusterInset : 0)
+        return CGRect(x: x, y: tools.minY, width: max(0, tabs - x - pillClusterInset), height: tools.height)
+    }
+
+    static let titlePadding: CGFloat = 12
+
+    static func catalogTitleOpacity(available: CGFloat, titleWidth: CGFloat, toolsWidth: CGFloat,
+                                    expandedSearchWidth: CGFloat?) -> CGFloat {
+        guard available >= primaryPillHeight else { return 0 }
+        guard let expandedSearchWidth, available - (expandedSearchWidth - toolsWidth) < titleWidth else { return 1 }
+        // Fade before an expanding field squeezes the name into an ellipsis. The same
+        // measured width retraces the fade on close, even if the user reverses direction.
+        let growth = max(0, toolsWidth - primaryPillHeight)
+        let room = available + growth - titleWidth
+        let end = min(expandedSearchWidth - primaryPillHeight, max(16, room))
+        return min(1, max(0, (end - growth) / min(primaryPillHeight, end)))
+    }
+
     // AppKit already gives a trailing item in the unified toolbar a 4 pt inset.
     static let toolbarTrailingPadding: CGFloat = windowSideInset - 4
     static let dateRowInset: CGFloat = 8
@@ -286,7 +308,7 @@ struct MimmichPagePush<Route: Hashable, Page: View>: View {
                     }
             }
         }
-        .backgroundPreferenceValue(MimmichPageToolbarKey.self) { toolbar in
+        .overlayPreferenceValue(MimmichPageToolbarKey.self) { toolbar in
             let current = AnyHashable(current)
             let handoff: MimmichToolbarHandoff = if let push {
                 MimmichToolbarHandoff(current: toolbar.handoff(for: current).visibleRoute,

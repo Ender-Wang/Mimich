@@ -17,14 +17,22 @@ struct CatalogSearchControl: View {
     let windowWidth: CGFloat?
     @FocusState private var focused: Bool
 
-    var body: some View {
-        let buttonWidth = MimmichChromeMetrics.primaryPillHeight
+    private var field: (prompt: LocalizedStringResource, width: CGFloat) {
         let available = windowWidth.map {
-            MimmichChromeMetrics.pageLeadingWidth(windowWidth: $0) - buttonWidth - MimmichChromeMetrics.catalogSearchInsets
+            MimmichChromeMetrics.pageLeadingWidth(windowWidth: $0) - MimmichChromeMetrics.primaryPillHeight - MimmichChromeMetrics.catalogSearchInsets
         } ?? .infinity
         let fullWidth = MimmichChromeMetrics.searchTextWidth(title)
-        let prompt = fullWidth <= available ? title : compactTitle
-        let fieldWidth = fullWidth <= available ? fullWidth : min(available, MimmichChromeMetrics.searchTextWidth(compactTitle))
+        if fullWidth <= available { return (title, fullWidth) }
+        return (compactTitle, min(available, MimmichChromeMetrics.searchTextWidth(compactTitle)))
+    }
+
+    var expandedWidth: CGFloat {
+        MimmichChromeMetrics.primaryPillHeight + MimmichChromeMetrics.catalogSearchInsets + field.width
+    }
+
+    var body: some View {
+        let buttonWidth = MimmichChromeMetrics.primaryPillHeight
+        let (prompt, fieldWidth) = field
         HStack(spacing: MimmichChromeMetrics.catalogSearchSpacing) {
             Button {
                 if search.expanded { close() }

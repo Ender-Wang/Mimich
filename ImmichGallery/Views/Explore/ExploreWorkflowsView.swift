@@ -37,7 +37,7 @@ struct ExploreWorkflowsView: View {
                 }
             }
         }
-        .timelinePageTitle(String(localized: "Workflows"), isEmpty: workflows.isEmpty)
+        .catalogPageTitle(String(localized: "Workflows"))
         .navigationTitle("Workflows")
         .mimmichPageToolbar {
             MimmichToolbarButtonGroup {

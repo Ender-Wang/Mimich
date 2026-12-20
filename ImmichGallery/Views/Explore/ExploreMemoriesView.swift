@@ -76,11 +76,12 @@ struct ExploreMemoriesView: View {
                 }
             }
             .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+            .padding(.top, MimmichChromeMetrics.catalogTopInset)
             .padding(.bottom)
             if hasMore { Button("Load More") { Task { await load() } }.disabled(busy || loadedSavedOnly != savedOnly) }
         }
-        .timelinePageTitle(String(localized: ExplorePage.memories.title))
         .mimmichSecondaryPage(index: loadedSavedOnly ? 1 : 0)
+        .catalogPageTitle(String(localized: ExplorePage.memories.title))
         .mimmichSlidingPageContent()
         .mimmichPageToolbar(enabled: showsSaved) {
             MimmichToolbarButtonGroup { viewOptions }

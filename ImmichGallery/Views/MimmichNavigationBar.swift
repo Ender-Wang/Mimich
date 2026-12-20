@@ -108,6 +108,7 @@ struct MimmichPageTools {
     let leading: AnyView?
     let actions: AnyView?
     let actionAppearance: Appearance?
+    var catalogTitle: CatalogTitle?
 }
 
 struct MimmichToolbarHandoff {
@@ -152,7 +153,8 @@ struct MimmichPageToolbarContent {
     mutating func mergeTools(_ tools: [AnyHashable: MimmichPageTools]) {
         self.tools.merge(tools) { current, next in
             MimmichPageTools(leading: next.leading ?? current.leading, actions: next.actions ?? current.actions,
-                             actionAppearance: next.actions == nil ? current.actionAppearance : next.actionAppearance)
+                             actionAppearance: next.actions == nil ? current.actionAppearance : next.actionAppearance,
+                             catalogTitle: next.catalogTitle ?? current.catalogTitle)
         }
     }
 }
@@ -177,6 +179,7 @@ private struct MimmichPageToolbar<Leading: View, Actions: View>: ViewModifier {
     let showsLeading: Bool
     let showsActions: Bool
     let actionAppearance: MimmichPageTools.Appearance?
+    let catalogTitle: CatalogTitle?
     let leading: () -> Leading
     let actions: () -> Actions
 
@@ -184,7 +187,7 @@ private struct MimmichPageToolbar<Leading: View, Actions: View>: ViewModifier {
         let tools: [AnyHashable: MimmichPageTools] = if nativeToolbar, enabled, let key = cardRoute ?? page {
             [key: MimmichPageTools(leading: showsLeading ? AnyView(leading().environment(\.mimmichBackdropRoute, route)) : nil,
                                    actions: showsActions ? AnyView(actions().environment(\.mimmichBackdropRoute, route)) : nil,
-                                   actionAppearance: actionAppearance)]
+                                   actionAppearance: actionAppearance, catalogTitle: catalogTitle)]
         } else { [:] }
         content.transformPreference(MimmichPageToolbarKey.self) { value in
             value.mergeTools(tools)
@@ -229,6 +232,12 @@ struct MimmichPageToolbarHost: View {
     }
 
     var body: some View {
+        if showsTools {
+            let handoff = toolHandoff
+            CatalogToolbarTitle(current: controls[handoff.current]?.catalogTitle,
+                                target: handoff.target.flatMap { controls[$0]?.catalogTitle },
+                                showsHelp: handoff.target == nil, animatableData: handoff.progress)
+        }
         Color.clear.frame(width: 0, height: 0).toolbar(id: "mimmichWindow") {
             if showsTools {
                 mimmichWindowToolbarItem(id: "windowTabs", placement: .principal) {
@@ -390,14 +399,18 @@ private struct MimmichPageToolSlot: View, Animatable {
         let routes: [AnyHashable] = target.map { [current, $0] } ?? [current]
         let hasBoth = source != nil && incoming != nil
         let shellOpacity = hasBoth || target == nil ? 1 : Double(source == nil ? t : 1 - t)
-        let measuresLeadingTools = leading && target == nil
+        let measuresLeadingTools = leading && (target == nil || routes.contains { controls[$0]?.catalogTitle != nil })
         MimmichPageToolLayout(width: width, leading: leading, progress: t, isTransitioning: target != nil,
                              sourceInset: sourceInset, targetInset: targetInset) {
             if drawsGlass {
                 Color.clear.adaptiveGlass(in: Capsule())
                     .traceMimmichFrame(leading ? "pageLeading.glass" : "pageActions.glass", duringPush: true)
                     .onGeometryChange(for: CGRect.self) { proxy in
-                        measuresLeadingTools ? proxy.frame(in: .global) : .zero
+                        guard measuresLeadingTools else { return .zero }
+                        let frame = proxy.frame(in: .global)
+                        // A tool can shrink away during a page handoff. Keep the title at full height.
+                        let height = MimmichChromeMetrics.primaryPillHeight
+                        return CGRect(x: frame.minX, y: frame.midY - height / 2, width: frame.width, height: height)
                     } action: { frame in
                         // A settled, zero-width slot still marks the space just after Back.
                         if frame.height > 0 { scroll?.leadingToolsFrame = frame }
@@ -498,11 +511,11 @@ extension View {
 
     func mimmichPageToolbar<Leading: View, Actions: View>(
         enabled: Bool = true, showsLeading: Bool = true, showsActions: Bool = true,
-        actionAppearance: MimmichPageTools.Appearance? = nil,
+        actionAppearance: MimmichPageTools.Appearance? = nil, catalogTitle: CatalogTitle? = nil,
         @ViewBuilder leading: @escaping () -> Leading, @ViewBuilder actions: @escaping () -> Actions
     ) -> some View {
         modifier(MimmichPageToolbar(enabled: enabled, showsLeading: showsLeading, showsActions: showsActions,
-                                    actionAppearance: actionAppearance, leading: leading, actions: actions))
+                                    actionAppearance: actionAppearance, catalogTitle: catalogTitle, leading: leading, actions: actions))
     }
 
     func mimmichPageToolbar<Actions: View>(enabled: Bool = true, @ViewBuilder actions: @escaping () -> Actions) -> some View {

@@ -33,10 +33,11 @@ struct PartnersView: View {
             }
             .frame(maxWidth: 920, alignment: .leading)
             .padding(.horizontal, 24)
-            .padding(.vertical, 28)
+            .padding(.top, MimmichChromeMetrics.catalogTopInset)
+            .padding(.bottom, 28)
             .frame(maxWidth: .infinity)
         }
-        .timelineTitleOverlay(String(localized: "Partner Sharing"), showsHelp: true)
+        .catalogPageTitle(String(localized: "Partner Sharing"))
         .navigationTitle("Partner Sharing")
         .mimmichPageToolbar {
             MimmichToolbarButtonGroup {
@@ -60,23 +61,18 @@ struct PartnersView: View {
     }
 
     private var pageHeader: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(spacing: 14) {
             Image(systemName: "person.2.badge.plus")
                 .font(.title2.weight(.medium))
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 54, height: 54)
                 .background(Color.accentColor.opacity(0.14), in: .rect(cornerRadius: 16))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Partner Sharing").font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                    .timelineTitle()
-                Text("Partner sharing gives another user access to your library and its metadata, including locations. Sharing is one-way.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 540, alignment: .leading)
-            }
+            Text("Partner sharing gives another user access to your library and its metadata, including locations. Sharing is one-way.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 540, alignment: .leading)
         }
     }
 
