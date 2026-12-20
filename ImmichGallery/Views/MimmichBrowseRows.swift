@@ -454,6 +454,7 @@ struct MimmichMemoriesRow: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.browsePreview) private var browsePreview
+    @Environment(\.mimmichBackdropRoute) private var backdropRoute
     var timeline: AssetGridModel?
     var topInset: CGFloat = 0
     @State private var memories: [ExploreMemory] = []
@@ -463,6 +464,12 @@ struct MimmichMemoriesRow: View {
     @State private var duration = 5
     @State private var anchors = MimmichBrowseAnchors()
     @FocusState private var focusedID: String?
+
+    private var selectedCoverID: String? {
+        guard let timeline, let id = timeline.selectedMemoryID,
+              timeline.viewerID == nil, browsePreview?.wrappedValue == nil else { return nil }
+        return memories.first { $0.id == id }?.assets.first?.id
+    }
 
     var body: some View {
         Group {
@@ -478,6 +485,7 @@ struct MimmichMemoriesRow: View {
             } else if !memories.isEmpty {
                 MimmichBrowseRail(title: "Memories", indicators: .hidden, returnTarget: anchors.target,
                                   measureViewport: { anchors.viewport = $0 }) { cards }
+                    .mimmichBackdropSelection(selectedCoverID, in: backdropRoute)
                     .padding(.vertical, MimmichChromeMetrics.dateRowInset)
                     .padding(.top, topInset)
             }

@@ -183,10 +183,10 @@ struct AssetGridHost<Header: View>: View {
         return timelineControlsTop + MimmichChromeMetrics.secondaryPillTopInset - MimmichChromeMetrics.dateRowInset
     }
 
-    private var backdropSelection: [MimmichBackdropSelection] {
-        guard let backdropRoute, model.source != .locked, model.source != .trash,
-              model.viewerID == nil, model.selection.count == 1, let id = model.selection.first else { return [] }
-        return [MimmichBackdropSelection(route: backdropRoute, assetID: id)]
+    private var backdropAssetID: String? {
+        guard model.source != .locked, model.source != .trash, model.viewerID == nil,
+              model.selection.count == 1 else { return nil }
+        return model.selection.first
     }
 
     private var stage: some View {
@@ -357,7 +357,7 @@ struct AssetGridHost<Header: View>: View {
 
     private var configuredStage: some View {
         stageWithWindowToolbar
-        .preference(key: MimmichBackdropSelections.self, value: backdropSelection)
+        .mimmichBackdropSelection(backdropAssetID, in: backdropRoute)
         .preference(key: MimmichViewerRoutes.self, value: Set([viewerItem == nil ? nil : backdropRoute].compactMap { $0 }))
         .modifier(MetadataHost(model: model, presentsSheets: !coveredByPreview)) // Metadata
         // An open photo has its own Back, to the photos; the page's Back returns with them.
@@ -1174,7 +1174,8 @@ struct AssetGridView: View {
     }
 
     private var showsGridWash: Bool {
-        !reduceTransparency && model.selection.isEmpty && model.viewerID == nil && model.source != .locked && model.source != .trash
+        !reduceTransparency && model.selection.isEmpty && model.selectedMemoryID == nil &&
+            model.viewerID == nil && model.source != .locked && model.source != .trash
     }
 
     /// As in Photos: ⌘⌫ deletes; ⌫ takes the photos out of an album, and deletes them elsewhere.

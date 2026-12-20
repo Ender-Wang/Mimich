@@ -25,6 +25,16 @@ extension EnvironmentValues {
     @Entry var mimmichBackdropRoute: SidebarItem?
 }
 
+extension View {
+    func mimmichBackdropSelection(_ assetID: String?, in route: SidebarItem?) -> some View {
+        // Preserve a selection supplied by the Memories row inside the grid.
+        transformPreference(MimmichBackdropSelections.self) { selections in
+            guard let route, let assetID else { return }
+            selections.append(MimmichBackdropSelection(route: route, assetID: assetID))
+        }
+    }
+}
+
 struct MimmichBackdrop: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.colorScheme) private var appearance
