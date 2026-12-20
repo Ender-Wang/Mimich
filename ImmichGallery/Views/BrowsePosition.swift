@@ -81,8 +81,9 @@ extension View {
 
     /// Apply to a scroll view with a scrollTargetLayout and stable String IDs.
     func rememberPosition(_ memory: BrowsePosition, ids: [String], scope: BrowseScope = .init(),
-                          axis: Axis = .vertical, thumbnailSize: Double? = nil) -> some View {
-        modifier(BrowseRestoration(memory: memory, ids: ids, scope: scope, axis: axis, thumbnailSize: thumbnailSize))
+                          axis: Axis = .vertical, thumbnailSize: Double? = nil, leadingMargin: CGFloat = 0) -> some View {
+        modifier(BrowseRestoration(memory: memory, ids: ids, scope: scope, axis: axis, thumbnailSize: thumbnailSize,
+                                   leadingMargin: leadingMargin))
             .id(scope)
     }
 }
@@ -122,6 +123,7 @@ private struct BrowseRestoration: ViewModifier {
     let scope: BrowseScope
     let axis: Axis
     let thumbnailSize: Double?
+    let leadingMargin: CGFloat
     @State private var position = ScrollPosition()
     @State private var restored = false
 
@@ -144,11 +146,17 @@ private struct BrowseRestoration: ViewModifier {
                 }
             }
             .transformPreference(VisibleBrowseItems.self) { $0.removeAll() }
-            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { old, geometry in
+            .onScrollGeometryChange(for: ScrollGeometry?.self) { geometry in
+                // A rail can measure its cards several times before SwiftUI applies its margins.
+                // Only restore against the final scroll origin and a populated row.
+                guard !ids.isEmpty, geometry.contentInsets.leading >= leadingMargin,
+                      geometry.contentSize.width > 0, geometry.contentSize.height > 0 else { return nil }
+                return geometry
+            } action: { old, geometry in
+                guard let geometry else { return }
                 let size = geometry.contentSize
-                guard !ids.isEmpty, size.width > 0, size.height > 0 else { return }
                 if restored {
-                    if old.contentOffset != geometry.contentOffset {
+                    if old?.contentOffset != geometry.contentOffset {
                         record(geometry)
                         if position.point != nil { position = ScrollPosition() }
                     }

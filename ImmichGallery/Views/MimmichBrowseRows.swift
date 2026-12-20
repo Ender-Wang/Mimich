@@ -76,7 +76,7 @@ private struct MimmichBrowseRail<Cards: View>: View {
                     .environment(\.mimmichBrowseCardWidth, cardWidth)
             }
             .contentMargins(.horizontal, GridMetrics.tileInset, for: .scrollContent)
-            .rememberPosition(rowPosition ?? localPosition, ids: ids, axis: .horizontal)
+            .rememberPosition(rowPosition ?? localPosition, ids: ids, axis: .horizontal, leadingMargin: GridMetrics.tileInset)
             .scrollIndicators(indicators)
             .accessibilityLabel(Text(title))
             .onChange(of: returnTarget) { _, target in

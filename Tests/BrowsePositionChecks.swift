@@ -43,7 +43,7 @@ struct BrowsePositionChecks {
                                 .scrollTargetLayout()
                             }
                             .contentMargins(.horizontal, 20, for: .scrollContent)
-                            .rememberPosition(memory.row(section), ids: loading ? [] : ids, axis: .horizontal)
+                            .rememberPosition(memory.row(section), ids: loading ? [] : ids, axis: .horizontal, leadingMargin: 20)
                         }
                         .reserveBrowseHeight(loading: loading)
                         .browseSection(section, in: memory)
