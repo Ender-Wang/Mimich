@@ -1008,7 +1008,7 @@ struct AssetGridView: View {
             }
         }
         .onChange(of: aspectRatio) { _, fit in
-            withAnimation(.smooth(duration: 0.35)) { shownFit = fit }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { shownFit = fit }
         }
         .onChange(of: gridColumns.count, initial: true) { _, count in
             model.columns = count
@@ -1526,6 +1526,7 @@ private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
 struct ThumbnailCell<Interaction: ViewModifier>: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.movingViewerAsset) private var movingAsset
     @Environment(\.mimmichBackdropRoute) private var backdropRoute
     let asset: AssetItem?
@@ -1639,11 +1640,12 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
         }
         let loaded = await pipeline.displayThumbnail(id, rendition: rendition)
         guard !Task.isCancelled else { return }
-        // Fades in over its placeholder when it arrives; from the cache it is just there.
         if let loaded {
             let photos = backdropRoute == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
-            let animation: Animation? = backdropRoute == .library && MimmichPerformanceTrace.skipsPhotosImageFade ? nil : .easeOut(duration: 0.2)
-            withAnimation(animation) { image = loaded; placeholder = nil }
+            // Crossfading a new resolution freezes the outgoing image mid-zoom. Fade only the first image.
+            let skipFade = backdropRoute == .library && MimmichPerformanceTrace.skipsPhotosImageFade
+            let fadeIn = image == nil && !reduceMotion && !skipFade
+            withAnimation(fadeIn ? .easeOut(duration: 0.2) : nil) { image = loaded; placeholder = nil }
             MimmichPerformanceTrace.photosWorkFinished(photos, .imagePublish)
             MimmichPerformanceTrace.thumbnailDelivered(work, fromMemory: false)
         } else if image == nil {
