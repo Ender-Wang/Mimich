@@ -61,9 +61,35 @@ extension EnvironmentValues {
     @Entry var mimmichSearchFieldExpanded = false
 }
 
+struct MimmichScrollMetrics: Equatable {
+    let distance: CGFloat
+    let topInset: CGFloat
+    let width: CGFloat
+
+    var offset: CGFloat { distance - topInset }
+}
+
+private struct VerticalScrollDistance: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        value = value ?? nextValue()
+    }
+}
+
 extension View {
-    func trackMimmichNavigationScroll(_ enabled: Bool = true) -> some View {
-        modifier(MimmichNavigationScrollTracking(enabled: enabled))
+    /// Measure from the scroll content's padded top, including during elastic scrolling.
+    func reportMimmichScrollDistance() -> some View {
+        background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: VerticalScrollDistance.self, value: proxy.bounds(of: .scrollView(axis: .vertical))?.minY)
+            }
+        }
+    }
+
+    func trackMimmichNavigationScroll(_ enabled: Bool = true,
+                                      onScroll: ((MimmichScrollMetrics) -> Void)? = nil) -> some View {
+        modifier(MimmichNavigationScrollTracking(enabled: enabled, onScroll: onScroll))
     }
 
     func dockMimmichSecondaryBar(_ enabled: Bool = true) -> some View {
@@ -72,12 +98,20 @@ extension View {
 }
 
 private struct MimmichNavigationScrollTracking: ViewModifier {
+    private struct Viewport: Equatable {
+        let width: CGFloat
+        let topInset: CGFloat
+    }
+
     @Environment(LibrarySession.self) private var session: LibrarySession?
     @Environment(\.mimmichNavigationScroll) private var scroll
     @Environment(\.mimmichBackdropRoute) private var route
     @State private var phase = ScrollPhase.idle
     @State private var performanceRun: UUID?
+    @State private var viewport: Viewport?
+    @State private var lastDistance: CGFloat?
     let enabled: Bool
+    let onScroll: ((MimmichScrollMetrics) -> Void)?
 
     func body(content: Content) -> some View {
         content
@@ -94,11 +128,27 @@ private struct MimmichNavigationScrollTracking: ViewModifier {
                 }
                 if new == .interacting || new == .idle || new == .animating { scroll?.resetGesture(for: route) }
             }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { old, new in
-                let work = route == .library ? MimmichPerformanceTrace.startPhotosWork(in: session?.macWindow) : nil
-                defer { MimmichPerformanceTrace.photosWorkFinished(work, .geometry) }
-                if route == .library, MimmichPerformanceTrace.fixesPhotosChrome { return }
-                if enabled { scroll?.scroll(from: old, to: new, phase: phase, route: route) }
+            .onScrollGeometryChange(for: Viewport.self) {
+                Viewport(width: $0.containerSize.width, topInset: $0.contentInsets.top)
+            } action: { _, value in viewport = value }
+            // Lazy layout can revise the offset several times per frame. Docking and restoration
+            // must agree on the final distance, even when the grid changes height mid-scroll.
+            .backgroundPreferenceValue(VerticalScrollDistance.self) { distance in
+                if let distance, let viewport {
+                    let metrics = MimmichScrollMetrics(distance: distance, topInset: viewport.topInset, width: viewport.width)
+                    GridLayoutSample(value: metrics) { metrics in
+                        onScroll?(metrics)
+                        let previous = lastDistance
+                        lastDistance = metrics.distance
+                        guard let previous, previous != metrics.distance, enabled else { return }
+                        let work = route == .library ? MimmichPerformanceTrace.startPhotosWork(in: session?.macWindow) : nil
+                        defer { MimmichPerformanceTrace.photosWorkFinished(work, .geometry) }
+                        if route == .library, MimmichPerformanceTrace.fixesPhotosChrome { return }
+                        scroll?.scroll(from: previous, to: metrics.distance, phase: phase, route: route)
+                    }
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                }
             }
             .onDisappear { endPerformanceScroll(outcome: "hidden") }
     }

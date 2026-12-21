@@ -8,6 +8,8 @@ private struct Key: Hashable { let section: Int; let index: Int }
 @MainActor @Observable private final class Probe {
     var size: CGFloat = 80
     var firstAsset: Int?
+    var loaded: Set<Int> = [0]
+    var destination: Int?
     @ObservationIgnored var visible: [GridCellKey] = []
     @ObservationIgnored var target = Key(section: 0, index: 0)
     @ObservationIgnored var builds = 0
@@ -43,7 +45,7 @@ private struct AnchorGrid<Cell: View>: View {
                 }
                 .scrollTargetLayout()
             }
-            .onPreferenceChange(VisibleGridCells.self) { probe.visible = $0 }
+            .onVisibleGridCells { probe.visible = $0 }
             .onChange(of: probe.size) {
                 probe.builds = 0
                 proxy.scrollTo(GridCellKey.ID.placeholder(String(probe.target.section), probe.target.index), anchor: .topLeading)
@@ -72,6 +74,56 @@ private extension View {
 }
 
 @main private struct GridScrollAnchorChecks {
+    /// An unloaded month has one header. When it loads, each day gets its own header and row break.
+    @MainActor static func dateJumpsSkipInterveningMonths() {
+        let probe = Probe()
+        let grid = ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), pinnedViews: [.sectionHeaders]) {
+                    ForEach(0..<35, id: \.self) { month in
+                        let loaded = probe.loaded.contains(month)
+                        let length = loaded ? 6 : 72
+                        let days = stride(from: 0, to: 72, by: length).map { Key(section: month, index: $0) }
+                        ForEach(days, id: \.self) { day in
+                            let start = day.index
+                            Section {
+                                ForEach((start..<(start + length)).map { item in
+                                    GridCellKey(section: String(month), index: item, asset: loaded ? "\(month)-\(item)" : nil)
+                                }) { key in
+                                    gridCell { Color.gray.aspectRatio(1, contentMode: .fit) }
+                                        .modifier(GridCellVisibility(key: key))
+                                        .onAppear {
+                                            if !loaded { DispatchQueue.main.async { probe.loaded.insert(month) } }
+                                        }
+                                }
+                            } header: {
+                                Text("\(month)-\(start)").frame(height: 42)
+                            }
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .onVisibleGridCells { probe.visible = $0 }
+            .onChange(of: probe.destination) { _, month in
+                if let month { proxy.jumpToGridAsset("\(month)-0", visible: probe.visible, animated: true) }
+            }
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: grid.frame(width: 800, height: 600))
+        window.contentView = host
+        defer { window.orderOut(nil) }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        for month in [23, 2, 15, 0] {
+            probe.loaded.insert(month)
+            probe.destination = month
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            precondition(probe.visible.first?.asset == "\(month)-0", "First jump must land on the requested month")
+        }
+        precondition(probe.loaded.count < 12, "A jump should not load all the intervening months")
+    }
+
     @MainActor static func visibleCellsFollowLoadedPhotos() {
         let probe = Probe()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
@@ -120,6 +172,7 @@ private extension View {
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
         visibleCellsFollowLoadedPhotos()
+        dateJumpsSkipInterveningMonths()
         let deep = Key(section: sections - 1, index: items - 10), total = sections * items
         let (baseline, baselineTime) = zoom(to: deep) { key in Group { content(key) }.overlay { Color.clear }.conditionalDrag() }
         print(String(format: "Group cells, scroll to the last section: %d of %d cells built, %.3fs", baseline, total, baselineTime))

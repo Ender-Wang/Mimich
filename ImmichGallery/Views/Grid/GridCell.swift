@@ -47,6 +47,17 @@ struct GridCellKey: Identifiable, Equatable {
     }
 }
 
+extension ScrollViewProxy {
+    /// Animating through offscreen months makes the lazy grid load them along the way.
+    /// Their new headers and row breaks invalidate the animation's estimated endpoint.
+    func jumpToGridAsset(_ id: String, visible: [GridCellKey], animated: Bool) {
+        let nearby = visible.contains { $0.asset == id }
+        withAnimation(animated && nearby ? .smooth(duration: 0.28) : nil) {
+            scrollTo(GridCellKey.ID.asset(id), anchor: .top)
+        }
+    }
+}
+
 /// During a bucket load SwiftUI's scroll target list can contain both placeholders and their replacements.
 /// Collect visibility from the cells in the current layout instead.
 struct VisibleGridCells: PreferenceKey {
@@ -54,6 +65,54 @@ struct VisibleGridCells: PreferenceKey {
 
     static func reduce(value: inout [GridCellKey], nextValue: () -> [GridCellKey]) {
         value.append(contentsOf: nextValue())
+    }
+}
+
+/// SwiftUI may lay out a lazy grid more than once before it displays a frame.
+/// Deliver the latest sample on the next main loop turn, skipping superseded layouts.
+struct GridLayoutSample<Value: Equatable>: NSViewRepresentable {
+    let value: Value
+    let update: @MainActor (Value) -> Void
+
+    @MainActor final class Coordinator {
+        var pending: GridLayoutSample?
+        var delivered: Value?
+
+        func flush() {
+            guard let sample = pending else { return }
+            pending = nil
+            guard delivered != sample.value else { return }
+            delivered = sample.value
+            sample.update(sample.value)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let relay = context.coordinator
+        if relay.pending == nil {
+            guard relay.delivered != value else { return }
+            DispatchQueue.main.async { [weak relay] in relay?.flush() }
+        }
+        relay.pending = self
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        coordinator.pending = nil
+    }
+}
+
+extension View {
+    /// A single layout pass may replace whole rows of placeholders with photos. Publish only
+    /// the current set after layout, without binding intermediate preferences back to the grid.
+    func onVisibleGridCells(_ update: @escaping @MainActor ([GridCellKey]) -> Void) -> some View {
+        backgroundPreferenceValue(VisibleGridCells.self) { keys in
+            GridLayoutSample(value: keys, update: update)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+        }
     }
 }
 

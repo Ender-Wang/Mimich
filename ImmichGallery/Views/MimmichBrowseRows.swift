@@ -48,6 +48,16 @@ struct MimmichBrowseRow<Cards: View>: View {
     }
 }
 
+private extension GeometryProxy {
+    // The memories row stays mounted far above a lazy timeline. Offscreen positions can't
+    // serve as a viewer transition source and can change repeatedly as months load.
+    var browseFrame: CGRect {
+        if let viewport = bounds(of: .scrollView(axis: .vertical)),
+           viewport.minY >= size.height || viewport.maxY <= 0 { return .null }
+        return frame(in: .global)
+    }
+}
+
 private struct MimmichBrowseRail<Cards: View>: View {
     @Environment(\.browseRowPosition) private var rowPosition
     @State private var localPosition = BrowsePosition()
@@ -89,7 +99,7 @@ private struct MimmichBrowseRail<Cards: View>: View {
             .onChange(of: returnTarget) { _, target in
                 if let target { proxy.scrollTo(target, anchor: .center) }
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            .onGeometryChange(for: CGRect.self) { $0.browseFrame } action: { frame in
                 if frame.width > 0, viewportWidth != frame.width { viewportWidth = frame.width }
                 measureViewport?(frame)
             }
@@ -456,7 +466,7 @@ struct MimmichMemoryCard: View {
                 .contentShape(.rect(cornerRadius: 7))
                 .timelineSelection(isSelected, corner: 7)
                 .opacity(anchors.movingID == memory.id ? 0 : 1)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.frames[memory.id] = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.browseFrame } action: { anchors.frames[memory.id] = $0 }
                 .onDisappear { anchors.frames[memory.id] = nil }
             Group {
                 Text(heading).font(.callout.weight(.medium))

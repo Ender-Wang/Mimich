@@ -8,6 +8,7 @@ enum MimmichChromeMetrics { static let catalogSideInset: CGFloat = 20 }
 typealias MimmichIconLabelStyle = TitleAndIconLabelStyle
 
 extension View {
+    func reportMimmichScrollDistance() -> some View { self }
     func trackMimmichNavigationScroll(_ enabled: Bool) -> some View { self }
     func mimmichSlidingPageContent() -> some View { self }
 }

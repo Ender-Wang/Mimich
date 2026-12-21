@@ -768,6 +768,7 @@ struct AssetGridView: View {
     @State private var scrollPosition: ScrollPosition
     @State private var restoresAnchorByPosition: Bool
     @State private var pendingAlbumOffset: CGFloat?
+    @State private var preparedJump: AssetGridModel.TimelineJump?
     @State private var emptyHeaderHeight: CGFloat = 0
     @FocusState private var gridFocused: Bool
 
@@ -978,32 +979,13 @@ struct AssetGridView: View {
 
     private var grid: some View {
         ScrollViewReader { proxy in
-        ScrollView { gridContent }
+        ScrollView { gridContent.reportMimmichScrollDistance() }
         .contentMargins(.top, topContentMargin, for: .scrollContent)
         .insetTimelineScrollbar(below: topContentMargin, rail: timelineRail)
         .scrollPosition($scrollPosition)
-        .onScrollGeometryChange(for: TimelineViewport?.self) { geometry in
-            guard let width = timelineViewportWidth, geometry.containerSize.width >= width - 1 else { return nil }
-            // The first album layout can precede the toolbar's safe-area padding.
-            if model.source.albumID != nil, geometry.contentInsets.top == 0 { return nil }
-            return TimelineViewport(offset: geometry.contentOffset.y, topInset: geometry.contentInsets.top,
-                                    width: width, thumbnailSize: shownSize, source: model.source)
-        } action: { _, viewport in
-            visibleCells.timelineViewport = viewport
-            if let pendingAlbumOffset, viewport != nil {
-                self.pendingAlbumOffset = nil
-                withAnimation(nil) { scrollPosition.scrollTo(point: CGPoint(x: 0, y: pendingAlbumOffset)) }
-                return
-            }
-            // The restored position is a one-time request. Let the native scroll view own subsequent input.
-            if let point = scrollPosition.point, let offset = viewport?.offset, abs(point.y - offset) < 1 {
-                scrollPosition = ScrollPosition()
-            }
-            saveTimelineViewport()
-        }
         .traceMimmichFrame("timelineViewport")
-        .trackMimmichNavigationScroll(canDockNavigation)
-        .onPreferenceChange(VisibleGridCells.self) { keys in
+        .trackMimmichNavigationScroll(canDockNavigation, onScroll: updateTimelineViewport)
+        .onVisibleGridCells { keys in
             guard isCurrentMode else { return }
             let work = model.source == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
             defer { MimmichPerformanceTrace.photosWorkFinished(work, .visibility, items: keys.count) }
@@ -1053,23 +1035,29 @@ struct AssetGridView: View {
             guard isCurrentMode else { return }
             if model.viewerScrollTarget != nil {
                 scrollToViewerTarget(proxy)
-            } else if let jump = model.timelineJump {
-                jumpToSection(jump, proxy: proxy)
-                model.timelineJump = nil
-            } else if !restoresAnchorByPosition, let anchor = model.viewportAnchor {
+            } else if model.timelineJump == nil, !restoresAnchorByPosition, let anchor = model.viewportAnchor {
                 proxy.scrollTo(GridCellKey(section: anchor.section, index: anchor.item, asset: anchor.asset).id,
                                anchor: timelineViewportWidth == nil ? .topLeading : .top)
             }
         }
-        .onChange(of: model.timelineJump) { _, jump in
-            if isCurrentMode, let jump {
-                jumpToSection(jump, proxy: proxy)
-                model.timelineJump = nil
-            }
+        .task(id: pendingJump) { [jump = pendingJump] in
+            guard let jump else { return }
+            await prepareJump(jump)
+        }
+        .onChange(of: preparedJump) { _, jump in
+            guard let jump, pendingJump == jump else { return }
+            model.timelineJump = nil
+            jumpToSection(jump, proxy: proxy)
+        }
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting, pendingJump != nil { model.timelineJump = nil }
         }
         .onChange(of: model.viewerScrollTarget) { if isCurrentMode { scrollToViewerTarget(proxy) } }
         .onChange(of: model.viewerID) { old, current in
-            if current != nil { viewportPrefetch.cancel() }
+            if current != nil {
+                viewportPrefetch.cancel()
+                model.timelineJump = nil
+            }
             guard current == nil, let old else { return }
             if model.position(of: old) != nil,
                !visibleCells.keys.contains(where: { $0.asset == old }) {
@@ -1101,7 +1089,10 @@ struct AssetGridView: View {
             }
         }
         .onChange(of: session.services.hiddenAssetIDs) { viewportPrefetch.cancel() }
-        .onDisappear { viewportPrefetch.cancel() }
+        .onDisappear {
+            viewportPrefetch.cancel()
+            if isCurrentMode { model.timelineJump = nil }
+        }
         }
         .macOriginalDragContainer(model: model, client: session.client)
         .fastWheelScrolling(cardInteractive != false)
@@ -1165,6 +1156,28 @@ struct AssetGridView: View {
         }
     }
 
+    private func updateTimelineViewport(_ metrics: MimmichScrollMetrics) {
+        // The first album layout can precede the toolbar's safe-area padding.
+        guard let width = timelineViewportWidth, metrics.width >= width - 1,
+              model.source.albumID == nil || metrics.topInset > 0 else {
+            visibleCells.timelineViewport = nil
+            return
+        }
+        let viewport = TimelineViewport(offset: metrics.offset, topInset: metrics.topInset,
+                                        width: width, thumbnailSize: shownSize, source: model.source)
+        visibleCells.timelineViewport = viewport
+        if let pendingAlbumOffset {
+            self.pendingAlbumOffset = nil
+            withAnimation(nil) { scrollPosition.scrollTo(point: CGPoint(x: 0, y: pendingAlbumOffset)) }
+            return
+        }
+        // The restored position is a one-time request. Let the native scroll view own subsequent input.
+        if let point = scrollPosition.point, let offset = viewport.offset, abs(point.y - offset) < 1 {
+            scrollPosition = ScrollPosition()
+        }
+        saveTimelineViewport()
+    }
+
     private func saveTimelineViewport() {
         guard !pagePushInProgress, isActiveRoute, model.viewerID == nil,
               let viewport = visibleCells.timelineViewport else { return }
@@ -1197,19 +1210,47 @@ struct AssetGridView: View {
         model.viewerScrollTarget = nil
     }
 
-    private func jumpToSection(_ jump: AssetGridModel.TimelineJump, proxy: ScrollViewProxy) {
-        let id = jump.section
-        guard let index = model.sections.firstIndex(where: { $0.id == id }) else { return }
-        let section = model.sections[index]
-        guard model.shownCount(section) > 0 else { return }
-        withAnimation(!jump.animated || reduceMotion ? nil : .smooth(duration: 0.28)) {
-            if jump.atStart, scrollHeader != nil, model.sections.first?.id == id {
-                proxy.scrollTo(GridTop.id, anchor: .top)
-            } else {
-                let item = min(jump.item, model.shownCount(section) - 1)
-                proxy.scrollTo(GridCellKey(section: id, index: item, asset: model.asset(index, item)?.id).id, anchor: .top)
-            }
+    private var pendingJump: AssetGridModel.TimelineJump? {
+        isCurrentMode && model.viewerID == nil ? model.timelineJump : nil
+    }
+
+    private func prepareJump(_ jump: AssetGridModel.TimelineJump) async {
+        guard let index = model.sections.firstIndex(where: { $0.id == jump.section }) else {
+            if pendingJump == jump { model.timelineJump = nil }
+            return
         }
+        let identity = model.sections[index].identity
+        if !jump.atStart || scrollHeader == nil {
+            // The lazy grid also lays out cells just above the target. Splitting that month
+            // into days or weeks after scrolling would push the requested photo down.
+            let loadPrevious = index > 0 && model.source.supportsDateGrouping && (mode == .days || mode == .weeks)
+            if loadPrevious { model.ensureLoaded(index - 1) }
+            await model.viewerLoadSection(index)
+            guard !Task.isCancelled, pendingJump == jump else { return }
+            if loadPrevious { await model.viewerLoadSection(index - 1) }
+        }
+        guard !Task.isCancelled, pendingJump == jump else { return }
+        guard model.sections.indices.contains(index), model.sections[index].identity == identity else {
+            model.timelineJump = nil
+            return
+        }
+        // Issue the scroll on the update that renders the asset IDs in place of placeholders.
+        preparedJump = jump
+    }
+
+    private func jumpToSection(_ jump: AssetGridModel.TimelineJump, proxy: ScrollViewProxy) {
+        let animated = jump.animated && !reduceMotion
+        if jump.atStart, scrollHeader != nil {
+            let nearStart = visibleCells.keys.contains { $0.section == jump.section && $0.index == 0 }
+            withAnimation(animated && nearStart ? .smooth(duration: 0.28) : nil) {
+                proxy.scrollTo(GridTop.id, anchor: .top)
+            }
+            return
+        }
+        guard let index = model.sections.firstIndex(where: { $0.id == jump.section }) else { return }
+        let item = min(jump.item, model.shownCount(model.sections[index]) - 1)
+        guard let asset = model.asset(index, item) else { return }
+        proxy.jumpToGridAsset(asset.id, visible: visibleCells.keys, animated: animated)
     }
 
     private func cell(_ s: Int, _ i: Int) -> some View {

@@ -25,6 +25,7 @@ struct SearchLandingView: View {
             .scrollTargetLayout()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 24)
+            .reportMimmichScrollDistance()
         }
         .rememberPosition(memory, ids: sections)
         .trackMimmichNavigationScroll(canDockControls)
