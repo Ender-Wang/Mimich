@@ -93,14 +93,49 @@ struct TimelineRailStops {
                 years[i].y = start + gap * (CGFloat(i - a) - 0.5) / CGFloat(b - a - 1)
             }
         }
-        anchors = indices.count < 2 ? labels : years
+        anchors = years
+    }
+
+    // Keyboard and accessibility navigation follow the dates, independent of
+    // which labels fit or have finished animating under the pointer.
+    func destination(_ id: String?) -> Stop? {
+        if let id {
+            if id == "start" { return anchors.first }
+            let year = String(id.prefix(4))
+            if let month = months[year]?.first(where: { $0.id == id }) { return month }
+            if let parent = anchors.first(where: { $0.id == year }) { return parent }
+        }
+        return anchors.first { $0.id == active } ?? anchors.first
+    }
+
+    func adjacent(to stop: Stop, by step: Int) -> Stop? {
+        if stop.isMonth, let dates = months[stop.year],
+           let index = dates.firstIndex(where: { $0.id == stop.id }), dates.indices.contains(index + step) {
+            return dates[index + step]
+        }
+        let id = stop.isMonth ? stop.year : stop.id
+        guard let index = anchors.firstIndex(where: { $0.id == id }), anchors.indices.contains(index + step) else { return nil }
+        return anchors[index + step]
+    }
+
+    // A compressed rail can omit the focused year. Borrow a neighboring
+    // label's slot without changing the grid width or the pointer's anchors.
+    func labels(including stop: Stop) -> [Stop] {
+        guard !labels.contains(where: { $0.id == stop.id }) else { return labels }
+        let candidates = labels.count > 2 ? labels.dropFirst().dropLast() : labels[...]
+        let nearest = candidates.indices.min { abs(labels[$0].y - stop.y) < abs(labels[$1].y - stop.y) }
+        guard let index = nearest else { return labels }
+        var result = labels
+        result[index] = stop
+        result[index].y = labels[index].y
+        return result
     }
 
     func year(near y: CGFloat, in stops: [Stop]) -> Stop? {
         guard bounds.contains(y), let closest = stops.min(by: { abs($0.y - y) < abs($1.y - y) }) else { return nil }
         // Between compressed year labels a short pause can reveal an omitted year.
         // Once expanded, track the displayed positions so months never trigger another expansion.
-        if abs(closest.y - y) > Self.hitHeight / 2, !stops.contains(where: \.isMonth),
+        if labels.count > 1, abs(closest.y - y) > Self.hitHeight / 2, !stops.contains(where: \.isMonth),
            let hidden = anchors.min(by: { abs($0.y - y) < abs($1.y - y) }), abs(hidden.y - y) <= Self.hitHeight / 2 {
             return hidden.isStart ? nil : hidden
         }

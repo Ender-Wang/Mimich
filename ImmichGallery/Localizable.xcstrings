@@ -212,6 +212,12 @@
         }
       }
     },
+    "%@, expanded" : {
+
+    },
+    "%@, year collapsed" : {
+
+    },
     "%@×" : {
       "localizations" : {
         "it" : {
@@ -3446,6 +3452,9 @@
     "Collapse Search" : {
 
     },
+    "Collapse year" : {
+
+    },
     "Collections" : {
       "localizations" : {
         "it" : {
@@ -6230,7 +6239,7 @@
     "Jump to the start of the timeline" : {
 
     },
-    "Jump to this month" : {
+    "Jump to this month. Escape returns to the year." : {
 
     },
     "Jump to this year" : {
@@ -11323,6 +11332,9 @@
         }
       }
     },
+    "Start, %@" : {
+
+    },
     "State or Province" : {
 
     },
@@ -12564,6 +12576,9 @@
           }
         }
       }
+    },
+    "Use Up and Down to browse dates. Activate to show months." : {
+
     },
     "Used" : {
       "localizations" : {

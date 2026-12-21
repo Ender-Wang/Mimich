@@ -538,7 +538,11 @@ private struct RailPills: View {
     @State private var hoveredYear: Stop?
     @State private var pointerY: CGFloat?
     @GestureState private var dragLocation: CGPoint?
-    @FocusState private var focus: String?
+    @FocusState private var keyboardFocus: Bool
+    @AccessibilityFocusState private var accessibilityFocus: Bool
+    @State private var cursorID: String?
+
+    private var navigating: Bool { keyboardFocus || accessibilityFocus }
 
     private struct Motion: Equatable {
         let target: TimelineRailStops.Expansion?
@@ -547,20 +551,70 @@ private struct RailPills: View {
     }
 
     var body: some View {
-        let targetRows = exitMonth == nil ? request.flatMap { rail.expansion(at: $0.year, in: $0.stops) } : nil
-        let displayed = reduceMotion ? targetRows : presented
-        RailFold(animatableData: reduceMotion ? 0 : progress) { phase in
-            pills(displayed, phase: phase)
-        }
-        // Keep the scrub target under the pointer while a reveal is in progress.
-        .task(id: Motion(target: targetRows, dragging: dragLocation != nil, reduced: reduceMotion)) {
-            if dragLocation == nil { await animateMonths(targetRows) }
+        if let date = rail.destination(cursorID) {
+            let currentID = date.isMonth ? current.map { String($0.prefix(7)) } : rail.active
+            content(focused: navigating ? date : nil)
+                .background {
+                    // Keep a mouse click on a pill from taking keyboard focus and disabling hover.
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .focusable()
+                        .focused($keyboardFocus)
+                        .focusEffectDisabled()
+                        .onKeyPress { handleKey($0, at: date) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityFocused($accessibilityFocus)
+                .accessibilityLabel("Timeline date navigator")
+                .accessibilityValue(value(for: date))
+                .accessibilityAddTraits(date.id == currentID ? .isSelected : [])
+                .accessibilityHint(hint(for: date))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: move(from: date, by: 1)
+                    case .decrement: move(from: date, by: -1)
+                    @unknown default: break
+                    }
+                }
+                .accessibilityAction { activate(date) }
+                .accessibilityActions {
+                    if date.isMonth {
+                        Button("Collapse year") { focus(date.year) }
+                    } else if !date.isStart {
+                        Button("Jump to this year") { jump(date) }
+                    }
+                }
+                .onChange(of: navigating) {
+                    cursorID = navigating ? date.id : nil
+                    pointerY = nil
+                    hoveredYear = nil
+                    request = nil
+                    exitMonth = nil
+                }
         }
     }
 
-    private func pills(_ displayed: TimelineRailStops.Expansion?, phase: Double) -> some View {
-        let rows = rail.layout(displayed, count: reduceMotion ? displayed?.arrivals.count ?? 0 : inserted,
-                               collapse: collapse, progress: phase)
+    private func content(focused: Stop?) -> some View {
+        let target = focused == nil && exitMonth == nil ? request.flatMap { rail.expansion(at: $0.year, in: $0.stops) } : nil
+        let displayed = reduceMotion ? target : presented
+        return RailFold(animatableData: reduceMotion ? 0 : progress) { phase in
+            // Resolve keyboard targets immediately, even halfway through a hover animation.
+            if let focused {
+                let expansion = focused.isMonth ? rail.destination(focused.year).flatMap { rail.expansion(at: $0) } : nil
+                let rows = expansion.map { rail.layout($0, count: $0.arrivals.count) } ?? rail.labels(including: focused)
+                return pills(rows, displayed: expansion, focused: focused)
+            }
+            let rows = rail.layout(displayed, count: reduceMotion ? displayed?.arrivals.count ?? 0 : inserted,
+                                   collapse: collapse, progress: phase)
+            return pills(rows, displayed: displayed, focused: nil)
+        }
+        // Keep the scrub target under the pointer while a reveal is in progress.
+        .task(id: Motion(target: target, dragging: dragLocation != nil, reduced: reduceMotion || navigating)) {
+            if dragLocation == nil { await animateMonths(target) }
+        }
+    }
+
+    private func pills(_ rows: [Stop], displayed: TimelineRailStops.Expansion?, focused: Stop?) -> some View {
         let stops = rows.filter { $0.weight > 0.5 && rail.visibility(of: $0) > 0.5 }
         let scrubbed = dragLocation.flatMap { target(at: $0, in: stops) }
         let center = dragLocation == nil ? pointerY : scrubbed?.y
@@ -577,6 +631,7 @@ private struct RailPills: View {
                 let title = showsMonth ? stop.title : stop.year
                 let scale = reduceMotion ? 1 : magnification(at: stop.y, center: center, selected: isSelected)
                 Button {
+                    keyboardFocus = false
                     MimmichUITrace.action(.dateStop, "jump")
                     jump(stop)
                 } label: {
@@ -586,6 +641,13 @@ private struct RailPills: View {
                         if showsMonth {
                             TimelineDatePill(title: String(stop.section.prefix(7)), isCurrent: isSelected, interactive: true)
                                 .fixedSize()
+                        }
+                    }
+                    .overlay {
+                        if focused?.id == stop.id {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
+                                .allowsHitTesting(false)
                         }
                     }
                     .visualEffect { content, geometry in
@@ -599,16 +661,11 @@ private struct RailPills: View {
                 }
                 .buttonStyle(.plain)
                 .traceMimmichElement(.dateStop)
-                .focused($focus, equals: stop.slotID)
-                .accessibilityLabel(Text(verbatim: title))
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .accessibilityHint(stop.isStart ? Text("Jump to the start of the timeline")
-                                   : stop.isMonth ? Text("Jump to this month") : Text("Jump to this year"))
+                .focusable(false)
                 .simultaneousGesture(scrub(stops))
                 .frame(width: TimelineRailStops.labelWidth)
                 .frame(width: Self.width, height: TimelineRailStops.hitHeight)
                 .allowsHitTesting(interactive)
-                .accessibilityHidden(!interactive)
                 .disabled(!interactive)
                 .scaleEffect(max(0.01, stop.weight))
                 .blur(radius: reduceMotion ? 0 : (1 - visibility) * 4)
@@ -621,7 +678,7 @@ private struct RailPills: View {
         .task(id: hoveredYear) {
             guard let hoveredYear, hoveredYear.id != request?.year.id else { return }
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            if dragLocation == nil { request = (hoveredYear, stops) }
+            if !navigating, dragLocation == nil { request = (hoveredYear, stops) }
         }
         .background {
             TimelineRailProbe(layout: layout, region: .rail) { point, exited in
@@ -631,28 +688,7 @@ private struct RailPills: View {
             .accessibilityHidden(true)
         }
         .coordinateSpace(name: "timeline-rail")
-        .accessibilityLabel("Timeline date navigator")
-        .onChange(of: focus) {
-            if pointerY == nil && focus == nil && exitMonth == nil { request = nil }
-        }
         .onChange(of: rail.bounds) { track(nil, in: stops) }
-        .onKeyPress(.upArrow) { shiftFocus(by: -1, in: stops) }
-        .onKeyPress(.downArrow) { shiftFocus(by: 1, in: stops) }
-        .onKeyPress(.leftArrow) {
-            guard let year = stops.first(where: { $0.slotID == focus }), !year.isStart, !year.isMonth else {
-                return .ignored
-            }
-            exitMonth = nil
-            request = (year, stops)
-            return .handled
-        }
-        .onKeyPress(.rightArrow) {
-            guard let request else { return .ignored }
-            focus = request.year.id
-            track(nil, in: stops)
-            return .handled
-        }
-        .onExitCommand { track(nil, in: stops); focus = nil }
     }
 
     private func zoom(for stop: Stop, expansion: TimelineRailStops.Expansion?) -> AnyTransition {
@@ -668,7 +704,7 @@ private struct RailPills: View {
     }
 
     private func animateMonths(_ target: TimelineRailStops.Expansion?) async {
-        guard !reduceMotion else {
+        guard !reduceMotion, !navigating else {
             presented = target
             inserted = target?.arrivals.count ?? 0
             collapse = nil
@@ -723,6 +759,7 @@ private struct RailPills: View {
     }
 
     private func track(_ point: CGPoint?, in stops: [Stop], exited: Bool = false) {
+        guard !navigating else { return }
         guard !exited, let point, contains(point) else {
             if pointerY != nil, let y = point?.y ?? pointerY,
                let nearest = stops.filter(\.isMonth).min(by: { abs($0.y - y) < abs($1.y - y) }) {
@@ -749,6 +786,7 @@ private struct RailPills: View {
         DragGesture(minimumDistance: 6, coordinateSpace: .named("timeline-rail"))
             .updating($dragLocation) { value, location, _ in location = value.location }
             .onEnded { value in
+                keyboardFocus = false
                 track(value.location, in: stops)
                 if let stop = target(at: value.location, in: stops) {
                     MimmichUITrace.action(.dateStop, "scrub")
@@ -757,10 +795,51 @@ private struct RailPills: View {
             }
     }
 
-    private func shiftFocus(by delta: Int, in stops: [Stop]) -> KeyPress.Result {
-        guard let current = stops.firstIndex(where: { $0.slotID == focus }) else { return .ignored }
-        let target = current + delta
-        if stops.indices.contains(target) { focus = stops[target].slotID }
+    private func value(for date: Stop) -> Text {
+        if date.isStart { return Text("Start, \(ImmichDate.monthTitle(date.section))") }
+        if date.isMonth { return Text("\(ImmichDate.monthTitle(date.section)), expanded") }
+        let title = current.flatMap { $0.hasPrefix(date.year) ? ImmichDate.monthTitle($0) : nil }
+        return Text("\(title ?? date.year), year collapsed")
+    }
+
+    private func hint(for date: Stop) -> Text {
+        if date.isStart { return Text("Jump to the start of the timeline") }
+        if date.isMonth { return Text("Jump to this month. Escape returns to the year.") }
+        return Text("Use Up and Down to browse dates. Activate to show months.")
+    }
+
+    private func focus(_ id: String) {
+        // An assistive action can arrive before a focus notification.
+        if !navigating { keyboardFocus = true }
+        cursorID = id
+    }
+
+    private func move(from date: Stop, by step: Int) {
+        if let next = rail.adjacent(to: date, by: step) { focus(next.id) }
+    }
+
+    private func activate(_ date: Stop) {
+        if let expansion = rail.expansion(at: date) {
+            focus(expansion.anchor.id)
+        } else {
+            MimmichUITrace.action(.dateStop, "jump")
+            jump(date)
+        }
+    }
+
+    private func handleKey(_ press: KeyPress, at date: Stop) -> KeyPress.Result {
+        guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+        switch press.key {
+        case .upArrow: move(from: date, by: -1)
+        case .downArrow: move(from: date, by: 1)
+        case .leftArrow where !date.isStart && !date.isMonth: activate(date)
+        case .rightArrow, .escape:
+            guard date.isMonth else { return .ignored }
+            focus(date.year)
+        case .return, .space:
+            if press.phase == .down { activate(date) }
+        default: return .ignored
+        }
         return .handled
     }
 

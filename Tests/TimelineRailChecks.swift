@@ -17,6 +17,15 @@ import Foundation
         precondition(openFirst.first { $0.pinned }?.y == rail.labels[1].y)
         precondition(rail.year(near: 72, in: rail.labels) == nil)
         precondition(rail.layout(nil, count: 0) == rail.labels)
+        precondition(rail.destination(nil)?.id == "2026")
+        precondition(rail.destination("2026-05")?.section == "2026-05-01")
+        precondition(rail.destination("2026-08")?.id == "2026") // filtered month
+        precondition(rail.destination("2023-01")?.id == "2026") // removed year
+        precondition(rail.destination("start")?.isStart == true)
+        let only = rail.expansion(at: rail.labels[2])!
+        precondition(only.anchor.id == "2024-01" && only.arrivals.isEmpty)
+        precondition(rail.adjacent(to: only.anchor, by: -1)?.id == "2026")
+        precondition(rail.adjacent(to: only.anchor, by: 1) == nil)
         precondition(TimelineRailStops(sections: [("unknown", 1)], current: nil, bounds: bounds).labels.isEmpty)
 
         let dense = (1980...2025).flatMap { year in
@@ -69,6 +78,7 @@ import Foundation
                 let compact = TimelineRailStops(sections: ordered, current: "2001-06-01", bounds: 60...(60 + height))
                 precondition(compact.labels.contains { $0.id == "2001" })
                 precondition(compact.anchors.count == 47)
+                checkNavigation(compact, ascending: ascending)
                 for anchor in compact.anchors.dropFirst() {
                     precondition(compact.year(near: anchor.y, in: compact.labels) == anchor)
                     let expansion = compact.expansion(at: anchor)!
@@ -103,6 +113,33 @@ import Foundation
             }
         }
         print("Timeline rail checks passed")
+    }
+
+    static func checkNavigation(_ rail: TimelineRailStops, ascending: Bool) {
+        let first = rail.destination("start")!
+        precondition(rail.adjacent(to: first, by: -1) == nil)
+        var previous = first
+        for year in rail.anchors.dropFirst() {
+            precondition(rail.adjacent(to: previous, by: 1) == year)
+            precondition(rail.adjacent(to: year, by: -1) == previous)
+            let labels = rail.labels(including: year)
+            precondition(labels.count == rail.labels.count)
+            precondition(labels.map(\.y) == rail.labels.map(\.y))
+            precondition(labels.contains { $0.id == year.id && rail.visibility(of: $0) == 1 })
+            let expansion = rail.expansion(at: year)!
+            let rows = rail.layout(expansion, count: expansion.arrivals.count)
+            var month: TimelineRailStops.Stop? = expansion.anchor
+            let step = ascending ? 1 : -1
+            for expected in [expansion.anchor] + expansion.arrivals {
+                precondition(month?.id == expected.id && rail.destination(expected.year) == year)
+                precondition(rows.contains { $0.id == expected.id && rail.visibility(of: $0) == 1 })
+                month = rail.adjacent(to: expected, by: step)
+            }
+            precondition(month == rail.adjacent(to: year, by: step))
+            precondition(rail.adjacent(to: expansion.anchor, by: -step) == rail.adjacent(to: year, by: -step))
+            previous = year
+        }
+        precondition(rail.adjacent(to: previous, by: 1) == nil)
     }
 
     static func checkGridWidths() {

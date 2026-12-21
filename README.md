@@ -152,6 +152,10 @@ The demo is shared with everyone and doesn't accept uploads.
 | Rotate left / right                                           | ⇧⌘R / ⌥⌘R |
 | Copy image                                                    | ⌘C |
 | Move through photos / extend the selection                    | Arrow keys / ⇧ arrow keys |
+| Enter or leave the timeline date rail                         | Tab / ⇧Tab |
+| Browse dates on the rail in display order                     | ↑ / ↓ |
+| Expand a year or jump to a month or the start                 | Return / Space |
+| Expand a year / return to its year label                      | ← / → or Esc |
 | Move a page up / down                                         | ⌥↑ / ⌥↓, Page Up / Page Down |
 | Go to the first / last photo, or select up to it with ⇧       | ⌘↑ / ⌘↓, Home / End |
 | Select all / deselect all                                     | ⌘A / ⇧⌘A |
