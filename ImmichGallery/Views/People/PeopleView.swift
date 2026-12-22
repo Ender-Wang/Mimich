@@ -56,6 +56,7 @@ struct PeopleView: View {
                                 if !person.isHidden || arrangement.withHidden { PersonCell(person: person) }
                             }
                             .buttonStyle(.plain)
+                            .mimmichMediaTarget()
                             .focused($focusedPerson, equals: person.id)
                             .browseItem(person.id)
                             .contextMenu {
@@ -78,6 +79,7 @@ struct PeopleView: View {
                     .padding(.top, MimmichChromeMetrics.catalogTopInset)
                 }
                 .rememberPosition(session.browsing.people, ids: people.map(\.id), scope: displayedScope, thumbnailSize: thumbnailSize)
+                .suppressHoverWhileScrolling()
                 .fastWheelScrolling()
             }
         }
@@ -247,7 +249,7 @@ struct PersonCell: View {
                 .overlay {
                     if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
                 }
-                .clipShape(Circle())
+                .mimmichHoverCover(in: Circle())
                 .aspectRatio(1, contentMode: .fit)
             if showsName {
                 HStack(spacing: 4) {

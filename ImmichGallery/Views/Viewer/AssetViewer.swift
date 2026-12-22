@@ -594,6 +594,9 @@ struct AssetViewer: View {
                             } label: {
                                 RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id)
                                     .frame(width: width, height: 42)
+                                    .mimmichMediaZoom()
+                                    .clipped()
+                                    .contentShape(Rectangle())
                                     .overlay {
                                         if asset.id == item.id || asset.id == peekID {
                                             Rectangle().strokeBorder(.primary, lineWidth: 2)
@@ -602,6 +605,7 @@ struct AssetViewer: View {
                                     }
                             }
                             .buttonStyle(.plain)
+                            .mimmichMediaTarget(enabled: asset.id != item.id && pageFraction == 0 && turnID == nil)
                             .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
                             .accessibilityAddTraits(asset.id == item.id ? .isSelected : [])
                             .id(asset.id)
@@ -610,6 +614,7 @@ struct AssetViewer: View {
                     .padding(.horizontal, max(0, (geometry.size.width - width) / 2))
                 }
                 .scrollIndicators(.hidden)
+                .suppressHoverWhileScrolling()
                 // Translate the viewport, so interrupting a slide can't change the scroll anchor.
                 .scrollClipDisabled()
                 .offset(x: -pageFraction * (width + spacing))

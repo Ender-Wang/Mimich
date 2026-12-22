@@ -121,6 +121,7 @@ struct AlbumsView: View {
                                     AlbumCell(album: album, pipeline: session.pipeline, sortBy: sortBy)
                                 }
                                     .buttonStyle(.plain)
+                                    .mimmichMediaTarget(enabled: active)
                                     .focused($focusedAlbum, equals: album.id)
                                     .traceMimmichElement(.albumCover)
                                     .browseItem(album.id)
@@ -155,6 +156,7 @@ struct AlbumsView: View {
             .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: groups.flatMap { $0.albums.map(\.id) })
         }
         .rememberPosition(session.browsing.albums, ids: ids, scope: scope, thumbnailSize: groupBy == .none ? thumbnailSize : nil)
+        .suppressHoverWhileScrolling()
         .fastWheelScrolling(active)
     }
 

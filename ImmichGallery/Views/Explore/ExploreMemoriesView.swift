@@ -82,6 +82,7 @@ struct ExploreMemoriesView: View {
         }
         .rememberPosition(session.browsing.memories, ids: memories.map(\.id),
                           scope: BrowseScope(filter: loadedSavedOnly ? "saved" : ""), thumbnailSize: thumbnailSize)
+        .suppressHoverWhileScrolling()
         .overlay { if memories.isEmpty && !hasMore { emptyState } }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.viewport = $0 }
         .mimmichCollectionCrossfade(loadedSavedOnly)

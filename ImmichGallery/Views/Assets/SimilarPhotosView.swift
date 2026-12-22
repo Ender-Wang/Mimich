@@ -205,6 +205,7 @@ struct SimilarPhotosSheet: View {
                     ForEach(model.groups) { group in groupRow(group, model: model) }
                 }
             }
+            .suppressHoverWhileScrolling()
         }
     }
 
@@ -232,6 +233,7 @@ struct SimilarPhotosSheet: View {
                 }
                 .padding(.bottom, 4)
             }
+            .suppressHoverWhileScrolling()
             if group.activeMembers.count < SimilarPhotos.minMembers {
                 Text("A stack needs at least two photos.").font(.caption).foregroundStyle(.secondary)
             }

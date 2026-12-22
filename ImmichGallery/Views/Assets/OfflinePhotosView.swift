@@ -28,7 +28,9 @@ struct OfflinePhotosView: View {
                             .overlay {
                                 OfflineArtwork(url: launch.snapshot.file(photo.imageName), maxPixelSize: 300, fills: true)
                             }
+                            .mimmichMediaZoom()
                             .clipped()
+                            .contentShape(Rectangle())
                             .overlay(alignment: .bottomTrailing) {
                                 if photo.isVideo {
                                     Image(systemName: "play.fill").padding(8).foregroundStyle(.white).shadow(radius: 3)
@@ -36,6 +38,7 @@ struct OfflinePhotosView: View {
                             }
                     }
                     .buttonStyle(.plain)
+                    .mimmichMediaTarget(enabled: selected == nil)
                     .accessibilityLabel(photo.isVideo ? "Open cached video" : "Open cached photo")
                 }
             }
@@ -62,6 +65,7 @@ struct OfflinePhotosView: View {
                 ContentUnavailableView("No Saved Items in This View", systemImage: "wifi.slash")
             }
         }
+        .suppressHoverWhileScrolling()
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {

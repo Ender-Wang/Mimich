@@ -93,6 +93,7 @@ private struct MimmichBrowseRail<Cards: View>: View {
                     }
             }
             .contentMargins(.horizontal, GridMetrics.tileInset, for: .scrollContent)
+            .suppressHoverWhileScrolling()
             .rememberPosition(rowPosition ?? localPosition, ids: ids, axis: .horizontal, leadingMargin: GridMetrics.tileInset)
             .scrollIndicators(indicators)
             .accessibilityLabel(Text(title))
@@ -126,7 +127,7 @@ struct MimmichCatalogCover<Artwork: View>: View {
         let cornerRadius: CGFloat = 10
         Color.clear.aspectRatio(4 / 3.0, contentMode: .fit)
             .overlay { artwork }
-            .clipShape(.rect(cornerRadius: cornerRadius))
+            .mimmichHoverCover(in: .rect(cornerRadius: cornerRadius))
             .mimmichCardSource(route, cornerRadius: cornerRadius)
     }
 }
@@ -157,6 +158,7 @@ struct MimmichBrowseCard: View {
         let thumbnail = RemoteThumbnail(pipeline: session.pipeline, assetID: visibleAssetID, placeholderSystemImage: icon,
                                         displayRendition: rendition)
             .frame(width: size.width, height: size.height)
+            .mimmichMediaZoom()
         VStack(alignment: circle ? .center : .leading, spacing: 5) {
             if circle {
                 thumbnail.clipShape(Circle())
@@ -169,6 +171,7 @@ struct MimmichBrowseCard: View {
         }
         .frame(width: cardWidth, alignment: circle ? .center : .leading)
         .contentShape(Rectangle())
+        .mimmichMediaTarget(enabled: visibleAssetID != nil)
         .traceMimmichElement(.libraryCard)
     }
 }
@@ -429,12 +432,14 @@ private struct MimmichPersonCard: View {
                 }
             }
             .frame(width: diameter, height: diameter)
-            .clipShape(Circle())
+            .mimmichHoverCover(in: Circle())
             .accessibilityHidden(true)
             Text(person.name.isEmpty ? String(localized: "Unnamed") : person.name)
                 .font(.callout.weight(.medium)).lineLimit(1)
         }
         .frame(width: cardWidth)
+        .contentShape(Rectangle())
+        .mimmichMediaTarget()
         .task(id: person.id) {
             picture = await pipeline.personThumbnail(person.id)
         }
@@ -463,7 +468,7 @@ struct MimmichMemoryCard: View {
             RemoteThumbnail(pipeline: session.pipeline, assetID: cover?.id, size: rowWidth == nil ? .preview : .thumbnail,
                             placeholderSystemImage: "photo.on.rectangle")
                 .aspectRatio(16.0 / 9, contentMode: .fit)
-                .clipShape(.rect(cornerRadius: 7))
+                .mimmichHoverCover(in: .rect(cornerRadius: 7), selected: isSelected)
                 .contentShape(.rect(cornerRadius: 7))
                 .timelineSelection(isSelected, corner: 7)
                 .opacity(anchors.movingID == memory.id ? 0 : 1)
@@ -477,6 +482,7 @@ struct MimmichMemoryCard: View {
             .allowsHitTesting(false)
         }
         .frame(width: rowWidth, alignment: .leading)
+        .mimmichMediaTarget(enabled: anchors.movingID == nil)
         .traceMimmichElement(.libraryCard)
     }
 }

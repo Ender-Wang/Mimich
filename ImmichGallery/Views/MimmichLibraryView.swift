@@ -68,6 +68,7 @@ struct MimmichLibraryView: View {
             .padding(.vertical, 24)
         }
         .rememberPosition(position, ids: sections)
+        .suppressHoverWhileScrolling()
         .modifier(MimmichNavigationInset(fadesControls: false) { utilitiesBar })
         .mimmichSlidingPageContent()
         .modifier(MimmichBrowsePresentation(preview: $preview))

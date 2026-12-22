@@ -228,6 +228,7 @@ struct AssetGridHost<Header: View>: View {
             .allowsHitTesting(model.viewerID == nil)
             .accessibilityHidden(model.viewerID != nil)
             .environment(\.movingViewerAsset, movingAssetID)
+            .transformEnvironment(\.mimmichHoverSuppressed) { $0 = $0 || movingAssetID != nil }
             if let item = viewerItem ?? returningItem {
                 AssetViewer(model: model, item: item, playLive: $playLive, onDelete: requestDelete, onTags: requestTagChange,
                             onRemove: requestRemoval, zoomRequest: photoZoom, onZoom: zoomPhoto,
@@ -1554,7 +1555,6 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
     @State private var imageID: String?
     @State private var failed = false
     @State private var isVisible = false
-    @State private var hovering = false
     @State private var measuredRendition: DisplayThumbnail?
 
     /// One structure for both shapes, so switching between them animates: the photo's frame and crop change shape.
@@ -1572,7 +1572,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
                 picture(corner: corner)
                     .aspectRatio(fit ? max(0.2, min(5, asset?.ratio ?? 1)) : 1, contentMode: .fit)
                     .contentShape(.rect(cornerRadius: corner))
-                    .onHover { hovering = $0 }
+                    .mimmichMediaTarget(enabled: asset != nil)
                     .modifier(interaction)
                     .anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
                         asset.map { [$0.id: anchor] } ?? [:]
@@ -1589,7 +1589,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
             .task(id: TaskKey(id: asset?.id, rendition: rendition, revision: session.metadata.imageRevision, visible: isVisible)) {
                 await load(rendition)
             }
-            .onDisappear { hovering = false; image = nil; placeholder = nil }
+            .onDisappear { image = nil; placeholder = nil }
             .traceMimmichHeldImage(image, as: .grid)
     }
 
@@ -1608,6 +1608,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
                         .foregroundStyle(.tertiary)
                 }
             }
+            .mimmichMediaZoom(selected: isSelected)
             .overlay(alignment: .topLeading) { favoriteBadge }
             .overlay(alignment: .topTrailing) { stackBadge }
             .overlay(alignment: .bottomLeading) { liveBadge }
@@ -1668,7 +1669,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
     private var favoriteBadge: some View {
         if let asset {
             if let toggleFavorite {
-                MimmichHoverReveal(isVisible: asset.isFavorite || hovering) {
+                MimmichHoverReveal(alwaysVisible: asset.isFavorite) {
                     Button(action: toggleFavorite) {
                         badgeIcon(asset.isFavorite ? "heart.fill" : "heart")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)

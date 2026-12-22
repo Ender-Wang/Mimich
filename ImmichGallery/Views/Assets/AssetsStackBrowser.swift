@@ -63,6 +63,7 @@ struct AssetsStackBrowser: View {
                         }
                     }
                 }
+                .suppressHoverWhileScrolling()
                 HStack {
                     Text(asset.originalFileName).lineLimit(1)
                     Spacer()

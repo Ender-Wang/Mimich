@@ -4,6 +4,12 @@ extension EnvironmentValues {
     @Entry var mimmichHoverSuppressed = false
 }
 
+extension Animation {
+    static func mimmichHover(_ active: Bool) -> Animation {
+        .easeOut(duration: active ? 0.13 : 0.19)
+    }
+}
+
 /// For custom controls that would otherwise use the plain button style.
 struct MimmichControlStyle: ButtonStyle {
     var selected = false
@@ -39,7 +45,7 @@ private struct ControlFeedback: ViewModifier {
         let highlighted = enabled && !suppressed && hovering && !selected
         let down = enabled && pressed
         let tint = destructive ? Color.red : Color.primary
-        let fade = Animation.easeOut(duration: highlighted ? 0.13 : 0.19)
+        let fade = Animation.mimmichHover(highlighted)
         content
             .scaleEffect(down && kind == .button && !reduceMotion ? 0.97 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.09), value: down)
