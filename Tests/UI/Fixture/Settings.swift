@@ -29,6 +29,7 @@ extension View {
 @MainActor @Observable final class AccountServices {
     var preferencesSaveError: String?
     var loads = 0
+    var loadDelay: Duration = .milliseconds(60)
     var writes: [AccountPreferences] = []
     let serverURL = URL(string: "https://example.invalid")!
     var client: AccountServices { self }
@@ -46,7 +47,7 @@ extension View {
 
     func accountPreferences() async throws -> AccountPreferences {
         loads += 1
-        try await Task.sleep(for: .milliseconds(60))
+        try await Task.sleep(for: loadDelay)
         return remote
     }
 

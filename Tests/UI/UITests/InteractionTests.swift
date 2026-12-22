@@ -4,17 +4,18 @@ import XCTest
 @MainActor
 final class InteractionTests: XCTestCase {
     let app = XCUIApplication()
+    private var window: XCUIElement { app.windows.firstMatch }
 
     func launch(_ page: String) {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchEnvironment["FIXTURE_PAGE"] = page
         app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
     }
 
     func capture(_ name: String) {
-        let image = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        let image = XCTAttachment(screenshot: window.screenshot())
         image.name = name
         image.lifetime = .keepAlways
         add(image)
@@ -22,18 +23,17 @@ final class InteractionTests: XCTestCase {
 
     func testFixtureLaunches() {
         launch("smoke")
-        XCTAssertTrue(app.buttons["ready"].waitForExistence(timeout: 3))
+        XCTAssertTrue(window.buttons["ready"].firstMatch.waitForExistence(timeout: 3))
         capture("fixture")
     }
 
     func testNativeHoverAndExit() {
         launch("hover")
-        let window = app.windows.firstMatch
         let outside = window.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.91))
+        outside.hover()
         for id in ["tab", "row", "label", "asset", "Album", "Memory", "Person"] {
-            let target = app.descendants(matching: .any).matching(identifier: id).firstMatch
+            let target = window.descendants(matching: .any).matching(identifier: id).firstMatch
             XCTAssertTrue(target.waitForExistence(timeout: 3), id)
-            outside.hover()
             let frame = target.frame
             let idle = pixels(target)
             target.hover()
@@ -72,17 +72,17 @@ final class InteractionTests: XCTestCase {
 
     func testOneSettingsPagePerTab() {
         launch("settings")
-        let general = app.buttons["General"]
+        let general = window.buttons["General"].firstMatch
         XCTAssertTrue(general.waitForExistence(timeout: 3))
         let original = general.frame
         for (tab, title) in [("Library", "Sharing"), ("Account", "Profile"), ("Connections", "Servers"),
                              ("Updates", "Updates"), ("General", "Input")] {
-            app.buttons[tab].click()
-            let scroll = app.scrollViews.firstMatch
+            window.buttons[tab].firstMatch.click()
+            let scroll = window.scrollViews.firstMatch
             let matches = NSPredicate(format: "label == %@ OR title == %@ OR value == %@", title, title, title)
             let heading = scroll.descendants(matching: .any).matching(matches).firstMatch
             XCTAssertTrue(heading.waitForExistence(timeout: 4), title)
-            XCTAssertEqual(app.scrollViews.count, 1)
+            XCTAssertEqual(window.scrollViews.count, 1)
             XCTAssertEqual(general.frame, original)
             XCTAssertFalse(scroll.buttons[title].exists)
             capture("settings-" + tab)
@@ -91,19 +91,61 @@ final class InteractionTests: XCTestCase {
 
     func testSettingsAccessibilityAndKeyboard() throws {
         launch("settings")
-        XCTAssertTrue(app.buttons["Connections"].waitForExistence(timeout: 3))
-        app.buttons["Connections"].click()
-        let fields = app.scrollViews.firstMatch.textFields
+        let connections = window.buttons["Connections"].firstMatch
+        XCTAssertTrue(connections.waitForExistence(timeout: 3))
+        connections.click()
+        let form = window.scrollViews.firstMatch
+        let fields = form.textFields
         let first = fields.element(boundBy: 0)
         let second = fields.element(boundBy: 1)
         XCTAssertTrue(second.waitForExistence(timeout: 3))
+
+        try auditConnections()
+
         first.click()
-        app.typeText("example")
-        app.typeKey(.tab, modifierFlags: [])
-        app.typeText("en")
-        XCTAssertEqual(first.value as? String, "example")
-        XCTAssertEqual(second.value as? String, "en")
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .parentChild])
+        first.typeText("example")
+        first.typeKey(.tab, modifierFlags: [])
+        second.typeText("en")
+        // Both fields must stay in the accessible form while the second is
+        // being edited and after the shared field editor resigns.
+        func assertEdits() {
+            XCTAssertEqual(fields.count, 2)
+            XCTAssertEqual(first.value as? String, "example")
+            XCTAssertEqual(second.value as? String, "en")
+            let message = "Enter a Photon base URL."
+            let validation = NSPredicate(format: "label == %@ OR value == %@", message, message)
+            XCTAssertTrue(form.staticTexts.matching(validation).firstMatch.exists)
+        }
+        assertEdits()
         capture("connections-keyboard")
+        second.typeKey(.return, modifierFlags: [])
+        assertEdits()
+        try auditConnections()
+    }
+
+    private func auditConnections() throws {
+        // macOS 26 reports the disabled window host and empty Touch Bar as
+        // unnamed, and the zoom button's remote group as a child of the window.
+        let bounds = window.frame
+        let zoom = window.children(matching: .button)["_XCUI:ZoomWindow"]
+        let zoomGroup = zoom.children(matching: .group).firstMatch
+        let zoomFrame = zoomGroup.exists ? zoomGroup.frame : .null
+        let bar = app.children(matching: .touchBar).firstMatch
+        let barFrame = bar.exists ? bar.frame : .null
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .parentChild]) { issue in
+            guard let item = try? issue.element?.snapshot(), !item.isEnabled,
+                  item.identifier.isEmpty, item.label.isEmpty, !item.frame.isEmpty else { return false }
+            let children = item.children.map(\.elementType)
+            switch (issue.auditType, item.elementType) {
+            case (.sufficientElementDescription, .group):
+                return item.frame == bounds && children == [.button, .button, .button, .button, .button, .scrollView]
+            case (.sufficientElementDescription, .touchBar):
+                return item.frame == barFrame && children.isEmpty
+            case (.parentChild, .group):
+                return item.frame == zoomFrame && children == [.group]
+            default:
+                return false
+            }
+        }
     }
 }

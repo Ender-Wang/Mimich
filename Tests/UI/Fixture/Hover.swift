@@ -53,6 +53,7 @@ struct HoverPage: View {
                     .contentShape(Rectangle())
                     .mimmichMediaTarget()
                     .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Photo")
                     .accessibilityIdentifier("asset")
                 ForEach(["Album", "Memory", "Person"], id: \.self) { title in
                     VStack {

@@ -8,7 +8,17 @@ struct Fixture: View {
     var body: some View {
         switch page {
         case "hover": HoverPage(model: hover)
-        case "settings": AccountSettingsTabs().environment(account).defaultAppStorage(account.store)
+        case "settings":
+            AccountSettingsTabs().environment(account).defaultAppStorage(account.store)
+                .onSubmit {
+                    // Return normally leaves the shared AppKit field editor active.
+                    // Finish the edit after the text field processes the submission.
+                    Task { @MainActor in
+                        guard let window = NSApp.keyWindow,
+                              let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+                        window.makeFirstResponder(nil)
+                    }
+                }
         case "pages": TabFixture()
         case "viewer": ViewerPreview(model: ViewerFixture())
         case "catalog": CatalogFixture().frame(width: 640, height: 540)

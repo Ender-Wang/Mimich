@@ -1,0 +1,49 @@
+name: macOS UI regressions
+
+on:
+  pull_request:
+    paths:
+      - 'ImmichGallery/**'
+      - 'Tests/UI/**'
+      - 'scripts/check-ui.py'
+      - '.github/workflows/check-ui.yml'
+  push:
+    branches: [main, mimmich]
+    paths:
+      - 'ImmichGallery/**'
+      - 'Tests/UI/**'
+      - 'scripts/check-ui.py'
+      - '.github/workflows/check-ui.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  interactions:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Render offline regressions and prepare the native fixture
+        timeout-minutes: 6
+        run: python3 scripts/check-ui.py
+      - name: Exercise native pointer, keyboard and accessibility behavior
+        # The fixture is staged before rendering. Report both suites on the same run.
+        if: "!cancelled() && hashFiles('build/ui/Fixture.swift') != ''"
+        run: |
+          xcodebuild test -project Tests/UI/Interaction.xcodeproj -scheme Interaction \
+            -destination 'platform=macOS' -resultBundlePath build/ui/Interaction.xcresult \
+            -quiet -jobs 2 -parallel-testing-enabled NO COMPILER_INDEX_STORE_ENABLE=NO
+      - name: Keep fixture snapshots and native test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-ui
+          path: |
+            build/ui/*.png
+            build/ui/Interaction.xcresult
+          if-no-files-found: warn
+          retention-days: 7

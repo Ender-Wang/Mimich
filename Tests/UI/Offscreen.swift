@@ -55,11 +55,18 @@ final class RenderWindow<Content: View> {
 
     func click(_ x: CGFloat, _ y: CGFloat) {
         let point = NSPoint(x: x, y: host.bounds.height - y)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+        func event(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-            window.sendEvent(event)
+        }
+        // AppKit switches can track synchronously inside mouseDown. Make the
+        // release available there, then deliver it ourselves if still pending.
+        let down = event(.leftMouseDown)
+        NSApp.postEvent(event(.leftMouseUp), atStart: true)
+        window.sendEvent(down)
+        if let up = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) {
+            window.sendEvent(up)
         }
         settle(0.05)
     }

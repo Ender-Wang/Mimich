@@ -1,3 +1,25 @@
+private extension NSBitmapImageRep {
+    // The inactive window's switch knobs can render gray. Compare the two
+    // ends of the track so a blank row cannot pass for either switch state.
+    func switchState(at y: CGFloat) -> Bool? {
+        func brightness(_ x: CGFloat) -> CGFloat {
+            let color = pixel(x, y)
+            return (color.redComponent + color.greenComponent + color.blueComponent) / 3
+        }
+        let contrast = brightness(609) - brightness(595)
+        guard abs(contrast) > 0.3 else { return nil }
+        return contrast > 0
+    }
+
+    func switchCenter(isOn: Bool, below limit: Int) -> CGFloat {
+        let ys = (limit..<590).filter { switchState(at: CGFloat($0)) == isOn }
+        guard let end = ys.last else { preconditionFailure("Missing switch with isOn=\(isOn) below y=\(limit)") }
+        let run = ys.filter { $0 >= end - 24 }
+        precondition(run.count >= 12, "Missing switch knob")
+        return CGFloat(run.first! + end) / 2
+    }
+}
+
 @MainActor
 func checkSettings() {
     let app = AppModel()
@@ -14,42 +36,61 @@ func checkSettings() {
         precondition((19...21).contains(edge ?? 0), "Misaligned General pill or card at y=\(y): \(String(describing: edge))")
     }
 
+    func waitFor(_ name: String, until ready: () -> Bool) {
+        let deadline = ContinuousClock.now + .seconds(8)
+        while !ready() {
+            if ContinuousClock.now >= deadline {
+                scene.capture("timeout-\(name)")
+                let current = app.store.string(forKey: tab) ?? "nil"
+                preconditionFailure("Timed out waiting for \(name): tab=\(current), loads=\(service.loads), writes=\(service.writes.count)")
+            }
+            settle(0.05)
+        }
+    }
+
     func open(_ target: String, _ expected: String) {
         app.store.set(target, forKey: tab)
+        // Library publishes the legacy Sharing destination after loading preferences.
+        waitFor(target) { app.store.string(forKey: tab) == expected }
+        // Allow the page slide and the scroll to the heading to finish.
         settle(0.55)
-        precondition(app.store.string(forKey: tab) == expected, "Failed to restore \(target)")
         scene.capture(target)
     }
     open("finder", "connections")
     open("security", "account")
     open("updates", "updates")
+    // Exercise a load that outlasts the page animation, even on fast hosts.
+    service.loadDelay = .milliseconds(800)
     open("sharing", "library")
+    service.loadDelay = .milliseconds(60)
     precondition(service.loads == 2 && service.writes.isEmpty, "Opening pages must not save preferences")
     // Locate the last two switch knobs after async content and text wrapping settle.
     let library = scene.capture("before-edits")
-    func knob(_ x: CGFloat, below limit: Int) -> CGFloat {
-        let ys = (limit..<590).filter { library.pixel(x, CGFloat($0)).redComponent > 0.92 }
-        guard let end = ys.last else { preconditionFailure("Missing switch knob at x=\(x)") }
-        let run = ys.filter { $0 >= end - 24 }
-        precondition(run.count >= 12, "Missing switch knob")
-        return CGFloat(run.first! + end) / 2
-    }
-    let sharing = knob(609, below: 460)
-    let download = knob(595, below: 320)
+    let sharing = library.switchCenter(isOn: true, below: 460)
+    let download = library.switchCenter(isOn: false, below: 320)
     precondition(download < sharing - 50)
     scene.click(602, download)
     scene.click(602, sharing)
     open("general", "general")
+    // Leaving Library schedules the final save asynchronously.
+    waitFor("preference-edits") {
+        service.writes.contains { $0.download?.includeEmbeddedVideos != nil }
+            && service.writes.contains { $0.sharedLinks?.enabled != nil }
+    }
     // A slow host may cross the debounce boundary between native clicks.
     precondition(service.writes.compactMap { $0.download?.includeEmbeddedVideos } == [true])
     precondition(service.writes.compactMap { $0.sharedLinks?.enabled } == [false])
     precondition(service.writes.allSatisfy { $0.memories == nil })
-    open("sharing", "library")
-    let saved = scene.capture("restored")
-    precondition(saved.pixel(609, download).redComponent > 0.8 && saved.pixel(595, sharing).redComponent > 0.8,
-                 "Download and sharing switches must retain their edits after reloading")
+    // Remove the old preferences view before reloading. Reversing a slide
+    // can otherwise reuse its draft without reading the saved values.
     app.services = nil
-    settle()
+    open("library", "library")
     let signedOut = scene.capture("signed-out")
-    precondition(signedOut.pixel(609, download).redComponent < 0.7)
+    precondition(signedOut.switchState(at: download) == nil && signedOut.switchState(at: sharing) == nil)
+    app.services = service
+    open("sharing", "library")
+    precondition(service.loads == 3, "Reopening Settings must reload preferences")
+    let saved = scene.capture("restored")
+    precondition(saved.switchState(at: download) == true && saved.switchState(at: sharing) == false,
+                 "Download and sharing switches must retain their edits after reloading")
 }

@@ -316,6 +316,10 @@ python3 scripts/check-integration.py
 python3 scripts/check-mac-localization.py   # after a Debug build into build/DerivedData
 ```
 
+For macOS interaction changes, run `python3 scripts/check-ui.py` or select one check, such as `python3 scripts/check-ui.py Hover`. The suite hosts production view code in hidden windows with fixture data, injects pointer positions and motion preferences, and checks rendered pixels, geometry and state. Screenshots go to `build/ui/`.
+
+For native mouse and keyboard input, run `python3 scripts/check-ui.py --prepare` after source changes, then test the Interaction scheme in `Tests/UI/Interaction.xcodeproj` on a Mac with a graphical session. This runs XCUITest against an isolated fixture with generated artwork and in-memory account services. The macOS UI workflow runs both suites and saves the screenshots and test result bundle.
+
 New user-facing strings go in `ImmichGallery/Localizable.xcstrings`, with an Italian translation. Translations into other languages are very welcome.
 
 Please never test write actions (uploads, edits, deletes) against someone else's server; use your own instance or the demo for read-only checks.
