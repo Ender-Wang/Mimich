@@ -90,9 +90,10 @@ def main():
     (out / "Fixture.swift").write_text(source)
     if args.prepare:
         return
-    # The hidden window receives no system tracking events. Substitute only the
-    # pointer input there. XCUITest runs the unmodified onHover implementation.
+    # Supply pointer events and the read-only system motion preference in the
+    # hidden window. The native XCUITest build uses the original inputs.
     source = source.replace(".onHover {", ".fixtureHover {")
+    source = source.replace(r"\.accessibilityReduceMotion", r"\.fixtureReduceMotion")
     selected = [p for p in checks if not args.case or p.stem == args.case]
     runner = out / "main.swift"
     runner.write_text("\n".join([

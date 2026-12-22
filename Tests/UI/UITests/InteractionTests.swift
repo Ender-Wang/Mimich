@@ -79,12 +79,31 @@ final class InteractionTests: XCTestCase {
                              ("Updates", "Updates"), ("General", "Input")] {
             app.buttons[tab].click()
             let scroll = app.scrollViews.firstMatch
-            let heading = scroll.descendants(matching: .any).matching(NSPredicate(format: "label == %@", title)).firstMatch
+            let matches = NSPredicate(format: "label == %@ OR title == %@ OR value == %@", title, title, title)
+            let heading = scroll.descendants(matching: .any).matching(matches).firstMatch
             XCTAssertTrue(heading.waitForExistence(timeout: 4), title)
             XCTAssertEqual(app.scrollViews.count, 1)
             XCTAssertEqual(general.frame, original)
             XCTAssertFalse(scroll.buttons[title].exists)
             capture("settings-" + tab)
         }
+    }
+
+    func testSettingsAccessibilityAndKeyboard() throws {
+        launch("settings")
+        XCTAssertTrue(app.buttons["Connections"].waitForExistence(timeout: 3))
+        app.buttons["Connections"].click()
+        let fields = app.scrollViews.firstMatch.textFields
+        let first = fields.element(boundBy: 0)
+        let second = fields.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 3))
+        first.click()
+        app.typeText("example")
+        app.typeKey(.tab, modifierFlags: [])
+        app.typeText("en")
+        XCTAssertEqual(first.value as? String, "example")
+        XCTAssertEqual(second.value as? String, "en")
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .parentChild])
+        capture("connections-keyboard")
     }
 }

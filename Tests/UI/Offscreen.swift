@@ -15,6 +15,10 @@ func settle(_ seconds: TimeInterval = 0.3) {
 
 private let pointerMoved = Notification.Name("fixture.pointer")
 
+extension EnvironmentValues {
+    @Entry var fixtureReduceMotion = false
+}
+
 extension View {
     func fixtureHover(_ action: @escaping (Bool) -> Void) -> some View {
         overlay {
