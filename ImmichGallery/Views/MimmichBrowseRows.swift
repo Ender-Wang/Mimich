@@ -229,18 +229,19 @@ final class MimmichBrowseAnchors {
 struct MimmichBrowsePresentation: ViewModifier {
     @Environment(LibrarySession.self) private var session
     @Binding var preview: MimmichBrowsePreview?
+    @State private var pull = ViewerPull()
 
     func body(content: Content) -> some View {
         ZStack {
             content
                 .environment(\.browsePreview, $preview)
-                .opacity(preview?.model.viewerID == nil ? 1 : 0)
+                .opacity(pull.sourceOpacity(covered: preview?.model.viewerID != nil))
                 .allowsHitTesting(preview?.model.viewerID == nil)
                 .disabled(preview?.model.viewerID != nil)
                 .accessibilityHidden(preview?.model.viewerID != nil)
             if let preview {
                 AssetGridHost(model: preview.model, title: "", header: EmptyView(),
-                              externalTileFrames: preview.tileFrames,
+                              externalTileFrames: preview.tileFrames, externalPull: $pull,
                               prepareExternalReturn: { await preview.anchors.prepareReturn(preview.sourceID(for: $0)) },
                               externalFlightDidChange: { preview.anchors.movingID = $0.map(preview.sourceID) },
                               previewClosed: {

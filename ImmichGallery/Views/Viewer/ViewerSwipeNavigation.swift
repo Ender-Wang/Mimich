@@ -1,84 +1,150 @@
 import AppKit
 import SwiftUI
 
-/// Recognises a completed, mostly horizontal two-finger trackpad swipe as one step to the
-/// previous or next photo. Deltas already follow the user's scroll direction setting, so the
-/// photo moves with the content like any horizontal scroll view.
-struct ViewerSwipeTracker {
-    enum Decision: Equatable {
-        case pass, consume
-        case navigate(Int)
+/// All assets share one page width, including the gap between consecutive pages.
+struct ViewerPagePosition: Equatable {
+    var fraction: CGFloat = 0
+
+    static func travel(in size: CGSize) -> CGFloat { size.width + 12 }
+
+    mutating func drag(_ distance: CGFloat, viewport: CGSize, hasNeighbor: Bool) {
+        let progress = -distance / Self.travel(in: viewport)
+        fraction = hasNeighbor ? min(1, max(-1, progress)) : progress / (3 + 10 * abs(progress))
     }
 
-    static let claimDistance: CGFloat = 8
-    static let navigateDistance: CGFloat = 40
-    static let dominance: CGFloat = 1.5
-
-    private enum State: Equatable {
-        case idle
-        case tracking(CGSize)
-        case claimed(CGSize)
-        case passing
-        /// The gesture was ours: swallow what remains of it, including momentum.
-        case finished
+    mutating func advance(_ step: Int) {
+        fraction -= CGFloat(step)
     }
 
-    private var state = State.idle
-
-    mutating func reset() { state = .idle }
-
-    private static func isHorizontal(_ total: CGSize, beyond distance: CGFloat) -> Bool {
-        abs(total.width) >= distance && abs(total.width) >= dominance * abs(total.height)
-    }
-
-    mutating func handle(phase: NSEvent.Phase, momentumPhase: NSEvent.Phase, delta: CGSize,
-                         hasPreciseDeltas: Bool, pageSwipeEnabled: Bool) -> Decision {
-        // Mouse wheels and other unphased scrolling keep their normal behaviour.
-        guard hasPreciseDeltas, !(phase.isEmpty && momentumPhase.isEmpty) else { return .pass }
-        if !momentumPhase.isEmpty {
-            let swallow = state == .finished
-            if momentumPhase.contains(.ended) || momentumPhase.contains(.cancelled) { state = .idle }
-            return swallow ? .consume : .pass
-        }
-        if phase.contains(.mayBegin) { state = .idle; return .pass }
-        if phase.contains(.began) {
-            state = pageSwipeEnabled ? .tracking(.zero) : .passing
-        }
-        switch state {
-        case .idle, .passing:
-            if phase.contains(.ended) || phase.contains(.cancelled) { state = .idle }
-            return .pass
-        case .finished:
-            return .consume
-        case .tracking(let total):
-            let total = CGSize(width: total.width + delta.width, height: total.height + delta.height)
-            if phase.contains(.ended) || phase.contains(.cancelled) { state = .idle; return .pass }
-            if Self.isHorizontal(total, beyond: Self.claimDistance) { state = .claimed(total); return .consume }
-            state = abs(total.height) >= Self.claimDistance ? .passing : .tracking(total)
-            return .pass
-        case .claimed(let total):
-            let total = CGSize(width: total.width + delta.width, height: total.height + delta.height)
-            if phase.contains(.cancelled) { state = .idle; return .consume }
-            guard phase.contains(.ended) else { state = .claimed(total); return .consume }
-            state = .finished
-            guard Self.isHorizontal(total, beyond: Self.navigateDistance) else { return .consume }
-            return .navigate(total.width > 0 ? -1 : 1)
-        }
+    func release(velocity: CGFloat, viewport: CGSize) -> ViewerPageSpring {
+        ViewerPageSpring(distance: fraction * Self.travel(in: viewport), velocity: velocity)
     }
 }
 
-/// Local scroll monitor for the photo viewport at fit. Zoomed panning stays in `ViewerScrollPan`.
+struct ViewerPageSpring {
+    let spring: Spring
+    let initialVelocity: Double
+
+    // Both inputs use screen coordinates. SwiftUI expects velocity in remaining distances per second.
+    init(distance: CGFloat, velocity: CGFloat) {
+        initialVelocity = abs(distance) < 0.5 ? 0 : velocity / distance
+        // Short moves settle more quickly. For critical damping, a rate at least as high
+        // as the incoming velocity in these units prevents crossing the destination.
+        let response = 0.16 + 0.13 * min(1, sqrt(abs(distance) / 900))
+        let rate = max(2 * Double.pi / response, initialVelocity)
+        spring = Spring(stiffness: rate * rate, damping: 2 * rate)
+    }
+
+    var animation: Animation { .interpolatingSpring(spring, initialVelocity: initialVelocity) }
+}
+
+/// Resolve the visible neighbor from the displayed position, even when a second swipe
+/// starts while the first page is still sliding into place.
+struct ViewerPageTrack<Content: View>: View, Animatable {
+    var animatableData: CGFloat
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    var body: some View { content(animatableData) }
+}
+
+/// The live photo and the grid's return animation use the same transform at handoff.
+struct ViewerPull: Equatable {
+    let distance: CGFloat
+    let progress: CGFloat
+
+    init(distance: CGFloat = 0, height: CGFloat = 0) {
+        self.distance = max(0, distance)
+        progress = min(1, self.distance / max(1, height * 0.36))
+    }
+
+    var scale: CGFloat { 1 - 0.16 * progress }
+
+    // Keep the partial reveal through handoff. The return flight clears the pull as it shrinks.
+    func sourceOpacity(covered: Bool, resting: Double = 1) -> Double {
+        covered || distance > 0 ? progress : resting
+    }
+
+    func frame(in stage: CGRect) -> CGRect {
+        stage.insetBy(dx: stage.width * (1 - scale) / 2, dy: stage.height * (1 - scale) / 2)
+            .offsetBy(dx: 0, dy: distance)
+    }
+}
+
+/// Lock one axis for a phased trackpad gesture. AppKit already accounts for scroll direction.
+struct ViewerSwipeTracker {
+    enum Action: Equatable {
+        case drag(CGSize)
+        case cancel(velocity: CGFloat)
+        case navigate(Int, velocity: CGFloat)
+        case dismiss
+    }
+
+    private enum Axis { case horizontal, down }
+    private var axis: Axis?
+    private var total = CGSize.zero
+    private var lastTime: TimeInterval?
+    private var velocity: CGFloat = 0
+
+    var claimed: Bool { axis != nil }
+
+    mutating func handle(phase: NSEvent.Phase, delta: CGSize, time: TimeInterval,
+                         viewport: CGSize, pageSwipeEnabled: Bool) -> Action? {
+        if phase.contains(.began) {
+            self = Self()
+            lastTime = time
+        }
+        guard let lastTime else { return nil }
+        let ended = phase.contains(.ended) || phase.contains(.cancelled)
+        defer { if ended { self = Self() } }
+        total.width += delta.width
+        total.height += delta.height
+        if axis == nil {
+            guard !ended, max(abs(total.width), abs(total.height)) >= 8 else { return nil }
+            if pageSwipeEnabled && abs(total.width) >= 1.5 * abs(total.height) {
+                axis = .horizontal
+            } else if total.height >= 1.5 * abs(total.width) {
+                axis = .down
+            } else {
+                self = Self()
+                return nil
+            }
+        }
+        if phase.contains(.cancelled) { return .cancel(velocity: 0) }
+        let horizontal = axis == .horizontal
+        let distance = horizontal ? total.width : max(0, total.height)
+        let movement = horizontal ? delta.width : delta.height
+        let elapsed = time - lastTime
+        if elapsed > 0.08 { velocity = 0 }
+        if movement != 0 && elapsed > 0 {
+            velocity = movement / elapsed
+            self.lastTime = time
+        }
+        guard ended else {
+            return .drag(horizontal ? CGSize(width: distance, height: 0) : CGSize(width: 0, height: distance))
+        }
+        // A deliberate drag or a short flick can finish. Pulling back or pausing loses the flick.
+        let threshold = horizontal ? min(240, viewport.width * 0.22) : min(160, viewport.height * 0.22)
+        let speed = distance < 0 ? -velocity : velocity
+        guard abs(distance) >= 32, speed > -400,
+              abs(distance) >= threshold || speed >= 650 else {
+            return .cancel(velocity: horizontal && distance != 0 ? velocity : 0)
+        }
+        return horizontal ? .navigate(distance > 0 ? -1 : 1, velocity: velocity) : .dismiss
+    }
+}
+
+/// Local scroll monitor for the media viewport. Zoomed panning stays in ViewerScrollPan.
 struct ViewerSwipeNavigation: NSViewRepresentable {
     let isEnabled: Bool
     let isCurrent: () -> Bool
-    let onNavigate: (Int) -> Void
+    let onSwipe: (ViewerSwipeTracker.Action, CGSize) -> Void
 
     func makeNSView(context: Context) -> SwipeView { SwipeView() }
 
     func updateNSView(_ view: SwipeView, context: Context) {
         view.isEnabled = isEnabled
         view.isCurrent = isCurrent
-        view.onNavigate = onNavigate
+        view.onSwipe = onSwipe
     }
 
     static func dismantleNSView(_ view: SwipeView, coordinator: ()) {
@@ -86,13 +152,13 @@ struct ViewerSwipeNavigation: NSViewRepresentable {
     }
 
     final class SwipeView: NSView {
-        /// Shared so the photo that appears after a swipe still swallows that gesture's momentum.
-        static var tracker = ViewerSwipeTracker()
+        // Only the momentum tail can transfer to a replacement viewer in the same window.
+        private static weak var momentumWindow: NSWindow?
         private static var lastEvent: (id: ObjectIdentifier, time: TimeInterval, result: Bool)?
-
+        private var tracker = ViewerSwipeTracker()
         var isEnabled = false
         var isCurrent: () -> Bool = { false }
-        var onNavigate: ((Int) -> Void)?
+        var onSwipe: ((ViewerSwipeTracker.Action, CGSize) -> Void)?
         var isWindowActive: (NSWindow) -> Bool = { NSApp.isActive && $0.isKeyWindow }
         var pageSwipeEnabled: () -> Bool = { NSEvent.isSwipeTrackingFromScrollEventsEnabled }
         private var monitor: Any?
@@ -102,7 +168,9 @@ struct ViewerSwipeNavigation: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             stopMonitoring()
-            guard window != nil else { return }
+            guard let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(cancelSwipe),
+                                                   name: NSWindow.didResignKeyNotification, object: window)
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 guard let self else { return event }
                 return self.handleScroll(event)
@@ -110,32 +178,73 @@ struct ViewerSwipeNavigation: NSViewRepresentable {
         }
 
         func stopMonitoring() {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
+            tracker = ViewerSwipeTracker()
+        }
+
+        @objc private func cancelSwipe() {
+            if tracker.claimed { onSwipe?(.cancel(velocity: 0), bounds.size) }
+            tracker = ViewerSwipeTracker()
+        }
+
+        // A video slider or another native control keeps a scroll that starts over it.
+        private func overControl(_ event: NSEvent, in window: NSWindow) -> Bool {
+            guard let root = window.contentView else { return false }
+            var hit = root.hitTest(root.convert(event.locationInWindow, from: nil))
+            while let view = hit {
+                if view is NSControl { return true }
+                hit = view.superview
+            }
+            return false
+        }
+
+        // The viewer's monitor disappears on dismissal. Keep the tail of this gesture off the grid.
+        private static func absorbDismissalMomentum(in window: NSWindow) {
+            Task { @MainActor [weak window] in
+                let tail = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+                    guard let window, event.window === window, momentumWindow === window else { return event }
+                    if event.momentumPhase.isEmpty {
+                        momentumWindow = nil
+                        return event
+                    }
+                    if !event.momentumPhase.intersection([.ended, .cancelled]).isEmpty { momentumWindow = nil }
+                    return nil
+                }
+                try? await Task.sleep(for: .seconds(2))
+                if let tail { NSEvent.removeMonitor(tail) }
+            }
         }
 
         func handleScroll(_ event: NSEvent) -> NSEvent? {
-            // A replaced viewer fading out leaves the gesture to the current one.
-            guard let window, event.window === window, isCurrent() else { return event }
-            guard isEnabled, isWindowActive(window),
-                  visibleRect.contains(convert(event.locationInWindow, from: nil))
-            else { Self.tracker.reset(); return event }
+            guard let window, event.window === window, isCurrent(), event.hasPreciseScrollingDeltas else { return event }
             let id = ObjectIdentifier(event)
             if let last = Self.lastEvent, last.id == id, last.time == event.timestamp {
                 return last.result ? nil : event
             }
-            let decision = Self.tracker.handle(phase: event.phase, momentumPhase: event.momentumPhase,
-                                               delta: CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY),
-                                               hasPreciseDeltas: event.hasPreciseScrollingDeltas,
-                                               pageSwipeEnabled: pageSwipeEnabled())
-            Self.lastEvent = (id, event.timestamp, decision != .pass)
-            switch decision {
-            case .pass: return event
-            case .consume: return nil
-            case .navigate(let delta):
-                onNavigate?(delta)
+            if !event.momentumPhase.isEmpty {
+                guard Self.momentumWindow === window else { return event }
+                if !event.momentumPhase.intersection([.ended, .cancelled]).isEmpty { Self.momentumWindow = nil }
                 return nil
             }
+            guard !event.phase.isEmpty else { return event }
+            if !event.phase.intersection([.mayBegin, .began]).isEmpty {
+                Self.momentumWindow = nil
+                cancelSwipe()
+                if event.phase.contains(.began), overControl(event, in: window) { return event }
+            }
+            guard isEnabled, isWindowActive(window), visibleRect.contains(convert(event.locationInWindow, from: nil))
+            else { cancelSwipe(); return event }
+            let action = tracker.handle(phase: event.phase,
+                                        delta: CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY),
+                                        time: event.timestamp, viewport: bounds.size, pageSwipeEnabled: pageSwipeEnabled())
+            Self.lastEvent = (id, event.timestamp, action != nil)
+            guard let action else { return event }
+            if event.phase.contains(.ended) { Self.momentumWindow = window }
+            if action == .dismiss { Self.absorbDismissalMomentum(in: window) }
+            onSwipe?(action, bounds.size)
+            return nil
         }
     }
 }

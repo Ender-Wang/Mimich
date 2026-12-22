@@ -109,6 +109,7 @@ struct AssetGridHost<Header: View>: View {
     var headerScrolls = false
     var hasSearchHeader = false
     var externalTileFrames: [String: CGRect]?
+    var externalPull: Binding<ViewerPull>?
     var prepareExternalReturn: ((String) async -> Void)?
     var externalFlightDidChange: ((String?) -> Void)?
     var previewClosed: (() -> Void)?
@@ -125,6 +126,8 @@ struct AssetGridHost<Header: View>: View {
     @State private var playLive = false
     @State private var utilities = AssetsUtilities()
     @State private var viewerFrames: ViewerFrames?
+    @State private var localPull = ViewerPull()
+    private var pull: Binding<ViewerPull> { externalPull ?? $localPull }
     @State private var presentedAssetID: String?
     @State private var flight: ViewerFlight?
     @State private var flightFitted = false
@@ -142,6 +145,9 @@ struct AssetGridHost<Header: View>: View {
     private var viewerItem: AssetItem? {
         model.viewerID.flatMap { id in model.item(id) ?? (session.metadata.viewerSnapshot?.id == id ? session.metadata.viewerSnapshot : nil) }
     }
+
+    // Keep the source hidden while a pull reveals the grid and through the return flight.
+    private var movingAssetID: String? { flight?.assetID ?? model.viewerID }
 
     // Keep the same filmstrip mounted for the return, without keeping the viewer open.
     private var returningItem: AssetItem? {
@@ -218,14 +224,16 @@ struct AssetGridHost<Header: View>: View {
                 }
                 .mimmichSecondaryPage(model.timelineMode, enabled: model.source.supportsDateGrouping)
             }
-            .opacity(model.viewerID == nil ? contentOpacity : 0)
+            .opacity(pull.wrappedValue.sourceOpacity(covered: model.viewerID != nil, resting: contentOpacity))
             .allowsHitTesting(model.viewerID == nil)
-            .environment(\.movingViewerAsset, flight?.assetID)
+            .accessibilityHidden(model.viewerID != nil)
+            .environment(\.movingViewerAsset, movingAssetID)
             if let item = viewerItem ?? returningItem {
                 AssetViewer(model: model, item: item, playLive: $playLive, onDelete: requestDelete, onTags: requestTagChange,
                             onRemove: requestRemoval, zoomRequest: photoZoom, onZoom: zoomPhoto,
                             faces: faceNamesShown ? photoFaces.boxes(for: item.id) : [],
                             closeAction: closeInlineViewer, manageFaces: canShowFaces ? { showingFaceList = true } : nil,
+                            pull: pull,
                             showsMedia: presentedAssetID != nil && flight == nil,
                             showsControls: flight == nil ? presentedAssetID != nil : flightFitted)
                     .padding(.top, viewerTopInset)
@@ -443,6 +451,7 @@ struct AssetGridHost<Header: View>: View {
             MimmichLayoutLog.event("viewer presented=\(id != nil)")
             MimmichUITrace.state(.viewer, "presented", id != nil)
             playLive = false
+            if id != nil || flight == nil { pull.wrappedValue = ViewerPull() }
             if let flight, id != flight.assetID, !(id == nil && flight.returning) {
                 flightAnimation = UUID()
                 self.flight = nil
@@ -454,7 +463,7 @@ struct AssetGridHost<Header: View>: View {
                 if flight == nil { previewClosed?() }
             }
         }
-        .onChange(of: flight?.assetID) { _, id in externalFlightDidChange?(id) }
+        .onChange(of: movingAssetID, initial: true) { _, id in externalFlightDidChange?(id) }
         .onDisappear { model.infoAnchor = nil; preparingReturn?.cancel(); externalFlightDidChange?(nil) }
         .modifier(ViewerIntegration(model: model, active: !coveredByPreview))
     }
@@ -528,7 +537,8 @@ struct AssetGridHost<Header: View>: View {
                 ?? session.pipeline.cachedThumbnail(id, size: .thumbnail) else {
             return nil
         }
-        return ViewerFlight(assetID: id, image: image, tile: tile, stage: stage, returning: returning)
+        let source = returning ? pull.wrappedValue.frame(in: stage) : stage
+        return ViewerFlight(assetID: id, image: image, tile: tile, stage: source, returning: returning)
     }
 
     private func beginFlight(_ next: ViewerFlight) {
@@ -545,6 +555,7 @@ struct AssetGridHost<Header: View>: View {
         let animationID = UUID()
         flightAnimation = animationID
         withAnimation(.smooth(duration: fitted ? 0.30 : 0.24)) {
+            if !fitted { pull.wrappedValue = ViewerPull() }
             flightFitted = fitted
         } completion: {
             guard flightAnimation == animationID else { return }

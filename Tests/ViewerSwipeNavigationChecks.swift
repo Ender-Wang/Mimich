@@ -1,5 +1,6 @@
 // swiftc -parse-as-library ImmichGallery/Views/Viewer/ViewerSwipeNavigation.swift ImmichGallery/Views/Viewer/ViewerScrollPan.swift Tests/ViewerSwipeNavigationChecks.swift -o build/check-viewer-swipe && build/check-viewer-swipe
 import AppKit
+import SwiftUI
 
 @main struct ViewerSwipeNavigationChecks {
     /// Synthetic AppKit scroll event; a physical trackpad gesture still needs manual checking.
@@ -59,10 +60,22 @@ import AppKit
 
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        checkInterruptedPaging()
+        checkReleaseMotion()
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         let container = NSView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
         window.contentView = container
+        let stage = CGRect(x: 20, y: 50, width: 800, height: 500)
+        let pulled = ViewerPull(distance: 90, height: stage.height)
+        let frame = pulled.frame(in: stage)
+        precondition(pulled.progress == 0.5 && abs(frame.midX - stage.midX) < 0.01 && abs(frame.midY - stage.midY - 90) < 0.01
+                     && abs(frame.width - 736) < 0.01 && abs(frame.height - 460) < 0.01,
+                     "The return flight must start at the live image's scale and vertical offset")
+        precondition(ViewerPull().frame(in: stage) == stage)
+        precondition(pulled.sourceOpacity(covered: true) == pulled.sourceOpacity(covered: false),
+                     "Clearing the viewer ID must preserve the in-progress reveal")
+        precondition(ViewerPull().sourceOpacity(covered: false) == 1)
         let view = ViewerSwipeNavigation.SwipeView(frame: container.bounds)
         container.addSubview(view)
         var active = true
@@ -73,12 +86,20 @@ import AppKit
         view.isCurrent = { current }
         view.isWindowActive = { _ in active }
         view.pageSwipeEnabled = { pageSwipe }
-        view.onNavigate = { steps.append($0) }
+        var actions: [ViewerSwipeTracker.Action] = []
+        view.onSwipe = { action, _ in
+            actions.append(action)
+            if case .navigate(let step, _) = action { steps.append(step) }
+        }
         let horizontal: [(CGFloat, CGFloat)] = [(-6, 0), (-12, 1), (-20, -1), (-15, 0)]
 
         // Fingers left with natural scrolling yield negative deltas: the next photo slides in.
         let consumed = swipe(view, window, steps: horizontal, momentum: [(-30, 0), (-20, 0), (-5, 0)])
         precondition(steps == [1], "One completed horizontal swipe moves exactly one photo forward")
+        precondition(actions.dropLast() == [-18, -38, -53].map { .drag(CGSize(width: $0, height: 0)) }[...],
+                     "Report all horizontal movement before committing, including the initial unclaimed distance")
+        guard case .navigate(1, let velocity) = actions.last else { fatalError("Missing release") }
+        precondition(abs(velocity + 1500) < 0.01, "Release must carry signed velocity in points per second")
         precondition(consumed == 3 + 1 + 3, "After claiming, the rest of the gesture and its momentum are swallowed")
         swipe(view, window, steps: horizontal.map { (-$0.0, $0.1) })
         precondition(steps == [1, -1], "Positive deltas move to the previous photo")
@@ -101,7 +122,36 @@ import AppKit
         precondition(view.handleScroll(stray) === stray && steps.count == 3, "Momentum alone must not navigate")
         precondition(view.handleScroll(event(window, -80, 0, momentum: .ended)) != nil)
 
-        // Vertical scrolling at fit passes through without navigating.
+        // A downward pull belongs to the viewer even when horizontal page swipes are disabled.
+        pageSwipe = false
+        let down = swipe(view, window, steps: [(0, 10), (1, 55)], momentum: [(0, 20), (0, 10)])
+        precondition(down == 5 && steps.count == 3, "A downward pull and its momentum must not scroll the underlying grid")
+        precondition(actions.suffix(3) == [.drag(CGSize(width: 0, height: 10)), .drag(CGSize(width: 0, height: 65)), .dismiss])
+        swipe(view, window, steps: [(0, 60), (0, -65)])
+        precondition(actions.suffix(2) == [.drag(.zero), .cancel(velocity: 0)], "A pull can reverse without dismissing")
+        swipe(view, window, steps: [(0, 90)], end: .cancelled)
+        precondition(actions.last == .cancel(velocity: 0))
+        pageSwipe = true
+        swipe(view, window, steps: [(-120, 0), (28, 0)])
+        guard case .cancel(let reversal) = actions.last else { fatalError("A fast reversal must cancel") }
+        precondition(abs(reversal - 2800) < 0.01, "Carry reversal velocity into the return spring")
+        _ = view.handleScroll(event(window, -10, 0, phase: .began))
+        _ = view.handleScroll(event(window, -36, 0, phase: .changed))
+        clock += 0.3
+        _ = view.handleScroll(event(window, 0, 0, phase: .ended))
+        precondition(actions.last == .cancel(velocity: 0), "Pausing before release cancels a short flick")
+        swipe(view, window, steps: [(-75, 0), (75, 0)])
+        precondition(actions.suffix(2) == [.drag(.zero), .cancel(velocity: 0)], "Returning to the origin must clear the peek")
+        let slider = NSSlider(frame: CGRect(x: 40, y: 90, width: 120, height: 20))
+        container.addSubview(slider)
+        precondition(swipe(view, window, steps: horizontal) == 0, "Native sliders keep their gestures")
+        slider.removeFromSuperview()
+        _ = view.handleScroll(event(window, 12, 0, phase: .began))
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        precondition(actions.last == .cancel(velocity: 0), "Losing focus must retract an in-progress peek")
+        _ = view.handleScroll(event(window, 70, 0, phase: .ended))
+
+        // Upward scrolling at fit passes through without navigating.
         let verticalStart = event(window, 1, -6, phase: .began)
         precondition(view.handleScroll(verticalStart) === verticalStart)
         let vertical = event(window, -2, -20, phase: .changed)
@@ -126,9 +176,9 @@ import AppKit
         precondition(swipe(view, window, steps: horizontal) == 0 && steps.count == 3, "Respect the Swipe between pages setting")
         pageSwipe = true
 
-        // Zoomed photos (and videos) disable the swipe; the gesture belongs to ViewerScrollPan.
+        // Zoomed photos disable the swipe. The gesture belongs to ViewerScrollPan.
         view.isEnabled = false
-        precondition(swipe(view, window, steps: horizontal) == 0 && steps.count == 3, "Zoomed or video viewers keep scroll events")
+        precondition(swipe(view, window, steps: horizontal) == 0 && steps.count == 3, "Zoomed viewers keep scroll events")
         view.isEnabled = true
         _ = view.handleScroll(event(window, -20, 0, phase: .began))
         view.isEnabled = false
@@ -159,7 +209,7 @@ import AppKit
         next.isCurrent = { true }
         next.isWindowActive = { _ in true }
         next.pageSwipeEnabled = { true }
-        next.onNavigate = { steps.append($0) }
+        next.onSwipe = view.onSwipe
         current = false
         container.addSubview(next)
         let carried = event(window, -60, 0, momentum: .began)
@@ -199,5 +249,55 @@ import AppKit
         pan.stopMonitoring()
         window.orderOut(nil)
         print("Viewer swipe navigation checks passed")
+    }
+
+    /// A second gesture can arrive before the first slide has reached its center.
+    private static func checkInterruptedPaging() {
+        let viewport = CGSize(width: 400, height: 240)
+        let travel = ViewerPagePosition.travel(in: viewport)
+        for step in [-1, 1] {
+            let direction = CGFloat(step)
+            var page = ViewerPagePosition()
+            page.drag(-direction * 103, viewport: viewport, hasNeighbor: true)
+            let outgoing = -page.fraction * travel
+            let incoming = (direction - page.fraction) * travel
+            precondition(incoming - outgoing == direction * 412, "Keep both page centers one viewport and gap apart")
+            let strip = (direction - page.fraction) * 62
+            page.advance(step)
+            precondition((-direction - page.fraction) * travel == outgoing)
+            precondition(-page.fraction * travel == incoming && -page.fraction * 62 == strip,
+                         "Changing selection on release must preserve the photo and filmstrip positions")
+            page.drag(-direction * 34, viewport: viewport, hasNeighbor: true)
+            precondition(abs(-page.fraction * travel + direction * 34) < 0.01,
+                         "The next drag is relative to the newly selected asset")
+            page.advance(step)
+            precondition(abs(page.fraction * travel + direction * (travel - 34)) < 0.01)
+        }
+    }
+
+    private static func checkReleaseMotion() {
+        let viewport = CGSize(width: 988, height: 600)
+        for step in [-1, 1] {
+            for distance in [50.0, 300.0, 800.0] {
+                var page = ViewerPagePosition()
+                page.drag(-CGFloat(step) * (1000 - distance), viewport: viewport, hasNeighbor: true)
+                page.advance(step)
+                let speed = -CGFloat(step) * 3200
+                let release = page.release(velocity: speed, viewport: viewport)
+                precondition(abs(release.initialVelocity * distance - abs(speed)) < 0.01)
+                precondition(abs(release.spring.dampingRatio - 1) < 0.001)
+                var previous = 0.0
+                for frame in 1...120 {
+                    let position = release.spring.value(target: 1.0, initialVelocity: release.initialVelocity,
+                                                        time: Double(frame) / 120)
+                    precondition(position >= previous - 0.000001 && position <= 1.000001, "No bounce past center")
+                    previous = position
+                }
+                precondition(previous > 0.999)
+            }
+        }
+        let short = ViewerPageSpring(distance: 50, velocity: 0)
+        let long = ViewerPageSpring(distance: 800, velocity: 0)
+        precondition(short.spring.settlingDuration < long.spring.settlingDuration)
     }
 }

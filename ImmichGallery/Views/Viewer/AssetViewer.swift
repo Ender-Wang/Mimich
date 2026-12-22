@@ -39,6 +39,7 @@ struct AssetViewer: View {
     var faces: [PeopleFace] = []
     var closeAction: (() -> Void)?
     var manageFaces: (() -> Void)?
+    var pull: Binding<ViewerPull> = .constant(ViewerPull())
 
     @Environment(\.viewerContext) private var viewer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -52,6 +53,10 @@ struct AssetViewer: View {
     var showsControls = true
     @FocusState private var isFocused: Bool
     @State private var isZoomed = false
+    @State private var pagePosition = ViewerPagePosition()
+    private var pageFraction: CGFloat { pagePosition.fraction }
+    @State private var turnID: UUID?
+    @State private var landing: (id: String, spring: ViewerPageSpring)?
     @State private var resolvedPlace: (assetID: String, name: String)?
     @State private var stackID: String?
 
@@ -60,12 +65,15 @@ struct AssetViewer: View {
 
     private var memoryPlaying: Bool {
         guard !returning, let playback else { return false }
-        return playback.status == .playing && !playback.editing && viewer?.window == nil &&
+        return pageFraction == 0 && pull.wrappedValue.distance == 0 &&
+            playback.status == .playing && !playback.editing && viewer?.window == nil &&
             session.sharing.presentation == nil && session.metadata.presentation == nil &&
             model.infoAnchor == nil && model.lastError == nil && !isZoomed && !playLive && stackID == nil
     }
 
     private var timedSlide: String? { memoryPlaying && !item.isVideo ? item.id : nil }
+
+    private var controlsOpacity: Double { showsControls ? 1 - pull.wrappedValue.progress : 0 }
 
     var body: some View {
         media.anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
@@ -74,7 +82,7 @@ struct AssetViewer: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if !isPresentation {
                 if nativeToolbar { Color.clear.frame(height: primaryChromeHeight) }
-                else { header.opacity(showsControls ? 1 : 0) }
+                else { header.opacity(controlsOpacity) }
             }
         }
         .transformPreference(MimmichPageToolbarKey.self) { toolbar in
@@ -86,8 +94,8 @@ struct AssetViewer: View {
             if !isPresentation {
                 // Move the controls without changing the fitted image's available height.
                 inlineFilmstrip
-                    .opacity(showsControls ? 1 : 0)
-                    .offset(y: showsControls || reduceMotion ? 0 : 12)
+                    .opacity(controlsOpacity)
+                    .offset(y: reduceMotion ? 0 : 12 * (1 - controlsOpacity))
             }
         }
         .deferredContextMenu {
@@ -119,12 +127,18 @@ struct AssetViewer: View {
             isFocused = true
             MimmichPerformanceTrace.memoryCheckpoint("viewerOpened", session: session)
         }
-        .onDisappear { MimmichPerformanceTrace.memoryCheckpoint("viewerClosed", session: session) }
+        .onDisappear {
+            resetSwipe()
+            MimmichPerformanceTrace.memoryCheckpoint("viewerClosed", session: session)
+        }
         .onChange(of: item.id) {
+            if let landing, landing.id == item.id { settleSwipe(landing.spring.animation) } else { resetSwipe() }
             isZoomed = false
             MimmichUITrace.changed("viewer.asset")
             MimmichPerformanceTrace.memoryCheckpoint("viewerAssetChanged", session: session)
         }
+        .onChange(of: swipeEnabled) { if !swipeEnabled && !returning { resetSwipe() } }
+        .onChange(of: reduceMotion) { resetSwipe() }
         .onKeyPress(action: handleKey)
         // ⌫ is the key of the Edit menu's Delete, which takes it before the viewer sees it.
         .onDeleteCommand { delete(command: false) }
@@ -160,10 +174,31 @@ struct AssetViewer: View {
             // Reserve the stage while the window material shows through around the media.
             if !isPresentation { Color.clear.ignoresSafeArea() }
 
-            mediaItem
-                .id("\(item.id)-\(session.metadata.imageRevision)")
-                .transition(mediaTransition)
-                .opacity(showsMedia ? 1 : 0)
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let travel = ViewerPagePosition.travel(in: geometry.size)
+                ViewerPageTrack(animatableData: pageFraction) { fraction in
+                    let step = fraction < 0 ? -1 : 1
+                    mediaItem
+                        .id("\(item.id)-\(session.metadata.imageRevision)")
+                        .transition(mediaTransition)
+                        .frame(width: width, height: geometry.size.height)
+                        .offset(x: -fraction * travel)
+                    if fraction != 0, let neighbor = neighbour(step) {
+                        preview(neighbor)
+                            .id(neighbor.id)
+                            .frame(width: width, height: geometry.size.height)
+                            .offset(x: (CGFloat(step) - fraction) * travel)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            .transition(.identity)
+                    }
+                }
+            }
+            .clipped()
+            .scaleEffect(pull.wrappedValue.scale)
+            .offset(y: pull.wrappedValue.distance)
+            .opacity(showsMedia ? 1 : 0)
 
             if !isPresentation {
                 HStack {
@@ -172,17 +207,107 @@ struct AssetViewer: View {
                     navButton("chevron.right", delta: 1)
                 }
                 .padding(.horizontal, 16)
-                .opacity(showsControls ? 1 : 0)
+                .opacity(controlsOpacity)
             }
         }
-        .clipped()
         .animation(reduceMotion || isPresentation ? nil : .easeInOut(duration: playback == nil ? 0.26 : 0.5), value: item.id)
         .background(ViewerSwipeNavigation(
-            isEnabled: showsMedia && !item.isVideo && !isZoomed && (isPresentation || viewer?.window == nil),
+            isEnabled: swipeEnabled,
             isCurrent: { [model, id = item.id] in model.viewerID == id },
-            onNavigate: { delta in
-                if isPresentation { viewer?.stepWithoutWrapping(delta) } else { step(delta) }
-            }))
+            onSwipe: handleSwipe)
+            .id(item.id))
+    }
+
+    private var swipeEnabled: Bool {
+        showsMedia && !isZoomed && (isPresentation || viewer?.window == nil) && stackID == nil
+    }
+
+    /// A peek uses a still, including for video. Only the committed asset owns playback and HDR work.
+    @ViewBuilder private func preview(_ asset: AssetItem) -> some View {
+        let pipeline = session.pipeline
+        if let image = pipeline.viewerPreview(asset.id) {
+            Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
+        } else {
+            RemoteThumbnail(pipeline: pipeline, assetID: asset.id)
+                .aspectRatio(max(0.2, min(5, asset.ratio)), contentMode: .fit)
+        }
+    }
+
+    private func neighbour(_ step: Int) -> AssetItem? {
+        let items = model.filmstrip(around: item.id, radius: 1)
+        guard let index = items.firstIndex(where: { $0.id == item.id }),
+              items.indices.contains(index + step) else { return nil }
+        return items[index + step]
+    }
+
+    private func handleSwipe(_ action: ViewerSwipeTracker.Action, viewport: CGSize) {
+        switch action {
+        case .drag(let offset):
+            guard !reduceMotion, !isPresentation else { return }
+            if turnID != nil || landing != nil || offset == .zero { resetSwipe() }
+            if offset.width != 0 {
+                let step = offset.width < 0 ? 1 : -1
+                pagePosition.drag(offset.width, viewport: viewport, hasNeighbor: neighbour(step) != nil)
+            } else if offset.height > 0 {
+                pull.wrappedValue = ViewerPull(distance: offset.height, height: viewport.height)
+            }
+        case .cancel(let velocity):
+            if pageFraction == 0 { settleSwipe() }
+            else { settleSwipe(pagePosition.release(velocity: velocity, viewport: viewport).animation) }
+        case .dismiss:
+            if model.infoAnchor != nil { settleSwipe() }
+            dismissAsset()
+        case .navigate(let delta, let velocity):
+            if isPresentation { viewer?.stepWithoutWrapping(delta); return }
+            if reduceMotion { step(delta); return }
+            if let next = neighbour(delta) {
+                commitSwipe(to: next, step: delta, velocity: velocity, viewport: viewport)
+            } else {
+                // A swipe can beat the prefetch across a section or server page boundary.
+                let token = UUID()
+                turnID = token
+                Task {
+                    let next = await model.neighbor(of: item.id, delta: delta)
+                    guard turnID == token, model.viewerID == item.id else { return }
+                    // A delayed page or a resisted edge has no remaining flick momentum.
+                    if let next { commitSwipe(to: next, step: delta, velocity: 0, viewport: viewport) }
+                    else { settleSwipe(pagePosition.release(velocity: 0, viewport: viewport).animation) }
+                }
+            }
+        }
+    }
+
+    private func commitSwipe(to next: AssetItem, step: Int, velocity: CGFloat, viewport: CGSize) {
+        // Commit at release. Swap the roles of the two pages without moving either one,
+        // so another gesture always starts from the asset we just accepted.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            turnID = nil
+            pagePosition.advance(step)
+            landing = (next.id, pagePosition.release(velocity: velocity, viewport: viewport))
+            model.viewerDirection = step
+            model.open(next.id)
+        }
+    }
+
+    private func settleSwipe(_ animation: Animation = .smooth(duration: 0.24)) {
+        let token = UUID()
+        turnID = token
+        withAnimation(reduceMotion ? nil : animation, completionCriteria: .removed) {
+            pagePosition = ViewerPagePosition()
+            pull.wrappedValue = ViewerPull()
+        } completion: {
+            guard turnID == token, model.viewerID == item.id else { return }
+            resetSwipe()
+        }
+    }
+
+    private func resetSwipe() {
+        turnID = nil
+        landing = nil
+        pagePosition = ViewerPagePosition()
+        pull.wrappedValue = ViewerPull()
     }
 
     private var mediaTransition: AnyTransition {
@@ -445,10 +570,13 @@ struct AssetViewer: View {
 
     private var filmstrip: some View {
         let items = model.filmstrip(around: item.id)
+        let peekID = pageFraction == 0 ? nil : neighbour(pageFraction < 0 ? -1 : 1)?.id
+        let width: CGFloat = 56
+        let spacing: CGFloat = 6
         return GeometryReader { geometry in
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 6) {
+                    LazyHStack(spacing: spacing) {
                         ForEach(items) { asset in
                             Button {
                                 let current = items.firstIndex { $0.id == item.id } ?? 0
@@ -457,10 +585,11 @@ struct AssetViewer: View {
                                 if asset.id != item.id { model.open(asset.id) }
                             } label: {
                                 RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id)
-                                    .frame(width: 56, height: 42)
+                                    .frame(width: width, height: 42)
                                     .overlay {
-                                        if asset.id == item.id {
+                                        if asset.id == item.id || asset.id == peekID {
                                             Rectangle().strokeBorder(.primary, lineWidth: 2)
+                                                .opacity(asset.id == item.id ? 1 - abs(pageFraction) : abs(pageFraction))
                                         }
                                     }
                             }
@@ -470,17 +599,21 @@ struct AssetViewer: View {
                             .id(asset.id)
                         }
                     }
-                    .padding(.horizontal, max(0, (geometry.size.width - 56) / 2))
+                    .padding(.horizontal, max(0, (geometry.size.width - width) / 2))
                 }
                 .scrollIndicators(.hidden)
+                // Translate the viewport, so interrupting a slide can't change the scroll anchor.
+                .scrollClipDisabled()
+                .offset(x: -pageFraction * (width + spacing))
                 .onChange(of: item.id, initial: true) { old, current in
-                    withAnimation(reduceMotion || old == current ? nil : .smooth(duration: 0.26)) {
+                    withAnimation(reduceMotion || old == current || landing?.id == current ? nil : .smooth(duration: 0.26)) {
                         proxy.scrollTo(current, anchor: .center)
                     }
                 }
             }
         }
         .frame(height: 48)
+        .clipped()
         .padding(.vertical, 4)
         .accessibilityLabel("Filmstrip")
         .traceMimmichElement(.filmstrip)
@@ -608,6 +741,13 @@ struct PhotoZoomAction {
     let zoom: (PhotoZoomRequest.Zoom) -> Void
 }
 
+private extension ImagePipeline {
+    // The first frame after a swipe must match the peek, before the viewer's load task starts.
+    func viewerPreview(_ id: String) -> CGImage? {
+        cachedThumbnail(id, size: .preview) ?? cachedDisplayThumbnailForTransition(id) ?? cachedThumbnail(id, size: .thumbnail)
+    }
+}
+
 /// Shows the cached thumbnail instantly, then the preview, and fetches the original once the
 /// user zooms in past 1×. Pinch or double-click to zoom, drag or scroll to pan. On an HDR display, HDR
 /// originals are drawn in extended dynamic range over the SDR preview.
@@ -633,7 +773,7 @@ private struct ZoomableImage: View {
         GeometryReader { geo in
             let swapsAxes = abs(rotation % 180) == 90
             ZStack {
-                if let image {
+                if let image = image ?? session.pipeline.viewerPreview(item.id) {
                     Image(decorative: image, scale: 1)
                         .resizable()
                         .interpolation(.high)
@@ -726,7 +866,7 @@ private struct ZoomableImage: View {
 
     private func load() async {
         let pipeline = session.pipeline
-        image = pipeline.cachedThumbnail(item.id, size: .preview) ?? pipeline.cachedDisplayThumbnailForTransition(item.id)
+        image = pipeline.viewerPreview(item.id)
         if let preview = await pipeline.thumbnail(item.id, size: .preview) { image = preview }
     }
 
@@ -785,8 +925,12 @@ struct AssetVideoPlayer: View {
                 if !displayReady, let posterPipeline {
                     Color.clear
                         .overlay {
-                            RemoteThumbnail(pipeline: posterPipeline, assetID: assetID, size: .preview)
-                                .aspectRatio(max(0.2, min(5, posterRatio)), contentMode: .fit)
+                            if let image = posterPipeline.viewerPreview(assetID) {
+                                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                            } else {
+                                RemoteThumbnail(pipeline: posterPipeline, assetID: assetID, size: .preview)
+                                    .aspectRatio(max(0.2, min(5, posterRatio)), contentMode: .fit)
+                            }
                         }
                         .accessibilityHidden(true)
                 }
