@@ -485,6 +485,7 @@ struct MimmichMemoriesRow: View {
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.browsePreview) private var browsePreview
     @Environment(\.mimmichBackdropRoute) private var backdropRoute
+    @Environment(\.mimmichTimelineColumns) private var timelineColumns
     var timeline: AssetGridModel?
     var topInset: CGFloat = 0
     @State private var memories: [ExploreMemory] = []
@@ -515,6 +516,8 @@ struct MimmichMemoriesRow: View {
             } else if !memories.isEmpty {
                 MimmichBrowseRail(title: "Memories", indicators: .hidden, returnTarget: anchors.target,
                                   measureViewport: { anchors.viewport = $0 }, onBackgroundTap: clearSelection) { cards }
+                    // Let cards scroll under the date rail while the grid below keeps its inset.
+                    .padding(.trailing, -(timelineColumns?.reservedWidth ?? 0))
                     .mimmichBackdropSelection(selectedCoverID, in: backdropRoute)
                     .padding(.vertical, MimmichChromeMetrics.dateRowInset)
                     .padding(.top, topInset)
