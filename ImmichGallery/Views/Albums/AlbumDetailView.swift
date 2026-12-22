@@ -158,6 +158,7 @@ struct AlbumDetailView: View {
             }
             if album.shared && album.isActivityEnabled == true {
                 Toggle("Show Activity", isOn: $showActivity.animation(.smooth(duration: 0.3)))
+                    .mimmichRowHover()
             }
             if isOwner || isMember {
                 Divider()

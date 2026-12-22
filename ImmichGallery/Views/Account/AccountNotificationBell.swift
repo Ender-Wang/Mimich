@@ -12,6 +12,7 @@ struct AccountNotificationBell: View {
     var body: some View {
         if session.notificationsAvailable {
             Button { showing.toggle() } label: { AccountNotificationBellLabel(session: session) }
+                .buttonStyle(MimmichControlStyle())
                 .popover(isPresented: $showing) { AccountNotificationsPopover(session: session, operation: operation) }
         }
     }
@@ -45,13 +46,14 @@ struct AccountNotificationsPopover: View {
             HStack(spacing: 8) {
                 if let onBack {
                     Button(action: onBack) { Label("Back", systemImage: "chevron.left").labelStyle(.iconOnly) }
-                        .buttonStyle(MimmichControlStyle())
+                        .buttonStyle(MimmichControlStyle(padding: .compact))
                 }
                 Text("Notifications").font(.headline)
                 if operation.busy { ProgressView().controlSize(.small) }
                 Spacer()
                 if !unread.isEmpty {
                     Button("Mark All Read") { markRead(unread.map(\.id)) }.buttonStyle(.link)
+                        .mimmichLabelHover()
                 }
             }
             .padding(PopoverMetrics.inset)
@@ -66,6 +68,7 @@ struct AccountNotificationsPopover: View {
                                            delete: { delete(notification.id) })
                 }
                 .listStyle(.plain)
+                .suppressHoverWhileScrolling()
                 .scrollContentBackground(.hidden)
             }
             if let error = operation.error ?? session.notificationError {
@@ -104,10 +107,13 @@ private struct AccountNotificationRow: View {
     let notification: AccountNotification
     let markRead: () -> Void
     let delete: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.mimmichHoverSuppressed) private var suppressed
     @State private var hovering = false
     private var isUnread: Bool { notification.readAt == nil }
 
     var body: some View {
+        let showDelete = hovering && enabled && !suppressed
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol).foregroundStyle(tint).mimmichIcon(.toolbar)
             VStack(alignment: .leading, spacing: 2) {
@@ -119,18 +125,31 @@ private struct AccountNotificationRow: View {
             }
             Spacer(minLength: 0)
             ZStack {
-                if hovering {
+                if showDelete {
                     Button(action: delete) { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.borderless).foregroundStyle(.secondary).help("Delete")
+                        .buttonStyle(.borderless).foregroundStyle(.secondary)
+                        .mimmichLabelHover(destructive: true)
+                        .help("Delete")
+                        .transition(.opacity)
                 } else if isUnread {
                     Circle().fill(.tint).frame(width: 8, height: 8)
+                        .transition(.opacity)
                 }
             }
             .frame(width: 16, height: 16)
+            .animation(.mimmichHover(showDelete), value: showDelete)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+        .background {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(.primary.opacity(isUnread && showDelete ? 0.07 : 0))
+                .padding(.horizontal, -HoverPadding.sides.horizontal)
+                .animation(.mimmichHover(showDelete), value: showDelete)
+                .allowsHitTesting(false)
+        }
         .onHover { hovering = $0 }
+        .onDisappear { hovering = false }
         .onTapGesture { if isUnread { markRead() } }
         .contextMenu {
             if isUnread { Button("Mark Read", action: markRead) }

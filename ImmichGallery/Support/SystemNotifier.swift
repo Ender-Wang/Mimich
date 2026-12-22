@@ -35,6 +35,7 @@ struct MacNotificationPreference: View {
                     }
                 } else { enabled = false }
             }))
+            .mimmichRowHover()
             if permissionDenied {
                 Text("Enable notifications for Mimmich in System Settings → Notifications.")
                     .font(.caption)

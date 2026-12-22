@@ -119,6 +119,7 @@ struct ExploreMapView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .suppressHoverWhileScrolling()
             .rememberPosition(session.browsing.map, ids: ["map"] + state.places.map { "city." + $0.city },
                               scope: BrowseScope(order: placeSort.rawValue))
             .background(placesBackground)
@@ -266,6 +267,7 @@ struct ExploreMapView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .mimmichMediaTarget()
         .traceMimmichElement(.libraryCard)
         .focused($focusedPlace, equals: card)
         .browseItem("city." + city)
@@ -523,9 +525,9 @@ private struct ExploreMapFiltersForm: View {
                 }
             }
             Divider()
-            Toggle("Favorites Only", isOn: $filters.favorites)
-            Toggle("Include Archived", isOn: $filters.archived)
-            Toggle("Include Partners", isOn: $filters.partners)
+            Toggle("Favorites Only", isOn: $filters.favorites).mimmichRowHover()
+            Toggle("Include Archived", isOn: $filters.archived).mimmichRowHover()
+            Toggle("Include Partners", isOn: $filters.partners).mimmichRowHover()
             Divider()
             ViewOptionsGroup("Date Range", symbol: "calendar") {
                 Picker("Date Range", selection: Binding(get: { filters.dateRange }, set: { filters.select($0) })) {
@@ -535,7 +537,9 @@ private struct ExploreMapFiltersForm: View {
             }
             if filters.dateRange == .custom {
                 DatePicker("From", selection: $filters.after, in: ...filters.before, displayedComponents: .date)
+                    .mimmichPickerHover()
                 DatePicker("Through", selection: $filters.before, in: filters.after..., displayedComponents: .date)
+                    .mimmichPickerHover()
             }
             Divider()
             ViewOptionsGroup("Sort Places By", symbol: "arrow.up.arrow.down") {

@@ -36,12 +36,14 @@ struct AssetsDuplicatesView: View {
                                                     if value { keep[group.id, default: []].insert(asset.id) }
                                                     else { keep[group.id, default: []].remove(asset.id) }
                                                 }))
+                                                .mimmichRowHover()
                                             }.frame(width: 280)
                                                 .browseItem(asset.id)
                                         }
                                     }
                                     .scrollTargetLayout()
                                 }
+                                .suppressHoverWhileScrolling()
                                 .rememberPosition(session.browsing.duplicates.row(group.id), ids: group.assets.map(\.id), axis: .horizontal)
                                 HStack {
                                     Button(session.features.trash ? "Keep Selected, Trash Others…" : "Keep Selected, Delete Others…") { dismissGroup = false; pending = group }
@@ -58,6 +60,7 @@ struct AssetsDuplicatesView: View {
                     .padding(.top, MimmichChromeMetrics.catalogTopInset)
                     .padding(.bottom, contentInset)
                 }
+                .suppressHoverWhileScrolling()
                 .rememberPosition(session.browsing.duplicates, ids: sorted.map(\.id), scope: BrowseScope(order: sortBy.rawValue))
             }
         }

@@ -13,11 +13,14 @@ struct ExploreMapAnnotation: View {
         let rendition = DisplayThumbnail(size: .thumbnail, pixelWidth: pixels, pixelHeight: pixels, surface: .mapPin)
         Button(action: select) {
             RemoteThumbnail(pipeline: pipeline, assetID: cluster.assets.first, displayRendition: rendition)
-                .frame(width: Self.edge, height: Self.edge).clipShape(.rect(cornerRadius: 8))
+                .frame(width: Self.edge, height: Self.edge)
+                .mimmichMediaZoom()
+                .clipShape(.rect(cornerRadius: 8))
                 .overlay(alignment: .bottomTrailing) {
                     Text("\(cluster.assets.count)").font(.caption.bold()).padding(3).background(.regularMaterial, in: Capsule())
                 }
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 2))
         }.buttonStyle(.plain)
+        .mimmichMediaTarget()
     }
 }

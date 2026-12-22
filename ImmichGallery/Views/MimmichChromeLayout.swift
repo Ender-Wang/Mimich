@@ -280,6 +280,7 @@ private struct MimmichSecondaryPagePush<Content: View>: View {
         }
         .id(interruptedPush)
         .allowsHitTesting(waiting == nil)
+        .transformEnvironment(\.mimmichHoverSuppressed) { $0 = $0 || motion != nil }
         .environment(\.mimmichSecondaryPushForward, forward)
         .transaction(value: displayed) { transaction in
             transaction.animation = reduceMotion ? nil : MimmichChromeMetrics.pagePushAnimation

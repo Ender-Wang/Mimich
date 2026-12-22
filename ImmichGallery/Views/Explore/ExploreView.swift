@@ -162,6 +162,7 @@ struct ExplorePlacesView: View {
                 .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
                 .padding(.top, MimmichChromeMetrics.catalogTopInset)
         }
+        .suppressHoverWhileScrolling()
     }
 
     private func cityCards(_ places: [AssetResponse], in parent: SidebarItem? = nil) -> some View {
@@ -183,6 +184,7 @@ struct ExplorePlacesView: View {
             ExploreCountryCard(title: Self.title(country), places: group.places, card: card)
         }
         .buttonStyle(.plain)
+        .mimmichMediaTarget()
         .focused($focusedCard, equals: card)
         .browseItem(group.id)
     }
@@ -260,7 +262,7 @@ private struct ExploreCountryCard: View {
                 RemoteThumbnail(pipeline: session.pipeline, assetID: places[index].id)
             }
             .aspectRatio(1, contentMode: .fit)
-            .clipShape(.rect(cornerRadius: 10))
+            .mimmichHoverCover(in: .rect(cornerRadius: 10))
             .mimmichCardSource(card, cornerRadius: 10)
             Text(title).font(.headline).lineLimit(1)
             Text("\(places.count) places").foregroundStyle(.secondary)
@@ -281,13 +283,15 @@ private struct ExplorePlaceCell: View {
         Button(action: open) {
             VStack(alignment: .leading) {
                 RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id)
-                    .aspectRatio(1, contentMode: .fit).clipShape(.rect(cornerRadius: 10))
+                    .aspectRatio(1, contentMode: .fit)
+                    .mimmichHoverCover(in: .rect(cornerRadius: 10))
                     .mimmichCardSource(card, cornerRadius: 10)
                 Text(city).font(.headline)
                 if showsCountry { Text(asset.exifInfo?.country ?? "").foregroundStyle(.secondary) }
             }
         }
         .buttonStyle(.plain)
+        .mimmichMediaTarget()
         .contextMenu { CrosslinkMenuItems(item: .place(.init(city: city, country: asset.exifInfo?.country))) } // Crosslink
     }
 }
@@ -329,8 +333,10 @@ struct ExploreFoldersView: View {
     private func folderButton(_ node: ExploreFolderNode, title: String) -> some View {
         Button { navigation.openPage(.folderTimeline(node)) } label: {
             Label(title, systemImage: "folder").lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(node.id)
+        .buttonStyle(MimmichControlStyle(row: true)).help(node.id)
     }
 }
 
@@ -377,7 +383,6 @@ private struct ExploreFolderHeader: View {
 private struct ExploreSubfolderTile: View {
     @Environment(PageNavigation.self) private var navigation
     let node: ExploreFolderNode
-    @State private var hovering = false
 
     var body: some View {
         Button { navigation.openPage(.folderTimeline(node)) } label: {
@@ -392,11 +397,9 @@ private struct ExploreSubfolderTile: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10).padding(.horizontal, 6)
-            .background(.quaternary.opacity(hovering ? 1 : 0), in: .rect(cornerRadius: 8))
             .contentShape(.rect(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(MimmichControlStyle(row: true, padding: .fitted))
         .help(node.id)
     }
 }

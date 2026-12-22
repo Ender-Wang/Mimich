@@ -28,6 +28,7 @@ struct GridViewOptions: View {
                 Toggle(isOn: Binding(get: { options.show == .favorites }, set: { options.show = $0 ? .favorites : .all })) {
                     Label("Favorites Only", systemImage: "heart").labelStyle(MimmichIconLabelStyle())
                 }
+                .mimmichRowHover()
             }
             if page.offersMediaTypeFilter {
                 ViewOptionsGroup("Media Type", symbol: MimmichSymbol.mediaType) {

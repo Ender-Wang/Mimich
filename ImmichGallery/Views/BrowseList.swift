@@ -78,6 +78,7 @@ private struct ListRestoration: ViewModifier {
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
             content
+                .suppressHoverWhileScrolling()
                 .onPreferenceChange(VisibleRows.self) { visible in
                     guard restored, let first = visible.first else { return }
                     memory.update(scope) {

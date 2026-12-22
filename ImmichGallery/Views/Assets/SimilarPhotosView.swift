@@ -218,12 +218,14 @@ struct SimilarPhotosSheet: View {
                     Text(title(group)).font(.headline)
                 }
                 .toggleStyle(.checkbox)
+                .mimmichRowHover()
                 .disabled(!editable)
                 .help("Include this group when stacking")
                 Text("\(group.activeMembers.count) photos").foregroundStyle(.secondary)
                 Spacer()
                 if editable && !group.removed.isEmpty {
                     Button("Restore Removed Photos") { model.restoreMembers(of: group.id) }
+                        .mimmichLabelHover()
                 }
                 statusLabel(group)
             }
@@ -277,7 +279,7 @@ struct SimilarPhotosSheet: View {
                     Image(systemName: "xmark.circle.fill").font(.title3)
                         .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
                 }
-                .buttonStyle(.plain).padding(4)
+                .buttonStyle(MimmichControlStyle(padding: .compact)).padding(4)
                 .help("Remove from Group")
                 .accessibilityLabel("Remove from Group")
             }

@@ -41,7 +41,8 @@ struct AlbumActivityPanel: View {
                                     Spacer()
                                     if activity.user.id == session.user?.id || album.isOwner(session.user?.id) {
                                         Button(role: .destructive) { mutate { try await session.client.deleteAlbumActivity(activity.id) } }
-                                        label: { Image(systemName: "trash").mimmichIcon(.inline) }.buttonStyle(.borderless).help("Delete Activity")
+                                        label: { Image(systemName: "trash").mimmichIcon(.inline) }
+                                            .buttonStyle(.borderless).mimmichLabelHover(destructive: true).help("Delete Activity")
                                     }
                                 }
                                 Text(activity.comment ?? "Liked \(activity.assetId == nil ? "the album" : "a photo")").font(.callout)
@@ -50,7 +51,9 @@ struct AlbumActivityPanel: View {
                         }
                     }
                 }
+                .suppressHoverWhileScrolling()
                 TextField("Add a comment", text: $comment, axis: .vertical).lineLimit(1...4)
+                    .mimmichRowHover()
                 Button("Post Comment") {
                     let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
                     mutate {

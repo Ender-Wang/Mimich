@@ -22,8 +22,10 @@ struct ExploreTagsView: View {
                 Label(term.isEmpty ? tag.name : tag.value, systemImage: "tag")
                     .foregroundStyle(tagColor(tag.color))
                     .lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle(row: true))
             .help(tag.value)
             .contextMenu {
                 Button("Edit Tag…") { editing = tag; name = tag.name; color = tag.color ?? ""; showingEditor = true }

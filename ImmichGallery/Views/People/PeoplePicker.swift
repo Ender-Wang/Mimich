@@ -19,15 +19,17 @@ struct PeoplePicker: View {
     var body: some View {
         VStack(spacing: 12) {
             Text(title).font(.headline)
-            TextField("Search People", text: $query)
+            TextField("Search People", text: $query).mimmichRowHover()
             List {
                 ForEach(people.filter { $0.id != excludedID }) { person in
                     Button { choose(person) } label: {
                         HStack { PersonCell(person: person).frame(width: 52); Text(person.displayName); Spacer() }
+                            .contentShape(Rectangle())
                     }.buttonStyle(MimmichControlStyle(row: true))
                 }
                 if more { Button("Load More") { Task { await load() } }.disabled(loading) }
             }
+            .suppressHoverWhileScrolling()
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

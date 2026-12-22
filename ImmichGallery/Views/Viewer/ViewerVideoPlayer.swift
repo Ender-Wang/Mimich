@@ -26,7 +26,7 @@ struct ViewerVideoOptions: View {
                     .pickerStyle(.menu)
                 }
                 Divider()
-                Toggle("Loop Video", isOn: $loop)
+                Toggle("Loop Video", isOn: $loop).mimmichRowHover()
             }
         }
         .fixedSize()

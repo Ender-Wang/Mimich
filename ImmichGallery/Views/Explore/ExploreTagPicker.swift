@@ -27,6 +27,7 @@ struct ExploreTagPicker: View {
         return VStack(alignment: .leading, spacing: 16) {
             Text(removing ? "Remove Tag" : "Add Tag").font(.title2.bold())
             TextField("Search Tags", text: $query).textFieldStyle(.roundedBorder).focused($searchFocused)
+                .mimmichRowHover()
             List(matches) { tag in
                 Button {
                     guard !busy else { return }
@@ -42,6 +43,7 @@ struct ExploreTagPicker: View {
                 .buttonStyle(MimmichControlStyle(row: true))
                 .disabled(busy)
             }
+            .suppressHoverWhileScrolling()
             .overlay {
                 if matches.isEmpty { ContentUnavailableView("No Results", systemImage: "tag") }
             }

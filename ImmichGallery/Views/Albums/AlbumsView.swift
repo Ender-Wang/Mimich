@@ -143,7 +143,7 @@ struct AlbumsView: View {
                                 SectionHeader(title: title(header), disclosure: isCollapsed ? .collapsed : .expanded, count: group.albums.count)
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(MimmichControlStyle(row: true))
+                            .buttonStyle(MimmichControlStyle(row: true, padding: .fitted))
                             .accessibilityHint(isCollapsed ? Text("Shows the albums in this group") : Text("Hides the albums in this group"))
                         }
                     }

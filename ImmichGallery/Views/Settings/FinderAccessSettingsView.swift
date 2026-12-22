@@ -33,7 +33,9 @@ struct FinderAccessSettingsView: View {
                             Spacer()
                             Button("Remove", role: .destructive) {
                                 Task { await model.disable(location.id, client: nil) }
-                            }.disabled(model.busy.contains(location.id))
+                            }
+                            .mimmichLabelHover(destructive: true)
+                            .disabled(model.busy.contains(location.id))
                         }
                     }
                 } header: {
@@ -89,6 +91,7 @@ private struct FinderAccessAccountSection: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                .mimmichRowHover()
                 .disabled(busy || !model.available)
                 if busy { ProgressView().controlSize(.small) }
             }
@@ -99,27 +102,32 @@ private struct FinderAccessAccountSection: View {
                         Text("Drop photos and videos into Albums, Library or Favorites to upload them. A new folder in Albums makes an album, renaming a folder renames your album, and dragging a photo onto an album or Favorites adds it there.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                }.disabled(busy)
+                }
+                .mimmichRowHover()
+                .disabled(busy)
                 Toggle(isOn: Binding(get: { configuration.allowRemoving }, set: { model.setOptions(domainID, allowRemoving: $0) })) {
                     VStack(alignment: .leading) {
                         Text("Allow Removing")
                         Text("Deleting a photo in an album folder removes it from the album; in Favorites, unfavorites it; in Library, moves it to Immich's Trash. Deleting an album folder deletes the album, and its photos stay in your library. Dragging a photo between albums moves it.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                }.disabled(busy || !configuration.allowChanges)
+                }
+                .mimmichRowHover()
+                .disabled(busy || !configuration.allowChanges)
                 HStack {
-                    Button("Show in Finder") { Task { await model.reveal(domainID) } }
-                    Button("Refresh") { model.refresh(domainID) }
+                    Button("Show in Finder") { Task { await model.reveal(domainID) } }.mimmichLabelHover()
+                    Button("Refresh") { model.refresh(domainID) }.mimmichLabelHover()
                         .help("Check every folder in Finder against the server again")
                     Spacer()
                     if configuration.keyID != nil {
-                        Button("Reconnect") { Task { await model.reconnect(entry) } }
+                        Button("Reconnect") { Task { await model.reconnect(entry) } }.mimmichLabelHover()
                             .help("Make a new Finder key, for example after deleting it on the server")
                     }
                 }.disabled(busy)
             }
             if let location, location.proxyRoute != .system {
                 Button("Reconnect Proxy") { Task { await model.retryProxy(for: entry) } }
+                    .mimmichLabelHover()
                     .disabled(busy)
             }
         } footer: {

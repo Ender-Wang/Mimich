@@ -73,12 +73,19 @@ private struct AddToSharedLinkView: View {
             Text("Add to Public Link").font(.title2.bold())
             Text("The selected photos will become accessible to anyone who can open the link.")
             List(session.sharing.links.filter { $0.type == "INDIVIDUAL" }) { link in
-                Button(link.title) {
+                Button {
                     Task {
                         if await session.sharing.perform({ try await session.client.changeSharedLinkAssets(link.id, assetIDs: assetIDs, adding: true) }) { dismiss() }
                     }
-                }.disabled(session.sharing.busy)
+                } label: {
+                    Text(verbatim: link.title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(MimmichControlStyle(row: true))
+                .disabled(session.sharing.busy)
             }
+            .suppressHoverWhileScrolling()
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
         }.padding(24).frame(width: 440, height: 360).sharingError()
             .task { await session.sharing.reload() }

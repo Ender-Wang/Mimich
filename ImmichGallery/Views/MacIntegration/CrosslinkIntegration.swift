@@ -354,7 +354,7 @@ struct CrosslinkSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Immich Crosslink", isOn: $enabled)
+                Toggle("Immich Crosslink", isOn: $enabled).mimmichRowHover()
                 // As macOS settings do, the link ends the description.
                 Text(Self.described(String(localized: "Show photos, albums, people and places in other apps that take part, and open the items they send to Mimmich."),
                                     link: String(localized: "Learn more…"), to: Crosslink.site))
@@ -381,7 +381,7 @@ struct CrosslinkSettingsView: View {
             }
             .disabled(!enabled)
             Section("Immich Web App") {
-                Toggle("Open in Immich and Copy Immich Link", isOn: $webLinks)
+                Toggle("Open in Immich and Copy Immich Link", isOn: $webLinks).mimmichRowHover()
                 Text("Open photos, albums, people and places in Immich's web app in your browser, or copy their address.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -400,8 +400,8 @@ struct CrosslinkSettingsView: View {
                 }
             } icon: { Image(nsImage: icon) }
             Spacer()
-            if notFound { Button("Forget") { directory.forget(id) } }
-            Toggle(isOn: shown(id)) { Text(verbatim: name) }.labelsHidden()
+            if notFound { Button("Forget") { directory.forget(id) }.mimmichLabelHover() }
+            Toggle(isOn: shown(id)) { Text(verbatim: name) }.labelsHidden().mimmichRowHover()
         }
     }
 

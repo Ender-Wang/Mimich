@@ -14,13 +14,14 @@ api = sorted(str(p.relative_to(repo)) for p in (repo / 'ImmichGallery/API').glob
 models = [f'ImmichGallery/API/{s}.swift' for s in ['Models', 'Models+Albums', 'Models+Assets', 'Models+People']]
 app = lambda s: f'ImmichGallery/App/{s}.swift'
 support = lambda s: f'ImmichGallery/Support/{s}.swift'
+hover = ['ImmichGallery/Views/MimmichControlStyle.swift', 'ImmichGallery/Views/MimmichHoverReveal.swift']
 cases = {
     'storage-sizes': ['Shared/ImmichByteCount.swift', 'Tests/ImmichByteCountChecks.swift'],
     'quick-look-downloads': ['ImmichGallery/Views/MacIntegration/MacQuickLook.swift', 'Tests/QuickLookDownloadChecks.swift'],
     'password-banner': api + ['Tests/PasswordBannerChecks.swift'],
     'metadata-state': models + ['ImmichGallery/API/Models+Metadata.swift', app('MetadataState'), 'scripts/verify-metadata-state.swift'],
     'admin-refresh': models + ['ImmichGallery/API/Models+Admin.swift', 'ImmichGallery/API/ImmichClient+Admin.swift', app('AdminModel'), 'scripts/check-admin-refresh.swift'],
-    'browse-position': ['ImmichGallery/Views/BrowsePosition.swift', 'ImmichGallery/Views/BrowseList.swift', 'Tests/BrowsePositionChecks.swift'],
+    'browse-position': hover + ['ImmichGallery/Views/BrowsePosition.swift', 'ImmichGallery/Views/BrowseList.swift', 'Tests/BrowsePositionChecks.swift'],
     'collection-crossfade': ['ImmichGallery/Views/MimmichCollectionCrossfade.swift', 'Tests/CollectionCrossfadeChecks.swift'],
     'paging-and-services': api + ['ImmichGallery/Views/BrowsePosition.swift'] + [app(s) for s in [
         'WindowBrowsing', 'AlbumsArrangement', 'PeopleArrangement', 'PlacesArrangement', 'SharedLinksArrangement',
@@ -33,7 +34,7 @@ cases = {
                  'ImmichGallery/Views/MimmichUIAccessibility.swift', 'Tests/UITraceChecks.swift'],
     'sharing': api + [app('SharingModel'), 'scripts/checks/SharingModelCheck.swift'],
     'upload': api + [app('UploadQueue'), 'scripts/verify-upload.swift'],
-    'map-annotation': api + [support('ImagePipeline'), app('ExploreClustering'), 'ImmichGallery/Views/MimmichPerformanceTrace.swift', 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Explore/ExploreMapAnnotation.swift', 'Tests/MapAnnotationChecks.swift'],
+    'map-annotation': api + hover + [support('ImagePipeline'), app('ExploreClustering'), 'ImmichGallery/Views/MimmichPerformanceTrace.swift', 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Explore/ExploreMapAnnotation.swift', 'Tests/MapAnnotationChecks.swift'],
     'explore': api + [support('ImagePipeline'), app('ExploreClustering'), app('ExploreFolders'), 'Tests/ExploreChecks.swift'],
     'people-cache': api + [support('ImagePipeline'), 'scripts/checks/people-network.swift'],
     'search': api + ['scripts/check-search.swift'],
@@ -41,16 +42,15 @@ cases = {
     'cookie-isolation': api + ['Tests/CookieIsolationChecks.swift'],
     'server-proxy': api + [app('AccountVault'), support('Keychain'), 'FileProviderShared/FinderAccessShared.swift', 'Tests/ServerProxyChecks.swift'],
     'locked-folder-touch-id': api + [app('LockedFolderTouchID'), 'Tests/LockedFolderTouchIDChecks.swift'],
-    'tag-picker': api + ['ImmichGallery/Views/MimmichControlStyle.swift', 'ImmichGallery/Views/Explore/ExploreTagPicker.swift',
-                         'Tests/ExploreTagPickerChecks.swift'],
+    'tag-picker': api + hover + ['ImmichGallery/Views/Explore/ExploreTagPicker.swift', 'Tests/ExploreTagPickerChecks.swift'],
     'grid-context-menu': ['ImmichGallery/Views/Grid/DeferredContextMenu.swift', 'Tests/GridContextMenuChecks.swift'],
     'grid-scroll-anchor': ['ImmichGallery/Views/Grid/GridCell.swift', 'Tests/GridScrollAnchorChecks.swift'],
     'viewer-scroll-pan': ['ImmichGallery/Views/Viewer/ViewerScrollPan.swift', 'Tests/ViewerScrollPanChecks.swift'],
     'viewer-swipe': ['ImmichGallery/Views/Viewer/ViewerSwipeNavigation.swift', 'ImmichGallery/Views/Viewer/ViewerScrollPan.swift', 'Tests/ViewerSwipeNavigationChecks.swift'],
     'sidebar-layout': [app('SidebarLayout'), 'Tests/SidebarLayoutChecks.swift'],
     'timeline-grouping': [app('TimelineGrouping'), support('Formatters'), 'Tests/TimelineGroupingChecks.swift'],
-    'inspector-editing': models + [app('AssetInspectorState'), 'ImmichGallery/Views/InlineEditableText.swift', 'Tests/InspectorEditingChecks.swift'],
-    'search-layout': ['ImmichGallery/Views/Grid/GridHeaderLayout.swift', 'ImmichGallery/Views/MimmichChromeLayout.swift',
+    'inspector-editing': models + hover + [app('AssetInspectorState'), 'ImmichGallery/Views/InlineEditableText.swift', 'Tests/InspectorEditingChecks.swift'],
+    'search-layout': hover + ['ImmichGallery/Views/Grid/GridHeaderLayout.swift', 'ImmichGallery/Views/MimmichChromeLayout.swift',
                       'ImmichGallery/Views/MimmichLayoutLog.swift',
                       'ImmichGallery/Views/MimmichPrimaryPlacement.swift',
                       'Tests/SearchLayoutChecks.swift'],

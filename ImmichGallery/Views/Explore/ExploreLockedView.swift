@@ -107,8 +107,8 @@ struct ExploreLockedView: View {
             Text(touchFailed ? "Touch ID didn't unlock the Locked Folder." : "Touch ID to unlock")
                 .foregroundStyle(.secondary)
             HStack(spacing: 16) {
-                if touchFailed { Button("Try Again") { retryTouchID() } }
-                Button("Use PIN") { touchContext.invalidate(); usePIN = true }
+                if touchFailed { Button("Try Again") { retryTouchID() }.mimmichLabelHover() }
+                Button("Use PIN") { touchContext.invalidate(); usePIN = true }.mimmichLabelHover()
             }
             .buttonStyle(.link)
             .disabled(busy)
@@ -123,13 +123,14 @@ struct ExploreLockedView: View {
         VStack(spacing: 16) {
             Image(systemName: "lock.fill").font(.system(size: 48)).foregroundStyle(.secondary)
             Text(status?.pinCode == false ? "Set Up Locked Folder" : "Unlock Locked Folder").font(.title2)
-            SecureField("Six-digit PIN", text: $pin).frame(width: 220)
-            if status?.pinCode == false { SecureField("Confirm PIN", text: $confirmation).frame(width: 220) }
+            SecureField("Six-digit PIN", text: $pin).frame(width: 220).mimmichRowHover()
+            if status?.pinCode == false { SecureField("Confirm PIN", text: $confirmation).frame(width: 220).mimmichRowHover() }
             Button(status?.pinCode == false ? "Set PIN and Unlock" : "Unlock") { Task { await unlock() } }
                 .keyboardShortcut(.defaultAction)
                 .disabled(status == nil || busy || pin.range(of: "^[0-9]{6}$", options: .regularExpression) == nil || (status?.pinCode == false && pin != confirmation))
             if canUseTouchID {
                 Button("Use Touch ID") { usePIN = false; retryTouchID() }.buttonStyle(.link)
+                    .mimmichLabelHover()
             }
             Text("Locks when you leave the Locked Folder, lock the screen, or keep the app inactive for 15 minutes.").font(.caption).foregroundStyle(.secondary)
             if touchIDEnabled && LockedFolderTouchID.isAvailable && !canUseTouchID {

@@ -98,9 +98,11 @@ struct UpdateSettingsView: View {
         Form {
             Section {
                 Toggle("Check for Updates Automatically", isOn: $updater.automaticallyChecks)
+                    .mimmichRowHover()
                     .disabled(!AppUpdater.available)
                 if updater.allowsAutomaticDownloads {
                     Toggle("Download and Install Updates Automatically", isOn: $updater.automaticallyDownloads)
+                        .mimmichRowHover()
                         .disabled(!updater.automaticallyChecks)
                 }
             } footer: {
@@ -119,7 +121,7 @@ struct UpdateSettingsView: View {
                 LabeledContent("Current Version", value: updater.versionDescription)
                 HStack {
                     Spacer()
-                    Button("Check for Updates…") { updater.checkForUpdates() }
+                    Button("Check for Updates…") { updater.checkForUpdates() }.mimmichLabelHover()
                         .disabled(!updater.canCheckForUpdates)
                 }
             }

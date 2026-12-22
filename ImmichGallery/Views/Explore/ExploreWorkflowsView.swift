@@ -33,7 +33,7 @@ struct ExploreWorkflowsView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(MimmichControlStyle(row: true))
                     .browseListRow(workflow.id.uuidString)
                 }
                 .rememberListPosition(session.browsing.workflows, ids: workflows.map { $0.id.uuidString })

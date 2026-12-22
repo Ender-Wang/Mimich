@@ -77,6 +77,7 @@ struct PartnersView: View {
             .padding(.bottom, 28)
             .frame(maxWidth: .infinity)
         }
+        .suppressHoverWhileScrolling()
         .rememberPosition(session.browsing.partners, ids: sharing.receivedPartners.map { "in." + $0.id }
                           + sharing.outgoingPartners.map { "out." + $0.id })
         .catalogPageTitle(String(localized: "Partner Sharing"))
@@ -159,7 +160,7 @@ struct PartnersView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle(row: true))
             .help("Open Partner Library")
             Divider()
             HStack {
@@ -177,6 +178,7 @@ struct PartnersView: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .mimmichRowHover()
                 .disabled(sharing.busy)
             }
         }
@@ -190,6 +192,7 @@ struct PartnersView: View {
             Spacer(minLength: 6)
             Button("Remove…", role: .destructive) { removing = partner }
                 .buttonStyle(.borderless)
+                .mimmichLabelHover(destructive: true)
                 .disabled(sharing.busy)
         }
         .padding(10)
@@ -214,10 +217,13 @@ struct PartnersView: View {
                     ForEach(eligible) { user in
                         PartnerIdentity(name: user.name, email: user.email, avatarColor: user.avatarColor)
                             .padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .mimmichRowHover(selected: selectedUserID == user.id)
                             .tag(user.id)
                     }
                 }
                 .listStyle(.inset)
+                .suppressHoverWhileScrolling()
                 .scrollContentBackground(.hidden)
                 .background(.primary.opacity(0.045), in: .rect(cornerRadius: 12))
                 .accessibilityLabel("Eligible partners")

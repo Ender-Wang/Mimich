@@ -91,12 +91,14 @@ struct PersonDetailView: View {
                     if let birthday = person.birthday {
                         let age = Calendar.current.dateComponents([.year], from: birthday, to: .now).year ?? 0
                         if count != nil { Text(verbatim: "·") }
-                        Text("\(birthday.formatted(date: .abbreviated, time: .omitted)) · Age \(age)")
-                            .onTapGesture { editing = true }
+                        Button("\(birthday.formatted(date: .abbreviated, time: .omitted)) · Age \(age)") { editing = true }
+                            .buttonStyle(.plain)
+                            .mimmichLabelHover()
                             .help("Edit Name and Birthday…")
                     } else {
                         if count != nil { Text(verbatim: "·") }
                         Button("Add Birthday") { editing = true }.buttonStyle(.link)
+                            .mimmichLabelHover()
                     }
                 }
                 .font(.callout).foregroundStyle(.secondary)
@@ -188,7 +190,11 @@ struct PersonEditSheet: View {
             Text("Edit Person").font(.headline)
             TextField("Name", text: $name)
             Toggle("Birthday", isOn: $hasBirthday.animation(.smooth(duration: 0.25)))
-            if hasBirthday { DatePicker("Date of Birth", selection: $birthday, in: ...Date.now, displayedComponents: .date) }
+                .mimmichRowHover()
+            if hasBirthday {
+                DatePicker("Date of Birth", selection: $birthday, in: ...Date.now, displayedComponents: .date)
+                    .mimmichPickerHover()
+            }
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
                 Spacer()
@@ -229,6 +235,7 @@ struct InspectorPeopleList: View {
                     }
                 } label: { Label(person.name.isEmpty ? "Unnamed Person" : person.name, systemImage: "person.crop.circle") }
                     .buttonStyle(.link)
+                    .mimmichLabelHover()
             }
         }
         .alert("People", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {

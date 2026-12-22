@@ -121,6 +121,7 @@ struct LoginView: View {
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.large)
                 .focused($focused, equals: .server)
+                .mimmichRowHover()
                 .onSubmit(connect)
             ServerProxyFields(draft: editableProxyDraft)
             primaryButton("Continue", action: connect)
@@ -162,14 +163,17 @@ struct LoginView: View {
                 TextField("Email", text: $email)
                     .textContentType(.username)
                     .focused($focused, equals: .email)
+                    .mimmichRowHover()
                     .onSubmit { focused = .password }
                 SecureField("Password", text: $password)
                     .textContentType(.password)
                     .focused($focused, equals: .password)
+                    .mimmichRowHover()
                     .onSubmit { signIn(client) }
             } else {
                 SecureField("API Key", text: $apiKey)
                     .focused($focused, equals: .apiKey)
+                    .mimmichRowHover()
                     .onSubmit { signIn(client) }
                 Text("Create an API key in Immich under Account Settings → API Keys.")
                     .font(.caption)
@@ -185,6 +189,7 @@ struct LoginView: View {
                     step = .server
                 }
                 .buttonStyle(.link)
+                .mimmichLabelHover()
                 Spacer()
                 if let version {
                     Text("Immich \(version.description)")

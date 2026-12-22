@@ -39,6 +39,7 @@ struct InlineEditableText: View {
                 .multilineTextAlignment(.leading)
             }
             .buttonStyle(.plain)
+            .mimmichLabelHover()
             .accessibilityLabel(Text(placeholder))
             .accessibilityValue(Text(verbatim: text))
             .help("Click to edit")

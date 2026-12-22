@@ -181,6 +181,7 @@ struct PeopleView: View {
                 Label("Include Hidden People", systemImage: "eye.slash")
                     .labelStyle(MimmichIconLabelStyle())
             }
+            .mimmichRowHover()
             .disabled(show == .hidden)
         }
     }

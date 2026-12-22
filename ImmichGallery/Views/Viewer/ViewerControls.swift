@@ -187,9 +187,9 @@ struct ViewerSlideshowSettings: View {
                 .pickerStyle(.menu)
             }
             Divider()
-            Toggle("Shuffle", isOn: $state.shuffle)
-            Toggle("Fade Transition", isOn: $state.fade)
-            Toggle("Limit Videos to Slide Interval", isOn: $state.limitVideos)
+            Toggle("Shuffle", isOn: $state.shuffle).mimmichRowHover()
+            Toggle("Fade Transition", isOn: $state.fade).mimmichRowHover()
+            Toggle("Limit Videos to Slide Interval", isOn: $state.limitVideos).mimmichRowHover()
             Text("Videos otherwise play to the end. Space pauses or resumes playback.").font(.caption).foregroundStyle(.secondary)
         }
         .frame(width: 320)

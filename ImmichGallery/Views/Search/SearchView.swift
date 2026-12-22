@@ -252,12 +252,16 @@ struct SearchView: View {
                                         .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                                         .contentShape(Rectangle())
                                 }
-                                .buttonStyle(MimmichControlStyle(row: true))
+                                .buttonStyle(MimmichControlStyle(row: true, padding: .sides))
                             }
                         }
+                        .padding(.horizontal, HoverPadding.sides.horizontal)
                     }
+                    // Keep room for the hover tint inside the scroll clip without narrowing the labels.
+                    .padding(.horizontal, -HoverPadding.sides.horizontal)
                     .frame(height: min(280, CGFloat(history.entries.count) * 32))
                     .scrollBounceBehavior(.basedOnSize)
+                    .suppressHoverWhileScrolling()
                     Divider()
                     Button("Clear History", role: .destructive) { showingHistory = false; history.clear() }
                 }
@@ -287,7 +291,7 @@ struct SearchView: View {
                                 Button { query.remove(chip.id) } label: { Image(systemName: "xmark.circle.fill") }
                                     .accessibilityLabel("Remove \(chip.title) filter")
                             }
-                            .buttonStyle(MimmichControlStyle()).padding(6).background(.quaternary, in: Capsule())
+                            .buttonStyle(MimmichControlStyle(padding: .compact)).padding(6).background(.quaternary, in: Capsule())
                         }
                         Button("Clear Filters") {
                             for filter in SearchFilterCategory.allCases { filter.clear(&query) }

@@ -40,11 +40,13 @@ struct SettingsView: View {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(MimmichAppearance.allCases) { mode in Text(mode.title).tag(mode) }
                     }
+                    .mimmichPickerHover()
                     Picker("Tab Style", selection: $tabStyle) {
                         ForEach(MimmichTabStyle.allCases) { style in
                             Text(style.title).tag(style)
                         }
                     }
+                    .mimmichPickerHover()
                     HStack(spacing: 3) {
                         ForEach(MimmichTab.allCases) { tab in
                             tab.label(for: tabStyle)
@@ -66,6 +68,7 @@ struct SettingsView: View {
                     } maximumValueLabel: {
                         Image(systemName: "hare").mimmichIcon(.compact)
                     }
+                    .mimmichRowHover()
                 } footer: {
                     Text("How far each notch of a mouse wheel scrolls the photo grid. Trackpads are not affected.")
                         .font(.caption)
@@ -74,9 +77,9 @@ struct SettingsView: View {
             }
             if section == "playback" {
                 Section {
-                    Toggle("Show Photos in High Dynamic Range", isOn: $showHDR)
-                    Toggle("Play Videos Automatically", isOn: $autoplay)
-                    Toggle("Loop Videos", isOn: $loopVideos)
+                    Toggle("Show Photos in High Dynamic Range", isOn: $showHDR).mimmichRowHover()
+                    Toggle("Play Videos Automatically", isOn: $autoplay).mimmichRowHover()
+                    Toggle("Loop Videos", isOn: $loopVideos).mimmichRowHover()
                 } footer: {
                     Text("On an HDR display, photos with HDR highlights are shown at their full brightness. To find them, the viewer downloads the original of each photo you open.")
                         .font(.caption)
@@ -92,13 +95,15 @@ struct SettingsView: View {
                         session.invalidateGrids()
                         cacheSize = 0
                     }
+                    .mimmichLabelHover()
                 }
                 if let offline = session.offline, let user = session.user {
                     Section {
                         Picker("Photo Quality", selection: $offlineQuality) {
                             ForEach(OfflinePhotoQuality.allCases) { Text($0.title).tag($0) }
                         }
-                        Toggle("Save Video Playback", isOn: $offlineVideos)
+                        .mimmichPickerHover()
+                        Toggle("Save Video Playback", isOn: $offlineVideos).mimmichRowHover()
                         if let snapshot = offline.snapshot {
                             LabeledContent("Thumbnails", value: snapshot.count.formatted())
                             if snapshot.previewCount > 0 { LabeledContent("Photo Previews", value: snapshot.previewCount.formatted()) }
@@ -109,15 +114,17 @@ struct SettingsView: View {
                             HStack {
                                 ProgressView().controlSize(.small)
                                 Text("Saving assets… \(progress)")
-                                Button("Cancel") { offline.cancel() }
+                                Button("Cancel") { offline.cancel() }.mimmichLabelHover()
                             }
                         } else {
                             Button("Refresh Offline Photos") {
                                 offline.refresh(client: session.client, owner: user.id, quality: offlineQuality,
                                                 videos: offlineVideos, handle: session.handle)
                             }
+                            .mimmichLabelHover()
                             if offline.snapshot != nil {
                                 Button("Remove Offline Photos", role: .destructive) { Task { await offline.clear() } }
+                                    .mimmichLabelHover(destructive: true)
                             }
                         }
                         if let error = offline.error { Text(error).foregroundStyle(.red) }

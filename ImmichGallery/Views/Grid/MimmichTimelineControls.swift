@@ -80,7 +80,7 @@ struct MimmichPhotosScope: View {
                         .background(.primary.opacity(selected ? 0.10 : 0), in: .rect(cornerRadius: 6))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(MimmichControlStyle(selected: selected, row: true))
+                    .buttonStyle(MimmichControlStyle(selected: selected, row: true, padding: .fitted))
                     .accessibilityLabel(Text(choice.title))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .disabled(choice == .recentlyAdded && !dateAddedAvailable)

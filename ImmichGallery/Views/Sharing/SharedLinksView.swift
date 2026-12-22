@@ -50,10 +50,10 @@ struct SharedLinksView: View {
                             HStack {
                                 Label(link.title, systemImage: link.type == "ALBUM" ? "rectangle.stack" : "photo.on.rectangle")
                                 Spacer()
-                                Button("Copy Link") { Task { await copy(link) } }
-                                Button("Share…") { sharingLink = link }
-                                Button("Edit…") { editing = link }
-                                Button("Delete…", role: .destructive) { deleting = link }
+                                Button("Copy Link") { Task { await copy(link) } }.mimmichLabelHover()
+                                Button("Share…") { sharingLink = link }.mimmichLabelHover()
+                                Button("Edit…") { editing = link }.mimmichLabelHover()
+                                Button("Delete…", role: .destructive) { deleting = link }.mimmichLabelHover(destructive: true)
                             }
                             Text(link.expiresAt.flatMap(ImmichDate.parse).map { $0 <= Date() ? "Expired" : "Expires \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Never expires").font(.caption).foregroundStyle(.secondary)
                             if link.type == "INDIVIDUAL" {
@@ -61,6 +61,7 @@ struct SharedLinksView: View {
                                     navigation.openPage(.sharedLinkAssets(link.id))
                                 }
                                 .buttonStyle(.link)
+                                .mimmichLabelHover()
                             }
                         }.padding(.vertical, 6)
                             .browseListRow(link.id)
@@ -129,6 +130,7 @@ struct SharedLinksView: View {
             }
             Divider()
             Toggle("Hide Expired Links", isOn: $hideExpired.animation(.smooth(duration: 0.35)))
+                .mimmichRowHover()
         }
     }
 
@@ -154,7 +156,10 @@ struct SharedLinkAssetsView: View {
                 HStack {
                     RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id).frame(width: 48, height: 48)
                     Text(asset.originalFileName)
-                }.tag(asset.id).browseListRow(asset.id)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .mimmichRowHover(selected: selected.contains(asset.id))
+                .tag(asset.id).browseListRow(asset.id)
             }
         }
         .rememberListPosition(session.browsing.links.row(linkID), ids: link?.assets.map(\.id) ?? [])

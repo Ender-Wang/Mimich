@@ -20,22 +20,26 @@ struct AccountSettingsView: View {
                             Text(session.user?.email ?? "").textSelection(.enabled)
                         }
                     }
-                    TextField("Name", text: $name)
+                    TextField("Name", text: $name).mimmichRowHover()
                     Button("Save Name") {
                         operation.run {
                             _ = try await session.client.updateAccountName(name.trimmingCharacters(in: .whitespacesAndNewlines))
                             try await session.refreshAccountUser()
                             operation.message = String(localized: "Name saved.")
                         }
-                    }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines) == session.user?.name)
+                    }
+                    .mimmichLabelHover()
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines) == session.user?.name)
                     HStack {
-                        Button("Choose Profile Picture…") { importing = true }
+                        Button("Choose Profile Picture…") { importing = true }.mimmichLabelHover()
                         Button("Remove Picture", role: .destructive) {
                             operation.run {
                                 try await session.client.removeAccountPicture()
                                 try await session.refreshAccountUser()
                             }
-                        }.disabled(session.user?.profileImagePath?.isEmpty != false)
+                        }
+                        .mimmichLabelHover(destructive: true)
+                        .disabled(session.user?.profileImagePath?.isEmpty != false)
                     }
                 }
             }
@@ -161,6 +165,7 @@ struct AccountSettingsTabs: View {
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
             section
+                .suppressHoverWhileScrolling()
                 .mimmichSecondaryPage(index: SettingsPane.sectionOrder.firstIndex(of: tab) ?? 0)
                 .clipped()
         }
@@ -265,17 +270,20 @@ struct AccountSwitcherView: View {
                             Image(systemName: "checkmark").accessibilityLabel("Current account")
                         } else {
                             Button("Switch") { operation.run { try await app.switchAccount(entry) } }
+                                .mimmichLabelHover()
                         }
                         Button("Proxy") {
                             MimmichUITrace.action(.serverProxy, "open")
                             editingProxy = entry
                         }.traceMimmichElement(.serverProxy)
+                        .mimmichLabelHover()
                         Button("Remove", role: .destructive) {
                             operation.run { try app.removeAccount(entry) }
                         }.help("Remove saved credentials from this Mac")
+                        .mimmichLabelHover(destructive: true)
                     }
                 }
-                Button("Add Account…") { adding = true }
+                Button("Add Account…") { adding = true }.mimmichLabelHover()
             }
             AccountOperationStatus(operation: operation)
         }

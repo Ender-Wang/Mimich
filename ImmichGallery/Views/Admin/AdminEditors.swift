@@ -28,14 +28,16 @@ struct AdminUserEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(user == nil ? "New User" : "Edit User").font(.title2)
             Form {
-                TextField("Name", text: $name)
-                TextField("Email", text: $email)
+                TextField("Name", text: $name).mimmichRowHover()
+                TextField("Email", text: $email).mimmichRowHover()
                 if user?.id != model.session.user?.id {
                     SecureField(user == nil ? "Password" : "New password (leave blank to keep)", text: $password)
+                        .mimmichRowHover()
                 }
-                TextField("Quota in GiB (blank for unlimited)", text: $quota)
-                Toggle("Administrator", isOn: $isAdmin)
+                TextField("Quota in GiB (blank for unlimited)", text: $quota).mimmichRowHover()
+                Toggle("Administrator", isOn: $isAdmin).mimmichRowHover()
                 Toggle("Require password change at next login", isOn: $shouldChangePassword)
+                    .mimmichRowHover()
                 if let error = model.error { Text(error).foregroundStyle(.red) }
             }
             HStack {
@@ -82,11 +84,12 @@ struct AdminLibraryEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(library == nil ? "New External Library" : "Edit External Library").font(.title2)
             Form {
-                TextField("Name", text: $name)
+                TextField("Name", text: $name).mimmichRowHover()
                 if library == nil {
                     Picker("Owner", selection: $owner) {
                         ForEach(model.users.filter { !$0.isDeleted }) { user in Text("\(user.name) · \(user.email)").tag(user.id) }
                     }
+                    .mimmichPickerHover()
                 }
                 Text("Use paths on the Immich server, one per line. Up to 128 paths and exclusion patterns.")
                     .font(.caption).foregroundStyle(.secondary)

@@ -95,6 +95,7 @@ struct ViewOptionsPanel<Content: View>: View {
                 if let clear = scope.clear {
                     Spacer(minLength: 12)
                     Button("Clear Filters", action: clear).buttonStyle(.link).font(.callout)
+                        .mimmichLabelHover()
                 }
             }
             content
@@ -133,7 +134,7 @@ struct ViewOptionsGroup<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: symbol)
                 .labelStyle(MimmichIconLabelStyle())
                 .font(.callout.weight(.medium))
