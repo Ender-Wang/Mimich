@@ -92,7 +92,7 @@ struct ViewerSwipeTracker {
     var claimed: Bool { axis != nil }
 
     mutating func handle(phase: NSEvent.Phase, delta: CGSize, time: TimeInterval,
-                         viewport: CGSize, pageSwipeEnabled: Bool, infoOpen: Bool) -> Action? {
+                         viewport: CGSize, pageSwipeEnabled: Bool, infoOpen: Bool, backOnly: Bool = false) -> Action? {
         if phase.contains(.began) {
             self = Self()
             lastTime = time
@@ -110,9 +110,9 @@ struct ViewerSwipeTracker {
         total.height += delta.height
         if axis == nil {
             guard !ended, max(abs(total.width), abs(total.height)) >= 8 else { return nil }
-            if pageSwipeEnabled && abs(total.width) >= 1.5 * abs(total.height) {
+            if pageSwipeEnabled && (!backOnly || total.width > 0) && abs(total.width) >= 1.5 * abs(total.height) {
                 axis = .horizontal
-            } else if abs(total.height) >= 1.5 * abs(total.width) {
+            } else if !backOnly && abs(total.height) >= 1.5 * abs(total.width) {
                 axis = total.height < 0 ? .up : .down
             } else {
                 self = Self()
@@ -120,8 +120,13 @@ struct ViewerSwipeTracker {
             }
         }
         if phase.contains(.cancelled) { return .cancel(velocity: 0) }
+        guard let axis else { return nil }
         let horizontal = axis == .horizontal
-        let distance = horizontal ? total.width : (axis == .up ? min(0, total.height) : max(0, total.height))
+        let distance = switch axis {
+        case .horizontal: backOnly ? max(0, total.width) : total.width
+        case .up: min(0, total.height)
+        case .down: max(0, total.height)
+        }
         let threshold = horizontal ? min(240, viewport.width * 0.22) : min(160, viewport.height * 0.22)
         let movement = horizontal ? delta.width : delta.height
         let elapsed = time - lastTime

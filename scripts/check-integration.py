@@ -50,7 +50,7 @@ cases = {
     'timeline-grouping': [app('TimelineGrouping'), support('Formatters'), 'Tests/TimelineGroupingChecks.swift'],
     'inspector-editing': models + [app('AssetInspectorState'), 'ImmichGallery/Views/InlineEditableText.swift', 'Tests/InspectorEditingChecks.swift'],
     'search-layout': ['ImmichGallery/Views/Grid/GridHeaderLayout.swift', 'ImmichGallery/Views/MimmichChromeLayout.swift',
-                      'ImmichGallery/Views/MimmichLayoutLog.swift', 'ImmichGallery/Views/MimmichPerformanceTrace.swift',
+                      'ImmichGallery/Views/MimmichLayoutLog.swift',
                       'ImmichGallery/Views/MimmichPrimaryPlacement.swift',
                       'Tests/SearchLayoutChecks.swift'],
     'media-performance': api + [support('ImagePipeline'), support('ViewportThumbnailPrefetch'), 'ImmichGallery/Views/MimmichPerformanceTrace.swift',

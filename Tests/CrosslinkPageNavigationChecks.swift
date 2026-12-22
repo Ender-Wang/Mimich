@@ -65,6 +65,7 @@ import SwiftUI
         let album = SidebarItem.album("cover")
         navigation.openCard(album)
         navigation.open(GridRoute(source: .favorites, title: "Album items"))
+        check(navigation.backStep == .path(.albums, depth: 1), "Preview the top path before the card")
 
         navigation.select(.library)
         check(!navigation.canGoBack, "switching tabs does not create Back history")
@@ -75,11 +76,19 @@ import SwiftUI
         check(navigation.path(for: .albums).count == 1, "the other tab retains its detail")
         navigation.goBack()
         check(navigation.path(for: .albums).isEmpty && navigation.card(for: .albums) == album, "Back pops the pushed path first")
+        let ticket = navigation.links.begin()
+        check(navigation.backStep == .card(root: .albums, detail: album), "Use the retained Albums catalog")
+        check(navigation.links.isCurrent(ticket) && navigation.card(for: .albums) == album, "Peeking preserves the link and album")
         navigation.goBack()
+        check(!navigation.links.isCurrent(ticket), "Committing Back invalidates the pending link")
         check(navigation.item == .albums && !navigation.canGoBack, "Back closes the album card and stops at Albums")
 
         navigation.openCard(album)
         navigation.select(.album("direct"))
+        check(navigation.backStep == .page(from: .album("direct"), to: .albums), "A direct album previews its tab home")
+        let preview = PageBackPreview(step: .page(from: .album("direct"), to: .albums), width: 400, progress: 0.25)
+        check(navigation.card(for: .albums, preview: preview) == nil && navigation.card(for: .albums) == album,
+              "A direct album previews the grid without forgetting a retained card on cancellation")
         navigation.goBack()
         check(navigation.item == .albums && !navigation.canGoBack, "Back from a direct album opens the Albums catalog")
 
@@ -88,6 +97,7 @@ import SwiftUI
         let city = SidebarItem.scopedTimeline(.map, GridRoute(source: .library, title: "City"))
         navigation.openCard(place)
         navigation.openCard(city, inside: place)
+        check(navigation.backStep == .page(from: city, to: place), "A nested preview moves only one level")
         navigation.goBack()
         check(navigation.displayedItem == place, "Back from a nested timeline returns to its parent")
         navigation.goBack()
@@ -103,6 +113,7 @@ import SwiftUI
         search.text = "Munich"
         check(!navigation.canGoBack, "a draft alone leaves Search at its root")
         search.submit(search.text)
+        check(navigation.backStep == .search && search.query.text == "Munich", "Preview Search without clearing the query")
         check(navigation.canGoBack, "Back is available before the first result arrives")
         search.collapse()
         check(navigation.canGoBack && search.query.text == "Munich", "collapsing preserves the submitted search")
@@ -369,6 +380,7 @@ enum SidebarItem: Hashable {
     }
 }
 
+enum AssetType: String { case video = "VIDEO" }
 struct AssetResponse: Decodable {}
 enum ImmichClient {
     struct SearchPage { var page: Int?; var cursor: String? }

@@ -60,6 +60,7 @@ struct ExplorePlaceTimeline: View {
 }
 
 struct ExplorePlacesView: View {
+    @Environment(\.pageBackPreview) private var backPreview
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
@@ -80,7 +81,7 @@ struct ExplorePlacesView: View {
     private var catalogTop: CGFloat { (chromeTop ?? 0) + primaryChromeHeight }
 
     var body: some View {
-        MimmichCardReveal(destination: navigation.card(for: route), cover: cover, onReturn: { focusedCard = $0 }) { _ in
+        MimmichCardReveal(destination: navigation.card(for: route, preview: backPreview), cover: cover, onReturn: { focusedCard = $0 }) { _ in
             let groups = PlacesArrangement(groupBy: groupBy).groups(cities, matching: search.term)
             placesGrid {
                 ForEach(groups) { group in

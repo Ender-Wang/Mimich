@@ -29,7 +29,10 @@ import SwiftUI
         set { setPath(newValue, for: item) }
     }
 
-    func card(for item: SidebarItem, inside parent: SidebarItem? = nil) -> SidebarItem? {
+    func card(for item: SidebarItem, inside parent: SidebarItem? = nil, preview: PageBackPreview? = nil) -> SidebarItem? {
+        // A page returning to a catalog must preview the catalog itself, even if a direct link
+        // bypassed an older card or the outgoing timeline still occupies this tab's stack.
+        if case .page(_, let target) = preview?.step, target == item { return nil }
         guard let stack = cards[item] else { return nil }
         guard let parent else { return stack.first }
         guard let index = stack.firstIndex(of: parent) else { return nil }
@@ -38,8 +41,28 @@ import SwiftUI
 
     private var tabHome: SidebarItem { MimmichTab(item: item).destination }
 
-    private var canDismissSearch: Bool { item == .search && search.hasResultsRequest }
-    var canGoBack: Bool { !path(for: item).isEmpty || cards[item]?.last != nil || item != tabHome || canDismissSearch }
+    /// Resolve Back without popping anything. A cancelled preview must leave the stack and pending links intact.
+    enum BackStep: Equatable {
+        case path(SidebarItem, depth: Int)
+        case card(root: SidebarItem, detail: SidebarItem)
+        case page(from: SidebarItem, to: SidebarItem)
+        case search
+    }
+
+    var backStep: BackStep? {
+        let depth = path(for: item).count
+        if depth > 0 { return .path(item, depth: depth) }
+        if let stack = cards[item], let detail = stack.last {
+            if stack.first?.isWindowPageDetail == true {
+                return .page(from: detail, to: stack.dropLast().last ?? item)
+            }
+            return .card(root: item, detail: detail)
+        }
+        if item == .search && search.hasResultsRequest { return .search }
+        return item == tabHome ? nil : .page(from: item, to: tabHome)
+    }
+
+    var canGoBack: Bool { backStep != nil }
 
     /// The stack's own changes: the user pushing or going back on the page shown.
     func setPath(_ path: NavigationPath, for item: SidebarItem) {
@@ -105,18 +128,15 @@ import SwiftUI
     }
 
     func goBack() {
-        guard canGoBack else { return }
+        guard let backStep else { return }
         links.invalidate()
-        var path = path(for: item)
-        if !path.isEmpty {
-            path.removeLast()
-            paths[item] = path
-        } else if cards[item]?.isEmpty == false {
-            cards[item]?.removeLast()
-        } else if canDismissSearch {
-            search.dismissResults()
-        } else {
-            linkShow(tabHome)
+        switch backStep {
+        case .path: paths[item]?.removeLast()
+        case .card: cards[item]?.removeLast()
+        case .page(_, let parent):
+            if cards[item]?.isEmpty == false { cards[item]?.removeLast() }
+            else { linkShow(parent) }
+        case .search: search.dismissResults()
         }
         isGoingBack = true
     }
@@ -142,19 +162,60 @@ struct GridRoute: Hashable {
     let title: String
 }
 
+struct PageBackPreview: Equatable {
+    let step: PageNavigation.BackStep
+    let width: CGFloat
+    var progress: CGFloat
+    var outgoing: CGFloat { width * progress }
+    var incoming: CGFloat { outgoing - width }
+}
+
+extension EnvironmentValues {
+    @Entry var pageBackPreview: PageBackPreview?
+}
+
 extension View {
     /// The detail column's navigation, without the slide.
     func pageNavigation(_ navigation: PageNavigation, item: SidebarItem) -> some View {
-        @Bindable var navigation = navigation
-        return NavigationStack(path: $navigation[path: item]) {
-            self.navigationDestination(for: GridRoute.self) { route in
-                AssetGridContainer(source: route.source, title: route.title)
+        modifier(PageStack(navigation: navigation, item: item))
+    }
+}
+
+private struct PageStack: ViewModifier {
+    @Environment(\.pageBackPreview) private var preview
+    @Bindable var navigation: PageNavigation
+    let item: SidebarItem
+
+    func body(content: Content) -> some View {
+        let path = navigation.path(for: item)
+        let sliding = preview?.step == .path(item, depth: path.count) ? preview : nil
+        ZStack {
+            if let sliding {
+                stack(content, path: .constant(parent(of: path)))
+                    .offset(x: sliding.incoming)
+                    .accessibilityHidden(true)
             }
+            stack(content, path: $navigation[path: item])
+                .offset(x: sliding?.outgoing ?? 0)
         }
         .transaction(value: navigation.path(for: item).count) { transaction in
             transaction.disablesAnimations = true
             transaction.animation = nil
         }
         .environment(navigation)
+    }
+
+    private func parent(of path: NavigationPath) -> NavigationPath {
+        var parent = path
+        parent.removeLast()
+        return parent
+    }
+
+    private func stack(_ content: Content, path: Binding<NavigationPath>) -> some View {
+        NavigationStack(path: path) {
+            content.navigationDestination(for: GridRoute.self) { route in
+                AssetGridContainer(source: route.source, title: route.title)
+            }
+        }
     }
 }

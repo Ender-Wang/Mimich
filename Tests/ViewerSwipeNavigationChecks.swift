@@ -62,6 +62,7 @@ import SwiftUI
         NSApplication.shared.setActivationPolicy(.prohibited)
         checkInterruptedPaging()
         checkReleaseMotion()
+        checkPageBack()
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         let container = NSView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
@@ -252,6 +253,31 @@ import SwiftUI
         pan.stopMonitoring()
         window.orderOut(nil)
         print("Viewer swipe navigation checks passed")
+    }
+
+    private static func checkPageBack() {
+        var tracker = ViewerSwipeTracker()
+        var time: TimeInterval = 0
+        func send(_ x: CGFloat, _ y: CGFloat, _ phase: NSEvent.Phase, enabled: Bool = true) -> ViewerSwipeTracker.Action? {
+            time += 0.02
+            return tracker.handle(phase: phase, delta: CGSize(width: x, height: y), time: time,
+                                  viewport: CGSize(width: 800, height: 500), pageSwipeEnabled: enabled,
+                                  infoOpen: false, backOnly: true)
+        }
+        precondition(send(-30, 0, .began) == nil && send(100, 0, .changed) == nil, "Left never starts Back")
+        precondition(send(2, 20, .began) == nil && send(80, 2, .changed) == nil, "Keep vertical scrolling")
+        precondition(send(15, 18, .began) == nil && send(20, 0, .began, enabled: false) == nil)
+        precondition(send(5, 0, .began) == nil && send(35, 0, .changed) == .drag(CGSize(width: 40, height: 0)))
+        guard case .navigate(-1, let speed) = send(0, 0, .ended), speed > 650 else { fatalError("A short flick commits Back") }
+        precondition(send(0, 0, .ended) == nil, "One gesture pops once")
+        _ = send(230, 0, .began)
+        precondition(send(-290, 0, .changed) == .drag(.zero), "Reversal cannot preview Forward")
+        precondition(send(0, 0, .ended) == .cancel(velocity: 0))
+        _ = send(220, 0, .began)
+        precondition(send(0, 0, .cancelled) == .cancel(velocity: 0))
+        _ = send(60, 0, .began)
+        time += 0.2
+        precondition(send(0, 0, .ended) == .cancel(velocity: 0), "A short slow peek returns to the detail")
     }
 
     @MainActor private static func checkInfoGestures(_ view: ViewerSwipeNavigation.SwipeView, _ window: NSWindow) {

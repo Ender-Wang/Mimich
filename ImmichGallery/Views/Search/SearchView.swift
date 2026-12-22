@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SearchView: View {
+    @Environment(\.pageBackPreview) private var backPreview
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.mimmichNavigationScroll) private var navigationScroll
@@ -29,15 +30,22 @@ struct SearchView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        let slide = backPreview?.step == .search && searchField.hasResultsRequest ? backPreview : nil
+        ZStack {
             if searchField.hasResultsRequest {
-                if let displayedResults {
-                    AssetGridHost(model: displayedResults, title: String(localized: "Search"), header: EmptyView(), hasSearchHeader: true)
-                        .id(displayedResults.source)
-                } else {
-                    ProgressView().accessibilityLabel("Searching")
+                Group {
+                    if let displayedResults {
+                        AssetGridHost(model: displayedResults, title: String(localized: "Search"), header: EmptyView(), hasSearchHeader: true)
+                            .id(displayedResults.source)
+                    } else {
+                        ProgressView().accessibilityLabel("Searching")
+                    }
                 }
-            } else {
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .offset(x: slide?.outgoing ?? 0)
+                .transition(.move(edge: .trailing))
+            }
+            if !searchField.hasResultsRequest || slide != nil {
                 SearchLandingView(
                     memory: session.browsing.search,
                     query: query,
@@ -47,9 +55,14 @@ struct SearchView: View {
                     recentAssets: AnyView(recentAssets),
                     openPlaces: { navigation.select(.explore(.map)) },
                     canDockControls: !searchField.expanded && preview == nil)
+                .offset(x: slide?.incoming ?? 0)
+                .accessibilityHidden(slide != nil)
+                .transition(.move(edge: .leading))
             }
         }
-        .mimmichSecondaryPage(index: searchField.hasResultsRequest ? 1 : 0)
+        // The preview becomes the landing page in place, preserving its scroll position.
+        .animation(reduceMotion || backPreview != nil ? nil : MimmichChromeMetrics.pagePushAnimation,
+                   value: searchField.hasResultsRequest)
         .gridHeader(searchControls)
         .safeAreaPadding(.top, windowToolbarInset ?? 0)
         .ignoresSafeArea(.container, edges: windowToolbarInset == nil ? [] : .top)

@@ -216,6 +216,7 @@ struct MainView: View {
                     .traceMimmichFrame("page")
             }
             .clipShape(MimmichPageSlideClip())
+            .modifier(PageBackSwipe(navigation: navigation, viewerPresented: viewerRoutes.contains(displayedPage)))
             .modifier(AccountPasswordBanner())
 
         } controls: {

@@ -45,6 +45,7 @@ enum MimmichCardCatalogPhase {
 
 /// Retain the catalog while the active card owns the part of the pane that its reveal covers.
 struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
+    @Environment(\.pageBackPreview) private var preview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichPageRoute) private var page
     @Environment(\.mimmichCardToolbarRoute) private var enclosingCard
@@ -74,20 +75,30 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
         _progress = State(initialValue: destination == nil ? 0 : 1)
     }
 
+    private var backSlide: PageBackPreview? {
+        guard let preview, case .card(let root, let detail) = preview.step, let presented,
+              page == AnyHashable(root), AnyHashable(presented) == AnyHashable(detail) else { return nil }
+        return preview
+    }
+
     var body: some View {
-        let phase: MimmichCardCatalogPhase = presented == nil ? .interactive : (transition == nil ? .covered : .revealing)
+        let slide = backSlide
+        let phase: MimmichCardCatalogPhase = presented == nil ? .interactive : (transition == nil && slide == nil ? .covered : .revealing)
+        // Keep the same catalog and detail mounted. A swipe exposes their full edges, without replaying the cover reveal.
+        let catalogProgress = slide == nil ? progress : 0
         ZStack {
             catalog(phase)
                 .transformPreference(MimmichPageLayoutKey.self) { layout in
                     if phase == .covered, let page { layout[page]?.secondary = nil }
                 }
-                .clipShape(CardRevealMask(source: origin, progress: progress, outside: true), style: FillStyle(eoFill: true))
-                .modifier(CardRevealHandoff(progress: progress, isDetail: false))
+                .clipShape(CardRevealMask(source: slide == nil ? origin : nil, progress: catalogProgress, outside: true), style: FillStyle(eoFill: true))
+                .modifier(CardRevealHandoff(progress: catalogProgress, isDetail: false))
+                .offset(x: slide?.incoming ?? 0)
                 .allowsHitTesting(presented == nil)
                 .accessibilityHidden(presented != nil)
             ZStack {
                 if let presented {
-                    let interactive = transition == nil && destination == presented
+                    let interactive = transition == nil && slide == nil && destination == presented
                     detail(presented)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .id(presented)
@@ -103,7 +114,9 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipShape(CardRevealMask(source: origin, progress: progress, outside: false))
             .modifier(CardRevealHandoff(progress: progress, isDetail: true))
+            .offset(x: slide?.outgoing ?? 0)
         }
+        .transformPreference(PageTransitionInFlight.self) { if transition != nil { $0 = true } }
         .overlay {
             CardRevealArtwork(image: artwork, source: origin, progress: progress)
                 .clipShape(CardRevealMask(source: origin, progress: progress, outside: false))
@@ -111,14 +124,21 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
         .coordinateSpace(name: CardRevealCoordinates.name)
         .transformPreference(MimmichPageToolbarKey.self) { toolbar in
             if let parentRoute, let presented, let card = toolbarRoute(for: presented) {
-                toolbar.cardHandoffs[parentRoute] = transition == nil ? MimmichToolbarHandoff(current: card)
-                    : MimmichToolbarHandoff(current: parentRoute, target: card, progress: progress)
+                if let slide {
+                    toolbar.cardHandoffs[parentRoute] = MimmichToolbarHandoff(current: card, target: parentRoute, progress: slide.progress)
+                } else {
+                    toolbar.cardHandoffs[parentRoute] = transition == nil ? MimmichToolbarHandoff(current: card)
+                        : MimmichToolbarHandoff(current: parentRoute, target: card, progress: progress)
+                }
             }
         }
         .onPreferenceChange(CardRevealSources.self) { sources = $0 }
         .transformPreference(CardRevealSources.self) { $0.removeAll() }
         .onGeometryChange(for: CGSize.self, of: { $0.size }) { paneSize = $0 }
-        .onChange(of: destination) { _, next in show(next) }
+        .onChange(of: destination) { _, next in
+            if slide != nil && next == nil { finishImmediately() }
+            else { show(next) }
+        }
         .onChange(of: reduceMotion) { if reduceMotion { finishImmediately() } }
         .task(id: transition) {
             guard let token = transition else { return }
