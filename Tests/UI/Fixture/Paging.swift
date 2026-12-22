@@ -69,8 +69,13 @@ struct SampleAsset: Identifiable {
 }
 enum ImmichDate { static func long(_ date: Date) -> String { "" } }
 struct RemoteThumbnail: View {
-    let pipeline: Int
+    let pipeline: ImagePipeline
     let assetID: String?
+    enum Size { case thumbnail, preview }
+    var size: Size = .thumbnail
+    var placeholderSystemImage = ""
+    var displayRendition: DisplayThumbnail?
+    var traceAlbumCover = false
     var body: some View { SampleAsset(id: assetID ?? "A").color }
 }
 @MainActor @Observable final class ViewerFixture {
@@ -80,7 +85,7 @@ struct RemoteThumbnail: View {
     var viewerDirection = 0
     var imageRevision = 0
     var metadata: ViewerFixture { self }
-    let pipeline = 0
+    let pipeline = ImagePipeline()
     func filmstrip(around id: String) -> [SampleAsset] { assets }
     func open(_ id: String) { index = assets.firstIndex { $0.id == id }! }
 }

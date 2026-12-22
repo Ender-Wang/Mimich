@@ -34,6 +34,7 @@ def fixture():
     yield general[:general.index("        if let session = app.services {")]
     yield "        FixtureStorage()\n    }\n}"
     yield from paging(nav)
+    yield from browsing()
     for file in sorted((ui / "Fixture").glob("*.swift")):
         yield file.read_text()
 
@@ -58,6 +59,24 @@ def paging(nav):
     yield "}"
     yield section(viewer, "    private var filmstrip: some View", "    private var videoPlaying:")
     yield "}"
+
+
+def browsing():
+    for name in ["BrowsePosition", "Search/SearchLandingView", "Grid/TimelineRailStops"]:
+        yield (views / (name + ".swift")).read_text()
+    columns = (views / "Grid/GridCell.swift").read_text()
+    yield section(columns, "struct GridColumns", "/// Exactly one view")
+    grid = (views / "Grid/AssetGridView.swift").read_text()
+    yield grid[:grid.index("struct AssetGridContainer")]
+    yield "extension CropPreview { @ViewBuilder var body: some View { let corner: CGFloat = fit ? 6 : 0"
+    yield section(grid, "        Color.clear\n            .aspectRatio(1, contentMode: .fit)\n            .overlay {",
+                  "            .onScrollVisibilityChange")
+    yield "} }"
+    cards = (views / "MimmichBrowseRows.swift").read_text()
+    yield cards[:cards.index("@MainActor\nstruct MimmichBrowsePreview")]
+    yield section(cards, "private struct MimmichPersonCard", "struct MimmichMemoriesRow")
+    albums = (views / "Albums/AlbumsView.swift").read_text()
+    yield albums[albums.index("private struct AlbumCell:"):]
 
 
 def main():

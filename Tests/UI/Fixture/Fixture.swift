@@ -11,6 +11,8 @@ struct Fixture: View {
         case "settings": AccountSettingsTabs().environment(account).defaultAppStorage(account.store)
         case "pages": TabFixture()
         case "viewer": ViewerPreview(model: ViewerFixture())
+        case "catalog": CatalogFixture().frame(width: 640, height: 540)
+        case "search": SearchFixture().frame(width: 640, height: 540)
         default: smoke
         }
     }
