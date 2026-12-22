@@ -43,7 +43,7 @@ struct CatalogSearchControl: View {
                     .contentTransition(.opacity)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle())
             .accessibilityLabel(Text(search.expanded ? closeTitle : title))
             .help(Text(search.expanded ? closeTitle : title))
             .traceMimmichElement(element)

@@ -99,7 +99,7 @@ struct SidebarFooterControls: View {
                     .frame(width: MimmichChromeMetrics.compactControlHeight, height: MimmichChromeMetrics.compactControlHeight)
                     .contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .menuStyle(.button).buttonStyle(MimmichControlStyle()).menuIndicator(.hidden)
             .help("Options")
             .accessibilityLabel("Options")
         }

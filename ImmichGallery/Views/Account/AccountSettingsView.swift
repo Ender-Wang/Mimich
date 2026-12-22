@@ -220,7 +220,7 @@ struct AccountSettingsTabs: View {
             .frame(height: symbol == nil ? MimmichChromeMetrics.compactControlHeight : MimmichChromeMetrics.primaryControlHeight)
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle(selected: active))
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 

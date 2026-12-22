@@ -188,6 +188,7 @@ struct SearchFiltersView: View {
                 Label("Videos", systemImage: "play.rectangle").tag("VIDEO")
             }
             .pickerStyle(.radioGroup).labelsHidden()
+            .mimmichPickerHover()
         }
         if includes(.display) {
             filterSection("Display Options") {
@@ -216,7 +217,7 @@ struct SearchFiltersView: View {
                 }
                 .frame(minHeight: 28).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle(row: true))
         }
     }
 
@@ -356,7 +357,8 @@ private struct SearchSuggestionPicker: View {
             }
             .padding(.horizontal, 7).frame(minHeight: 28).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityAddTraits(self.value == value ? .isSelected : [])
+        .buttonStyle(MimmichControlStyle(selected: self.value == value, row: true))
+        .accessibilityAddTraits(self.value == value ? .isSelected : [])
     }
 
     private func select(_ next: String) { value = next; close() }
@@ -394,7 +396,7 @@ private struct SearchPersonButton: View {
             }
             .padding(4).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle(selected: selected, row: true))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .task(id: person.id) { image = await session.pipeline.personThumbnail(person.id) }
     }

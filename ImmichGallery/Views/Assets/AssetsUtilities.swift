@@ -59,7 +59,7 @@ struct AssetsUtilitiesMenu: View {
             if inline {
                 VStack(alignment: .leading, spacing: 4) { actions }
                     .labelStyle(MimmichIconLabelStyle())
-                    .buttonStyle(.plain)
+                    .buttonStyle(MimmichControlStyle(row: true))
             } else {
                 Menu { actions } label: { Label("More", systemImage: "ellipsis") }
                     .menuIndicator(.hidden)

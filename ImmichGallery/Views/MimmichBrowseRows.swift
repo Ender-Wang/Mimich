@@ -30,7 +30,7 @@ struct MimmichBrowseRow<Cards: View>: View {
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle(row: true))
             .traceMimmichElement(.libraryRow)
             .accessibilityAddTraits(.isHeader)
             .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)

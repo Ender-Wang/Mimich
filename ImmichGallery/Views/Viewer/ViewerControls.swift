@@ -129,7 +129,7 @@ struct ViewerPresentation: View {
                     Button { state.settingsPresented.toggle() } label: { MimmichToolbarIcon(title: "Slideshow Settings", symbol: "gearshape") }
                         .popover(isPresented: $state.settingsPresented) { ViewerSlideshowSettings(state: state) }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MimmichControlStyle())
                 .padding(16)
                 .adaptiveGlass(in: .capsule)
                 .padding(24)

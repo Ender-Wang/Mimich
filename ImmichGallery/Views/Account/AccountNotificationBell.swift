@@ -45,7 +45,7 @@ struct AccountNotificationsPopover: View {
             HStack(spacing: 8) {
                 if let onBack {
                     Button(action: onBack) { Label("Back", systemImage: "chevron.left").labelStyle(.iconOnly) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(MimmichControlStyle())
                 }
                 Text("Notifications").font(.headline)
                 if operation.busy { ProgressView().controlSize(.small) }

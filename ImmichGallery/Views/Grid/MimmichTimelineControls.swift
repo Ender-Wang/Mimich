@@ -45,7 +45,7 @@ struct MimmichPhotosScope: View {
                 scopeLabel(withTitle: true)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle())
         .fixedSize()
         .frame(height: height)
         .mimmichPageToolGlass(interactive: true)
@@ -80,7 +80,7 @@ struct MimmichPhotosScope: View {
                         .background(.primary.opacity(selected ? 0.10 : 0), in: .rect(cornerRadius: 6))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(MimmichControlStyle(selected: selected, row: true))
                     .accessibilityLabel(Text(choice.title))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .disabled(choice == .recentlyAdded && !dateAddedAvailable)
@@ -163,7 +163,7 @@ struct MimmichTimelineViewOptions: View {
                 ViewOptionsIcon(scope: scope, fixedSymbol: "ellipsis", width: width ?? height, height: height)
                     .contentShape(Circle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(MimmichControlStyle()).menuIndicator(.hidden).fixedSize()
             .frame(width: width ?? height, height: height)
             .mimmichPageToolGlass(interactive: true)
             .viewOptionsHelp(scope, title: "More Actions")
@@ -172,7 +172,7 @@ struct MimmichTimelineViewOptions: View {
             Button { showingOptions.toggle() } label: {
                 ViewOptionsIcon(scope: scope, width: width ?? height, height: height)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle())
             .mimmichPageToolGlass(interactive: true)
             .viewOptionsHelp(scope)
             .traceMimmichElement(.timelineOptions)
@@ -191,6 +191,7 @@ struct MimmichTimelineViewOptions: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .mimmichPickerHover()
             .traceMimmichElement(.thumbnailCrop)
             if let page = model.source.gridPage {
                 @Bindable var browsing = session.browsing
@@ -257,7 +258,7 @@ private struct TimelineThumbnailSizeControl: View {
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle())
         .help(Text(title))
         .disabled(columnZoom.steppedSize(step, from: thumbnailSize) == thumbnailSize)
     }
@@ -286,7 +287,7 @@ struct MimmichTimelineGrouping: View {
                     .opacity(showsContent ? 1 : 0)
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle(selected: current == mode))
             .accessibilityLabel(Text(mode.title))
             .traceMimmichElement(.timelineGrouping)
             .accessibilityAddTraits(current == mode ? .isSelected : [])

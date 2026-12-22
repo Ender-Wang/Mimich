@@ -137,7 +137,7 @@ struct PartnersView: View {
                         .frame(minHeight: 30)
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MimmichControlStyle())
                 .adaptiveGlass(in: Capsule(), interactive: true)
                 .disabled(!canAddPartner)
             } else {

@@ -74,7 +74,7 @@ struct ViewOptionsButton<Options: View>: View {
             MimmichLayoutLog.event("view options requested=\(!showing)")
             showing.toggle()
         } label: { ViewOptionsIcon(scope: scope) }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle())
             .viewOptionsHelp(scope)
             .popover(isPresented: $showing, arrowEdge: .top) {
                 ViewOptionsPanel(scope: scope) { options() }
@@ -137,7 +137,7 @@ struct ViewOptionsGroup<Content: View>: View {
             Label(title, systemImage: symbol)
                 .labelStyle(MimmichIconLabelStyle())
                 .font(.callout.weight(.medium))
-            content.pickerStyle(.segmented).labelsHidden()
+            content.pickerStyle(.segmented).labelsHidden().mimmichPickerHover()
         }
     }
 }

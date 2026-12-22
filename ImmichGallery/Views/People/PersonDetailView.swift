@@ -32,7 +32,7 @@ struct PersonDetailView: View {
             header
         }
         .environment(\.mimmichTimelineLeadingControl, timelineChromeTop == nil ? nil : AnyView(
-            personMenu(compact: true).menuStyle(.button).buttonStyle(.plain)
+            personMenu(compact: true).menuStyle(.button).buttonStyle(MimmichControlStyle())
         ))
         .toolbar(id: mimmichWindowToolbarID) {
             if timelineChromeTop == nil, grid.viewerID == nil {

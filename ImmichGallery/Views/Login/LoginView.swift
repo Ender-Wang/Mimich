@@ -155,6 +155,7 @@ struct LoginView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .mimmichPickerHover()
             }
 
             if method == .password && features.passwordLogin {

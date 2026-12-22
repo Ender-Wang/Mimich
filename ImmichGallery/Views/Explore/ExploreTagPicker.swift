@@ -39,7 +39,7 @@ struct ExploreTagPicker: View {
                 } label: {
                     Text(tag.value).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MimmichControlStyle(row: true))
                 .disabled(busy)
             }
             .overlay {

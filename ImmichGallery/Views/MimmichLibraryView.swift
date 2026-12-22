@@ -140,7 +140,7 @@ struct MimmichLibraryView: View {
                 .frame(minHeight: 28)
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle())
         .adaptiveGlass(in: Capsule(), interactive: true)
         .help(Text(title))
         .traceMimmichElement(.libraryShortcut)

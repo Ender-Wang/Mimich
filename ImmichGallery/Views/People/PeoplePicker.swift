@@ -24,7 +24,7 @@ struct PeoplePicker: View {
                 ForEach(people.filter { $0.id != excludedID }) { person in
                     Button { choose(person) } label: {
                         HStack { PersonCell(person: person).frame(width: 52); Text(person.displayName); Spacer() }
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(MimmichControlStyle(row: true))
                 }
                 if more { Button("Load More") { Task { await load() } }.disabled(loading) }
             }

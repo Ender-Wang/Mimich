@@ -56,7 +56,7 @@ struct AssetInfoButton: View {
                 .scaleEffect(1 + 0.1 * progress)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle(selected: progress > 0))
         .accessibilityLabel("Info")
         .help("Info")
         .traceMimmichElement(anchor == .grid ? .gridInfo : .viewerInfo)
@@ -394,7 +394,7 @@ private struct InspectorMap: View {
                 Image(systemName: "arrow.up.right.square").mimmichIcon(.compact)
                     .frame(width: 28, height: 28).contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle())
             .adaptiveGlass(in: Circle(), interactive: true)
             .accessibilityLabel("Open Location in Maps")
             .help("Open Location in Maps")

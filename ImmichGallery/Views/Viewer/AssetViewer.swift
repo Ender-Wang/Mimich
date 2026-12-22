@@ -436,7 +436,7 @@ struct AssetViewer: View {
                         .padding(.horizontal, 8).frame(height: MimmichChromeMetrics.primaryPillHeight)
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MimmichControlStyle())
             }
         } else {
             viewerActionButtons
@@ -561,7 +561,7 @@ struct AssetViewer: View {
                     case .finished: MimmichToolbarIcon(title: "Replay", symbol: "arrow.counterclockwise")
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MimmichControlStyle())
                 .adaptiveGlass(in: .circle, interactive: true)
                 .frame(width: 72)
                 filmstrip
@@ -649,7 +649,7 @@ struct AssetViewer: View {
                 .frame(width: 36, height: 36)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle())
         .adaptiveGlass(in: .circle, interactive: true)
         .opacity(0.9)
         .traceMimmichElement(element)

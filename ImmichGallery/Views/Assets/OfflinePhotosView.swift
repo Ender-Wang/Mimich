@@ -74,6 +74,7 @@ struct OfflinePhotosView: View {
                     ForEach(OfflinePhotoStore.Scope.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 205)
+                .mimmichPickerHover()
                 Spacer()
                 if case .launching = app.phase {
                     ProgressView("Connecting…").controlSize(.small)

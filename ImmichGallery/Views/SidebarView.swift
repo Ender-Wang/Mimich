@@ -133,7 +133,7 @@ struct SidebarView: View {
                     } label: {
                         Label("Show All", systemImage: "ellipsis")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(MimmichControlStyle(row: true))
                 }
             }
         }

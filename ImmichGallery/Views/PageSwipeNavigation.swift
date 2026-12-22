@@ -18,6 +18,7 @@ struct PageSwipeNavigation: ViewModifier {
         let enabled = !viewerPresented && !transitioning
         content
             .environment(\.pageSwipePreview, preview)
+            .environment(\.mimmichHoverSuppressed, preview != nil || transitioning)
             .allowsHitTesting(preview == nil)
             .background(PageSwipeScroll(targets: enabled && settling == nil ? targets : nil, onSwipe: handle))
             .onPreferenceChange(PageTransitionInFlight.self) { transitioning = $0 }

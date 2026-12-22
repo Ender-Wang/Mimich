@@ -42,7 +42,7 @@ struct AccountMenu: View {
                 AccountMenuLabel(services: services)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle(row: !compact))
         .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
         .accessibilityLabel("Account")
         .traceMimmichElement(.account)
@@ -109,8 +109,8 @@ struct AccountMenu: View {
                         }
                     }
                     .pickerStyle(.menu)
-                    .disabled(app.switching)
                 }
+                .disabled(app.switching)
             }
             Button("Add Account…", systemImage: "person.badge.plus") {
                 showingAccount = false
@@ -126,7 +126,7 @@ struct AccountMenu: View {
         }
         .lineLimit(1)
         .fixedSize()
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle(row: true))
         .labelStyle(MimmichIconLabelStyle())
     }
 

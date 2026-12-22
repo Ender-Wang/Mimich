@@ -225,6 +225,7 @@ struct MimmichPageToolbarHost: View, Animatable {
     private var historyRoute: AnyHashable { AnyHashable(SlotRoute.history) }
     private var shownViewer: MimmichViewerTools? { viewer ?? retainedViewer.flatMap { $0.isPrivate ? nil : $0 } }
     private var shownProgress: CGFloat { shownViewer == nil ? 0 : viewerProgress }
+    private var suppressHover: Bool { pagePreview != nil || pageHandoff.target != nil || switchingViewer }
     private var accountWidth: CGFloat { MimmichChromeMetrics.primaryPillHeight + MimmichChromeMetrics.pillClusterInset }
     private var pageBackInset: CGFloat {
         navigation.canGoBack ? MimmichChromeMetrics.backControlInset : 0
@@ -250,11 +251,13 @@ struct MimmichPageToolbarHost: View, Animatable {
                 mimmichWindowToolbarItem(id: "windowTabs", placement: .principal) {
                     principal(shownViewer?.title, shownProgress)
                         .environment(\.pageSwipePreview, pagePreview)
+                        .environment(\.mimmichHoverSuppressed, suppressHover)
                         .allowsHitTesting(!switchingViewer)
                         .accessibilityHidden(switchingViewer)
                 }
                 mimmichWindowToolbarItem(id: "pageLeading", placement: .navigation) {
                     leadingTools
+                        .environment(\.mimmichHoverSuppressed, suppressHover)
                 }
                 mimmichWindowToolbarItem(id: "pageActions", placement: .primaryAction) {
                     ZStack(alignment: .trailing) {
@@ -268,6 +271,7 @@ struct MimmichPageToolbarHost: View, Animatable {
                     }
                     .fixedSize()
                     .padding(.trailing, MimmichChromeMetrics.toolbarTrailingPadding)
+                    .environment(\.mimmichHoverSuppressed, suppressHover)
                 }
             }
         }
@@ -643,7 +647,7 @@ struct MimmichSecondaryPicker<Option: Hashable, Title: View>: View {
                     .frame(height: MimmichChromeMetrics.compactControlHeight)
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle(selected: option == selection))
             .accessibilityAddTraits(option == selection ? .isSelected : [])
         }
         .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
@@ -661,7 +665,7 @@ struct MimmichToolbarButtonGroup<Controls: View>: View {
 
     var body: some View {
         HStack(spacing: spacing) { controls }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle())
             .padding(.horizontal, MimmichChromeMetrics.pillVerticalInset)
             .frame(height: MimmichChromeMetrics.primaryPillHeight)
     }
@@ -877,7 +881,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
             .frame(width: tabWidth, height: MimmichChromeMetrics.primaryControlHeight)
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle(selected: activeTab == tab))
         .accessibilityLabel(Text(tab.title))
         .traceMimmichElement(tab.traceElement)
         .accessibilityAddTraits(activeTab == tab ? .isSelected : [])
@@ -903,7 +907,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
                     .frame(width: SearchSlotMetrics.clearWidth, height: 28)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle())
             .opacity(search.text.isEmpty ? 0 : 1)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: search.text.isEmpty)
             .disabled(search.text.isEmpty)
@@ -1005,7 +1009,7 @@ struct MimmichBackButton: View {
                 .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle())
         .adaptiveGlass(in: Circle(), interactive: true)
         .accessibilityLabel("Back")
         .help("Back")

@@ -23,7 +23,10 @@ import SwiftUI
         // Guard the actual regression: opening the menu must not enumerate the tag catalog.
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let source = try! String(contentsOf: root.appendingPathComponent("ImmichGallery/Views/Explore/ExploreTagsView.swift"), encoding: .utf8)
-        let actions = source.components(separatedBy: "struct ExploreAssetActions: View {")[1]
+        guard let menu = source.range(of: "struct ExploreTagsMenu: View {") else {
+            fatalError("Could not find the tag menu in ExploreTagsView.swift")
+        }
+        let actions = source[menu.upperBound...]
         precondition(!actions.contains("ForEach"), "Context-menu tag actions must have constant size")
         precondition(actions.range(of: #"session\.exploreTags\b"#, options: .regularExpression) == nil,
                      "The tag catalog belongs in the picker, not the context menu")

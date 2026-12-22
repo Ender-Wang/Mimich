@@ -84,6 +84,7 @@ struct ExploreLockedView: View {
 
     private var lockButton: some View {
         Button { lock() } label: { MimmichToolbarIcon(title: "Lock", symbol: "lock.fill") }
+            .buttonStyle(MimmichControlStyle())
             .help("Lock (⌃⌘L)")
     }
 

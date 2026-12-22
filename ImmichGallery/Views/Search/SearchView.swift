@@ -132,7 +132,7 @@ struct SearchView: View {
                 .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle())
         .mimmichPageToolGlass(interactive: true)
         .accessibilityLabel("Search Mode")
         .accessibilityValue(Text(query.mode.title))
@@ -212,7 +212,7 @@ struct SearchView: View {
                     .frame(height: MimmichChromeMetrics.primaryControlHeight)
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle())
             .adaptiveGlass(in: Capsule(), interactive: true)
             .fixedSize()
             .accessibilityLabel("Sort Results")
@@ -222,6 +222,7 @@ struct SearchView: View {
                         ForEach(SearchSort.allCases) { sort in Text(sort.title).tag(sort) }
                     }
                     .pickerStyle(.radioGroup).labelsHidden()
+                    .mimmichPickerHover()
                 }
             }
             .help("Default order uses relevance for smart search and newest first for other searches. Date sorting uses up to the 500 most relevant smart search results.")
@@ -231,7 +232,7 @@ struct SearchView: View {
                     .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(MimmichControlStyle())
             .adaptiveGlass(in: Circle(), interactive: true)
             .disabled(history.entries.isEmpty)
             .help("Recent Searches")
@@ -251,7 +252,7 @@ struct SearchView: View {
                                         .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                                         .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(MimmichControlStyle(row: true))
                             }
                         }
                     }
@@ -286,7 +287,7 @@ struct SearchView: View {
                                 Button { query.remove(chip.id) } label: { Image(systemName: "xmark.circle.fill") }
                                     .accessibilityLabel("Remove \(chip.title) filter")
                             }
-                            .buttonStyle(.plain).padding(6).background(.quaternary, in: Capsule())
+                            .buttonStyle(MimmichControlStyle()).padding(6).background(.quaternary, in: Capsule())
                         }
                         Button("Clear Filters") {
                             for filter in SearchFilterCategory.allCases { filter.clear(&query) }

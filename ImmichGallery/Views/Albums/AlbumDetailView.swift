@@ -56,7 +56,7 @@ struct AlbumDetailView: View {
         .mimmichPageToolbar(enabled: nativeToolbar, showsActions: album == nil || removed) {
             if let album, !removed {
                 albumMenu(album, compact: true)
-                    .buttonStyle(.plain)
+                    .buttonStyle(MimmichControlStyle())
             } else {
                 Image(systemName: "rectangle.stack").mimmichIcon(.toolbar)
                     .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
@@ -182,7 +182,7 @@ struct AlbumDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle(row: true))
     }
 
     /// Immich's album header: the name and description, edited in place by the owner, the dates and count, and who
@@ -229,7 +229,7 @@ struct AlbumDetailView: View {
                         .frame(width: 26, height: 26)
                         .background(.quaternary, in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(MimmichControlStyle())
                 .help("Manage Sharing…")
                 .accessibilityLabel("Manage Sharing…")
             }

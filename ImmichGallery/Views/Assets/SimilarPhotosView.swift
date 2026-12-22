@@ -78,6 +78,7 @@ struct SimilarPhotosSheet: View {
                     Text("Date Range").tag(false)
                 }
                 .pickerStyle(.segmented).fixedSize()
+                .mimmichPickerHover()
             }
             if !useSelection || selection.count < 2 {
                 HStack {

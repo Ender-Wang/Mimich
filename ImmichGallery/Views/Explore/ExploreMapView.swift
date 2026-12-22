@@ -492,7 +492,7 @@ private struct ExploreMapFiltersButton: View {
             ViewOptionsIcon(scope: scope, width: size, height: size)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle())
         .viewOptionsHelp(scope, title: "Map Filters")
         .traceMimmichElement(.mapFilters)
         .popover(isPresented: $showing, arrowEdge: .top) { ExploreMapFiltersForm(filters: filters) }

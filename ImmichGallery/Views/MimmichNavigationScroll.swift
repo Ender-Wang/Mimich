@@ -115,6 +115,7 @@ private struct MimmichNavigationScrollTracking: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .transformEnvironment(\.mimmichHoverSuppressed) { $0 = $0 || phase.isScrolling }
             .onScrollPhaseChange { _, new in
                 phase = new
                 if new == .idle {

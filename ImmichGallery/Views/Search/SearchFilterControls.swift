@@ -48,7 +48,7 @@ struct SearchFilterControls: View {
                 .opacity(showsContent ? 1 : 0)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MimmichControlStyle())
         return Group {
             if showsContent { button.adaptiveGlass(in: Circle(), interactive: true) }
             else { button }
