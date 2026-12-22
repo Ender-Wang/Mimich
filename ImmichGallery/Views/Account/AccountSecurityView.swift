@@ -18,7 +18,7 @@ struct AccountSecurityView: View {
     @AppStorage(LockedFolderTouchID.enabledKey) private var touchIDEnabled = true
 
     var body: some View {
-        Form {
+        Section {
             if session.features.passwordLogin {
                 Section("Change Password") {
                     SecureField("Current Password", text: $password).mimmichRowHover()
@@ -114,8 +114,10 @@ struct AccountSecurityView: View {
                 }
             }
             AccountOperationStatus(operation: operation)
+        } header: {
+            SettingsHeading.security
         }
-        .formStyle(.grouped).disabled(operation.busy)
+        .disabled(operation.busy)
         .task {
             do { keys = try await session.client.accountKeys() }
             catch ImmichError.http(404, _) { keysUnavailable = true }

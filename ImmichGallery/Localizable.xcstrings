@@ -8834,9 +8834,6 @@
     "Place" : {
 
     },
-    "Place Names" : {
-
-    },
     "Places" : {
       "localizations" : {
         "it" : {
@@ -9844,6 +9841,7 @@
 
     },
     "Saved Accounts" : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {

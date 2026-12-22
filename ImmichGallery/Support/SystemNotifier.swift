@@ -26,7 +26,7 @@ struct MacNotificationPreference: View {
     @AppStorage("completionNotifications") private var enabled = false
     @State private var permissionDenied = false
     var body: some View {
-        Section("Notifications") {
+        Section {
             Toggle("Notify When Background Work Finishes", isOn: Binding(get: { enabled }, set: { value in
                 if value {
                     Task {

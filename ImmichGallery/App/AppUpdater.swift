@@ -95,7 +95,7 @@ struct UpdateSettingsView: View {
     @Bindable private var updater = AppUpdater.shared
 
     var body: some View {
-        Form {
+        Section {
             Section {
                 Toggle("Check for Updates Automatically", isOn: $updater.automaticallyChecks)
                     .mimmichRowHover()
@@ -125,8 +125,9 @@ struct UpdateSettingsView: View {
                         .disabled(!updater.canCheckForUpdates)
                 }
             }
+        } header: {
+            SettingsHeading.updates
         }
-        .formStyle(.grouped)
         .onAppear { updater.refresh() }
     }
 }

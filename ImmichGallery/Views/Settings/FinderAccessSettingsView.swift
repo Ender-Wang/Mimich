@@ -7,7 +7,7 @@ struct FinderAccessSettingsView: View {
     @State private var confirmingOff: AccountVault.Entry?
 
     var body: some View {
-        Form {
+        Section {
             Section {
                 Text("Show your Immich library in the Finder sidebar, with folders for Albums, Library (by year and month) and Favorites. Photos download only when you open them.")
                     .foregroundStyle(.secondary)
@@ -51,9 +51,10 @@ struct FinderAccessSettingsView: View {
             if let notice = model.notice {
                 Section { Text(notice).textSelection(.enabled) }
             }
+        } header: {
+            SettingsHeading.finder
         }
-        .formStyle(.grouped)
-        .task { await model.reload() }
+        .task(id: app.entries.map(\.id)) { await model.reload() }
         .confirmationDialog("Remove this account from Finder?", isPresented: Binding(get: { confirmingOff != nil }, set: { if !$0 { confirmingOff = nil } }),
                             presenting: confirmingOff) { entry in
             Button("Remove from Finder", role: .destructive) {

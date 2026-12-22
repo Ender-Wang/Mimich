@@ -1,9 +1,8 @@
 import SwiftUI
 
 struct AccountPreferencesView: View {
-    enum Category { case features, downloads, notifications, sharing }
     let session: AccountServices
-    var category: Category = .features
+    let notificationsOnly: Bool
     @State private var draft = AccountPreferences()
     @State private var operation = AccountOperation()
     @State private var loaded = false
@@ -12,91 +11,21 @@ struct AccountPreferencesView: View {
     @State private var pendingSave: Task<Void, Never>?
 
     var body: some View {
-        Form {
+        Section {
             if loaded && !operation.unavailable {
-                if category == .features {
-                    AccountFeaturePreference(title: "Memories", value: $draft.memories)
-                    AccountFeaturePreference(title: "Ratings", value: $draft.ratings)
-                    AccountFeaturePreference(title: "Folders", value: $draft.folders)
-                    AccountFeaturePreference(title: "Tags", value: $draft.tags)
-                    AccountFeaturePreference(title: "People", value: $draft.people)
-                    if draft.memories?.duration != nil {
-                        Stepper("Memory Duration: \(draft.memories?.duration ?? 5) seconds", value: Binding(
-                            get: { draft.memories?.duration ?? 5 }, set: { draft.memories?.duration = $0 }), in: 1...60)
-                            .mimmichRowHover()
-                    }
-                    if draft.people != nil {
-                        Stepper("Minimum Faces: \(draft.people?.minimumFaces ?? 1)", value: Binding(
-                            get: { draft.people?.minimumFaces ?? 1 }, set: { draft.people?.minimumFaces = $0 }), in: 1...1000)
-                            .mimmichRowHover()
-                        Picker("People Update Strategy", selection: Binding(
-                            get: { draft.people?.updateStrategy ?? "self" }, set: { draft.people?.updateStrategy = $0 })) {
-                            Text("Only This Person").tag("self")
-                            Text("Everyone").tag("everyone")
-                        }
-                        .mimmichPickerHover()
-                    }
-                    if draft.albums != nil {
-                        Picker("Default Album Order", selection: Binding(
-                            get: { draft.albums?.defaultAssetOrder ?? "desc" }, set: { draft.albums?.defaultAssetOrder = $0 })) {
-                            Text("Newest First").tag("desc")
-                            Text("Oldest First").tag("asc")
-                        }
-                        .mimmichPickerHover()
-                    }
-                    if draft.cast?.gCastEnabled != nil {
-                        Toggle("Google Cast", isOn: Binding(get: { draft.cast?.gCastEnabled ?? false }, set: { draft.cast?.gCastEnabled = $0 }))
-                            .mimmichRowHover()
-                    }
-                    if draft.recentlyAdded?.sidebarWeb != nil {
-                        Toggle("Recently Added in Web Sidebar", isOn: Binding(get: { draft.recentlyAdded?.sidebarWeb ?? false }, set: { draft.recentlyAdded?.sidebarWeb = $0 }))
-                            .mimmichRowHover()
-                    }
-                    if draft.purchase?.showSupportBadge != nil {
-                        Toggle("Show Support Badge", isOn: Binding(get: { draft.purchase?.showSupportBadge ?? false }, set: { draft.purchase?.showSupportBadge = $0 }))
-                            .mimmichRowHover()
-                    }
-                }
-                if category == .sharing {
-                    AccountFeaturePreference(title: "Shared Links", value: $draft.sharedLinks)
-                    Link("Manage Partner Sharing in Immich", destination: session.client.serverURL.appending(path: "user-settings"))
-                        .mimmichLabelHover()
-                }
-                if category == .downloads, draft.download != nil {
-                    Section("Downloads") {
-                        TextField("Archive Size (GiB)", value: Binding(
-                            get: { Double(draft.download?.archiveSize ?? 4_294_967_296) / 1_073_741_824 },
-                            set: { value in
-                                // Leaving the field commits the rounded number it shows; that isn't a change.
-                                let current = Double(draft.download?.archiveSize ?? 4_294_967_296) / 1_073_741_824
-                                guard value.isFinite, abs(value - current) > 0.001 else { return }
-                                draft.download?.archiveSize = Int64(min(max(value, 0.01), 8192) * 1_073_741_824)
-                            }), format: .number)
-                            .mimmichRowHover()
-                        if draft.download?.includeEmbeddedVideos != nil {
-                            Toggle("Include Embedded Videos", isOn: Binding(get: { draft.download?.includeEmbeddedVideos ?? false }, set: { draft.download?.includeEmbeddedVideos = $0 }))
-                                .mimmichRowHover()
-                        }
-                    }
-                }
-                if category == .notifications {
-                    MacNotificationPreference()
-                }
-                if category == .notifications, draft.emailNotifications != nil {
-                    Section("Email Notifications") {
-                        Toggle("Enable Email Notifications", isOn: Binding(get: { draft.emailNotifications?.enabled ?? false }, set: { draft.emailNotifications?.enabled = $0 }))
-                            .mimmichRowHover()
-                        Toggle("Album Invitations", isOn: Binding(get: { draft.emailNotifications?.albumInvite ?? false }, set: { draft.emailNotifications?.albumInvite = $0 }))
-                            .mimmichRowHover()
-                        Toggle("Album Updates", isOn: Binding(get: { draft.emailNotifications?.albumUpdate ?? false }, set: { draft.emailNotifications?.albumUpdate = $0 }))
-                            .mimmichRowHover()
-                    }
-                }
-                Text("Changes are saved on your Immich server as you make them. Web sidebar options affect the web client.").font(.caption).foregroundStyle(.secondary)
+                if notificationsOnly { notifications }
+                else { features }
             }
             AccountOperationStatus(operation: operation)
+        } header: {
+            if notificationsOnly { SettingsHeading.notifications }
+            else { SettingsHeading.features }
+        } footer: {
+            if loaded {
+                Text("Changes are saved on your Immich server as you make them. Web sidebar options affect the web client.")
+            }
         }
-        .formStyle(.grouped).disabled(operation.busy)
+        .disabled(operation.busy)
         // As in System Settings, a change applies as it is made: a switch or stepper after a brief pause, the
         // archive size once the field is left, and anything still pending when Settings closes.
         .onChange(of: draft) {
@@ -122,6 +51,97 @@ struct AccountPreferencesView: View {
                 draft = preferences
                 session.setPreferences(preferences)
                 loaded = true
+            }
+        }
+
+        if !notificationsOnly && loaded {
+            if draft.download != nil { downloads }
+            Section {
+                AccountFeaturePreference(title: "Shared Links", value: $draft.sharedLinks)
+                Link("Manage Partner Sharing in Immich", destination: session.client.serverURL.appending(path: "user-settings"))
+                    .mimmichLabelHover()
+            } header: {
+                SettingsHeading.sharing
+            }
+        }
+    }
+
+    @ViewBuilder private var features: some View {
+        AccountFeaturePreference(title: "Memories", value: $draft.memories)
+        if draft.memories?.duration != nil {
+            Stepper("Memory Duration: \(draft.memories?.duration ?? 5) seconds", value: Binding(
+                get: { draft.memories?.duration ?? 5 }, set: { draft.memories?.duration = $0 }), in: 1...60)
+                .mimmichRowHover()
+        }
+        AccountFeaturePreference(title: "Ratings", value: $draft.ratings)
+        AccountFeaturePreference(title: "Folders", value: $draft.folders)
+        AccountFeaturePreference(title: "Tags", value: $draft.tags)
+        AccountFeaturePreference(title: "People", value: $draft.people)
+        if draft.people != nil {
+            Stepper("Minimum Faces: \(draft.people?.minimumFaces ?? 1)", value: Binding(
+                get: { draft.people?.minimumFaces ?? 1 }, set: { draft.people?.minimumFaces = $0 }), in: 1...1000)
+                .mimmichRowHover()
+            Picker("People Update Strategy", selection: Binding(
+                get: { draft.people?.updateStrategy ?? "self" }, set: { draft.people?.updateStrategy = $0 })) {
+                Text("Only This Person").tag("self")
+                Text("Everyone").tag("everyone")
+            }
+            .mimmichPickerHover()
+        }
+        Section {
+            if draft.albums != nil {
+                Picker("Default Album Order", selection: Binding(
+                    get: { draft.albums?.defaultAssetOrder ?? "desc" }, set: { draft.albums?.defaultAssetOrder = $0 })) {
+                    Text("Newest First").tag("desc")
+                    Text("Oldest First").tag("asc")
+                }
+                .mimmichPickerHover()
+            }
+            if draft.cast?.gCastEnabled != nil {
+                Toggle("Google Cast", isOn: Binding(get: { draft.cast?.gCastEnabled ?? false }, set: { draft.cast?.gCastEnabled = $0 }))
+                    .mimmichRowHover()
+            }
+            if draft.recentlyAdded?.sidebarWeb != nil {
+                Toggle("Recently Added in Web Sidebar", isOn: Binding(get: { draft.recentlyAdded?.sidebarWeb ?? false }, set: { draft.recentlyAdded?.sidebarWeb = $0 }))
+                    .mimmichRowHover()
+            }
+            if draft.purchase?.showSupportBadge != nil {
+                Toggle("Show Support Badge", isOn: Binding(get: { draft.purchase?.showSupportBadge ?? false }, set: { draft.purchase?.showSupportBadge = $0 }))
+                    .mimmichRowHover()
+            }
+        }
+    }
+
+    private var downloads: some View {
+        Section {
+            TextField("Archive Size (GiB)", value: Binding(
+                get: { Double(draft.download?.archiveSize ?? 4_294_967_296) / 1_073_741_824 },
+                set: { value in
+                    // Leaving the field commits the rounded number it shows; that isn't a change.
+                    let current = Double(draft.download?.archiveSize ?? 4_294_967_296) / 1_073_741_824
+                    guard value.isFinite, abs(value - current) > 0.001 else { return }
+                    draft.download?.archiveSize = Int64(min(max(value, 0.01), 8192) * 1_073_741_824)
+                }), format: .number)
+                .mimmichRowHover()
+            if draft.download?.includeEmbeddedVideos != nil {
+                Toggle("Include Embedded Videos", isOn: Binding(get: { draft.download?.includeEmbeddedVideos ?? false }, set: { draft.download?.includeEmbeddedVideos = $0 }))
+                    .mimmichRowHover()
+            }
+        } header: {
+            SettingsHeading.downloads
+        }
+    }
+
+    @ViewBuilder private var notifications: some View {
+        MacNotificationPreference()
+        if draft.emailNotifications != nil {
+            Section("Email Notifications") {
+                Toggle("Enable Email Notifications", isOn: Binding(get: { draft.emailNotifications?.enabled ?? false }, set: { draft.emailNotifications?.enabled = $0 }))
+                    .mimmichRowHover()
+                Toggle("Album Invitations", isOn: Binding(get: { draft.emailNotifications?.albumInvite ?? false }, set: { draft.emailNotifications?.albumInvite = $0 }))
+                    .mimmichRowHover()
+                Toggle("Album Updates", isOn: Binding(get: { draft.emailNotifications?.albumUpdate ?? false }, set: { draft.emailNotifications?.albumUpdate = $0 }))
+                    .mimmichRowHover()
             }
         }
     }

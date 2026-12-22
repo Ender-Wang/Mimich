@@ -352,7 +352,7 @@ struct CrosslinkSettingsView: View {
     private let directory = CrosslinkDirectory.shared
 
     var body: some View {
-        Form {
+        Section {
             Section {
                 Toggle("Immich Crosslink", isOn: $enabled).mimmichRowHover()
                 // As macOS settings do, the link ends the description.
@@ -385,8 +385,9 @@ struct CrosslinkSettingsView: View {
                 Text("Open photos, albums, people and places in Immich's web app in your browser, or copy their address.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+        } header: {
+            SettingsHeading.crosslink
         }
-        .formStyle(.grouped)
         .onAppear { directory.refresh() }
     }
 

@@ -162,7 +162,9 @@ struct AccountPasswordBanner: ViewModifier {
         .sheet(isPresented: $changingPassword, onDismiss: { changingPassword = false }) {
             if let services = app.services {
                 VStack {
-                    AccountSecurityView(session: services)
+                    Form { AccountSecurityView(session: services) }
+                        .formStyle(.grouped)
+                        .suppressHoverWhileScrolling()
                     Button("Done") { changingPassword = false }.padding()
                 }.frame(width: 640, height: 650)
             }

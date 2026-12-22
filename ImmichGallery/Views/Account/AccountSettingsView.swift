@@ -4,69 +4,44 @@ import ImageIO
 
 struct AccountSettingsView: View {
     let session: AccountServices
-    var usageOnly = false
     @State private var operation = AccountOperation()
     @State private var name = ""
     @State private var importing = false
 
     var body: some View {
-        Form {
-            if !usageOnly {
-                Section("Profile") {
-                    HStack {
-                        AccountAvatar(services: session, size: 64)
-                        VStack(alignment: .leading) {
-                            Text(session.user?.name ?? "").font(.headline)
-                            Text(session.user?.email ?? "").textSelection(.enabled)
-                        }
-                    }
-                    TextField("Name", text: $name).mimmichRowHover()
-                    Button("Save Name") {
-                        operation.run {
-                            _ = try await session.client.updateAccountName(name.trimmingCharacters(in: .whitespacesAndNewlines))
-                            try await session.refreshAccountUser()
-                            operation.message = String(localized: "Name saved.")
-                        }
-                    }
-                    .mimmichLabelHover()
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines) == session.user?.name)
-                    HStack {
-                        Button("Choose Profile Picture…") { importing = true }.mimmichLabelHover()
-                        Button("Remove Picture", role: .destructive) {
-                            operation.run {
-                                try await session.client.removeAccountPicture()
-                                try await session.refreshAccountUser()
-                            }
-                        }
-                        .mimmichLabelHover(destructive: true)
-                        .disabled(session.user?.profileImagePath?.isEmpty != false)
-                    }
+        Section {
+            HStack {
+                AccountAvatar(services: session, size: 64)
+                VStack(alignment: .leading) {
+                    Text(session.user?.name ?? "").font(.headline)
+                    Text(session.user?.email ?? "").textSelection(.enabled)
                 }
             }
-            if usageOnly {
-                Section("Storage") {
-                    if let used = session.user?.quotaUsageInBytes {
-                        LabeledContent("Used", value: ImmichByteCount.format(used))
-                        if let quota = session.user?.quotaSizeInBytes, quota > 0 {
-                            ProgressView(value: Double(min(max(used, 0), quota)), total: Double(quota))
-                            LabeledContent("Quota", value: ImmichByteCount.format(quota))
-                        } else { LabeledContent("Quota", value: "Unlimited") }
-                    } else { Text("Storage usage is unavailable.").foregroundStyle(.secondary) }
+            TextField("Name", text: $name).mimmichRowHover()
+            Button("Save Name") {
+                operation.run {
+                    _ = try await session.client.updateAccountName(name.trimmingCharacters(in: .whitespacesAndNewlines))
+                    try await session.refreshAccountUser()
+                    operation.message = String(localized: "Name saved.")
                 }
-                Section("Server") {
-                    LabeledContent("Address") { Text(session.client.serverURL.absoluteString).textSelection(.enabled) }
-                    LabeledContent("Version", value: session.version?.description ?? "—")
-                    LabeledContent("Signed in with") {
-                        switch session.client.credential {
-                        case .apiKey: Text("API Key")
-                        default: Text("Password")
-                        }
+            }
+            .mimmichLabelHover()
+            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines) == session.user?.name)
+            HStack {
+                Button("Choose Profile Picture…") { importing = true }.mimmichLabelHover()
+                Button("Remove Picture", role: .destructive) {
+                    operation.run {
+                        try await session.client.removeAccountPicture()
+                        try await session.refreshAccountUser()
                     }
                 }
+                .mimmichLabelHover(destructive: true)
+                .disabled(session.user?.profileImagePath?.isEmpty != false)
             }
             AccountOperationStatus(operation: operation)
+        } header: {
+            SettingsHeading.profile
         }
-        .formStyle(.grouped)
         .disabled(operation.busy)
         .task { name = session.user?.name ?? "" }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.image]) { result in
@@ -84,6 +59,36 @@ struct AccountSettingsView: View {
     }
 }
 
+private struct AccountUsageView: View {
+    let session: AccountServices
+
+    var body: some View {
+        Section {
+            Section("Storage") {
+                if let used = session.user?.quotaUsageInBytes {
+                    LabeledContent("Used", value: ImmichByteCount.format(used))
+                    if let quota = session.user?.quotaSizeInBytes, quota > 0 {
+                        ProgressView(value: Double(min(max(used, 0), quota)), total: Double(quota))
+                        LabeledContent("Quota", value: ImmichByteCount.format(quota))
+                    } else { LabeledContent("Quota", value: "Unlimited") }
+                } else { Text("Storage usage is unavailable.").foregroundStyle(.secondary) }
+            }
+            Section("Server") {
+                LabeledContent("Address") { Text(session.client.serverURL.absoluteString).textSelection(.enabled) }
+                LabeledContent("Version", value: session.version?.description ?? "—")
+                LabeledContent("Signed in with") {
+                    switch session.client.credential {
+                    case .apiKey: Text("API Key")
+                    default: Text("Password")
+                    }
+                }
+            }
+        } header: {
+            SettingsHeading.usage
+        }
+    }
+}
+
 struct AccountOperationStatus: View {
     let operation: AccountOperation
     var body: some View {
@@ -96,9 +101,6 @@ struct AccountOperationStatus: View {
 private enum SettingsPane: String, CaseIterable, Identifiable {
     case general, account, library, connections, updates
     var id: Self { self }
-
-    // Restoring a pane's last section should still push in the direction of the primary tabs.
-    static let sectionOrder = allCases.flatMap(\.sections)
 
     var title: LocalizedStringResource {
         switch self {
@@ -119,135 +121,156 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
         case .updates: "arrow.triangle.2.circlepath"
         }
     }
-
-    var sections: [String] {
-        switch self {
-        case .general: ["general", "playback", "input", "storage"]
-        case .account: ["account", "security", "usage", "notifications"]
-        case .library: ["preferences", "downloads", "sharing"]
-        case .connections: ["accounts", "maps", "finder", "crosslink"]
-        case .updates: ["updates"]
-        }
-    }
 }
 
 struct AccountSettingsTabs: View {
     static let selectionKey = "settingsTab"
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(selectionKey) private var tab = "general"
-    @AppStorage("mimmich.settings.sections") private var savedSections = Data()
+    @AppStorage(selectionKey) private var tab = SettingsPane.general.rawValue
     @AppStorage(MimmichAppearance.key) private var appearance = MimmichAppearance.system
-    private var pane: SettingsPane { SettingsPane.allCases.first { $0.sections.contains(tab) } ?? .general }
+
+    // Older releases saved the section instead of the primary tab.
+    private var pane: SettingsPane {
+        SettingsPane(rawValue: tab) ?? SettingsHeading(rawValue: tab)?.pane ?? .general
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             MimmichTabStrip(options: SettingsPane.allCases, selection: pane, spacing: 3) { destination in
-                settingsButton(destination.title, symbol: destination.symbol, active: destination == pane) {
+                Button {
                     MimmichUITrace.action(.settingsPane, "select")
-                    let saved = (try? JSONDecoder().decode([String: String].self, from: savedSections)) ?? [:]
-                    tab = saved[destination.rawValue].flatMap { destination.sections.contains($0) ? $0 : nil }
-                        ?? destination.sections[0]
-                }.traceMimmichElement(.settingsPane)
+                    tab = destination.rawValue
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: destination.symbol).mimmichIcon(.compact)
+                        Text(destination.title)
+                    }
+                    .font(.callout)
+                    .padding(.horizontal, 9)
+                    .frame(height: MimmichChromeMetrics.primaryControlHeight)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(MimmichControlStyle(selected: destination == pane))
+                .accessibilityAddTraits(destination == pane ? .isSelected : [])
+                .traceMimmichElement(.settingsPane)
             }
             .mimmichTabCapsule(height: MimmichChromeMetrics.primaryPillHeight)
             .padding(.horizontal, 80) // Reserve room for the window controls on either side.
             .frame(height: MimmichChromeMetrics.primaryRowHeight)
-            if pane.sections.count > 1 {
-                MimmichTabStrip(options: pane.sections, selection: tab) { section in
-                    settingsButton(sectionTitle(section), symbol: nil, active: section == tab) {
-                        MimmichUITrace.action(.settingsSection, "select")
-                        tab = section
-                    }.traceMimmichElement(.settingsSection)
-                }
-                .mimmichTabCapsule(height: MimmichChromeMetrics.compactPillHeight)
-                .frame(height: MimmichChromeMetrics.secondaryRowHeight)
-                .transition(.scale(scale: 0.9).combined(with: .opacity))
-            }
-            section
-                .suppressHoverWhileScrolling()
-                .mimmichSecondaryPage(index: SettingsPane.sectionOrder.firstIndex(of: tab) ?? 0)
+
+            page(for: pane)
+                .mimmichSecondaryPage(index: SettingsPane.allCases.firstIndex(of: pane) ?? 0)
                 .clipped()
         }
-        .animation(reduceMotion ? nil : MimmichChromeMetrics.pagePushAnimation, value: pane)
         .ignoresSafeArea(.container, edges: .top)
         .frame(width: 650, height: 610)
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .traceMimmichElement(.settings)
         .preferredColorScheme(appearance.scheme)
-        .onChange(of: tab, initial: true) {
-            var saved = (try? JSONDecoder().decode([String: String].self, from: savedSections)) ?? [:]
-            saved[pane.rawValue] = tab
-            if let encoded = try? JSONEncoder().encode(saved) { savedSections = encoded }
-        }
     }
 
-    @ViewBuilder private var section: some View {
-        switch tab {
-        case "general", "playback", "input", "storage":
-            SettingsView(section: tab)
-        case "accounts": AccountSwitcherView()
-        case "maps": PhotonSettingsView()
-        case "finder": FinderAccessSettingsView()
-        case "crosslink": CrosslinkSettingsView()
-        case "updates": UpdateSettingsView()
-        default:
-            if let session = app.services {
-                accountSection(session)
-            } else {
-                ContentUnavailableView("Sign In to View This Pane", systemImage: "person.crop.circle")
+    @ViewBuilder private func page(for pane: SettingsPane) -> some View {
+        if (pane == .account || pane == .library), app.services == nil {
+            ContentUnavailableView("Sign In to View This Pane", systemImage: "person.crop.circle")
+        } else {
+            ScrollViewReader { proxy in
+                Form {
+                    switch pane {
+                    case .general:
+                        SettingsView()
+                    case .account, .library:
+                        if let session = app.services {
+                            Group {
+                                if pane == .account {
+                                    AccountSettingsView(session: session)
+                                    AccountSecurityView(session: session)
+                                    AccountUsageView(session: session)
+                                }
+                                AccountPreferencesView(session: session, notificationsOnly: pane == .account)
+                            }
+                            .id(ObjectIdentifier(session))
+                        }
+                    case .connections:
+                        AccountSwitcherView()
+                        PhotonSettingsView()
+                        FinderAccessSettingsView()
+                        CrosslinkSettingsView()
+                    case .updates:
+                        UpdateSettingsView()
+                    }
+                }
+                .formStyle(.grouped)
+                .suppressHoverWhileScrolling()
+                .onPreferenceChange(SettingsHeadings.self) { headings in
+                    // Download and sharing preferences arrive asynchronously.
+                    guard SettingsPane(rawValue: tab) == nil, let target = SettingsHeading(rawValue: tab),
+                          target.pane == pane, headings.contains(target) else { return }
+                    proxy.scrollTo(target, anchor: .top)
+                    tab = target.pane.rawValue
+                }
             }
         }
     }
+}
 
-    @ViewBuilder private func accountSection(_ session: AccountServices) -> some View {
-        switch tab {
-        case "account": AccountSettingsView(session: session)
-        case "security": AccountSecurityView(session: session)
-        case "usage": AccountSettingsView(session: session, usageOnly: true)
-        case "notifications": AccountPreferencesView(session: session, category: .notifications)
-        case "downloads": AccountPreferencesView(session: session, category: .downloads)
-        case "sharing": AccountPreferencesView(session: session, category: .sharing)
-        default: AccountPreferencesView(session: session, category: .features)
+private struct SettingsHeadings: PreferenceKey {
+    static let defaultValue: Set<SettingsHeading> = []
+    static func reduce(value: inout Set<SettingsHeading>, nextValue: () -> Set<SettingsHeading>) {
+        value.formUnion(nextValue())
+    }
+}
+
+/// Stable section identifiers also resolve previously saved Settings destinations.
+enum SettingsHeading: String, View {
+    case appearance = "general", playback, input, storage
+    case profile = "account", security, usage, notifications
+    case features = "preferences", downloads, sharing
+    case servers = "accounts", maps, finder, crosslink, updates
+
+    fileprivate var pane: SettingsPane {
+        switch self {
+        case .appearance, .playback, .input, .storage: .general
+        case .profile, .security, .usage, .notifications: .account
+        case .features, .downloads, .sharing: .library
+        case .servers, .maps, .finder, .crosslink: .connections
+        case .updates: .updates
         }
     }
 
-    private func settingsButton(_ title: LocalizedStringResource, symbol: String?, active: Bool,
-                                action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let symbol { Image(systemName: symbol).mimmichIcon(.compact) }
-                Text(title)
-            }
-            .font(.callout)
-            .padding(.horizontal, 9)
-            .frame(height: symbol == nil ? MimmichChromeMetrics.compactControlHeight : MimmichChromeMetrics.primaryControlHeight)
-            .contentShape(Capsule())
+    private var title: LocalizedStringResource {
+        switch self {
+        case .appearance: "Appearance"
+        case .playback: "Photos and Video"
+        case .input: "Input"
+        case .storage: "Local Storage"
+        case .profile: "Profile"
+        case .security: "Security"
+        case .usage: "Usage"
+        case .notifications: "Notifications"
+        case .features: "Features"
+        case .downloads: "Downloads"
+        case .sharing: "Sharing"
+        case .servers: "Servers"
+        case .maps: "Maps & Places"
+        case .finder: "Finder"
+        case .crosslink: "Other Apps"
+        case .updates: "Updates"
         }
-        .buttonStyle(MimmichControlStyle(selected: active))
-        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    private func sectionTitle(_ section: String) -> LocalizedStringResource {
-        switch section {
-        case "general": "Appearance"
-        case "playback": "Photos and Video"
-        case "input": "Input"
-        case "storage": "Local Storage"
-        case "account": "Profile"
-        case "security": "Security"
-        case "usage": "Usage"
-        case "notifications": "Notifications"
-        case "downloads": "Downloads"
-        case "sharing": "Sharing"
-        case "accounts": "Servers"
-        case "maps": "Maps & Places"
-        case "finder": "Finder"
-        case "crosslink": "Other Apps"
-        case "updates": "Updates"
-        default: "Features"
-        }
+    var body: some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(.primary.opacity(0.08), in: Capsule())
+            .accessibilityAddTraits(.isHeader)
+            .traceMimmichElement(.settingsSection)
+            .padding(.leading, -10) // Align the capsule with the grouped form's card edge.
+            .id(self)
+            .preference(key: SettingsHeadings.self, value: [self])
     }
 }
 
@@ -257,37 +280,37 @@ struct AccountSwitcherView: View {
     @State private var adding = false
     @State private var editingProxy: AccountVault.Entry?
     var body: some View {
-        Form {
-            Section("Saved Accounts") {
-                ForEach(app.entries) { entry in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(entry.name + " · " + entry.email)
-                            Text(entry.account.serverURL.absoluteString).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if app.currentAccountID == entry.id {
-                            Image(systemName: "checkmark").accessibilityLabel("Current account")
-                        } else {
-                            Button("Switch") { operation.run { try await app.switchAccount(entry) } }
-                                .mimmichLabelHover()
-                        }
-                        Button("Proxy") {
-                            MimmichUITrace.action(.serverProxy, "open")
-                            editingProxy = entry
-                        }.traceMimmichElement(.serverProxy)
-                        .mimmichLabelHover()
-                        Button("Remove", role: .destructive) {
-                            operation.run { try app.removeAccount(entry) }
-                        }.help("Remove saved credentials from this Mac")
-                        .mimmichLabelHover(destructive: true)
+        Section {
+            ForEach(app.entries) { entry in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(entry.name + " · " + entry.email)
+                        Text(entry.account.serverURL.absoluteString).font(.caption).foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    if app.currentAccountID == entry.id {
+                        Image(systemName: "checkmark").accessibilityLabel("Current account")
+                    } else {
+                        Button("Switch") { operation.run { try await app.switchAccount(entry) } }
+                            .mimmichLabelHover()
+                    }
+                    Button("Proxy") {
+                        MimmichUITrace.action(.serverProxy, "open")
+                        editingProxy = entry
+                    }.traceMimmichElement(.serverProxy)
+                    .mimmichLabelHover()
+                    Button("Remove", role: .destructive) {
+                        operation.run { try app.removeAccount(entry) }
+                    }.help("Remove saved credentials from this Mac")
+                    .mimmichLabelHover(destructive: true)
                 }
-                Button("Add Account…") { adding = true }.mimmichLabelHover()
             }
+            Button("Add Account…") { adding = true }.mimmichLabelHover()
             AccountOperationStatus(operation: operation)
+        } header: {
+            SettingsHeading.servers
         }
-        .formStyle(.grouped).disabled(operation.busy || app.switching)
+        .disabled(operation.busy || app.switching)
         .sheet(item: $editingProxy) { entry in
             ServerProxySettings(entry: entry).environment(app)
         }
