@@ -48,9 +48,12 @@ struct AssetInfoButton: View {
 
     private func button(for assetID: String) -> some View {
         let above = anchor == .fullScreen
+        let progress = anchor == .grid ? 0 : model.infoSwipeProgress
         return Button { model.toggleInfo(at: anchor) } label: {
             Image(systemName: "info.circle").mimmichIcon(.toolbar)
                 .frame(width: width, height: height)
+                .background(Circle().fill(.primary.opacity(0.14 * progress)))
+                .scaleEffect(1 + 0.1 * progress)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

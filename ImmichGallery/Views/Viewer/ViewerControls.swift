@@ -112,7 +112,7 @@ struct ViewerPresentation: View {
                     .id(id)
                     .transition(state.fade ? .opacity : .identity)
             }
-            if state.controlsVisible || state.model.infoAnchor == .fullScreen {
+            if state.controlsVisible || state.model.infoAnchor == .fullScreen || state.model.infoSwipeProgress > 0 {
                 HStack(spacing: 8) {
                     Button { state.close() } label: { MimmichToolbarIcon(title: "Exit Full Screen", symbol: "arrow.down.right.and.arrow.up.left") }
                     Button { state.step(-1) } label: { MimmichToolbarIcon(title: "Previous", symbol: "chevron.left") }
@@ -154,7 +154,8 @@ struct ViewerPresentation: View {
         .task {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                guard !state.settingsPresented, !videoOptionsPresented, state.model.infoAnchor != .fullScreen else { continue }
+                guard !state.settingsPresented, !videoOptionsPresented, state.model.infoAnchor != .fullScreen,
+                      state.model.infoSwipeProgress == 0 else { continue }
                 if Date().timeIntervalSince(lastInteraction) > 2.5 && !overControls {
                     if state.controlsVisible {
                         state.controlsVisible = false

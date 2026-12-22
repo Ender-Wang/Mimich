@@ -151,17 +151,19 @@ import SwiftUI
         precondition(actions.last == .cancel(velocity: 0), "Losing focus must retract an in-progress peek")
         _ = view.handleScroll(event(window, 70, 0, phase: .ended))
 
-        // Upward scrolling at fit passes through without navigating.
+        // Vertical intent is locked even if the fingers drift horizontally.
         let verticalStart = event(window, 1, -6, phase: .began)
         precondition(view.handleScroll(verticalStart) === verticalStart)
         let vertical = event(window, -2, -20, phase: .changed)
-        precondition(view.handleScroll(vertical) === vertical, "Vertical scrolling passes through")
+        precondition(view.handleScroll(vertical) == nil, "An upward swipe at fit belongs to Info")
         let lateHorizontal = event(window, -80, 0, phase: .changed)
-        precondition(view.handleScroll(lateHorizontal) === lateHorizontal, "Once vertical, the gesture remains vertical")
-        precondition(view.handleScroll(event(window, 0, 0, phase: .ended)) != nil)
+        precondition(view.handleScroll(lateHorizontal) == nil, "Once vertical, the gesture remains vertical")
+        precondition(view.handleScroll(event(window, 0, 0, phase: .ended)) == nil)
+        precondition(actions.last == .cancel(velocity: 0), "A short upward swipe cancels")
         let verticalMomentum = event(window, 0, -40, momentum: .began)
-        precondition(view.handleScroll(verticalMomentum) === verticalMomentum, "Vertical momentum passes through")
+        precondition(view.handleScroll(verticalMomentum) == nil, "Vertical momentum cannot open Info")
         _ = view.handleScroll(event(window, 0, 0, momentum: .ended))
+        checkInfoGestures(view, window)
         swipe(view, window, steps: [(-30, -25), (-30, -25)])
         precondition(steps.count == 3, "Diagonal swipes are not navigation")
 
@@ -179,6 +181,7 @@ import SwiftUI
         // Zoomed photos disable the swipe. The gesture belongs to ViewerScrollPan.
         view.isEnabled = false
         precondition(swipe(view, window, steps: horizontal) == 0 && steps.count == 3, "Zoomed viewers keep scroll events")
+        precondition(swipe(view, window, steps: [(0, -90)]) == 0, "Zoomed photos pan instead of opening Info")
         view.isEnabled = true
         _ = view.handleScroll(event(window, -20, 0, phase: .began))
         view.isEnabled = false
@@ -249,6 +252,55 @@ import SwiftUI
         pan.stopMonitoring()
         window.orderOut(nil)
         print("Viewer swipe navigation checks passed")
+    }
+
+    @MainActor private static func checkInfoGestures(_ view: ViewerSwipeNavigation.SwipeView, _ window: NSWindow) {
+        let original = view.onSwipe
+        let originalInfo = view.infoOpen
+        let originalPaging = view.pageSwipeEnabled
+        defer {
+            view.onSwipe = original
+            view.infoOpen = originalInfo
+            view.pageSwipeEnabled = originalPaging
+        }
+        var open = false
+        var actions: [ViewerSwipeTracker.Action] = []
+        view.infoOpen = { open }
+        view.onSwipe = { action, _ in
+            actions.append(action)
+            if action == .showInfo { open = true }
+            if action == .hideInfo { open = false }
+        }
+        swipe(view, window, steps: [(0, -90), (0, 190)])
+        precondition(actions.suffix(2) == [.dragInfo(progress: 0), .cancel(velocity: 0)],
+                     "Reversing an upward swipe must not pull the viewer down")
+        swipe(view, window, steps: [(0, -90)], end: .cancelled)
+        precondition(!open && actions.last == .cancel(velocity: 0))
+        view.pageSwipeEnabled = { false }
+        swipe(view, window, steps: [(0, -33), (0, -33)])
+        precondition(open && actions.suffix(3) == [.dragInfo(progress: 0.5), .dragInfo(progress: 1), .showInfo],
+                     "Info tracks vertical progress even with horizontal paging disabled")
+        let popover = NSWindow(contentRect: window.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        precondition(swipe(view, popover, steps: [(0, 120)]) == 0 && open, "Info keeps scrolling in its own window")
+        view.pageSwipeEnabled = originalPaging
+        swipe(view, window, steps: [(0, -90)])
+        precondition(open, "Swiping up again must not toggle Info off")
+        swipe(view, window, steps: [(-90, 0)])
+        guard case .navigate(1, _) = actions.last, open else { fatalError("Page without closing Info") }
+        swipe(view, window, steps: [(0, 90)], end: .cancelled)
+        precondition(open && actions.suffix(2) == [.dragInfo(progress: 1), .cancel(velocity: 0)])
+        actions.removeAll()
+        let consumed = swipe(view, window, steps: [(0, 33), (0, 250)], momentum: [(0, 300), (0, 100)])
+        precondition(consumed == 5 && !open && actions == [.dragInfo(progress: 0.5), .dragInfo(progress: 1), .hideInfo],
+                     "A strong pull closes only Info and never starts the grid reveal")
+        swipe(view, window, steps: [(0, 90)])
+        precondition(actions.last == .dismiss, "A separate pull now dismisses the viewer")
+        open = true
+        _ = view.handleScroll(event(window, 0, 3, phase: .began))
+        open = false
+        _ = view.handleScroll(event(window, 0, 200, phase: .changed))
+        _ = view.handleScroll(event(window, 0, 0, phase: .ended))
+        precondition(actions.last == .cancel(velocity: 0), "Closing Info externally must not retarget a pending swipe")
     }
 
     /// A second gesture can arrive before the first slide has reached its center.

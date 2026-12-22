@@ -65,7 +65,7 @@ struct AssetViewer: View {
 
     private var memoryPlaying: Bool {
         guard !returning, let playback else { return false }
-        return pageFraction == 0 && pull.wrappedValue.distance == 0 &&
+        return pageFraction == 0 && pull.wrappedValue.distance == 0 && model.infoSwipeProgress == 0 &&
             playback.status == .playing && !playback.editing && viewer?.window == nil &&
             session.sharing.presentation == nil && session.metadata.presentation == nil &&
             model.infoAnchor == nil && model.lastError == nil && !isZoomed && !playLive && stackID == nil
@@ -214,6 +214,7 @@ struct AssetViewer: View {
         .background(ViewerSwipeNavigation(
             isEnabled: swipeEnabled,
             isCurrent: { [model, id = item.id] in model.viewerID == id },
+            infoOpen: { [model] in model.infoAnchor != nil },
             onSwipe: handleSwipe)
             .id(item.id))
     }
@@ -251,12 +252,17 @@ struct AssetViewer: View {
             } else if offset.height > 0 {
                 pull.wrappedValue = ViewerPull(distance: offset.height, height: viewport.height)
             }
+        case .dragInfo(let progress):
+            guard !reduceMotion else { return }
+            if turnID != nil || landing != nil { resetSwipe() }
+            model.infoSwipeProgress = progress
+        case .showInfo, .hideInfo:
+            model.infoAnchor = action == .showInfo ? (isPresentation ? .fullScreen : .viewer) : nil
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { model.infoSwipeProgress = 0 }
         case .cancel(let velocity):
             if pageFraction == 0 { settleSwipe() }
             else { settleSwipe(pagePosition.release(velocity: velocity, viewport: viewport).animation) }
-        case .dismiss:
-            if model.infoAnchor != nil { settleSwipe() }
-            dismissAsset()
+        case .dismiss: dismissAsset()
         case .navigate(let delta, let velocity):
             if isPresentation { viewer?.stepWithoutWrapping(delta); return }
             if reduceMotion { step(delta); return }
@@ -297,6 +303,7 @@ struct AssetViewer: View {
         withAnimation(reduceMotion ? nil : animation, completionCriteria: .removed) {
             pagePosition = ViewerPagePosition()
             pull.wrappedValue = ViewerPull()
+            model.infoSwipeProgress = 0
         } completion: {
             guard turnID == token, model.viewerID == item.id else { return }
             resetSwipe()
@@ -308,6 +315,7 @@ struct AssetViewer: View {
         landing = nil
         pagePosition = ViewerPagePosition()
         pull.wrappedValue = ViewerPull()
+        model.infoSwipeProgress = 0
     }
 
     private var mediaTransition: AnyTransition {

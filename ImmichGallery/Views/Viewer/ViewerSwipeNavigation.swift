@@ -74,13 +74,17 @@ struct ViewerPull: Equatable {
 struct ViewerSwipeTracker {
     enum Action: Equatable {
         case drag(CGSize)
+        case dragInfo(progress: CGFloat)
         case cancel(velocity: CGFloat)
         case navigate(Int, velocity: CGFloat)
+        case showInfo
+        case hideInfo
         case dismiss
     }
 
-    private enum Axis { case horizontal, down }
+    private enum Axis { case horizontal, up, down }
     private var axis: Axis?
+    private var infoWasOpen = false
     private var total = CGSize.zero
     private var lastTime: TimeInterval?
     private var velocity: CGFloat = 0
@@ -88,12 +92,18 @@ struct ViewerSwipeTracker {
     var claimed: Bool { axis != nil }
 
     mutating func handle(phase: NSEvent.Phase, delta: CGSize, time: TimeInterval,
-                         viewport: CGSize, pageSwipeEnabled: Bool) -> Action? {
+                         viewport: CGSize, pageSwipeEnabled: Bool, infoOpen: Bool) -> Action? {
         if phase.contains(.began) {
             self = Self()
             lastTime = time
+            infoWasOpen = infoOpen
         }
         guard let lastTime else { return nil }
+        // An outside dismissal or keyboard shortcut must never retarget the same pull.
+        if infoOpen != infoWasOpen {
+            self = Self()
+            return .cancel(velocity: 0)
+        }
         let ended = phase.contains(.ended) || phase.contains(.cancelled)
         defer { if ended { self = Self() } }
         total.width += delta.width
@@ -102,8 +112,8 @@ struct ViewerSwipeTracker {
             guard !ended, max(abs(total.width), abs(total.height)) >= 8 else { return nil }
             if pageSwipeEnabled && abs(total.width) >= 1.5 * abs(total.height) {
                 axis = .horizontal
-            } else if total.height >= 1.5 * abs(total.width) {
-                axis = .down
+            } else if abs(total.height) >= 1.5 * abs(total.width) {
+                axis = total.height < 0 ? .up : .down
             } else {
                 self = Self()
                 return nil
@@ -111,7 +121,8 @@ struct ViewerSwipeTracker {
         }
         if phase.contains(.cancelled) { return .cancel(velocity: 0) }
         let horizontal = axis == .horizontal
-        let distance = horizontal ? total.width : max(0, total.height)
+        let distance = horizontal ? total.width : (axis == .up ? min(0, total.height) : max(0, total.height))
+        let threshold = horizontal ? min(240, viewport.width * 0.22) : min(160, viewport.height * 0.22)
         let movement = horizontal ? delta.width : delta.height
         let elapsed = time - lastTime
         if elapsed > 0.08 { velocity = 0 }
@@ -120,16 +131,21 @@ struct ViewerSwipeTracker {
             self.lastTime = time
         }
         guard ended else {
+            if !horizontal, axis == .up || infoWasOpen {
+                let progress = min(1, abs(distance) / max(32, threshold))
+                return .dragInfo(progress: axis == .up && infoWasOpen ? 0 : progress)
+            }
             return .drag(horizontal ? CGSize(width: distance, height: 0) : CGSize(width: 0, height: distance))
         }
         // A deliberate drag or a short flick can finish. Pulling back or pausing loses the flick.
-        let threshold = horizontal ? min(240, viewport.width * 0.22) : min(160, viewport.height * 0.22)
         let speed = distance < 0 ? -velocity : velocity
         guard abs(distance) >= 32, speed > -400,
               abs(distance) >= threshold || speed >= 650 else {
             return .cancel(velocity: horizontal && distance != 0 ? velocity : 0)
         }
-        return horizontal ? .navigate(distance > 0 ? -1 : 1, velocity: velocity) : .dismiss
+        if horizontal { return .navigate(distance > 0 ? -1 : 1, velocity: velocity) }
+        if axis == .up { return .showInfo }
+        return infoWasOpen ? .hideInfo : .dismiss
     }
 }
 
@@ -137,6 +153,7 @@ struct ViewerSwipeTracker {
 struct ViewerSwipeNavigation: NSViewRepresentable {
     let isEnabled: Bool
     let isCurrent: () -> Bool
+    let infoOpen: () -> Bool
     let onSwipe: (ViewerSwipeTracker.Action, CGSize) -> Void
 
     func makeNSView(context: Context) -> SwipeView { SwipeView() }
@@ -144,6 +161,7 @@ struct ViewerSwipeNavigation: NSViewRepresentable {
     func updateNSView(_ view: SwipeView, context: Context) {
         view.isEnabled = isEnabled
         view.isCurrent = isCurrent
+        view.infoOpen = infoOpen
         view.onSwipe = onSwipe
     }
 
@@ -158,6 +176,7 @@ struct ViewerSwipeNavigation: NSViewRepresentable {
         private var tracker = ViewerSwipeTracker()
         var isEnabled = false
         var isCurrent: () -> Bool = { false }
+        var infoOpen: () -> Bool = { false }
         var onSwipe: ((ViewerSwipeTracker.Action, CGSize) -> Void)?
         var isWindowActive: (NSWindow) -> Bool = { NSApp.isActive && $0.isKeyWindow }
         var pageSwipeEnabled: () -> Bool = { NSEvent.isSwipeTrackingFromScrollEventsEnabled }
@@ -234,11 +253,15 @@ struct ViewerSwipeNavigation: NSViewRepresentable {
                 cancelSwipe()
                 if event.phase.contains(.began), overControl(event, in: window) { return event }
             }
-            guard isEnabled, isWindowActive(window), visibleRect.contains(convert(event.locationInWindow, from: nil))
+            // Info can own key focus. Only accept events over its main viewer, never the popover itself.
+            let showingInfo = infoOpen()
+            let ownsInfo = showingInfo && NSApp.isActive && window.isMainWindow && window.attachedSheet == nil
+            guard isEnabled, isWindowActive(window) || ownsInfo, visibleRect.contains(convert(event.locationInWindow, from: nil))
             else { cancelSwipe(); return event }
             let action = tracker.handle(phase: event.phase,
                                         delta: CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY),
-                                        time: event.timestamp, viewport: bounds.size, pageSwipeEnabled: pageSwipeEnabled())
+                                        time: event.timestamp, viewport: bounds.size, pageSwipeEnabled: pageSwipeEnabled(),
+                                        infoOpen: showingInfo)
             Self.lastEvent = (id, event.timestamp, action != nil)
             guard let action else { return event }
             if event.phase.contains(.ended) { Self.momentumWindow = window }

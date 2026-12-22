@@ -197,6 +197,7 @@ final class AssetGridModel {
     // A grid and its viewer can both be mounted during transitions. Only one toolbar owns Info.
     enum InfoAnchor { case grid, viewer, fullScreen }
     var infoAnchor: InfoAnchor?
+    var infoSwipeProgress: CGFloat = 0
     var currentAssetID: String? { viewerID ?? (selection.count == 1 ? selection.first : nil) }
 
     func toggleInfo(at anchor: InfoAnchor) {
