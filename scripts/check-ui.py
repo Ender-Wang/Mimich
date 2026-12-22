@@ -33,8 +33,31 @@ def fixture():
     general = (views / "Settings/SettingsView.swift").read_text()
     yield general[:general.index("        if let session = app.services {")]
     yield "        FixtureStorage()\n    }\n}"
+    yield from paging(nav)
     for file in sorted((ui / "Fixture").glob("*.swift")):
         yield file.read_text()
+
+
+def paging(nav):
+    yield (views / "Viewer/ViewerSwipeNavigation.swift").read_text()
+    yield (views / "PageSwipeNavigation.swift").read_text()
+    routes = (views / "PageNavigation.swift").read_text()
+    yield routes[:routes.index("extension View {")]
+    links = (views.parent / "App/CrosslinkNavigation.swift").read_text()
+    yield links[:links.index("\n}") + 2]
+    yield "extension MimmichTab {"
+    yield section(nav, "    init(item: SidebarItem)", "    var title: LocalizedStringResource")
+    yield "}"
+    yield "extension TabPreview {"
+    yield section(nav, "    private func tabs(searchWidth:", "    private func searchSlot(")
+    yield "}"
+    viewer = (views / "Viewer/AssetViewer.swift").read_text()
+    yield "extension ViewerPreview { var stage: some View {"
+    yield section(viewer, "            GeometryReader { geometry in\n                let width = geometry.size.width\n                let travel",
+                  "            .scaleEffect(pull.wrappedValue.scale)")
+    yield "}"
+    yield section(viewer, "    private var filmstrip: some View", "    private var videoPlaying:")
+    yield "}"
 
 
 def main():

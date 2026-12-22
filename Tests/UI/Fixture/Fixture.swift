@@ -9,6 +9,8 @@ struct Fixture: View {
         switch page {
         case "hover": HoverPage(model: hover)
         case "settings": AccountSettingsTabs().environment(account).defaultAppStorage(account.store)
+        case "pages": TabFixture()
+        case "viewer": ViewerPreview(model: ViewerFixture())
         default: smoke
         }
     }
