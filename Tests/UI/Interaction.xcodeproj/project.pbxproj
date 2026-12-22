@@ -1,0 +1,111 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		AA0000000000000000000001 = {
+			isa = PBXProject;
+			buildConfigurationList = AA0000000000000000000004;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = AA0000000000000000000002;
+			productRefGroup = AA0000000000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (AA0000000000000000000010, AA0000000000000000000020);
+		};
+		AA0000000000000000000002 = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000011, AA0000000000000000000021, AA0000000000000000000003);
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000003 = {
+			isa = PBXGroup;
+			children = (AA0000000000000000000012, AA0000000000000000000022);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000004 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA0000000000000000000005);
+			defaultConfigurationName = Debug;
+		};
+		AA0000000000000000000005 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		AA0000000000000000000010 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA0000000000000000000015;
+			buildPhases = (AA0000000000000000000014);
+			buildRules = ();
+			dependencies = ();
+			name = InteractionFixture;
+			productName = InteractionFixture;
+			productReference = AA0000000000000000000012;
+			productType = "com.apple.product-type.application";
+		};
+		AA0000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../build/ui/Fixture.swift; sourceTree = SOURCE_ROOT; };
+		AA0000000000000000000012 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = InteractionFixture.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000013 = {isa = PBXBuildFile; fileRef = AA0000000000000000000011; };
+		AA0000000000000000000014 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000013); runOnlyForDeploymentPostprocessing = 0; };
+		AA0000000000000000000015 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA0000000000000000000016);
+			defaultConfigurationName = Debug;
+		};
+		AA0000000000000000000016 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = dev.mimmich.tests.fixture; };
+			name = Debug;
+		};
+		AA0000000000000000000020 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA0000000000000000000025;
+			buildPhases = (AA0000000000000000000024);
+			buildRules = ();
+			dependencies = (AA0000000000000000000027);
+			name = InteractionTests;
+			productName = InteractionTests;
+			productReference = AA0000000000000000000022;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		AA0000000000000000000021 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITests/InteractionTests.swift; sourceTree = "<group>"; };
+		AA0000000000000000000022 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = InteractionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000023 = {isa = PBXBuildFile; fileRef = AA0000000000000000000021; };
+		AA0000000000000000000024 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000023); runOnlyForDeploymentPostprocessing = 0; };
+		AA0000000000000000000025 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA0000000000000000000026);
+			defaultConfigurationName = Debug;
+		};
+		AA0000000000000000000026 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = dev.mimmich.tests.interactions;
+				TEST_TARGET_NAME = InteractionFixture;
+			};
+			name = Debug;
+		};
+		AA0000000000000000000027 = {isa = PBXTargetDependency; target = AA0000000000000000000010; targetProxy = AA0000000000000000000028; };
+		AA0000000000000000000028 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AA0000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = AA0000000000000000000010;
+			remoteInfo = InteractionFixture;
+		};
+	};
+	rootObject = AA0000000000000000000001;
+}
