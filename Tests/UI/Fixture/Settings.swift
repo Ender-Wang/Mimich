@@ -1,0 +1,98 @@
+import SwiftUI
+
+// Only the fixture owns these services. No keychain, live server, disk cache or updater.
+enum WheelScroll { static let multiplierKey = "wheel"; static let defaultMultiplier = 1.0 }
+enum HDRPhotos { static let enabledKey = "hdr" }
+enum OfflinePhotoQuality: String { case thumbnail }
+enum MimmichUITrace { static func action(_ item: MimmichUIElement, _ name: String) {} }
+enum ImmichError: Error { case http(Int, String) }
+enum PhotonPlaceLookup {
+    static let endpointKey = "endpoint", languageKey = "language", automaticKey = "automatic"
+    static func url(latitude: Double, longitude: Double, endpoint: String, language: String) throws -> URL? { nil }
+}
+
+extension View {
+    func mimmichTabCapsule(height: CGFloat) -> some View {
+        padding(.horizontal, 4).frame(height: height).background(.thinMaterial, in: .capsule)
+    }
+}
+
+@MainActor @Observable final class AppModel {
+    var services: AccountServices? = AccountServices()
+    let store = UserDefaults(suiteName: "dev.mimmich.tests.fixture.settings")!
+
+    init() {
+        store.removePersistentDomain(forName: "dev.mimmich.tests.fixture.settings")
+    }
+}
+
+@MainActor @Observable final class AccountServices {
+    var preferencesSaveError: String?
+    var loads = 0
+    var writes: [AccountPreferences] = []
+    let serverURL = URL(string: "https://example.invalid")!
+    var client: AccountServices { self }
+    private var remote = AccountPreferences(
+        memories: .init(enabled: true), ratings: .init(enabled: true),
+        folders: .init(enabled: true), tags: .init(enabled: true),
+        people: .init(enabled: true), sharedLinks: .init(enabled: true),
+        download: .init(archiveSize: 4_294_967_296, includeEmbeddedVideos: false),
+        emailNotifications: .init(enabled: true)
+    )
+
+    func queuePreferences<T: Sendable>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
+        try await work()
+    }
+
+    func accountPreferences() async throws -> AccountPreferences {
+        loads += 1
+        try await Task.sleep(for: .milliseconds(60))
+        return remote
+    }
+
+    func updateAccountPreferences(_ delta: AccountPreferences) async throws -> AccountPreferences {
+        writes.append(delta)
+        if let value = delta.memories { remote.memories = value }
+        if let value = delta.download { remote.download = value }
+        if let value = delta.sharedLinks { remote.sharedLinks = value }
+        return remote
+    }
+
+    func setPreferences(_ value: AccountPreferences) {}
+    func handle(_ error: any Error) {}
+}
+
+struct FixtureStorage: View {
+    var body: some View {
+        Section { Text("Offline cache") } header: { SettingsHeading.storage }
+    }
+}
+struct MacNotificationPreference: View {
+    var body: some View { Toggle("System Notifications", isOn: .constant(true)) }
+}
+struct AccountSettingsView: View {
+    let session: AccountServices
+    var body: some View { Section { Text("Test profile") } header: { SettingsHeading.profile } }
+}
+struct AccountSecurityView: View {
+    let session: AccountServices
+    var body: some View { Section { Text("Password") } header: { SettingsHeading.security } }
+}
+struct AccountUsageView: View {
+    let session: AccountServices
+    var body: some View { Section { Text("Storage") } header: { SettingsHeading.usage } }
+}
+struct AccountSwitcherView: View {
+    var body: some View { Section { Text("Test server") } header: { SettingsHeading.servers } }
+}
+struct FinderAccessSettingsView: View {
+    var body: some View {
+        Section { ForEach(0..<14) { Text("Folder \($0)") } } header: { SettingsHeading.finder }
+    }
+}
+struct CrosslinkSettingsView: View {
+    var body: some View { Section { Text("Other Apps") } header: { SettingsHeading.crosslink } }
+}
+struct UpdateSettingsView: View {
+    var body: some View { Section { Text("Version") } header: { SettingsHeading.updates } }
+}

@@ -1,9 +1,30 @@
 import AppKit
 import SwiftUI
 
+// Swift's interpreter doesn't link the compiler runtime used by SwiftUI availability checks.
+@_cdecl("__isPlatformVersionAtLeast")
+func platformVersion(_ platform: Int32, _ major: Int32, _ minor: Int32, _ patch: Int32) -> Int32 {
+    ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: Int(major),
+        minorVersion: Int(minor), patchVersion: Int(patch))) ? 1 : 0
+}
+
 @MainActor
 func settle(_ seconds: TimeInterval = 0.3) {
     RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+}
+
+private let pointerMoved = Notification.Name("fixture.pointer")
+
+extension View {
+    func fixtureHover(_ action: @escaping (Bool) -> Void) -> some View {
+        overlay {
+            GeometryReader { proxy in
+                Color.clear.onReceive(NotificationCenter.default.publisher(for: pointerMoved)) { event in
+                    action(proxy.frame(in: .global).contains(event.object as! CGPoint))
+                }
+            }.allowsHitTesting(false)
+        }
+    }
 }
 
 @MainActor
@@ -23,6 +44,23 @@ final class RenderWindow<Content: View> {
         settle()
     }
 
+    func hover(_ x: CGFloat, _ y: CGFloat) {
+        NotificationCenter.default.post(name: pointerMoved, object: CGPoint(x: x, y: y))
+        settle()
+    }
+
+    func click(_ x: CGFloat, _ y: CGFloat) {
+        let point = NSPoint(x: x, y: host.bounds.height - y)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            window.sendEvent(event)
+        }
+        settle(0.05)
+    }
+
+    @discardableResult
     func capture(_ name: String) -> NSBitmapImageRep {
         host.layoutSubtreeIfNeeded()
         let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!

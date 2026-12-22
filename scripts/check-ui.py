@@ -9,9 +9,30 @@ out = root / "build/ui"
 views = root / "ImmichGallery/Views"
 
 
+def section(source, start, end):
+    """Select complete declarations from files that also depend on the signed-in app."""
+    first = source.index(start)
+    return source[first:source.index(end, first)]
+
+
 def fixture():
-    yield (views / "MimmichControlStyle.swift").read_text()
-    yield (views / "MimmichHoverReveal.swift").read_text()
+    for name in ["MimmichControlStyle", "MimmichHoverReveal", "MimmichChromeLayout",
+                 "MimmichLayoutLog", "MimmichPrimaryPlacement", "MimmichUITraceElements",
+                 "Settings/PhotonSettingsView", "Account/AccountPreferencesView"]:
+        yield (views / (name + ".swift")).read_text()
+    yield (views.parent / "App/AccountOperation.swift").read_text()
+    models = (views.parent / "API/Models+Account.swift").read_text()
+    yield models[models.index("struct AccountPreferences:"):]
+    nav = (views / "MimmichNavigationBar.swift").read_text()
+    yield section(nav, "enum MimmichTab:", "    var traceElement:")
+    yield section(nav, "    var title: LocalizedStringResource", "extension EnvironmentValues")
+    yield section(nav, "private extension MimmichTabStyle", "private enum SearchSlotMetrics")
+    yield section(nav, "struct MimmichTabStrip", "struct MimmichSecondaryPicker")
+    account = (views / "Account/AccountSettingsView.swift").read_text()
+    yield section(account, "struct AccountOperationStatus", "struct AccountSwitcherView")
+    general = (views / "Settings/SettingsView.swift").read_text()
+    yield general[:general.index("        if let session = app.services {")]
+    yield "        FixtureStorage()\n    }\n}"
     for file in sorted((ui / "Fixture").glob("*.swift")):
         yield file.read_text()
 
@@ -27,6 +48,9 @@ def main():
     (out / "Fixture.swift").write_text(source)
     if args.prepare:
         return
+    # The hidden window receives no system tracking events. Substitute only the
+    # pointer input there. XCUITest runs the unmodified onHover implementation.
+    source = source.replace(".onHover {", ".fixtureHover {")
     selected = [p for p in checks if not args.case or p.stem == args.case]
     runner = out / "main.swift"
     runner.write_text("\n".join([
