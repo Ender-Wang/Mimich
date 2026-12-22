@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SearchView: View {
-    @Environment(\.pageBackPreview) private var backPreview
+    @Environment(\.pageSwipePreview) private var pagePreview
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.mimmichNavigationScroll) private var navigationScroll
@@ -30,7 +30,8 @@ struct SearchView: View {
     }
 
     var body: some View {
-        let slide = backPreview?.step == .search && searchField.hasResultsRequest ? backPreview : nil
+        let slide = pagePreview?.target == .back(.search) && searchField.hasResultsRequest ? pagePreview : nil
+        let peeking = pagePreview?.pageTarget == .search
         ZStack {
             if searchField.hasResultsRequest {
                 Group {
@@ -38,7 +39,7 @@ struct SearchView: View {
                         AssetGridHost(model: displayedResults, title: String(localized: "Search"), header: EmptyView(), hasSearchHeader: true)
                             .id(displayedResults.source)
                     } else {
-                        ProgressView().accessibilityLabel("Searching")
+                        ProgressView().accessibilityLabel("Searching").mimmichSlidingPageContent()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -61,7 +62,7 @@ struct SearchView: View {
             }
         }
         // The preview becomes the landing page in place, preserving its scroll position.
-        .animation(reduceMotion || backPreview != nil ? nil : MimmichChromeMetrics.pagePushAnimation,
+        .animation(reduceMotion || pagePreview != nil ? nil : MimmichChromeMetrics.pagePushAnimation,
                    value: searchField.hasResultsRequest)
         .gridHeader(searchControls)
         .safeAreaPadding(.top, windowToolbarInset ?? 0)
@@ -85,18 +86,25 @@ struct SearchView: View {
                 query = draft; showFilters = false
             }
         }
-        .task {
+        .onChange(of: peeking, initial: true) { _, previewing in
+            history.load(session: session)
+            guard !previewing else { return }
             query.clampMode(smartEnabled: session.features.smartSearch, ocrEnabled: session.features.ocr, pathEnabled: supportsPathSearch)
             if showFilters { draft = query }
-            history.load(session: session)
             history.remember(query)
+        }
+        .task {
             async let preferences = try? session.client.searchPreferences()
             async let suggestions = try? session.client.searchExplore()
             filterPopover.ratingsEnabled = await preferences?.ratings?.enabled ?? false
             // Explore is places in v3.3.5; only expose fields we can search accurately.
             explore = await suggestions?.filter { $0.fieldName == "exifInfo.city" } ?? []
         }
-        .task(id: query) { [request = query] in
+        .task(id: peeking ? nil : query) { [request = query] in
+            if peeking {
+                displayedResults = session.cachedSearch(request)
+                return
+            }
             guard searchField.hasResultsRequest else {
                 displayedResults = nil
                 loadingQuery = false

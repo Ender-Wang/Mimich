@@ -6,10 +6,17 @@ import SwiftUI
     private var paths: [SidebarItem: NavigationPath] = [:]
     private var cards: [SidebarItem: [SidebarItem]] = [:]
     let search = SearchFieldModel()
-    private(set) var selection: SidebarItem?
+    private var tabDestinations: [MimmichTab: SidebarItem] = [:]
+    private(set) var selection: SidebarItem? {
+        willSet {
+            if let selection { tabDestinations[MimmichTab(item: selection)] = selection }
+        }
+    }
     private(set) var isGoingBack = false
     var item: SidebarItem { selection ?? .library }
-    var displayedItem: SidebarItem {
+    var displayedItem: SidebarItem { displayedItem(for: item) }
+
+    private func displayedItem(for item: SidebarItem) -> SidebarItem {
         if let stack = cards[item], stack.first?.isWindowPageDetail == true, let page = stack.last { return page }
         return item
     }
@@ -29,10 +36,10 @@ import SwiftUI
         set { setPath(newValue, for: item) }
     }
 
-    func card(for item: SidebarItem, inside parent: SidebarItem? = nil, preview: PageBackPreview? = nil) -> SidebarItem? {
+    func card(for item: SidebarItem, inside parent: SidebarItem? = nil, preview: PageSwipePreview? = nil) -> SidebarItem? {
         // A page returning to a catalog must preview the catalog itself, even if a direct link
         // bypassed an older card or the outgoing timeline still occupies this tab's stack.
-        if case .page(_, let target) = preview?.step, target == item { return nil }
+        if case .back(.page(_, let target)) = preview?.target, target == item { return nil }
         guard let stack = cards[item] else { return nil }
         guard let parent else { return stack.first }
         guard let index = stack.firstIndex(of: parent) else { return nil }
@@ -63,6 +70,20 @@ import SwiftUI
     }
 
     var canGoBack: Bool { backStep != nil }
+
+    /// Details own Back exclusively. Only a root can expose its neighboring tabs.
+    func swipeTargets(in direction: LayoutDirection) -> PageSwipeTargets {
+        if let backStep { return PageSwipeTargets(right: .back(backStep), left: nil) }
+        let tabs = MimmichTab.allCases
+        let index = MimmichTab(item: item).order
+        func neighbor(_ offset: Int) -> PageSwipeTarget? {
+            guard tabs.indices.contains(index + offset) else { return nil }
+            let tab = tabs[index + offset]
+            return .tab(tab, page: displayedItem(for: destination(for: tab)))
+        }
+        let next = direction == .leftToRight ? 1 : -1
+        return PageSwipeTargets(right: neighbor(-next), left: neighbor(next))
+    }
 
     /// The stack's own changes: the user pushing or going back on the page shown.
     func setPath(_ path: NavigationPath, for item: SidebarItem) {
@@ -104,6 +125,12 @@ import SwiftUI
         paths[root] = nil
         if item == root { links.invalidate() }
     }
+
+    private func destination(for tab: MimmichTab) -> SidebarItem {
+        tab == MimmichTab(item: item) ? item : tabDestinations[tab] ?? tab.destination
+    }
+
+    func selectTab(_ tab: MimmichTab) { select(destination(for: tab)) }
 
     func select(_ selection: SidebarItem?) {
         guard self.selection != selection else { return }
@@ -162,16 +189,40 @@ struct GridRoute: Hashable {
     let title: String
 }
 
-struct PageBackPreview: Equatable {
-    let step: PageNavigation.BackStep
-    let width: CGFloat
+enum PageSwipeTarget: Equatable {
+    case back(PageNavigation.BackStep)
+    case tab(MimmichTab, page: SidebarItem)
+}
+
+struct PageSwipeTargets: Equatable {
+    let right: PageSwipeTarget?
+    let left: PageSwipeTarget?
+}
+
+struct PageSwipePreview: Equatable {
+    let target: PageSwipeTarget
+    /// Signed starting offset of the incoming page.
+    let travel: CGFloat
     var progress: CGFloat
-    var outgoing: CGFloat { width * progress }
-    var incoming: CGFloat { outgoing - width }
+    var outgoing: CGFloat { -travel * progress }
+    var incoming: CGFloat { outgoing + travel }
+
+    /// Keep the highlight on the same fractional step as the pages, even through selection handoff.
+    func tabPosition(from active: MimmichTab) -> CGFloat {
+        guard case .tab(let target, _) = target else { return CGFloat(active.order) }
+        return CGFloat(active.order) + CGFloat(target.order - active.order) * progress
+    }
+
+    var pageTarget: SidebarItem? {
+        switch target {
+        case .back(.page(_, let page)), .tab(_, let page): page
+        default: nil
+        }
+    }
 }
 
 extension EnvironmentValues {
-    @Entry var pageBackPreview: PageBackPreview?
+    @Entry var pageSwipePreview: PageSwipePreview?
 }
 
 extension View {
@@ -182,13 +233,13 @@ extension View {
 }
 
 private struct PageStack: ViewModifier {
-    @Environment(\.pageBackPreview) private var preview
+    @Environment(\.pageSwipePreview) private var preview
     @Bindable var navigation: PageNavigation
     let item: SidebarItem
 
     func body(content: Content) -> some View {
         let path = navigation.path(for: item)
-        let sliding = preview?.step == .path(item, depth: path.count) ? preview : nil
+        let sliding = preview?.target == .back(.path(item, depth: path.count)) ? preview : nil
         ZStack {
             if let sliding {
                 stack(content, path: .constant(parent(of: path)))

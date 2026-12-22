@@ -99,7 +99,7 @@ private struct ExploreMapCanvas: NSViewRepresentable {
         host.map.removeFromSuperview()
     }
 
-    final class Host: NSView {
+    final class Host: NSView, PageSwipeOwner {
         let map: MLNMapView
         var onLayout: (() -> Void)?
         private let pinOverlay: PinHost?

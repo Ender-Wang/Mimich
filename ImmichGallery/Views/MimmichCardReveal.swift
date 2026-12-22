@@ -45,7 +45,7 @@ enum MimmichCardCatalogPhase {
 
 /// Retain the catalog while the active card owns the part of the pane that its reveal covers.
 struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
-    @Environment(\.pageBackPreview) private var preview
+    @Environment(\.pageSwipePreview) private var preview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichPageRoute) private var page
     @Environment(\.mimmichCardToolbarRoute) private var enclosingCard
@@ -75,8 +75,8 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
         _progress = State(initialValue: destination == nil ? 0 : 1)
     }
 
-    private var backSlide: PageBackPreview? {
-        guard let preview, case .card(let root, let detail) = preview.step, let presented,
+    private var backSlide: PageSwipePreview? {
+        guard let preview, case .back(.card(let root, let detail)) = preview.target, let presented,
               page == AnyHashable(root), AnyHashable(presented) == AnyHashable(detail) else { return nil }
         return preview
     }

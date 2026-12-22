@@ -51,7 +51,6 @@ struct MainView: View {
     @State private var showSearchFilters = false
     // A detail page replaces its catalog. Keep each query through the return trip.
     @State private var catalogSearches: [SidebarItem: CatalogSearch] = [:]
-    @State private var tabDestinations: [MimmichTab: SidebarItem] = [:]
     @State private var movingBack = false
     @State private var backdropSelections: [MimmichBackdropSelection] = []
     @State private var viewerRoutes: Set<SidebarItem> = []
@@ -136,7 +135,6 @@ struct MainView: View {
                 let tab = MimmichTab(item: newValue)
                 MimmichLayoutLog.event("route tab=\(tab)")
                 MimmichUITrace.state(tab.traceElement, "selected", true)
-                tabDestinations[tab] = newValue
             }
             if newValue != .search { showSearchFilters = false }
         }
@@ -216,7 +214,7 @@ struct MainView: View {
                     .traceMimmichFrame("page")
             }
             .clipShape(MimmichPageSlideClip())
-            .modifier(PageBackSwipe(navigation: navigation, viewerPresented: viewerRoutes.contains(displayedPage)))
+            .modifier(PageSwipeNavigation(navigation: navigation, viewerPresented: viewerRoutes.contains(displayedPage), chooseTab: chooseTab))
             .modifier(AccountPasswordBanner())
 
         } controls: {
@@ -279,7 +277,7 @@ struct MainView: View {
     private func chooseTab(_ tab: MimmichTab) {
         MimmichUITrace.action(tab.traceElement)
         movingBack = tab.order < MimmichTab(item: navigation.item).order
-        navigation.select(tabDestinations[tab] ?? tab.destination)
+        navigation.selectTab(tab)
         if tab == .search {
             if !search.hasResultsRequest { search.focus() }
             else if !search.text.isEmpty { search.expanded = true }

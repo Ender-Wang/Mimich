@@ -195,7 +195,7 @@ private struct MimmichPageToolbar<Leading: View, Actions: View>: ViewModifier {
     }
 }
 
-struct MimmichPageToolbarHost: View {
+struct MimmichPageToolbarHost: View, Animatable {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -206,6 +206,13 @@ struct MimmichPageToolbarHost: View {
     let viewer: MimmichViewerTools?
     let history: AnyView
     let principal: (AnyView?, CGFloat) -> AnyView
+    nonisolated var pagePreview: PageSwipePreview?
+
+    // Sample the page spring before crossing into the native toolbar's separate hosting view.
+    nonisolated var animatableData: CGFloat {
+        get { pagePreview?.progress ?? 0 }
+        set { pagePreview?.progress = newValue }
+    }
 
     @State private var retainedViewer: MimmichViewerTools?
     @State private var viewerProgress: CGFloat = 0
@@ -242,6 +249,7 @@ struct MimmichPageToolbarHost: View {
             if showsTools {
                 mimmichWindowToolbarItem(id: "windowTabs", placement: .principal) {
                     principal(shownViewer?.title, shownProgress)
+                        .environment(\.pageSwipePreview, pagePreview)
                         .allowsHitTesting(!switchingViewer)
                         .accessibilityHidden(switchingViewer)
                 }
@@ -675,6 +683,7 @@ struct MimmichToolbarIcon: View {
 
 struct MimmichNavigationBar<History: View, Promoted: View>: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.pageSwipePreview) private var pagePreview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichNavigationScroll) private var scroll
     @AppStorage(MimmichTabStyle.key) private var style = MimmichTabStyle.iconAndText
@@ -689,13 +698,14 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     @ViewBuilder let history: () -> History
     @ViewBuilder let promoted: () -> Promoted
 
+    private let tabSpacing: CGFloat = 3
     private var activeTab: MimmichTab { MimmichTab(item: navigation.item) }
     private var expanded: Bool { activeTab == .search && search.expanded }
     private var docked: Bool { !expanded && scroll?.docked(for: navigation.item) == true }
     private var tabWidth: CGFloat {
         guard let nativeWindowWidth else { return style.tabWidth }
         let count = CGFloat(MimmichTab.allCases.count)
-        let gaps = 3 * (count - 1) + 2 * MimmichChromeMetrics.pillClusterInset
+        let gaps = tabSpacing * (count - 1) + 2 * MimmichChromeMetrics.pillClusterInset
         let limit = MimmichPrimaryPlacement.nativeTabWidthLimit(windowWidth: nativeWindowWidth, count: count, gaps: gaps,
                                                                minimumSearchWidth: SearchSlotMetrics.minimumWidth,
                                                                leadingExtra: toolsLeadingExtra, trailingExtra: toolsTrailingExtra)
@@ -704,7 +714,7 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
 
     private var collapsedWidth: CGFloat {
         let count = CGFloat(MimmichTab.allCases.count)
-        return tabWidth * count + 3 * (count - 1) + 2 * MimmichChromeMetrics.pillClusterInset
+        return tabWidth * count + tabSpacing * (count - 1) + 2 * MimmichChromeMetrics.pillClusterInset
     }
 
     private var toolsLeadingExtra: CGFloat {
@@ -803,13 +813,26 @@ struct MimmichNavigationBar<History: View, Promoted: View>: View {
     }
 
     private func tabs(searchWidth: CGFloat) -> some View {
-        MimmichTabStrip(options: MimmichTab.allCases, selection: activeTab, spacing: 3) { tab in
-            if tab == .search {
-                searchSlot(width: tabWidth + searchWidth)
-            } else {
-                tabButton(tab)
+        HStack(spacing: tabSpacing) {
+            ForEach(MimmichTab.allCases, id: \.self) { tab in
+                if tab == .search {
+                    searchSlot(width: tabWidth + searchWidth)
+                } else {
+                    tabButton(tab)
+                }
             }
         }
+        .background(alignment: .leading) {
+            let position = pagePreview?.tabPosition(from: activeTab) ?? CGFloat(activeTab.order)
+            // Search is the last slot and expands past its trailing edge.
+            let searchFraction = max(0, 1 + position - CGFloat(MimmichTab.search.order))
+            Capsule()
+                .fill(.primary.opacity(0.12))
+                .frame(width: tabWidth + searchWidth * searchFraction)
+                .offset(x: position * (tabWidth + tabSpacing))
+                .allowsHitTesting(false)
+        }
+        .animation(reduceMotion ? nil : MimmichChromeMetrics.pagePushAnimation, value: activeTab)
         .mimmichTabCapsule(height: MimmichChromeMetrics.primaryPillHeight)
     }
 

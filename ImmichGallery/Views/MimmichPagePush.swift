@@ -3,7 +3,7 @@ import SwiftUI
 /// Keep both routes mounted until the push finishes. The window toolbar sits outside these layers.
 struct MimmichPagePush<Page: View>: View {
     typealias Route = SidebarItem
-    @Environment(\.pageBackPreview) private var preview
+    @Environment(\.pageSwipePreview) private var preview
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.mimmichPushLayoutTrace) private var layoutTrace
     let destination: Route
@@ -56,14 +56,14 @@ struct MimmichPagePush<Page: View>: View {
         _current = State(initialValue: destination)
     }
 
-    private var backPush: Push? {
-        guard push == nil, let preview, case .page(let source, let parent) = preview.step, source == current else { return nil }
-        return Push(source: source, target: parent, travel: -preview.width)
+    private var swipePush: Push? {
+        guard push == nil, let preview, let target = preview.pageTarget, target != current else { return nil }
+        return Push(source: current, target: target, travel: preview.travel)
     }
 
     var body: some View {
-        let slide = push ?? backPush
-        let fraction = backPush == nil ? progress : preview?.progress ?? 0
+        let slide = push ?? swipePush
+        let fraction = swipePush == nil ? progress : preview?.progress ?? 0
         ZStack {
             ForEach(slide.map { [$0.source, $0.target] } ?? [current], id: \.self) { route in
                 let incoming = route == slide?.target
@@ -105,7 +105,7 @@ struct MimmichPagePush<Page: View>: View {
             }
             MimmichPageToolbarHost(showsTools: showsPageToolbar, windowWidth: width, controls: toolbar.tools,
                                    pageHandoff: handoff, viewer: toolbar.viewers[handoff.visibleRoute],
-                                   history: history, principal: principal)
+                                   history: history, principal: principal, pagePreview: preview)
         }
         .onPreferenceChange(MimmichPageLayoutKey.self) { layout in
             secondaryOptions = layout.compactMapValues(\.secondary)
@@ -118,7 +118,7 @@ struct MimmichPagePush<Page: View>: View {
         }
         .transformPreference(PageTransitionInFlight.self) { if push != nil { $0 = true } }
         .onChange(of: destination) { _, route in
-            if backPush?.target == route { current = route }
+            if swipePush?.target == route { current = route }
             else { select(route, backward: isBackward(current, route)) }
         }
         .onChange(of: width) { if push != nil { settle(on: destination) } }

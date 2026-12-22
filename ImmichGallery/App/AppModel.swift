@@ -654,6 +654,10 @@ final class LibrarySession {
         gridModels[.filteredSearch(query)]?.restartBrowsing()
     }
 
+    func cachedSearch(_ query: SearchQuery) -> AssetGridModel? {
+        gridModels[.filteredSearch(query)]
+    }
+
     /// Grid models are cached per source so switching sidebar items keeps loaded data.
     func gridModel(for source: GridSource) -> AssetGridModel {
         if let model = gridModels[source] { return model }

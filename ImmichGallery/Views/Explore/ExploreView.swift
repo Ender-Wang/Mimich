@@ -25,6 +25,7 @@ enum ExplorePage: String, CaseIterable, Hashable {
 }
 
 struct ExploreView: View {
+    @Environment(\.pageSwipePreview) private var pagePreview
     let page: ExplorePage
     @Binding var search: CatalogSearch
     var body: some View {
@@ -40,7 +41,12 @@ struct ExploreView: View {
             case .memories: ExploreMemoriesView()
             case .tags: ExploreTagsView(search: $search)
             case .folders: ExploreFoldersView(search: $search)
-            case .locked: ExploreLockedView()
+            case .locked:
+                // A peek at the Library tab must not trigger authentication.
+                if pagePreview?.pageTarget == .explore(.locked) {
+                    ContentUnavailableView("Locked Folder", systemImage: "lock.fill")
+                        .mimmichSlidingPageContent()
+                } else { ExploreLockedView() }
             }
         }
     }
@@ -60,7 +66,7 @@ struct ExplorePlaceTimeline: View {
 }
 
 struct ExplorePlacesView: View {
-    @Environment(\.pageBackPreview) private var backPreview
+    @Environment(\.pageSwipePreview) private var pagePreview
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
@@ -81,7 +87,7 @@ struct ExplorePlacesView: View {
     private var catalogTop: CGFloat { (chromeTop ?? 0) + primaryChromeHeight }
 
     var body: some View {
-        MimmichCardReveal(destination: navigation.card(for: route, preview: backPreview), cover: cover, onReturn: { focusedCard = $0 }) { _ in
+        MimmichCardReveal(destination: navigation.card(for: route, preview: pagePreview), cover: cover, onReturn: { focusedCard = $0 }) { _ in
             let groups = PlacesArrangement(groupBy: groupBy).groups(cities, matching: search.term)
             placesGrid {
                 ForEach(groups) { group in

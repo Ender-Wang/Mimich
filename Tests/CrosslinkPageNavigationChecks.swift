@@ -8,6 +8,7 @@ import SwiftUI
     @MainActor static func main() async {
         ownPagesKeepLinkCurrent()
         backStaysInActiveTab()
+        swipeTabsOnlyAtRoot()
         backDismissesSearchResults()
         restoringSearchHistory()
         explicitRootSelectionClearsDetail()
@@ -86,7 +87,8 @@ import SwiftUI
         navigation.openCard(album)
         navigation.select(.album("direct"))
         check(navigation.backStep == .page(from: .album("direct"), to: .albums), "A direct album previews its tab home")
-        let preview = PageBackPreview(step: .page(from: .album("direct"), to: .albums), width: 400, progress: 0.25)
+        let preview = PageSwipePreview(target: .back(.page(from: .album("direct"), to: .albums)), travel: -400, progress: 0.25)
+        check(preview.tabPosition(from: .albums) == 2, "Back leaves the tab highlight in place")
         check(navigation.card(for: .albums, preview: preview) == nil && navigation.card(for: .albums) == album,
               "A direct album previews the grid without forgetting a retained card on cancellation")
         navigation.goBack()
@@ -104,6 +106,46 @@ import SwiftUI
         check(navigation.displayedItem == .explore(.places), "Back from the parent timeline returns to Places")
         navigation.goBack()
         check(navigation.item == .explore(.map) && !navigation.canGoBack, "Back from Places stops at Map")
+    }
+
+    @MainActor static func swipeTabsOnlyAtRoot() {
+        let navigation = PageNavigation()
+        func targets() -> PageSwipeTargets { navigation.swipeTargets(in: .leftToRight) }
+        check(targets() == PageSwipeTargets(right: nil, left: .tab(.videos, page: .videos)), "Photos stops at the first tab")
+        navigation.selectTab(.albums)
+        let album = SidebarItem.album("Japan")
+        navigation.openCard(album)
+        check(targets() == PageSwipeTargets(right: .back(.card(root: .albums, detail: album)), left: nil),
+              "An album only offers Back")
+        navigation.selectTab(.videos)
+        let ticket = navigation.links.begin()
+        let preview = PageSwipePreview(target: .tab(.albums, page: .albums), travel: 400, progress: 0.25)
+        check(targets().left == preview.target && preview.outgoing == -100 && preview.incoming == 300,
+              "The next tab enters from the right")
+        check(preview.tabPosition(from: .videos) == 1.25, "The tab highlight follows a quarter-page drag")
+        var returning = PageSwipePreview(target: .tab(.videos, page: .videos), travel: -400, progress: 0.75)
+        check(returning.tabPosition(from: .albums) == 1.25, "The reverse swipe reaches the same position")
+        returning.progress = 1
+        check(returning.tabPosition(from: .albums) == returning.tabPosition(from: .videos), "Committing the tab keeps the highlight still")
+        check(navigation.card(for: .albums, preview: preview) == album && navigation.item == .videos && navigation.links.isCurrent(ticket),
+              "Peeking preserves the saved album, current tab and pending link")
+        navigation.selectTab(.albums)
+        check(navigation.canGoBack && !navigation.links.isCurrent(ticket), "The saved detail is active on commitment")
+        navigation.goBack()
+        check(targets() == PageSwipeTargets(right: .tab(.videos, page: .videos), left: .tab(.map, page: .explore(.map))),
+              "After Back, swiping left goes to Map even if an album was just open")
+        check(navigation.swipeTargets(in: .rightToLeft).left == targets().right, "Tab swipes follow visual order")
+        navigation.select(.explore(.places))
+        let city = SidebarItem.scopedTimeline(.map, GridRoute(source: .library, title: "City"))
+        navigation.openCard(city)
+        navigation.selectTab(.library)
+        check(targets().right == .tab(.map, page: city), "Preview the retained timeline in Map")
+        navigation.selectTab(.map)
+        check(navigation.displayedItem == city && targets().left == nil, "Selecting the preview restores that exact timeline")
+        navigation.selectTab(.search)
+        check(targets() == PageSwipeTargets(right: .tab(.library, page: .discovery), left: nil), "Search stops at the last tab")
+        navigation.search.submit("Berlin")
+        check(targets() == PageSwipeTargets(right: .back(.search), left: nil), "Search results return to the landing page first")
     }
 
     @MainActor static func backDismissesSearchResults() {
@@ -340,12 +382,14 @@ struct FakePerson: Hashable { let id: String }
 
 enum ExplorePage: Hashable { case map, places }
 
-enum MimmichTab: Hashable {
-    case photos, albums, map, library, search
+enum MimmichTab: Int, CaseIterable {
+    case photos, videos, albums, map, library, search
+    var order: Int { rawValue }
 
     init(item: SidebarItem) {
         switch item {
         case .library: self = .photos
+        case .videos: self = .videos
         case .search: self = .search
         case .album, .albums: self = .albums
         case .explore: self = .map
@@ -357,6 +401,7 @@ enum MimmichTab: Hashable {
     var destination: SidebarItem {
         switch self {
         case .photos: .library
+        case .videos: .videos
         case .search: .search
         case .albums: .albums
         case .map: .explore(.map)
@@ -366,7 +411,7 @@ enum MimmichTab: Hashable {
 }
 
 enum SidebarItem: Hashable {
-    case library, discovery, favorites, people, albums, archive, search
+    case library, videos, discovery, favorites, people, albums, archive, search
     case album(String)
     case explore(ExplorePage)
     case scopedTimeline(MimmichTab, GridRoute)

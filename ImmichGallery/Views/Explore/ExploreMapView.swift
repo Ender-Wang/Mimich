@@ -44,7 +44,7 @@ extension LibrarySession {
 #endif
 
 struct ExploreMapView: View {
-    @Environment(\.pageBackPreview) private var backPreview
+    @Environment(\.pageSwipePreview) private var pagePreview
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.colorScheme) private var colorScheme
@@ -74,7 +74,7 @@ struct ExploreMapView: View {
     private var filterKey: String { "\(histogramKey)-\(String(describing: filters.afterDay))-\(String(describing: filters.beforeDay))" }
 
     private var placeCard: SidebarItem? {
-        guard let card = navigation.card(for: .explore(.map), preview: backPreview), case .placeCard(.city) = card else { return nil }
+        guard let card = navigation.card(for: .explore(.map), preview: pagePreview), case .placeCard(.city) = card else { return nil }
         return card
     }
 

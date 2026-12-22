@@ -3,7 +3,7 @@ import SwiftUI
 struct AlbumsView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @Environment(\.pageBackPreview) private var backPreview
+    @Environment(\.pageSwipePreview) private var pagePreview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
     @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
@@ -28,7 +28,7 @@ struct AlbumsView: View {
     }
 
     var body: some View {
-        MimmichCardReveal(destination: navigation.card(for: .albums, preview: backPreview), cover: cover, onReturn: { route in
+        MimmichCardReveal(destination: navigation.card(for: .albums, preview: pagePreview), cover: cover, onReturn: { route in
             if case .album(let id) = route { focusedAlbum = id }
         }) { phase in
             catalog(active: phase == .interactive)

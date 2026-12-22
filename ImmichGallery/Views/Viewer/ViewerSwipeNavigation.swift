@@ -72,6 +72,11 @@ struct ViewerPull: Equatable {
 
 /// Lock one axis for a phased trackpad gesture. AppKit already accounts for scroll direction.
 struct ViewerSwipeTracker {
+    struct PageDirections: Equatable {
+        let right: Bool
+        let left: Bool
+    }
+
     enum Action: Equatable {
         case drag(CGSize)
         case dragInfo(progress: CGFloat)
@@ -84,6 +89,7 @@ struct ViewerSwipeTracker {
 
     private enum Axis { case horizontal, up, down }
     private var axis: Axis?
+    private var swipingLeft: Bool?
     private var infoWasOpen = false
     private var total = CGSize.zero
     private var lastTime: TimeInterval?
@@ -92,7 +98,7 @@ struct ViewerSwipeTracker {
     var claimed: Bool { axis != nil }
 
     mutating func handle(phase: NSEvent.Phase, delta: CGSize, time: TimeInterval,
-                         viewport: CGSize, pageSwipeEnabled: Bool, infoOpen: Bool, backOnly: Bool = false) -> Action? {
+                         viewport: CGSize, pageSwipeEnabled: Bool, infoOpen: Bool, pages: PageDirections? = nil) -> Action? {
         if phase.contains(.began) {
             self = Self()
             lastTime = time
@@ -110,9 +116,14 @@ struct ViewerSwipeTracker {
         total.height += delta.height
         if axis == nil {
             guard !ended, max(abs(total.width), abs(total.height)) >= 8 else { return nil }
-            if pageSwipeEnabled && (!backOnly || total.width > 0) && abs(total.width) >= 1.5 * abs(total.height) {
+            if pageSwipeEnabled && abs(total.width) >= 1.5 * abs(total.height) {
+                if let pages {
+                    let left = total.width < 0
+                    guard left ? pages.left : pages.right else { self = Self(); return nil }
+                    swipingLeft = left
+                }
                 axis = .horizontal
-            } else if !backOnly && abs(total.height) >= 1.5 * abs(total.width) {
+            } else if pages == nil && abs(total.height) >= 1.5 * abs(total.width) {
                 axis = total.height < 0 ? .up : .down
             } else {
                 self = Self()
@@ -123,7 +134,9 @@ struct ViewerSwipeTracker {
         guard let axis else { return nil }
         let horizontal = axis == .horizontal
         let distance = switch axis {
-        case .horizontal: backOnly ? max(0, total.width) : total.width
+        case .horizontal:
+            // A reversal retracts the original page. Only the asset viewer can peek across the origin.
+            if let swipingLeft { swipingLeft ? min(0, total.width) : max(0, total.width) } else { total.width }
         case .up: min(0, total.height)
         case .down: max(0, total.height)
         }

@@ -62,7 +62,7 @@ import SwiftUI
         NSApplication.shared.setActivationPolicy(.prohibited)
         checkInterruptedPaging()
         checkReleaseMotion()
-        checkPageBack()
+        checkPageSwipes()
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         let container = NSView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
@@ -255,14 +255,15 @@ import SwiftUI
         print("Viewer swipe navigation checks passed")
     }
 
-    private static func checkPageBack() {
+    private static func checkPageSwipes() {
         var tracker = ViewerSwipeTracker()
+        var directions = ViewerSwipeTracker.PageDirections(right: true, left: false)
         var time: TimeInterval = 0
         func send(_ x: CGFloat, _ y: CGFloat, _ phase: NSEvent.Phase, enabled: Bool = true) -> ViewerSwipeTracker.Action? {
             time += 0.02
             return tracker.handle(phase: phase, delta: CGSize(width: x, height: y), time: time,
                                   viewport: CGSize(width: 800, height: 500), pageSwipeEnabled: enabled,
-                                  infoOpen: false, backOnly: true)
+                                  infoOpen: false, pages: directions)
         }
         precondition(send(-30, 0, .began) == nil && send(100, 0, .changed) == nil, "Left never starts Back")
         precondition(send(2, 20, .began) == nil && send(80, 2, .changed) == nil, "Keep vertical scrolling")
@@ -278,6 +279,16 @@ import SwiftUI
         _ = send(60, 0, .began)
         time += 0.2
         precondition(send(0, 0, .ended) == .cancel(velocity: 0), "A short slow peek returns to the detail")
+        directions = .init(right: false, left: true)
+        precondition(send(35, 0, .began) == nil, "The first tab has no previous neighbor")
+        precondition(send(-40, 0, .began) == .drag(CGSize(width: -40, height: 0)))
+        precondition(send(-45, 0, .changed) == .drag(CGSize(width: -85, height: 0)))
+        guard case .navigate(1, let left) = send(0, 0, .ended), left < -650 else { fatalError("Next tab preserves flick speed") }
+        directions = .init(right: true, left: true)
+        _ = send(-220, 0, .began)
+        precondition(send(470, 0, .changed) == .drag(.zero), "Reversing a tab peek cannot select the other neighbor")
+        precondition(send(0, 0, .ended) == .cancel(velocity: 0))
+        precondition(send(-200, 0, .began, enabled: false) == nil)
     }
 
     @MainActor private static func checkInfoGestures(_ view: ViewerSwipeNavigation.SwipeView, _ window: NSWindow) {
