@@ -143,7 +143,10 @@ The demo is shared with everyone and doesn't accept uploads.
 | Delete                                                        | ⌘⌫ |
 | Bigger / smaller thumbnails, or zoom the open photo           | ⌘+ / ⌘− |
 | Zoom the open photo in, or back to fit                        | Z |
-| Play a Live Photo                                             | ⌥Space |
+| Play or pause a video in the viewer                           | Space |
+| Play a Live Photo in the viewer                               | Hold Space or click and hold the photo |
+| Toggle Live Photo sound                                       | Click the bottom-left Live Photo badge |
+| Close Info, then return from the viewer                       | Esc |
 | Refresh                                                       | ⌘R |
 | Import                                                        | ⇧⌘I |
 | Export unmodified original                                    | ⇧⌘E |

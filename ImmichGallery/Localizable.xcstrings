@@ -3394,6 +3394,16 @@
         }
       }
     },
+    "Click to toggle sound. Press and hold the photo to play." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fai clic per attivare o disattivare l’audio. Tieni premuta la foto per riprodurla."
+          }
+        }
+      }
+    },
     "Close" : {
       "localizations" : {
         "it" : {
@@ -7316,6 +7326,16 @@
         }
       }
     },
+    "Muted" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio disattivato"
+          }
+        }
+      }
+    },
     "My Albums" : {
       "localizations" : {
         "it" : {
@@ -8881,6 +8901,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Riproduci Live Photo"
+          }
+        }
+      }
+    },
+    "Play Live Photos with Sound" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riproduci le Live Photo con audio"
           }
         }
       }
@@ -11080,6 +11110,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ordina risultati"
+          }
+        }
+      }
+    },
+    "Sound on" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio attivato"
           }
         }
       }

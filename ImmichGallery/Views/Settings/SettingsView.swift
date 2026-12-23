@@ -29,6 +29,7 @@ struct SettingsView: View {
     @AppStorage(MimmichAppearance.key) private var appearance = MimmichAppearance.system
     @AppStorage("viewer.videoLoop") private var loopVideos = false
     @AppStorage("mimmich.autoplayVideo") private var autoplay = true
+    @AppStorage("mimmich.livePhotoSound") private var livePhotoSound = false
     @AppStorage("mimmich.offline.photoQuality") private var offlineQuality = OfflinePhotoQuality.thumbnail
     @AppStorage("mimmich.offline.playback") private var offlineVideos = false
 
@@ -60,6 +61,7 @@ struct SettingsView: View {
 
         Section {
             Toggle("Show Photos in High Dynamic Range", isOn: $showHDR).mimmichRowHover()
+            Toggle("Play Live Photos with Sound", isOn: $livePhotoSound).mimmichRowHover()
             Toggle("Play Videos Automatically", isOn: $autoplay).mimmichRowHover()
             Toggle("Loop Videos", isOn: $loopVideos).mimmichRowHover()
         } header: {

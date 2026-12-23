@@ -42,8 +42,10 @@ struct AssetViewer: View {
     var pull: Binding<ViewerPull> = .constant(ViewerPull())
 
     @Environment(\.viewerContext) private var viewer
+    @Environment(\.appearsActive) private var appearsActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("mimmich.autoplayVideo") private var autoplay = true
+    @AppStorage("mimmich.livePhotoSound") private var livePhotoSound = false
     @AppStorage(PhotoFaces.shownKey) private var faceNamesShown = false
     @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
     @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
@@ -52,6 +54,9 @@ struct AssetViewer: View {
     var showsMedia = true
     var showsControls = true
     @FocusState private var isFocused: Bool
+    private enum LiveHold { case keyboard, pointer }
+    @State private var liveHold: LiveHold?
+    @State private var videoToggle = false
     @State private var isZoomed = false
     @State private var pagePosition = ViewerPagePosition()
     private var pageFraction: CGFloat { pagePosition.fraction }
@@ -128,10 +133,12 @@ struct AssetViewer: View {
             MimmichPerformanceTrace.memoryCheckpoint("viewerOpened", session: session)
         }
         .onDisappear {
+            endLiveHold()
             resetSwipe()
             MimmichPerformanceTrace.memoryCheckpoint("viewerClosed", session: session)
         }
         .onChange(of: item.id) {
+            endLiveHold()
             if let landing, landing.id == item.id { settleSwipe(landing.spring.animation) } else { resetSwipe() }
             isZoomed = false
             MimmichUITrace.changed("viewer.asset")
@@ -139,7 +146,10 @@ struct AssetViewer: View {
         }
         .onChange(of: swipeEnabled) { if !swipeEnabled && !returning { resetSwipe() } }
         .onChange(of: reduceMotion) { resetSwipe() }
-        .onKeyPress(action: handleKey)
+        .onChange(of: isFocused) { if !isFocused { endLiveHold(.keyboard) } }
+        .onChange(of: appearsActive) { if !appearsActive { endLiveHold() } }
+        .onChange(of: isZoomed) { if isZoomed { endLiveHold(.pointer) } }
+        .onKeyPress(phases: [.down, .repeat, .up], action: handleKey)
         // ⌫ is the key of the Edit menu's Delete, which takes it before the viewer sees it.
         .onDeleteCommand { delete(command: false) }
         .onExitCommand { dismissAsset() }
@@ -244,6 +254,7 @@ struct AssetViewer: View {
     private func handleSwipe(_ action: ViewerSwipeTracker.Action, viewport: CGSize) {
         switch action {
         case .drag(let offset):
+            endLiveHold()
             guard !reduceMotion, !isPresentation else { return }
             if turnID != nil || landing != nil || offset == .zero { resetSwipe() }
             if offset.width != 0 {
@@ -332,7 +343,8 @@ struct AssetViewer: View {
                 Color.clear
             } else if item.isVideo {
                 AssetVideoPlayer(client: session.client, assetID: item.id,
-                                playing: videoPlaying,
+                                showsFullScreenToggle: !isPresentation,
+                                playing: videoPlaying, videoToggle: videoToggle,
                                 posterPipeline: session.pipeline, posterRatio: item.ratio,
                                 fitsVideoFrame: !isPresentation,
                                 onFinished: videoFinished,
@@ -346,19 +358,51 @@ struct AssetViewer: View {
                     .draggable(OriginalTransfer(id: item.id, isVideo: true, client: session.client))
             } else {
                 ZoomableImage(item: item, rotation: viewer?.rotation ?? 0, faces: faces, isZoomed: $isZoomed,
-                              zoomRequest: zoomRequest)
+                              zoomRequest: zoomRequest) { pressed in
+                    guard model.viewerID == item.id else { return }
+                    if pressed { beginLiveHold(.pointer) } else { endLiveHold(.pointer) }
+                }
                     .id(item.id)
                 if playLive, let videoID = item.livePhotoVideoID {
                     AssetVideoPlayer(
                         client: session.client, assetID: videoID,
-                        showsControls: false,
-                        posterRatio: item.ratio, fitsVideoFrame: !isPresentation,
-                        onFinished: { playLive = false })
+                        showsControls: false, muteOverride: !livePhotoSound,
+                        posterRatio: item.ratio, fitsVideoFrame: true,
+                        onFinished: finishLivePhoto, onFailed: finishLivePhoto)
                         .id(videoID)
                         .allowsHitTesting(false)
                 }
+                if item.livePhotoVideoID != nil, !isZoomed {
+                    let rotated = abs((viewer?.rotation ?? 0) % 180) == 90
+                    Color.clear
+                        .aspectRatio(rotated ? 1 / item.ratio : item.ratio, contentMode: .fit)
+                        .allowsHitTesting(false)
+                        .overlay(alignment: .bottomLeading) { livePhotoIndicator.padding(12) }
+                        .opacity(isPresentation && viewer?.controlsVisible == false ? 0 : controlsOpacity)
+                }
             }
         }
+    }
+
+    private var livePhotoIndicator: some View {
+        Button { livePhotoSound.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "livephoto")
+                    .font(.system(size: 19, weight: .medium))
+                    .symbolEffect(.pulse, isActive: playLive && !reduceMotion)
+                Image(systemName: livePhotoSound ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(width: 16)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(MimmichControlStyle())
+        .adaptiveGlass(in: .capsule, interactive: true)
+        .accessibilityLabel("Play Live Photos with Sound")
+        .accessibilityValue(livePhotoSound ? "Sound on" : "Muted")
+        .help("Click to toggle sound. Press and hold the photo to play.")
     }
 
     private var header: some View {
@@ -679,26 +723,48 @@ struct AssetViewer: View {
         }
     }
 
+    private func beginLiveHold(_ source: LiveHold) {
+        guard item.livePhotoVideoID != nil, !playLive else { return }
+        liveHold = source
+        playLive = true
+    }
+
+    private func endLiveHold(_ source: LiveHold? = nil) {
+        guard let liveHold, source == nil || source == liveHold else { return }
+        finishLivePhoto()
+    }
+
+    private func finishLivePhoto() {
+        liveHold = nil
+        playLive = false
+    }
+
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        guard !(NSApp.keyWindow?.firstResponder is NSText) else { return .ignored }
-        // Photos' ⌥Space plays a Live Photo; it doesn't close the photo as Space does.
-        if press.key == .space, press.modifiers.contains(.option) {
-            if item.livePhotoVideoID != nil { playLive.toggle() }
+        if press.phase == .up {
+            guard press.key == .space, liveHold == .keyboard else { return .ignored }
+            endLiveHold(.keyboard)
             return .handled
+        }
+        guard !(NSApp.keyWindow?.firstResponder is NSText) else { return .ignored }
+        if press.key == .space {
+            guard press.modifiers.isDisjoint(with: [.command, .control, .shift, .option]) else { return .ignored }
+            guard press.phase == .down else { return .handled }
         }
         if isPresentation {
             if press.key == .escape { dismissAsset(); return .handled }
             if press.key == .return { return .handled }
-            if press.key == .space {
-                if viewer?.slideshow == true { viewer?.paused.toggle() }
+            if press.key == .space, viewer?.slideshow == true {
+                viewer?.paused.toggle()
                 return .handled
             }
         }
         switch press.key {
         case .leftArrow: step(-1)
         case .rightArrow: step(1)
-        case .space where model.memoryPlayback != nil: model.memoryPlayback?.toggle(in: model)
-        case .space where !item.isVideo, .escape, .return: dismissAsset()
+        case .space where !isPresentation && model.memoryPlayback != nil: model.memoryPlayback?.toggle(in: model)
+        case .space where item.isVideo: videoToggle.toggle()
+        case .space: beginLiveHold(.keyboard)
+        case .escape, .return: dismissAsset()
         case .delete, .deleteForward:
             guard press.modifiers.isDisjoint(with: [.shift, .option, .control]) else { return .ignored }
             delete(command: press.modifiers.contains(.command))
@@ -771,6 +837,8 @@ private struct ZoomableImage: View {
     var faces: [PeopleFace] = []
     @Binding var isZoomed: Bool
     var zoomRequest: PhotoZoomRequest?
+    let livePressChanged: (Bool) -> Void
+    @GestureState private var holdingPhoto = false
     @AppStorage(HDRPhotos.enabledKey) private var showHDR = true
 
     @AuditedBitmap(.viewerSDR) private var image: CGImage?
@@ -803,6 +871,7 @@ private struct ZoomableImage: View {
                         }
                         .macOriginalDraggable(OriginalTransfer(id: item.id, client: session.client),
                                               isEnabled: scale * gestureScale <= 1)
+                        .simultaneousGesture(livePress, isEnabled: item.livePhotoVideoID != nil && scale * gestureScale <= 1)
                 } else if let hash = item.thumbhash, let placeholder = ThumbHash.image(base64: hash) {
                     Image(decorative: placeholder, scale: 1)
                         .resizable()
@@ -833,6 +902,7 @@ private struct ZoomableImage: View {
             offset.height += delta.height
         })
         .task { await load() }
+        .onChange(of: holdingPhoto) { livePressChanged(holdingPhoto) }
         .task(id: [showHDR, hasOriginal]) { await loadDetail() }
         .onChange(of: scale * gestureScale) { _, value in isZoomed = value > 1 }
         .onChange(of: scale) { _, newValue in
@@ -854,6 +924,15 @@ private struct ZoomableImage: View {
             offset = target <= 1 ? .zero : CGSize(width: offset.width * target / scale, height: offset.height * target / scale)
             scale = target
         }
+    }
+
+    // Keep the hold active through mouse-up. GestureState also resets on cancellation.
+    private var livePress: some Gesture {
+        LongPressGesture(minimumDuration: 0.12, maximumDistance: 8)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .updating($holdingPhoto) { phase, held, _ in
+                if case .second(true, _) = phase { held = true }
+            }
     }
 
     private var magnify: some Gesture {
@@ -919,7 +998,10 @@ struct AssetVideoPlayer: View {
     let client: ImmichClient
     let assetID: String
     var showsControls = true
+    var showsFullScreenToggle = false
+    var muteOverride: Bool?
     var playing = true
+    var videoToggle = false
     var posterPipeline: ImagePipeline?
     var posterRatio = 1.0
     var fitsVideoFrame = false
@@ -960,7 +1042,9 @@ struct AssetVideoPlayer: View {
     }
 
     private var player: some View {
-        VideoPlayerView(client: client, assetID: assetID, showsControls: showsControls, playing: playing,
+        VideoPlayerView(client: client, assetID: assetID, showsControls: showsControls,
+                        showsFullScreenToggle: showsFullScreenToggle, muteOverride: muteOverride,
+                        playing: playing, videoToggle: videoToggle,
                         onFinished: onFinished, onProgress: onProgress, onFailed: { failure in
             if client.proxy != nil { error = failure?.localizedDescription ?? String(localized: "Couldn’t stream this video through the proxy.") }
             onFailed?()
@@ -981,7 +1065,10 @@ struct VideoPlayerView: NSViewRepresentable {
     let client: ImmichClient
     let assetID: String
     var showsControls = true
+    var showsFullScreenToggle = false
+    var muteOverride: Bool?
     var playing = true
+    var videoToggle = false
     var onFinished: (@MainActor @Sendable () -> Void)?
     var onProgress: (@MainActor @Sendable () -> Void)?
     var onFailed: (@MainActor @Sendable (Error?) -> Void)?
@@ -994,7 +1081,7 @@ struct VideoPlayerView: NSViewRepresentable {
         let view = AVPlayerView()
         view.controlsStyle = showsControls ? .floating : .none
         view.allowsPictureInPicturePlayback = showsControls
-        view.showsFullScreenToggleButton = false
+        view.showsFullScreenToggleButton = showsControls && showsFullScreenToggle
         view.videoGravity = .resizeAspect
         let asset: AVURLAsset
         if client.proxy != nil {
@@ -1012,13 +1099,16 @@ struct VideoPlayerView: NSViewRepresentable {
         let item = AVPlayerItem(asset: asset)
         let player = AVPlayer(playerItem: item)
         if client.proxy != nil { player.automaticallyWaitsToMinimizeStalling = false }
-        player.isMuted = UserDefaults.standard.bool(forKey: "viewer.videoMuted")
-        player.volume = UserDefaults.standard.object(forKey: "viewer.videoVolume") as? Float ?? 1
+        player.isMuted = muteOverride ?? UserDefaults.standard.bool(forKey: "viewer.videoMuted")
+        if muteOverride == nil {
+            player.volume = UserDefaults.standard.object(forKey: "viewer.videoVolume") as? Float ?? 1
+        }
         view.player = player
+        context.coordinator.videoToggle = videoToggle
         context.coordinator.onFailed = onFailed
         context.coordinator.onDisplayReady = onDisplayReady
         context.coordinator.onLifecycle = onLifecycle
-        context.coordinator.observe(player, item: item)
+        context.coordinator.observe(player, item: item, persistSound: muteOverride == nil)
         context.coordinator.observeDisplay(view, player: player, item: item)
         updateNSView(view, context: context)
         context.coordinator.traceLifecycle("videoAttached")
@@ -1033,10 +1123,24 @@ struct VideoPlayerView: NSViewRepresentable {
         coordinator.onDisplayReady = onDisplayReady
         coordinator.onLifecycle = onLifecycle
         coordinator.loop = loop && showsControls
-        if coordinator.playing != playing || coordinator.speed != speed {
+        if let muteOverride, view.player?.isMuted != muteOverride { view.player?.isMuted = muteOverride }
+        let rate = showsControls ? speed : 1.0
+        if coordinator.playing != playing || coordinator.speed != rate {
             coordinator.playing = playing
-            coordinator.speed = speed
-            if playing { view.player?.playImmediately(atRate: Float(speed)) } else { view.player?.pause() }
+            coordinator.speed = rate
+            if playing { view.player?.playImmediately(atRate: Float(rate)) } else { view.player?.pause() }
+        }
+        // Native controls can change playback independently of the autoplay preference.
+        if coordinator.videoToggle != videoToggle, let player = view.player {
+            coordinator.videoToggle = videoToggle
+            if player.timeControlStatus == .paused {
+                if let item = player.currentItem, item.duration.isNumeric, item.currentTime() >= item.duration {
+                    player.seek(to: .zero)
+                }
+                player.playImmediately(atRate: Float(speed))
+            } else {
+                player.pause()
+            }
         }
     }
 
@@ -1061,6 +1165,7 @@ struct VideoPlayerView: NSViewRepresentable {
         private var lastTime = CMTime.zero
         var loop = false
         var playing: Bool?
+        var videoToggle = false
         var speed = 0.0
         private var token: NSObjectProtocol?
         private var observations: [NSKeyValueObservation] = []
@@ -1093,7 +1198,7 @@ struct VideoPlayerView: NSViewRepresentable {
             }
         }
 
-        func observe(_ player: AVPlayer, item: AVPlayerItem) {
+        func observe(_ player: AVPlayer, item: AVPlayerItem, persistSound: Bool) {
             self.player = player
             #if DEBUG
             if MimmichPerformanceTrace.isEnabled {
@@ -1116,10 +1221,14 @@ struct VideoPlayerView: NSViewRepresentable {
                         let error = item.error
                         Task { @MainActor [weak self] in self?.onFailed?(error) }
                     }
-                },
-                player.observe(\.volume, options: [.new]) { player, _ in UserDefaults.standard.set(player.volume, forKey: "viewer.videoVolume") },
-                player.observe(\.isMuted, options: [.new]) { player, _ in UserDefaults.standard.set(player.isMuted, forKey: "viewer.videoMuted") }
+                }
             ]
+            if persistSound {
+                observations += [
+                    player.observe(\.volume, options: [.new]) { player, _ in UserDefaults.standard.set(player.volume, forKey: "viewer.videoVolume") },
+                    player.observe(\.isMuted, options: [.new]) { player, _ in UserDefaults.standard.set(player.isMuted, forKey: "viewer.videoMuted") }
+                ]
+            }
             token = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self, weak player] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }

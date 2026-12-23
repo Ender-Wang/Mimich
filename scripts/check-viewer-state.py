@@ -37,9 +37,11 @@ enum ZoomRequest { case zoomIn, zoomOut, toggle }
 struct GridSourceStub { var albumID: String? }
 struct KeyPress {
     enum Result: Equatable { case handled, ignored }
+    enum Phase { case down, `repeat`, up }
     let key: PressKey
     var modifiers: PressModifiers = []
     var characters = ""
+    var phase: Phase = .down
 }
 @MainActor final class MemoryPlayback {
     var paused = false
@@ -92,6 +94,9 @@ harness += r'''
     let model: AssetGridModel
     var item = AssetItem(id: "a")
     var playLive = false
+    enum LiveHold { case keyboard, pointer }
+    var liveHold: LiveHold?
+    var videoToggle = false
     var zooms: [ZoomRequest] = []
     var deleted: [[String]] = []
     var removed: [[String]] = []
@@ -103,7 +108,9 @@ harness += r'''
     func step(_ delta: Int) { viewer?.step(delta) }
 '''
 viewer_source = (repo / 'ImmichGallery/Views/Viewer/AssetViewer.swift').read_text()
-harness += '\n'.join(method(name, viewer_source) for name in ['handleKey', 'delete', 'dismissAsset'])
+harness += '\n'.join(method(name, viewer_source) for name in [
+    'handleKey', 'beginLiveHold', 'endLiveHold', 'finishLivePhoto', 'delete', 'dismissAsset'
+])
 harness += r'''
 }
 @main struct Check {
@@ -138,21 +145,54 @@ harness += r'''
         assert(keys.handleKey(KeyPress(key: .escape)) == .handled && !returned && keyboardState.model.infoAnchor == nil)
         assert(keys.handleKey(KeyPress(key: .escape)) == .handled && returned, "Inline dismissal uses the transition owner")
         keyboardState.model.memoryPlayback = nil
+        returned = false
+        assert(keys.handleKey(KeyPress(key: .space)) == .handled && !returned, "Space leaves a still open")
         keys.closeAction = nil
         keys.isPresentation = true
 
-        // Photos' keys on the open photo: ⌥Space plays a Live Photo without closing, Z zooms, ⌫/⌘⌫ delete or remove.
+        // A Space held across the grid-to-viewer transition must not trigger playback.
         keyboardState.slideshow = false
         keys.isPresentation = false
         keys.item = AssetItem(id: "a", livePhotoVideoID: "live")
-        assert(keys.handleKey(KeyPress(key: .space, modifiers: .option)) == .handled)
-        assert(keys.playLive && keyboardState.model.viewerID == "a", "Option-Space plays the Live Photo and keeps the viewer open")
+        assert(keys.handleKey(KeyPress(key: .space, phase: .repeat)) == .handled && !keys.playLive)
+        assert(keys.handleKey(KeyPress(key: .space)) == .handled && keys.playLive)
+        assert(keys.handleKey(KeyPress(key: .space, phase: .repeat)) == .handled && keys.playLive)
+        assert(keys.handleKey(KeyPress(key: .space, phase: .up)) == .handled && !keys.playLive)
+        assert(keys.handleKey(KeyPress(key: .space)) == .handled && keys.playLive)
+        keys.endLiveHold()
+        assert(!keys.playLive && keys.liveHold == nil, "Interrupted holds must release playback")
+        keys.beginLiveHold(.pointer)
+        assert(keys.playLive && keys.liveHold == .pointer)
+        _ = keys.handleKey(KeyPress(key: .space, phase: .up))
+        assert(keys.playLive, "A stray Space release must not cancel a pointer hold")
+        keys.endLiveHold(.pointer)
+        assert(!keys.playLive && keys.liveHold == nil)
+        keys.beginLiveHold(.keyboard)
+        keys.beginLiveHold(.pointer)
+        keys.endLiveHold(.pointer)
+        assert(keys.playLive && keys.liveHold == .keyboard)
+        keys.finishLivePhoto()
+        assert(!keys.playLive && keys.liveHold == nil, "Finishing a clip clears the held input")
+        assert(keys.handleKey(KeyPress(key: .space, modifiers: .option)) == .ignored)
+        assert(!keys.playLive && keyboardState.model.viewerID == "a")
+        keys.playLive = true
+        _ = keys.handleKey(KeyPress(key: .space))
+        _ = keys.handleKey(KeyPress(key: .space, phase: .up))
+        assert(keys.playLive, "Releasing Space must not cancel playback started by a toggle")
         keys.item = AssetItem(id: "a")
-        assert(keys.handleKey(KeyPress(key: .space, modifiers: .option)) == .handled)
+        assert(keys.handleKey(KeyPress(key: .space, modifiers: .option)) == .ignored)
         assert(keys.playLive && keyboardState.model.viewerID == "a", "Option-Space without a Live Photo neither closes nor toggles")
+        keys.playLive = false
+        keys.beginLiveHold(.pointer)
+        assert(!keys.playLive && keys.liveHold == nil, "Holding a regular photo has no playback action")
         assert(keys.handleKey(KeyPress(key: .character, characters: "z")) == .handled && keys.zooms == [.toggle], "Z zooms the photo")
         assert(keys.handleKey(KeyPress(key: .character, modifiers: .command, characters: "z")) == .ignored && keys.zooms == [.toggle])
         keys.item = AssetItem(id: "a", isVideo: true)
+        assert(keys.handleKey(KeyPress(key: .space)) == .handled && keys.videoToggle)
+        assert(keys.handleKey(KeyPress(key: .space, phase: .repeat)) == .handled && keys.videoToggle)
+        _ = keys.handleKey(KeyPress(key: .space, phase: .up))
+        assert(keys.videoToggle && keyboardState.model.viewerID == "a")
+        assert(keys.handleKey(KeyPress(key: .space)) == .handled && !keys.videoToggle)
         assert(keys.handleKey(KeyPress(key: .character, characters: "z")) == .ignored && keys.zooms == [.toggle], "Z doesn't zoom a video")
         keys.item = AssetItem(id: "a")
         assert(keys.handleKey(KeyPress(key: .character, characters: ".")) == .handled)
