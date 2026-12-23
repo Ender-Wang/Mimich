@@ -126,6 +126,8 @@ struct AssetGridHost<Header: View>: View {
     @State private var playLive = false
     @State private var utilities = AssetsUtilities()
     @State private var viewerFrames: ViewerFrames?
+    @State private var previewID: String?
+    @State private var previewOrigin: CGRect?
     @State private var localPull = ViewerPull()
     private var pull: Binding<ViewerPull> { externalPull ?? $localPull }
     @State private var presentedAssetID: String?
@@ -147,7 +149,7 @@ struct AssetGridHost<Header: View>: View {
     }
 
     // Keep the source hidden while a pull reveals the grid and through the return flight.
-    private var movingAssetID: String? { flight?.assetID ?? model.viewerID }
+    private var movingAssetID: String? { flight?.assetID ?? model.viewerID ?? previewID }
 
     // Keep the same filmstrip mounted for the return, without keeping the viewer open.
     private var returningItem: AssetItem? {
@@ -225,8 +227,9 @@ struct AssetGridHost<Header: View>: View {
                 .mimmichSecondaryPage(model.timelineMode, enabled: model.source.supportsDateGrouping)
             }
             .opacity(pull.wrappedValue.sourceOpacity(covered: model.viewerID != nil, resting: contentOpacity))
-            .allowsHitTesting(model.viewerID == nil)
-            .accessibilityHidden(model.viewerID != nil)
+            .allowsHitTesting(model.viewerID == nil && previewID == nil)
+            .accessibilityHidden(model.viewerID != nil || previewID != nil)
+            .environment(\.gridAssetPreview, $previewID)
             .environment(\.movingViewerAsset, movingAssetID)
             .transformEnvironment(\.mimmichHoverSuppressed) { $0 = $0 || movingAssetID != nil }
             if let item = viewerItem ?? returningItem {
@@ -279,6 +282,31 @@ struct AssetGridHost<Header: View>: View {
                 timelineControls
             }
         })
+        .overlayPreferenceValue(ViewerFrameAnchors.self) { anchors in
+            if let id = previewID, let asset = model.item(id), let anchor = anchors[id] {
+                GeometryReader { proxy in
+                    GridAssetPreview(asset: asset, tile: proxy[anchor],
+                                     topInset: max(0, timelineControlsTop ?? windowToolbarInset ?? 0)) { frame in
+                        previewOrigin = frame
+                        model.open(id)
+                    } dismiss: {
+                        if previewID == id { clearPreview() }
+                    }
+                    .id(id)
+                }
+            } else if let id = previewID {
+                // A reload or a layout change can remove the source while the popup is open.
+                Color.clear.allowsHitTesting(false).task(id: id) {
+                    if previewID == id { clearPreview() }
+                }
+            }
+        }
+        .onChange(of: navigation?.displayedItem) { clearPreview() }
+    }
+
+    private func clearPreview() {
+        previewID = nil
+        previewOrigin = nil
     }
 
     private var timelineControls: some View {
@@ -408,7 +436,7 @@ struct AssetGridHost<Header: View>: View {
         .onChange(of: session.upload.revision) {
             if externalTileFrames == nil { Task { await model.reload() } } // Upload
         }
-        .focusedSceneValue(\.gridModel, coveredByPreview ? nil : model)
+        .focusedSceneValue(\.gridModel, coveredByPreview || previewID != nil ? nil : model)
         .focusedSceneValue(\.gridColumnZoom, viewportWidth > 0 && externalTileFrames == nil ? columnZoom : nil)
         .focusedSceneValue(\.faceNamesAvailable, canShowFaces ? true : nil)
         .focusedSceneValue(\.photoZoom, viewerItem?.isVideo == false ? PhotoZoomAction(zoom: zoomPhoto) : nil)
@@ -465,7 +493,7 @@ struct AssetGridHost<Header: View>: View {
             }
         }
         .onChange(of: movingAssetID, initial: true) { _, id in externalFlightDidChange?(id) }
-        .onDisappear { model.infoAnchor = nil; preparingReturn?.cancel(); externalFlightDidChange?(nil) }
+        .onDisappear { clearPreview(); model.infoAnchor = nil; preparingReturn?.cancel(); externalFlightDidChange?(nil) }
         .modifier(ViewerIntegration(model: model, active: !coveredByPreview))
     }
 
@@ -500,8 +528,10 @@ struct AssetGridHost<Header: View>: View {
         guard let id = frames.assetID, let stage = frames.stage, stage.width > 0, stage.height > 0 else { return }
         let opening = presentedAssetID == nil
         presentedAssetID = id
-        if opening, let flight = makeFlight(id: id, frames: frames, returning: false) {
-            beginFlight(flight)
+        if opening {
+            let source = ViewerFrames(assetID: id, tile: previewID == id ? previewOrigin ?? frames.tile : frames.tile, stage: stage)
+            if let flight = makeFlight(id: id, frames: source, returning: false) { beginFlight(flight) }
+            clearPreview()
         }
     }
 
@@ -534,8 +564,7 @@ struct AssetGridHost<Header: View>: View {
     private func makeFlight(id: String, frames: ViewerFrames, returning: Bool) -> ViewerFlight? {
         guard !reduceMotion, frames.assetID == id, model.item(id) != nil, let tile = frames.tile,
               let stage = frames.stage, tile.width > 0, tile.height > 0, tile.intersects(stage),
-              let image = session.pipeline.cachedThumbnail(id, size: .preview) ?? session.pipeline.cachedDisplayThumbnailForTransition(id)
-                ?? session.pipeline.cachedThumbnail(id, size: .thumbnail) else {
+              let image = session.pipeline.viewerPreview(id) else {
             return nil
         }
         let source = returning ? pull.wrappedValue.frame(in: stage) : stage
@@ -743,6 +772,7 @@ struct AssetGridHost<Header: View>: View {
 }
 
 struct AssetGridView: View {
+    @Environment(\.gridAssetPreview) private var gridPreview
     @Environment(\.mimmichCardDetailInteractive) private var cardInteractive
     @Environment(LibrarySession.self) private var session
     @Environment(\.displayScale) private var displayScale
@@ -1088,8 +1118,8 @@ struct AssetGridView: View {
             }
             model.keyboardScrollTarget = nil
         }
-        .onChange(of: model.selection) {
-            MacQuickLook.shared.follow(model.macOrderedSelection, ahead: model.quickLookAhead)
+        .onChange(of: gridPreview?.wrappedValue) { previous, current in
+            if previous != nil, current == nil, model.viewerID == nil { gridFocused = true }
         }
         .onChange(of: navigation?.displayedItem) { if navigation?.displayedItem != backdropRoute { viewportPrefetch.cancel() } }
         .onChange(of: pagePushInProgress) { _, pushing in
@@ -1108,7 +1138,7 @@ struct AssetGridView: View {
         }
         .macOriginalDragContainer(model: model, client: session.client)
         .fastWheelScrolling(cardInteractive != false)
-        .focusable()
+        .focusable(gridPreview?.wrappedValue == nil)
         .focused($gridFocused)
         .focusEffectDisabled()
         .onKeyPress(action: handleKey)
@@ -1275,13 +1305,15 @@ struct AssetGridView: View {
     }
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        if press.key == .space {
+            guard press.modifiers.isDisjoint(with: [.command, .control, .shift, .option]),
+                  !(NSApp.keyWindow?.firstResponder is NSText) else { return .ignored }
+            // Focus moves between the grid and viewer while the key can still be held.
+            guard press.phase == .down else { return .handled }
+        }
         let ids = Array(model.selection)
         switch press.key {
-        case .space:
-            guard !ids.isEmpty else { return .ignored }
-            MacQuickLook.shared.toggle(model.macOrderedSelection, ahead: model.quickLookAhead, session: session,
-                                       onError: { model.lastError = $0 }, onArrow: quickLookArrow)
-        case .return:
+        case .space, .return:
             guard let first = model.selectedItems.first else { return .ignored }
             model.open(first.id)
         case .delete, .deleteForward:
@@ -1324,30 +1356,6 @@ extension AssetGridView {
         case .pageDown: return .pageDown
         default: return nil
         }
-    }
-
-    /// Quick Look: an arrow key pressed in the panel moves the grid, which the panel then follows.
-    private func quickLookArrow(_ event: NSEvent) -> Bool {
-        let key: KeyEquivalent
-        switch event.keyCode {
-        case 123: key = .leftArrow
-        case 124: key = .rightArrow
-        case 125: key = .downArrow
-        case 126: key = .upArrow
-        case 115: key = .home
-        case 119: key = .end
-        case 116: key = .pageUp
-        case 121: key = .pageDown
-        default: return false
-        }
-        var modifiers: EventModifiers = []
-        if event.modifierFlags.contains(.command) { modifiers.insert(.command) }
-        if event.modifierFlags.contains(.option) { modifiers.insert(.option) }
-        if event.modifierFlags.contains(.control) { modifiers.insert(.control) }
-        guard let direction = Self.move(for: key, modifiers: modifiers) else { return false }
-        let extending = event.modifierFlags.contains(.shift)
-        Task { await model.move(direction, extending: extending) }
-        return true
     }
 }
 
@@ -1445,6 +1453,7 @@ struct AssetSelectionCanvas<Content: View>: View {
 
 struct AssetGridTile: View {
     @Environment(LibrarySession.self) private var session
+    @State private var forceClicked = false
     let model: AssetGridModel
     let asset: AssetItem?
     let rendition: DisplayThumbnail
@@ -1453,9 +1462,11 @@ struct AssetGridTile: View {
     let onTags: ([String], Bool) -> Void
 
     var body: some View {
+        let favorite = toggleFavorite
         ThumbnailCell(asset: asset, isSelected: asset.map { model.selection.contains($0.id) } ?? false,
-                      size: rendition.size, rendition: rendition, fit: fit, toggleFavorite: toggleFavorite,
-                      interaction: GridThumbnailInteraction(asset: asset, model: model, client: session.client, menu: contextMenu(for:)))
+                      size: rendition.size, rendition: rendition, fit: fit, toggleFavorite: favorite,
+                      interaction: GridThumbnailInteraction(forceClicked: $forceClicked, asset: asset, model: model,
+                                                           client: session.client, favorite: favorite, menu: contextMenu(for:)))
             .overlay(alignment: .topLeading) {
                 Group {
                     AssetsLargeFileBadge(asset: asset, source: model.source)
@@ -1468,6 +1479,7 @@ struct AssetGridTile: View {
     private var toggleFavorite: (() -> Void)? {
         guard let asset, model.canMutate([asset.id]) else { return nil }
         return {
+            guard !forceClicked else { return }
             MimmichUITrace.action(.favorite, "toggle")
             Task { await model.toggleFavorite([asset.id]) }
         }
@@ -1513,9 +1525,12 @@ private struct TimelineSelectionRing: View {
 }
 
 private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
+    @Environment(\.gridAssetPreview) private var preview
+    @Binding var forceClicked: Bool
     let asset: AssetItem?
     let model: AssetGridModel
     let client: ImmichClient
+    let favorite: (() -> Void)?
     @ViewBuilder let menu: (AssetItem) -> MenuItems
 
     func body(content: Content) -> some View {
@@ -1524,13 +1539,27 @@ private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
                 .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
                 .traceMimmichElement(.thumbnail)
                 .timelineClicks {
+                    guard !forceClicked, preview?.wrappedValue == nil else { return }
                     MimmichUITrace.action(.thumbnail, "select")
                     model.click(asset.id)
                 } open: {
+                    guard !forceClicked, preview?.wrappedValue == nil else { return }
                     MimmichUITrace.action(.thumbnail, "open")
                     model.open(asset.id)
                 }
-                .deferredContextMenu { menu(asset) }
+                .assetPressGestures(forceClicked: $forceClicked) {
+                    guard let preview, preview.wrappedValue == nil, model.viewerID == nil else { return }
+                    preview.wrappedValue = asset.id
+                } favorite: {
+                    guard preview?.wrappedValue == nil, model.viewerID == nil else { return }
+                    favorite?()
+                }
+                .deferredContextMenu {
+                    if let preview {
+                        Button { preview.wrappedValue = asset.id } label: { Label("Preview", systemImage: "eye") }
+                    }
+                    menu(asset)
+                }
         } else {
             content.allowsHitTesting(false)
         }
@@ -1685,6 +1714,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
                 MimmichHoverReveal(alwaysVisible: asset.isFavorite) {
                     Button(action: toggleFavorite) {
                         badgeIcon(asset.isFavorite ? "heart.fill" : "heart")
+                            .symbolEffect(.bounce, options: .speed(1.6), value: reduceMotion ? false : asset.isFavorite)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Rectangle())
                     }
@@ -1827,9 +1857,6 @@ struct AssetActionsMenu: View {
                 } label: { Label("Edit", systemImage: "slider.horizontal.3") }
                 .disabled(session.metadata.busy)
             }
-            Button {
-                MacQuickLook.shared.toggle(ids, session: session, onError: { model.lastError = $0 })
-            } label: { Label("Quick Look", systemImage: "eye") }
             AssetsExportMenu(ids: ids)
         }
     }

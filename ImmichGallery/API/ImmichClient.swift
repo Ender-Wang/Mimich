@@ -256,7 +256,7 @@ final class ImmichClient: Sendable {
     let session: URLSession
     let proxy: ServerProxy?
     private let sessionScope: ImmichSessionScope?
-    /// Where originals for Quick Look, drags and copied files go when not the shared temporary folders (Locked Folder).
+    /// Where originals for drags and copied files go when outside the shared temporary folders (Locked Folder).
     let transferRoot: URL?
 
     static let userAgent: String = {

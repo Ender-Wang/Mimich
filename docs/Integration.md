@@ -8,7 +8,7 @@ AppModel owns one AccountServices while signed in. It owns the client, user, cap
 
 Each library window lazily creates a LibrarySession, keyed by AccountServices identity. The session owns its grids, navigation/selection through those grids, album presentations, metadata presentation/snapshot and sharing presentation. MainView publishes FocusedValues.librarySession so app and upload commands can resolve the active window. Viewer commands retain their existing focused-viewer/full-screen context. Settings and Admin consume AccountServices. Memories use the active library window’s viewer and session.
 
-Account teardown cancels uploads/bootstrap/polling, closes viewers and Quick Look, requests Locked Folder relocking, purges the shared pipeline and clears queued intent routes. Switching and current-account removal use this path, as does sign-out. Intents require both the selected vault entry and the matching live AppModel account, checking again after album lookup.
+Account teardown cancels uploads/bootstrap/polling, closes viewers, requests Locked Folder relocking, purges the shared pipeline and clears queued intent routes. Switching and current-account removal use this path, as does sign-out. Intents require both the selected vault entry and the matching live AppModel account, checking again after album lookup.
 
 ## Findings
 
@@ -17,7 +17,7 @@ Account teardown cancels uploads/bootstrap/polling, closes viewers and Quick Loo
 | 1 | Fixed. Menu presentations and operations target the focused window; shared cache/queue/settings have no hidden library session. |
 | 2 | Fixed. Intents use the selected vault entry, require a live matching account, and reject an account changed during lookup. No legacy-store fallback. |
 | 3 | Fixed. One upload queue per account; common teardown cancels it on all transitions. |
-| 4 | Fixed. One pipeline per account. Metadata/image revisions and person refreshes reach all windows. Locking removes assets from all grids, closes affected viewers/Quick Look and clears open memory images. |
+| 4 | Fixed. One pipeline per account. Metadata/image revisions and person refreshes reach all windows. Locking removes assets from all grids, closes affected viewers and previews and clears open memory images. |
 | 5 | Fixed. AccountChrome hosts password-change UI and account errors above signed-in and signed-out roots. |
 | 6 | Fixed. One restore task; concurrent restore regression assertion passes. |
 | 7 | Delegated by the brief to the localization agent. Localizable.xcstrings remains untouched. |
@@ -68,4 +68,4 @@ Added or renamed: “Export”, “Download as ZIP…”, “Favorite (.)”, �
 
 ## Parent's single final UI pass
 
-Use only an explicitly authorized demo account and self-created assets. Verify two windows/tabs with distinct selections; New Album, Import/progress/errors, metadata sheets and persisted rotate/crop from menus; cross-window image/person refresh; locking closes the other viewer/Quick Look; switching/sign-out/current-account removal cancel a shared upload and reset memories; password banner/account-error presentation; preferences reflected in both sidebars/sharing; Show in All Photos affects one window; Copy in text fields versus grid/viewer; application-background Locked Folder behavior; rotated/full-screen face and stack overlays; native drag/tab/Quick Look behavior. No interactive UI claim is made by the offline tests.
+Use only an explicitly authorized demo account and self-created assets. Verify two windows/tabs with distinct selections; New Album, Import/progress/errors, metadata sheets and persisted rotate/crop from menus; cross-window image/person refresh; locking closes the other viewer or preview; switching/sign-out/current-account removal cancel a shared upload and reset memories; password banner/account-error presentation; preferences reflected in both sidebars/sharing; Show in All Photos affects one window; Copy in text fields versus grid/viewer; application-background Locked Folder behavior; rotated/full-screen face and stack overlays; native drag, tab and Force Click behavior. No interactive UI claim is made by the offline tests.

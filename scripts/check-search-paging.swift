@@ -35,10 +35,6 @@ enum AccountVault {
     var pending: [String] = []
     var widgetLinks: [String] = []
 }
-@MainActor final class MacQuickLook {
-    static let shared = MacQuickLook()
-    func dismiss() {}
-}
 struct SharingPresentation {}
 struct ImmichWorkflowSummary {}
 @MainActor final class WidgetFeedUpdater {
@@ -507,7 +503,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         lockedMedia.requestFailed()
         assert(lockedFailures == 1, "Discarded media must not launch another status check")
         do {
-            _ = try MacTransferCache.create(preview: true, root: lockedRoot)
+            _ = try MacTransferCache.create(root: lockedRoot)
             assertionFailure("A late download must not recreate private files after lock")
         } catch is CancellationError {}
         assert(!FileManager.default.fileExists(atPath: lockedRoot.path))

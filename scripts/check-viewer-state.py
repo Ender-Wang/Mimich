@@ -19,13 +19,17 @@ def method(name, source=source):
     return source[start:end]
 
 harness = r'''
+import CoreGraphics
 import Foundation
 class NSText: NSObject {}
 struct TestWindow { var firstResponder: NSObject? }
 @MainActor enum NSApp { static var keyWindow: TestWindow? }
 enum NSCursor { static func setHiddenUntilMouseMoves(_ hidden: Bool) {} }
 struct AssetItem { let id: String; var isVideo = false; var livePhotoVideoID: String? = nil }
-enum PressKey { case leftArrow, rightArrow, space, escape, `return`, delete, deleteForward, character }
+enum PressKey {
+    case leftArrow, rightArrow, upArrow, downArrow, home, end, pageUp, pageDown
+    case space, escape, `return`, delete, deleteForward, character
+}
 struct PressModifiers: OptionSet {
     let rawValue: Int
     static let command = PressModifiers(rawValue: 1)
@@ -49,10 +53,14 @@ struct KeyPress {
 }
 @MainActor final class AssetGridModel {
     var memoryPlayback: MemoryPlayback?
-    var infoAnchor: String?
+    enum InfoAnchor { case grid, viewer }
+    var infoAnchor: InfoAnchor?
     var viewerID: String? = "a"
     var selection: Set<String> = ["a"]
     var ids = ["a", "b", "c"]
+    var selectedItems: [AssetItem] { selection.compactMap { item($0) } }
+    func open(_ id: String) { viewerID = id }
+    func move(_ direction: Int, extending: Bool) async {}
     var delay = false
     var source = GridSourceStub()
     var favoriteToggles: [[String]] = []
@@ -113,8 +121,70 @@ harness += '\n'.join(method(name, viewer_source) for name in [
 ])
 harness += r'''
 }
+@MainActor final class GridKeyHarness {
+    let model = AssetGridModel()
+    static func move(for key: PressKey, modifiers: PressModifiers) -> Int? { nil }
+    func delete(_ ids: [String], command: Bool) {}
+'''
+harness += method('handleKey', (repo / 'ImmichGallery/Views/Grid/AssetGridView.swift').read_text())
+harness += '\n}\n'
+preview_source = (repo / 'ImmichGallery/Views/Grid/GridAssetPreview.swift').read_text()
+harness += preview_source[preview_source.index('enum GridPreviewPhase'):preview_source.index('struct GridAssetPreview:')]
+harness += r'''
 @main struct Check {
     @MainActor static func main() async {
+        let viewport = CGRect(x: 8, y: 64, width: 1100, height: 700)
+        let tile = CGRect(x: 190, y: 310, width: 160, height: 120)
+        let preview = GridPreviewLayout.frame(for: tile, ratio: 4.0 / 3, in: viewport)
+        assert(preview.midX == tile.midX && preview.midY == tile.midY, "The preview stays over its source")
+        assert(preview.width == 280 && preview.height == 210)
+        let edge = CGRect(x: 0, y: 20, width: 160, height: 160)
+        let portrait = GridPreviewLayout.frame(for: edge, ratio: 0.75, in: viewport)
+        assert(portrait.minX == viewport.minX && portrait.minY == viewport.minY)
+        assert(portrait.width == 210 && portrait.height == 280)
+        let narrow = CGRect(x: 8, y: 64, width: 180, height: 250)
+        let constrained = GridPreviewLayout.frame(for: edge, ratio: 0.75, in: narrow)
+        assert(narrow.contains(constrained) && constrained.width == 180 && constrained.height == 240)
+        let bottom = GridPreviewLayout.frame(for: tile.offsetBy(dx: 820, dy: 380), ratio: 1, in: viewport)
+        assert(bottom.maxX == viewport.maxX && bottom.maxY == viewport.maxY)
+
+        for asset in [AssetItem(id: "video", isVideo: true), AssetItem(id: "photo", livePhotoVideoID: "live")] {
+            var phase = GridPreviewPhase.opening
+            assert(phase.expanded && !phase.ready && phase.needsPlayer, "Prepare motion during expansion")
+            phase.finishOpening(for: asset)
+            assert(phase == .playing && phase.ready && phase.needsPlayer)
+            phase.finishPlayback()
+            phase.finishOpening(for: asset)
+            assert(phase == .still && phase.ready && phase.expanded && !phase.needsPlayer, "A completed preview stays open without replaying")
+            phase = .opening
+            phase.finishPlayback()
+            phase.finishOpening(for: asset)
+            assert(phase == .still && !phase.needsPlayer, "A failed preload must not restart after expansion")
+            phase = .closing
+            phase.finishOpening(for: asset)
+            phase.finishPlayback()
+            assert(!phase.expanded && !phase.ready && !phase.needsPlayer, "Late callbacks must not reopen a closing preview")
+        }
+        var still = GridPreviewPhase.opening
+        still.finishOpening(for: AssetItem(id: "photo"))
+        assert(still == .still)
+
+        let grid = GridKeyHarness()
+        grid.model.viewerID = nil
+        grid.model.selection = []
+        assert(grid.handleKey(KeyPress(key: .space)) == .ignored)
+        grid.model.selection = ["b"]
+        for modifier in [PressModifiers.option, .command, .control, .shift] {
+            assert(grid.handleKey(KeyPress(key: .space, modifiers: modifier)) == .ignored)
+        }
+        NSApp.keyWindow = TestWindow(firstResponder: NSText())
+        assert(grid.handleKey(KeyPress(key: .space)) == .ignored)
+        NSApp.keyWindow = nil
+        assert(grid.handleKey(KeyPress(key: .space, phase: .repeat)) == .handled && grid.model.viewerID == nil)
+        assert(grid.handleKey(KeyPress(key: .space)) == .handled && grid.model.viewerID == "b")
+        grid.model.viewerID = nil
+        assert(grid.handleKey(KeyPress(key: .return)) == .handled && grid.model.viewerID == "b")
+
         let keyboardState = ViewerState()
         keyboardState.slideshow = false
         let keys = ViewerKeyHarness(keyboardState)
@@ -141,7 +211,7 @@ harness += r'''
         assert(keyboardState.model.memoryPlayback?.paused == true && !returned)
         assert(keys.handleKey(KeyPress(key: .space)) == .handled)
         assert(keyboardState.model.memoryPlayback?.paused == false && !returned)
-        keyboardState.model.infoAnchor = "viewer"
+        keyboardState.model.infoAnchor = .viewer
         assert(keys.handleKey(KeyPress(key: .escape)) == .handled && !returned && keyboardState.model.infoAnchor == nil)
         assert(keys.handleKey(KeyPress(key: .escape)) == .handled && returned, "Inline dismissal uses the transition owner")
         keyboardState.model.memoryPlayback = nil

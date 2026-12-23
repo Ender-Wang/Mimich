@@ -33,7 +33,7 @@
 
 ## Why
 
-Mimmich is a native SwiftUI client for macOS. It supports keyboard shortcuts, multiple windows and tabs, Quick Look, Finder drag and drop, the share sheet, Shortcuts, and native full screen.
+Mimmich is a native SwiftUI client for macOS. It supports keyboard shortcuts, multiple windows and tabs, thumbnail previews, Finder drag and drop, the share sheet, Shortcuts, and native full screen.
 
 ## Install
 
@@ -114,7 +114,7 @@ The demo is shared with everyone and doesn't accept uploads.
 | Several accounts and servers                                     | ✅ |
 | API keys, sessions, notifications, preferences                   | ✅ |
 | Administration: stats, jobs, users, external libraries           | ✅ |
-| Several windows and tabs, Quick Look, drag and drop              | ✅ |
+| Several windows and tabs, previews, drag and drop              | ✅ |
 | Customizable sidebar, edited in place, with collapsible sections and a choice of how many albums it lists; it follows the system's sidebar icon size | ✅ |
 | Customizable toolbar, grouped like Photos                        | ✅ |
 | Shortcuts actions and the macOS share sheet                      | ✅ |
@@ -162,7 +162,9 @@ The demo is shared with everyone and doesn't accept uploads.
 | Move a page up / down                                         | ⌥↑ / ⌥↓, Page Up / Page Down |
 | Go to the first / last photo, or select up to it with ⇧       | ⌘↑ / ⌘↓, Home / End |
 | Select all / deselect all                                     | ⌘A / ⇧⌘A |
-| Quick Look (arrow keys step through)                          | Space |
+| Open the selected asset in the viewer                         | Space / Return |
+| Preview a thumbnail without opening the viewer                | Click and hold or right-click → Preview |
+| Toggle favorite for the thumbnail under the pointer           | Force Click (macOS 26+) |
 | New window / new tab                                          | ⌘N / ⌘T |
 | Administration (admins)                                       | ⌥⌘A |
 
@@ -175,7 +177,7 @@ When you sign in with an API key, you can create it in Immich (**Account Setting
 | Feature | Permissions |
 | :------ | :---------- |
 | **Sign in, browse the library and search** (required) | `user.read`, `asset.read`, `asset.view` |
-| Full-resolution and HDR photos in the viewer, copy, export, Quick Look and dragging to the Finder | `asset.download` |
+| Full-resolution and HDR photos in the viewer, copy, export and dragging to the Finder | `asset.download` |
 | Avatars, and your preferences: ratings, the Memories, Tags and Folders sidebar items, shared links and download options | `userProfileImage.read`, `userPreference.read` |
 | Favorite, archive, and edit descriptions, dates, ratings and locations | `asset.update` |
 | Crop and rotate | `asset.edit.get`, `asset.edit.create`, `asset.edit.delete` |

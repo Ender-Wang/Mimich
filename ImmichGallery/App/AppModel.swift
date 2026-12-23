@@ -310,7 +310,6 @@ final class AppModel {
         if clearingCache { services.pipeline.removeAll() }
         MacIntegrationRouter.shared.pending.removeAll()
         MacIntegrationRouter.shared.widgetLinks.removeAll() // Widget
-        MacQuickLook.shared.dismiss()
     }
 
     private func removeSavedCache(_ entry: AccountVault.Entry) throws {
@@ -363,7 +362,6 @@ final class AppModel {
         }
         if let previous = self.services { endSession(previous, clearingCache: !preservingCache) }
         MacIntegrationRouter.shared.pending.removeAll()
-        MacQuickLook.shared.dismiss()
         phase = .signedIn(services)
         services.bootstrapTask = Task { await services.bootstrap() }
         FinderAccessModel.shared.start() // Finder access: keeps enabled locations current while the app runs.
@@ -563,7 +561,6 @@ final class AccountServices {
     func removeFromGrids(_ ids: Set<String>) {
         hiddenAssetIDs.formUnion(ids)
         for window in windows.allObjects { window.removeFromGrids(ids) }
-        MacQuickLook.shared.dismiss()
         FinderAccessModel.shared.signalSoon() // Finder access
     }
 

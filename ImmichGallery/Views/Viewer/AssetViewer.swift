@@ -820,7 +820,7 @@ struct PhotoZoomAction {
     let zoom: (PhotoZoomRequest.Zoom) -> Void
 }
 
-private extension ImagePipeline {
+extension ImagePipeline {
     // The first frame after a swipe must match the peek, before the viewer's load task starts.
     func viewerPreview(_ id: String) -> CGImage? {
         cachedThumbnail(id, size: .preview) ?? cachedDisplayThumbnailForTransition(id) ?? cachedThumbnail(id, size: .thumbnail)

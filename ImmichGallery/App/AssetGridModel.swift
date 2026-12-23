@@ -1218,15 +1218,6 @@ final class AssetGridModel {
         return nil
     }
 
-    /// The items next to one, already loaded, for Quick Look to fetch ahead.
-    func loadedNeighbours(of id: String) -> [String] {
-        guard let pos = index[id], let assets = sections[pos.section].assets else { return [] }
-        var ids: [String] = []
-        if pos.item > 0 { ids.append(assets[pos.item - 1].id) }
-        if pos.item + 1 < assets.count { ids.append(assets[pos.item + 1].id) }
-        return ids.filter { item($0)?.isVideo == false }
-    }
-
     /// A bounded window around the displayed item, including adjacent loaded sections.
     func filmstrip(around id: String, radius: Int = 12) -> [AssetItem] {
         guard let position = index[id], let current = sections[position.section].assets else { return [] }
@@ -1243,11 +1234,6 @@ final class AssetGridModel {
             section += 1
         }
         return before + [current[position.item]] + after
-    }
-
-    /// The selection's neighbours when one item is selected, else none.
-    var quickLookAhead: [String] {
-        selection.count == 1 ? selection.first.map(loadedNeighbours(of:)) ?? [] : []
     }
 
     /// Whether an item is the grid's first, with nothing loaded or waiting to load before it.

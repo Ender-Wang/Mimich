@@ -132,7 +132,6 @@ final class MacIntegrationLifecycle: NSObject, NSApplicationDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) {
         MimmichUITrace.uninstall()
-        MacQuickLook.shared.dismiss()
         MacTransferCache.prune()
         LockedFolderMedia.sweep()
     }

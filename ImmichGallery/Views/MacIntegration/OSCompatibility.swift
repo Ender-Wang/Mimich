@@ -56,10 +56,6 @@ extension View {
 }
 
 extension AssetGridModel {
-    var macOrderedSelection: [String] {
-        sections.flatMap { $0.assets ?? [] }.filter { selection.contains($0.id) }.map(\.id)
-    }
-
     /// The macOS 26+ drag item of one grid asset. Each container item carries only its own ID for
     /// album drops; Locked Folder items carry none, so they can't be added to albums.
     func macOriginalTransfer(_ id: String, isVideo: Bool, client: ImmichClient) -> OriginalTransfer {

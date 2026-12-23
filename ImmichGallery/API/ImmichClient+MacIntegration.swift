@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 import UniformTypeIdentifiers
 
-/// Preview files remain leased until the panel closes. Drag promises expire after ten minutes.
+/// Drag promises expire after ten minutes. Keep in-flight transfers leased until the move finishes.
 enum MacTransferCache {
     private struct State {
         var folders: Set<String> = []
@@ -13,8 +13,8 @@ enum MacTransferCache {
     /// Locked Folder files, outside `root` so pruning never races them. Removed on lock and at launch.
     static let lockedRoot = FileManager.default.temporaryDirectory.appendingPathComponent("LockedFolder", isDirectory: true)
 
-    static func create(preview: Bool, root: URL = MacTransferCache.root) throws -> URL {
-        let folder = root.appendingPathComponent(preview ? "Previews" : "Drags", isDirectory: true)
+    static func create(root: URL = MacTransferCache.root) throws -> URL {
+        let folder = root.appendingPathComponent("Drags", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try state.withLock { state in
             guard !state.discardedRoots.contains(root.standardizedFileURL.path) else { throw CancellationError() }
@@ -111,7 +111,7 @@ extension ImmichClient {
         return ProxiedVideoRange(data: data, totalLength: metadata.totalLength, contentType: metadata.contentType)
     }
 
-    func macIntegrationOriginal(_ id: String, preview: Bool = false) async throws -> URL {
+    func macIntegrationOriginal(_ id: String) async throws -> URL {
         let (temporary, response) = try await download(for: originalRequest(id))
         defer { try? FileManager.default.removeItem(at: temporary) }
         if (response as? HTTPURLResponse)?.statusCode == 401 { throw ImmichError.unauthorized(nil) }
@@ -119,13 +119,13 @@ extension ImmichClient {
             throw ImmichError.http((response as? HTTPURLResponse)?.statusCode ?? 0, nil)
         }
         try Task.checkCancellation()
-        let folder = try MacTransferCache.create(preview: preview, root: transferRoot ?? MacTransferCache.root)
+        let folder = try MacTransferCache.create(root: transferRoot ?? MacTransferCache.root)
         do {
             // Content-Disposition supplies the original filename without a second asset-details request.
             let name = ((response.suggestedFilename ?? id) as NSString).lastPathComponent
             let destination = folder.appendingPathComponent(name.isEmpty || name == "." || name == ".." ? id : name)
             try FileManager.default.moveItem(at: temporary, to: destination)
-            if !preview { MacTransferCache.release(folder, remove: false) }
+            MacTransferCache.release(folder, remove: false)
             return destination
         } catch {
             MacTransferCache.release(folder, remove: true)

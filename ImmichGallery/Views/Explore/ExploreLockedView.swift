@@ -305,7 +305,7 @@ struct ExploreLockedView: View {
         }
     }
 
-    /// Closes the viewer and Quick Look, then drops the session's grid, cached images, temporary files and any
+    /// Closes the viewer, then drops the session's grid, cached images, temporary files and any
     /// copied item still on the pasteboard, and locks the server session.
     private func lock() {
         // A screen lock must invalidate an unlock that is still waiting for the server.
@@ -323,7 +323,6 @@ struct ExploreLockedView: View {
         guard let locked = unlocked else { return }
         unlocked = nil
         locked.endSession()
-        MacQuickLook.shared.dismiss()
         locked.lockedFolder?.discard()
         // All windows share the server's unlock, so clear their local media together.
         for window in session.services.windows.allObjects where window !== session && window !== locked {
