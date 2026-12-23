@@ -51,6 +51,14 @@ let jpeg = context.jpegRepresentation(of: sdrSource, colorSpace: p3)!
 let client = ImmichClient(originals: ["hdr": heic, "sdr": jpeg])
 let pipeline = ImagePipeline(client: client)
 
+let source = CGImageSourceCreateWithData(heic as CFData, nil)!
+for requested in [3840, 6144] {
+    check(ImagePipeline.thumbnailPixelLimit(for: source, requested: requested) == 1200,
+          "Fitted and zoomed HDR requests stay within the encoded dimensions")
+}
+let full = await pipeline.hdrOriginal("hdr", maxPixelSize: 6144)
+check(full?.width == 1200 && full?.height == 800, "A smaller HDR original keeps its full resolution")
+
 let sdrDecode = ImagePipeline.decode(heic, maxPixelSize: 600)!
 check(sdrDecode.contentHeadroom <= 1, "default decode stays SDR")
 

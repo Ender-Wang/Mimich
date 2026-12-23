@@ -367,12 +367,19 @@ final class ImagePipeline: Sendable {
             kCGImageSourceShouldCacheImmediately: true,
         ]
         if hdr { options[kCGImageSourceDecodeRequest] = kCGImageSourceDecodeToHDR }
-        if let maxPixelSize { options[kCGImageSourceThumbnailMaxPixelSize] = maxPixelSize }
-        else if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int {
-            options[kCGImageSourceThumbnailMaxPixelSize] = max(w, h)
+        if let limit = thumbnailPixelLimit(for: source, requested: maxPixelSize) {
+            options[kCGImageSourceThumbnailMaxPixelSize] = limit
         }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    // ImageIO reports an error when the requested edge exceeds the encoded image.
+    static func thumbnailPixelLimit(for source: CGImageSource, requested: Int?) -> Int? {
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = props[kCGImagePropertyPixelWidth] as? Int, width > 0,
+              let height = props[kCGImagePropertyPixelHeight] as? Int, height > 0 else { return requested }
+        let edge = max(width, height)
+        return min(requested ?? edge, edge)
     }
 }
 
