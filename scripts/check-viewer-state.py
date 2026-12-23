@@ -56,10 +56,11 @@ struct KeyPress {
     enum InfoAnchor { case grid, viewer }
     var infoAnchor: InfoAnchor?
     var viewerID: String? = "a"
+    var viewerDirection = 1
     var selection: Set<String> = ["a"]
     var ids = ["a", "b", "c"]
     var selectedItems: [AssetItem] { selection.compactMap { item($0) } }
-    func open(_ id: String) { viewerID = id }
+    func open(_ id: String) { viewerID = id; selection = [id] }
     func move(_ direction: Int, extending: Bool) async {}
     var delay = false
     var source = GridSourceStub()
@@ -113,11 +114,21 @@ harness += r'''
     lazy var onRemove: ([String]) -> Void = { [unowned self] in self.removed.append($0) }
     var closeAction: (() -> Void)?
     init(_ state: ViewerState) { viewer = state; model = state.model }
-    func step(_ delta: Int) { viewer?.step(delta) }
+    var pendingSteps: [Int] = []
+    var stepTask: Task<Void, Never>?
+    var reduceMotion = false
+    var playback: MemoryPlayback? { model.memoryPlayback }
+    let pageSize = CGSize(width: 800, height: 500)
+    struct ViewerPagePosition {}
+    var turns: [Int] = []
+    func commitPage(to next: AssetItem, step: Int, from: ViewerPagePosition, velocity: CGFloat, viewport: CGSize) {
+        turns.append(step)
+        model.open(next.id)
+    }
 '''
 viewer_source = (repo / 'ImmichGallery/Views/Viewer/AssetViewer.swift').read_text()
 harness += '\n'.join(method(name, viewer_source) for name in [
-    'handleKey', 'beginLiveHold', 'endLiveHold', 'finishLivePhoto', 'delete', 'dismissAsset'
+    'handleKey', 'beginLiveHold', 'endLiveHold', 'finishLivePhoto', 'step', 'cancelSteps', 'delete', 'dismissAsset'
 ])
 harness += r'''
 }
@@ -184,6 +195,36 @@ harness += r'''
         assert(grid.handleKey(KeyPress(key: .space)) == .handled && grid.model.viewerID == "b")
         grid.model.viewerID = nil
         assert(grid.handleKey(KeyPress(key: .return)) == .handled && grid.model.viewerID == "b")
+
+        for delayed in [false, true] {
+            let arrows = ViewerKeyHarness(ViewerState())
+            arrows.isPresentation = false
+            arrows.model.delay = delayed
+            _ = arrows.handleKey(KeyPress(key: .rightArrow))
+            if delayed { try? await Task.sleep(for: .milliseconds(5)) }
+            _ = arrows.handleKey(KeyPress(key: .rightArrow, phase: .repeat))
+            await arrows.stepTask?.value
+            assert(arrows.model.viewerID == "c" && arrows.model.selection == ["c"])
+            assert(arrows.turns == [2])
+            _ = arrows.handleKey(KeyPress(key: .leftArrow))
+            _ = arrows.handleKey(KeyPress(key: .leftArrow, phase: .repeat))
+            await arrows.stepTask?.value
+            assert(arrows.model.viewerID == "a" && arrows.turns.last == -2)
+            _ = arrows.handleKey(KeyPress(key: .rightArrow))
+            _ = arrows.handleKey(KeyPress(key: .leftArrow))
+            await arrows.stepTask?.value
+            assert(arrows.model.viewerID == "a", "A reversal must resolve against the pending destination")
+            arrows.reduceMotion = true
+            let count = arrows.turns.count
+            _ = arrows.handleKey(KeyPress(key: .rightArrow))
+            await arrows.stepTask?.value
+            assert(arrows.model.viewerID == "b" && arrows.turns.count == count)
+            _ = arrows.handleKey(KeyPress(key: .rightArrow))
+            let pending = arrows.stepTask
+            _ = arrows.handleKey(KeyPress(key: .escape))
+            await pending?.value
+            assert(arrows.model.viewerID == nil, "A delayed key press must not reopen the viewer")
+        }
 
         let keyboardState = ViewerState()
         keyboardState.slideshow = false

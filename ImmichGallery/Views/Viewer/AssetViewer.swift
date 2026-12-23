@@ -59,9 +59,12 @@ struct AssetViewer: View {
     @State private var videoToggle = false
     @State private var isZoomed = false
     @State private var pagePosition = ViewerPagePosition()
+    @State private var pageSize = CGSize.zero
+    @State private var pendingSteps: [Int] = []
+    @State private var stepTask: Task<Void, Never>?
     private var pageFraction: CGFloat { pagePosition.fraction }
     @State private var turnID: UUID?
-    @State private var landing: (id: String, spring: ViewerPageSpring)?
+    @State private var landing: (id: String, outgoing: AssetItem, distance: Int, spring: ViewerPageSpring)?
     @State private var resolvedPlace: (assetID: String, name: String)?
     @State private var stackID: String?
 
@@ -135,6 +138,7 @@ struct AssetViewer: View {
         }
         .onDisappear {
             endLiveHold()
+            cancelSteps()
             resetSwipe()
             MimmichPerformanceTrace.memoryCheckpoint("viewerClosed", session: session)
         }
@@ -195,7 +199,7 @@ struct AssetViewer: View {
                         .transition(mediaTransition)
                         .frame(width: width, height: geometry.size.height)
                         .offset(x: -fraction * travel)
-                    if fraction != 0, let neighbor = neighbour(step) {
+                    if fraction != 0, let neighbor = landing?.outgoing ?? neighbour(step) {
                         preview(neighbor)
                             .id(neighbor.id)
                             .frame(width: width, height: geometry.size.height)
@@ -206,6 +210,7 @@ struct AssetViewer: View {
                     }
                 }
             }
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { pageSize = $0 }
             .scaleEffect(pull.wrappedValue.scale)
             .offset(y: pull.wrappedValue.distance)
             .opacity(showsMedia ? 1 : 0)
@@ -252,6 +257,7 @@ struct AssetViewer: View {
     }
 
     private func handleSwipe(_ action: ViewerSwipeTracker.Action, viewport: CGSize) {
+        if stepTask != nil { cancelSteps() }
         switch action {
         case .drag(let offset):
             endLiveHold()
@@ -278,7 +284,7 @@ struct AssetViewer: View {
             if isPresentation { viewer?.stepWithoutWrapping(delta); return }
             if reduceMotion { step(delta); return }
             if let next = neighbour(delta) {
-                commitSwipe(to: next, step: delta, velocity: velocity, viewport: viewport)
+                commitPage(to: next, step: delta, from: pagePosition, velocity: velocity, viewport: viewport)
             } else {
                 // A swipe can beat the prefetch across a section or server page boundary.
                 let token = UUID()
@@ -287,23 +293,25 @@ struct AssetViewer: View {
                     let next = await model.neighbor(of: item.id, delta: delta)
                     guard turnID == token, model.viewerID == item.id else { return }
                     // A delayed page or a resisted edge has no remaining flick momentum.
-                    if let next { commitSwipe(to: next, step: delta, velocity: 0, viewport: viewport) }
+                    if let next { commitPage(to: next, step: delta, from: pagePosition, velocity: 0, viewport: viewport) }
                     else { settleSwipe(pagePosition.release(velocity: 0, viewport: viewport).animation) }
                 }
             }
         }
     }
 
-    private func commitSwipe(to next: AssetItem, step: Int, velocity: CGFloat, viewport: CGSize) {
-        // Commit at release. Swap the roles of the two pages without moving either one,
-        // so another gesture always starts from the asset we just accepted.
+    private func commitPage(to next: AssetItem, step: Int, from start: ViewerPagePosition, velocity: CGFloat, viewport: CGSize) {
+        // A burst of keys can skip several assets before a single frame is drawn.
+        // Slide the actual outgoing page once and move the strip the full distance.
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             turnID = nil
-            pagePosition.advance(step)
-            landing = (next.id, pagePosition.release(velocity: velocity, viewport: viewport))
-            model.viewerDirection = step
+            var position = start
+            position.advance(step.signum())
+            pagePosition = position
+            landing = (next.id, item, abs(step), position.release(velocity: velocity, viewport: viewport))
+            model.viewerDirection = step.signum()
             model.open(next.id)
         }
     }
@@ -623,7 +631,7 @@ struct AssetViewer: View {
 
     private var filmstrip: some View {
         let items = model.filmstrip(around: item.id)
-        let peekID = pageFraction == 0 ? nil : neighbour(pageFraction < 0 ? -1 : 1)?.id
+        let peekID = pageFraction == 0 ? nil : landing?.outgoing.id ?? neighbour(pageFraction < 0 ? -1 : 1)?.id
         let width: CGFloat = 56
         let spacing: CGFloat = 6
         return GeometryReader { geometry in
@@ -635,6 +643,7 @@ struct AssetViewer: View {
                                 let current = items.firstIndex { $0.id == item.id } ?? 0
                                 let next = items.firstIndex { $0.id == asset.id } ?? current
                                 model.viewerDirection = next < current ? -1 : 1
+                                cancelSteps()
                                 if asset.id != item.id { model.open(asset.id) }
                             } label: {
                                 RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id)
@@ -662,7 +671,7 @@ struct AssetViewer: View {
                 .suppressHoverWhileScrolling()
                 // Translate the viewport, so interrupting a slide can't change the scroll anchor.
                 .scrollClipDisabled()
-                .offset(x: -pageFraction * (width + spacing))
+                .offset(x: -pageFraction * CGFloat(landing?.distance ?? 1) * (width + spacing))
                 .onChange(of: item.id, initial: true) { old, current in
                     withAnimation(reduceMotion || old == current || landing?.id == current ? nil : .smooth(duration: 0.26)) {
                         proxy.scrollTo(current, anchor: .center)
@@ -708,12 +717,39 @@ struct AssetViewer: View {
     private func step(_ delta: Int) {
         if isPresentation { viewer?.step(delta); return }
         guard let id = model.viewerID else { return }
-        Task {
-            if let next = await model.neighbor(of: id, delta: delta), model.viewerID == id {
-                model.viewerDirection = delta
+        // Repeats can arrive before a section loads. Resolve each relative to the
+        // previous result and present only the final destination of a queued burst.
+        pendingSteps.append(delta)
+        guard stepTask == nil else { return }
+        stepTask = Task {
+            guard !Task.isCancelled else { return }
+            var destination: AssetItem?
+            var distance = 0
+            while !pendingSteps.isEmpty {
+                let step = pendingSteps.removeFirst()
+                let next = await model.neighbor(of: destination?.id ?? id, delta: step)
+                guard !Task.isCancelled else { return }
+                guard model.viewerID == id else { cancelSteps(); return }
+                if let next {
+                    destination = next
+                    distance += step
+                }
+            }
+            stepTask = nil
+            guard let next = destination, next.id != id else { return }
+            if reduceMotion || playback != nil {
+                model.viewerDirection = distance.signum()
                 model.open(next.id)
+            } else {
+                commitPage(to: next, step: distance, from: ViewerPagePosition(), velocity: 0, viewport: pageSize)
             }
         }
+    }
+
+    private func cancelSteps() {
+        stepTask?.cancel()
+        stepTask = nil
+        pendingSteps.removeAll()
     }
 
     private func prefetchNeighbours() async {
@@ -783,6 +819,7 @@ struct AssetViewer: View {
 
     private func dismissAsset() {
         if model.infoAnchor != nil { model.infoAnchor = nil; return }
+        cancelSteps()
         if isPresentation { viewer?.close() }
         else if let closeAction { closeAction() }
         else { model.viewerID = nil }
