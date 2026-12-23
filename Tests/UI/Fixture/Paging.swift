@@ -97,7 +97,9 @@ struct ViewerPreview: View {
     var pageFraction: CGFloat { model.position.fraction }
     let mediaTransition = AnyTransition.identity
     var mediaItem: Color { item.color }
-    var landing: SampleAsset? { item }
+    @State var pageSize = CGSize.zero
+    var landing: (id: String, outgoing: SampleAsset, distance: Int, spring: ViewerPageSpring)? { nil }
+    func cancelSteps() { model.position = ViewerPagePosition() }
     let turnID: UUID? = nil
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     func neighbour(_ step: Int) -> SampleAsset? {

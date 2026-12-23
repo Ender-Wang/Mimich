@@ -10,18 +10,19 @@ enum GridMetrics {
     static let minimumSize = 56.0
     static let maximumSize = 420.0
     static let tileInset = MimmichChromeMetrics.catalogSideInset
-    static let tileSpacing: CGFloat = 4
+    static let tileSpacing: CGFloat = 6
     static let thumbnailSizeKey = "gridThumbnailSize"
     /// Square photos (false) or the Aspect Ratio grid (true), as Photos' toggle.
     static let aspectRatioKey = "gridAspectRatio"
-    static func tileColumn(size: CGFloat) -> GridItem {
-        GridItem(.adaptive(minimum: size, maximum: size * 1.8), spacing: tileSpacing)
+    static func tileColumn(size: CGFloat, spacing: CGFloat = tileSpacing) -> GridItem {
+        GridItem(.adaptive(minimum: size, maximum: size * 1.8), spacing: spacing)
     }
 
     struct ColumnZoom {
         enum Step { case zoomIn, zoomOut }
 
         let viewportWidth: CGFloat
+        var spacing: CGFloat = tileSpacing
 
         private var gridWidth: CGFloat { max(0, viewportWidth - tileInset * 2) }
 
@@ -34,12 +35,12 @@ enum GridMetrics {
         func layout(at size: Double, withRail: Bool = false) -> GridColumns {
             // The rail includes the grid's existing trailing margin.
             let extra = withRail ? TimelineRailStops.extraWidth(beyond: tileInset) : 0
-            return GridColumns(width: gridWidth, size: size, spacing: tileSpacing, reserving: extra)
+            return GridColumns(width: gridWidth, size: size, spacing: spacing, reserving: extra)
         }
 
         func size(forColumns count: Int) -> Double {
             // Use the middle of the column's range to stay clear of the layout's rounding boundaries.
-            let size = (gridWidth + tileSpacing) / (CGFloat(count) + 0.5) - tileSpacing
+            let size = (gridWidth + spacing) / (CGFloat(count) + 0.5) - spacing
             return min(maximumSize, max(minimumSize, size))
         }
 
@@ -819,6 +820,8 @@ struct AssetGridView: View {
     /// The size and shape the grid shows, which follow the saved ones with Photos' transition.
     @State private var shownSize = UserDefaults.standard.object(forKey: GridMetrics.thumbnailSizeKey) as? Double ?? GridMetrics.defaultSize
     @State private var shownFit = UserDefaults.standard.bool(forKey: GridMetrics.aspectRatioKey)
+    @Namespace private var thumbnailFrames
+    @State private var reflowAnchor: GridCellKey?
     @State private var visibleCells = VisibleCells()
     @State private var viewportPrefetch = ViewportThumbnailPrefetch()
     @State private var scrollPosition: ScrollPosition
@@ -847,7 +850,8 @@ struct AssetGridView: View {
         var albumOffset: CGFloat?
         if let width = timelineViewportWidth, let saved = model.timelineViewport {
             let size = UserDefaults.standard.object(forKey: GridMetrics.thumbnailSizeKey) as? Double ?? GridMetrics.defaultSize
-            if saved.offset == nil || (abs(saved.width - width) < 1 && saved.thumbnailSize == size) {
+            let fit = UserDefaults.standard.bool(forKey: GridMetrics.aspectRatioKey)
+            if saved.offset == nil || (abs(saved.width - width) < 1 && saved.thumbnailSize == size && saved.naturalAspect == fit) {
                 restoresPosition = true
                 if let offset = saved.offset, model.viewerScrollTarget == nil, model.timelineJump == nil {
                     // Before the album header is laid out, SwiftUI adds its height to the initial point.
@@ -972,9 +976,9 @@ struct AssetGridView: View {
         return ContentUnavailableView(title, systemImage: symbol)
     }
 
-    private func thumbnailRendition(for asset: AssetItem?) -> DisplayThumbnail {
+    private func thumbnailRendition(for asset: AssetItem?, frame: CGRect? = nil) -> DisplayThumbnail {
         let surface: DisplayThumbnail.Surface = model.source == .library || model.source == .videos ? .timeline : .grid
-        return gridColumns.thumbnailRendition(for: asset, size: shownSize, fit: shownFit, scale: displayScale, surface: surface)
+        return gridColumns.thumbnailRendition(for: asset, size: shownSize, fit: shownFit, scale: displayScale, surface: surface, frame: frame)
     }
 
     private var canDockNavigation: Bool {
@@ -985,7 +989,8 @@ struct AssetGridView: View {
     }
 
     private var gridRows: some View {
-        VStack {
+        let layout = gallery
+        return VStack {
             if let scrollHeader {
                 scrollHeader
                     .environment(\.mimmichTimelineColumns, gridColumns)
@@ -993,15 +998,18 @@ struct AssetGridView: View {
                     .id(GridTop.id)
             }
             LazyVGrid(
-                columns: gridColumns.items,
+                columns: layout == nil ? gridColumns.items : [GridItem(.flexible(minimum: 0))],
                 spacing: GridMetrics.tileSpacing,
                 pinnedViews: model.showsSectionHeaders ? [.sectionHeaders] : []
             ) {
                 let sections = model.sections
-                ForEach(model.dateGroups(for: mode, columns: gridColumns.count)) { group in
-                    gridDateGroup(group, sections: sections)
+                ForEach(model.dateGroups(for: mode, columns: gridColumns.count, gallery: layout)) { group in
+                    gridDateGroup(group, sections: sections, gallery: layout)
                 }
             }
+            // Changing the number of grid columns from many cells to one HStack per row
+            // invalidates SwiftUI's cached scroll positions, even at the same viewport width.
+            .id(shownFit)
             .backgroundPreferenceValue(MimmichGridWashAnchors.self) { anchors in
                 GeometryReader { proxy in
                     ForEach(Array(anchors.keys), id: \.self) { key in
@@ -1054,18 +1062,15 @@ struct AssetGridView: View {
                 viewportPrefetch.cancel()
             }
         }
-        // Keep the first visible photo in view while the grid animates to the new thumbnail size.
-        .onChange(of: thumbnailSize) { _, size in
-            viewportPrefetch.cancel()
-            let anchor = visibleCells.first(in: model.sections)
-            withAnimation(.smooth(duration: 0.35)) {
-                shownSize = size
-                if let anchor { proxy.scrollTo(anchor.id, anchor: .topLeading) }
-            }
+        .onChange(of: thumbnailSize) { reflow() }
+        .onChange(of: aspectRatio) { reflow() }
+        .onChange(of: reflowAnchor) { _, anchor in
+            // The new lazy grid must register its row targets before we restore the visible asset.
+            guard let anchor else { return }
+            reflowAnchor = nil
+            withAnimation(nil) { scrollPosition.scrollTo(id: scrollTarget(anchor), anchor: .topLeading) }
         }
-        .onChange(of: aspectRatio) { _, fit in
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { shownFit = fit }
-        }
+        .onChange(of: gallery, initial: true) { _, layout in model.gallery = layout }
         .onChange(of: gridColumns.count, initial: true) { _, count in
             model.columns = count
         }
@@ -1092,7 +1097,7 @@ struct AssetGridView: View {
             if model.viewerScrollTarget != nil {
                 scrollToViewerTarget(proxy)
             } else if model.timelineJump == nil, !restoresAnchorByPosition, let anchor = model.viewportAnchor {
-                proxy.scrollTo(GridCellKey(section: anchor.section, index: anchor.item, asset: anchor.asset).id,
+                proxy.scrollTo(scrollTarget(GridCellKey(section: anchor.section, index: anchor.item, asset: anchor.asset)),
                                anchor: timelineViewportWidth == nil ? .topLeading : .top)
             }
         }
@@ -1117,7 +1122,7 @@ struct AssetGridView: View {
             guard current == nil, let old else { return }
             if model.position(of: old) != nil,
                !visibleCells.keys.contains(where: { $0.asset == old }) {
-                proxy.scrollTo(GridCellKey.ID.asset(old), anchor: .center)
+                proxy.scrollTo(scrollTarget(for: old), anchor: .center)
             }
             gridFocused = true
         }
@@ -1128,7 +1133,7 @@ struct AssetGridView: View {
                 // The first item: back to the top, with the page's header, as Home does.
                 proxy.scrollTo(GridTop.id, anchor: .top)
             } else {
-                proxy.scrollTo(GridCellKey.ID.asset(id))
+                proxy.scrollTo(scrollTarget(for: id))
             }
             model.keyboardScrollTarget = nil
         }
@@ -1160,29 +1165,38 @@ struct AssetGridView: View {
         .onDeleteCommand { delete(Array(model.selection), command: false) }
     }
 
-    private func gridDateGroup(_ group: TimelineGrouping.Group, sections: [GridSection]) -> some View {
+    private func gridDateGroup(_ group: TimelineGrouping.Group, sections: [GridSection], gallery: JustifiedGallery?) -> some View {
         let row = TimelineDayRow(days: group.days)
         return Section {
-            // One visual section can span several months. Retain the bucket indices for paging and rail jumps.
-            ForEach(group.slices, id: \.section) { slice in
-                let section = sections[slice.section]
-                ForEach(slice.indices.map { GridCellKey(section: section.id, index: $0, asset: section.assets?[$0].id) }) { key in
-                    cell(slice.section, key.index)
-                        .padding(.horizontal, row.inset)
-                        .offset(x: row.offset(column: key.index - slice.indices.lowerBound))
-                        .modifier(GridCellVisibility(key: key))
-                        .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
-                            guard showsGridWash, slice.section == group.slices.last?.section,
-                                  key.index == slice.indices.upperBound - 1,
-                                  let asset = model.asset(slice.section, key.index), !session.services.hiddenAssetIDs.contains(asset.id),
-                                  let hash = asset.thumbhash else { return [:] }
-                            return [group.id: .init(hash: hash, bounds: anchor)]
+            if let gallery {
+                ForEach(group.rows, id: \.scrollID) { line in
+                    let tiles = gallery.tiles(in: line, days: group.days, ratio: model.aspectRatio)
+                    let section = sections[line.section]
+                    HStack(spacing: gallery.spacing) {
+                        ForEach(tiles) { tile in
+                            let key = GridCellKey(section: section.id, index: tile.index, asset: section.assets?[tile.index].id)
+                            cell(line.section, key: key, group: group, frame: tile.frame)
+                                .frame(width: tile.frame.width, height: line.height)
+                                .padding(.leading, tile.leading)
                         }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                // One visual section can span several months. Retain the bucket indices for paging and rail jumps.
+                ForEach(group.slices, id: \.section) { slice in
+                    let section = sections[slice.section]
+                    ForEach(slice.indices.map { GridCellKey(section: section.id, index: $0, asset: section.assets?[$0].id) }) { key in
+                        cell(slice.section, key: key, group: group)
+                            .padding(.horizontal, row.inset)
+                            .offset(x: row.offset(column: key.index - slice.indices.lowerBound))
+                    }
                 }
             }
         } header: {
             if model.showsSectionHeaders, row.isShared {
-                row.header(columns: gridColumns)
+                let tiles = group.rows.first.flatMap { gallery?.tiles(in: $0, days: group.days, ratio: model.aspectRatio) }
+                row.header(columns: gridColumns, tiles: tiles)
             } else if model.showsSectionHeaders, let title = group.title {
                 TimelineDateChip(title: title)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1225,7 +1239,7 @@ struct AssetGridView: View {
             return
         }
         let viewport = TimelineViewport(offset: metrics.offset, topInset: metrics.topInset,
-                                        width: width, thumbnailSize: shownSize, source: model.source)
+                                        width: width, thumbnailSize: shownSize, source: model.source, naturalAspect: shownFit)
         visibleCells.timelineViewport = viewport
         if let pendingAlbumOffset {
             self.pendingAlbumOffset = nil
@@ -1254,6 +1268,34 @@ struct AssetGridView: View {
             .layout(at: shownSize, withRail: timelineRail != nil)
     }
 
+    private var gallery: JustifiedGallery? {
+        let columns = gridColumns
+        guard shownFit, columns.tileSide > 0 else { return nil }
+        return JustifiedGallery(width: columns.width, target: columns.tileSide, spacing: columns.spacing)
+    }
+
+    private func reflow() {
+        viewportPrefetch.cancel()
+        let anchor = visibleCells.first(in: model.sections)
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) {
+            shownSize = thumbnailSize
+            shownFit = aspectRatio
+            if scrollHeader == nil || !model.headerInView { reflowAnchor = anchor }
+        }
+    }
+
+    // A lazy grid can find an offscreen row directly, even before its HStack has built the individual thumbnails.
+    private func scrollTarget(_ key: GridCellKey) -> GridCellKey.ID {
+        guard let gallery, let section = model.sections.firstIndex(where: { $0.id == key.section }),
+              let line = model.galleryRow(section: section, item: key.index, gallery: gallery) else { return key.id }
+        return line.row.scrollID
+    }
+
+    private func scrollTarget(for id: String) -> GridCellKey.ID {
+        guard let position = model.position(of: id) else { return GridCellKey.ID.asset(id) }
+        return scrollTarget(GridCellKey(section: position.section, index: position.item, asset: id))
+    }
+
     private var showsGridWash: Bool {
         !reduceTransparency && model.selection.isEmpty && model.selectedMemoryID == nil &&
             model.viewerID == nil && model.source != .locked && model.source != .trash
@@ -1267,7 +1309,7 @@ struct AssetGridView: View {
 
     private func scrollToViewerTarget(_ proxy: ScrollViewProxy) {
         guard let id = model.viewerScrollTarget, model.position(of: id) != nil else { return }
-        proxy.scrollTo(GridCellKey.ID.asset(id), anchor: .center)
+        proxy.scrollTo(scrollTarget(for: id), anchor: .center)
         model.viewerScrollTarget = nil
     }
 
@@ -1311,14 +1353,22 @@ struct AssetGridView: View {
         guard let index = model.sections.firstIndex(where: { $0.id == jump.section }) else { return }
         let item = min(jump.item, model.shownCount(model.sections[index]) - 1)
         guard let asset = model.asset(index, item) else { return }
-        proxy.jumpToGridAsset(asset.id, visible: visibleCells.keys, animated: animated)
+        proxy.jumpToGridAsset(asset.id, target: scrollTarget(for: asset.id), visible: visibleCells.keys, animated: animated)
     }
 
-    private func cell(_ s: Int, _ i: Int) -> some View {
+    private func cell(_ s: Int, key: GridCellKey, group: TimelineGrouping.Group, frame: CGRect? = nil) -> some View {
+        let i = key.index
         let asset = model.asset(s, i)
         return gridCell {
-            AssetGridTile(model: model, asset: asset, rendition: thumbnailRendition(for: asset), fit: shownFit,
+            AssetGridTile(model: model, asset: asset, rendition: thumbnailRendition(for: asset, frame: frame), fit: shownFit,
                           onDelete: onDelete, onTags: onTags)
+        }
+        .matchedGeometryEffect(id: key.id, in: thumbnailFrames)
+        .modifier(GridCellVisibility(key: key))
+        .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
+            guard showsGridWash, s == group.slices.last?.section, i == group.slices.last?.indices.last,
+                  let asset, !session.services.hiddenAssetIDs.contains(asset.id), let hash = asset.thumbhash else { return [:] }
+            return [group.id: .init(hash: hash, bounds: anchor)]
         }
         .onAppear { model.cellAppeared(section: s, item: i) }
     }
@@ -1380,9 +1430,10 @@ extension AssetGridView {
 
 extension GridColumns {
     func thumbnailRendition(for asset: AssetItem?, size: CGFloat, fit: Bool, scale: CGFloat,
-                            surface: DisplayThumbnail.Surface) -> DisplayThumbnail {
+                            surface: DisplayThumbnail.Surface, frame: CGRect? = nil) -> DisplayThumbnail {
         let width = tileSide > 0 ? tileSide : size
-        let edge = max(1, width - (fit ? 10 : 0)) * scale
+        let estimated = fit ? min(self.width, width * max(1, JustifiedGallery.aspect(asset?.ratio))) : width
+        let edge = max(1, frame.map { max($0.width, $0.height) } ?? estimated) * scale
         return DisplayThumbnail(size: edge > 320 ? .preview : .thumbnail, pixelWidth: edge, pixelHeight: edge,
                                 cropRatio: fit ? nil : asset?.ratio, surface: surface)
     }
@@ -1413,7 +1464,7 @@ private final class VisibleCells {
 /// extra gaps equally across all tiles so every thumbnail in a row stays square.
 private struct TimelineDayRow {
     let days: [TimelineGrouping.Day]
-    private let gap: CGFloat = 6
+    private let gap = TimelineGrouping.Day.extraSpacing
     var isShared: Bool { days.count > 1 }
 
     var inset: CGFloat {
@@ -1426,11 +1477,12 @@ private struct TimelineDayRow {
         return CGFloat(index) * gap - CGFloat(2 * column + 1) * inset
     }
 
-    @MainActor func header(columns: GridColumns) -> some View {
+    @MainActor func header(columns: GridColumns, tiles: [JustifiedGallery.Tile]? = nil) -> some View {
         HStack(spacing: columns.spacing + gap) {
             ForEach(days) { day in
                 let pitch = columns.tileSide + columns.spacing - 2 * inset
-                let width = max(0, pitch * CGFloat(day.columns.count) - columns.spacing)
+                let width = tiles.map { $0[day.columns.upperBound - 1].frame.maxX - $0[day.columns.lowerBound].frame.minX + day.trailing }
+                    ?? max(0, pitch * CGFloat(day.columns.count) - columns.spacing)
                 ViewThatFits(in: .horizontal) {
                     TimelineDateChip(title: day.title)
                     TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.abbreviated).month(.abbreviated).day()))
@@ -1556,8 +1608,8 @@ extension View {
 
     func timelineSelection(_ selected: Bool, corner: CGFloat, fit: Bool = false) -> some View {
         overlay {
-            TimelineSelectionRing(corner: fit ? corner + 3 : corner)
-                .padding(fit ? -4 : 0)
+            TimelineSelectionRing(corner: fit ? corner + 2 : corner)
+                .padding(fit ? -2 : 0)
                 .opacity(selected ? 1 : 0)
                 .animation(.mimmichHover(selected), value: selected)
                 .allowsHitTesting(false)
@@ -1644,7 +1696,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
     let isSelected: Bool
     let size: ImmichClient.ThumbnailSize
     var rendition: DisplayThumbnail?
-    /// The whole photo in its own shape, inside its square, instead of the square filled.
+    /// Natural Aspect receives a frame sized to the asset's proportions.
     var fit = false
     var toggleFavorite: (() -> Void)?
     let interaction: Interaction
@@ -1656,7 +1708,6 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
     @State private var isVisible = false
     @State private var measuredRendition: DisplayThumbnail?
 
-    /// One structure for both shapes, so switching between them animates: the photo's frame and crop change shape.
     var body: some View {
         let rendition = self.rendition ?? measuredRendition
         let needsMeasurement = self.rendition == nil
@@ -1665,11 +1716,9 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
         let sourceSize = size
         let scale = displayScale
         Color.clear
-            .aspectRatio(1, contentMode: .fit)
+            .aspectRatio(fit ? JustifiedGallery.aspect(asset?.ratio) : 1, contentMode: .fit)
             .overlay {
-                // As Photos' Aspect Ratio grid: the photo fitted inside its square, with room around it.
                 picture(corner: corner)
-                    .aspectRatio(fit ? max(0.2, min(5, asset?.ratio ?? 1)) : 1, contentMode: .fit)
                     .contentShape(.rect(cornerRadius: corner))
                     .mimmichMediaTarget(enabled: asset != nil)
                     .modifier(interaction)
@@ -1677,7 +1726,6 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
                         asset.map { [$0.id: anchor] } ?? [:]
                     }
                     .opacity(movingAsset != nil && movingAsset == asset?.id ? 0 : 1)
-                    .padding(fit ? 5 : 0)
             }
             .onScrollVisibilityChange(threshold: 0.01) { isVisible = $0 }
             .onGeometryChange(for: DisplayThumbnail?.self) { geometry in

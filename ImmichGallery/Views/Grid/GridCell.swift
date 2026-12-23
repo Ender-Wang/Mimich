@@ -39,6 +39,7 @@ struct GridCellKey: Identifiable, Equatable {
     enum ID: Hashable {
         case asset(String)
         case placeholder(String, Int)
+        case row(JustifiedGallery.Row.ID)
     }
 
     var id: ID {
@@ -47,13 +48,17 @@ struct GridCellKey: Identifiable, Equatable {
     }
 }
 
+extension JustifiedGallery.Row {
+    var scrollID: GridCellKey.ID { .row(id) }
+}
+
 extension ScrollViewProxy {
     /// Animating through offscreen months makes the lazy grid load them along the way.
     /// Their new headers and row breaks invalidate the animation's estimated endpoint.
-    func jumpToGridAsset(_ id: String, visible: [GridCellKey], animated: Bool) {
+    func jumpToGridAsset(_ id: String, target: GridCellKey.ID, visible: [GridCellKey], animated: Bool) {
         let nearby = visible.contains { $0.asset == id }
         withAnimation(animated && nearby ? .smooth(duration: 0.28) : nil) {
-            scrollTo(GridCellKey.ID.asset(id), anchor: .top)
+            scrollTo(target, anchor: .top)
         }
     }
 }

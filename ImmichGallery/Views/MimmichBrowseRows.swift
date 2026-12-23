@@ -75,14 +75,14 @@ private struct MimmichBrowseRail<Cards: View>: View {
     private var cardWidth: CGFloat {
         if let timelineColumns { return timelineColumns.tileSide }
         guard let viewportWidth else { return thumbnailSize }
-        let layout = GridMetrics.ColumnZoom(viewportWidth: viewportWidth).layout(at: thumbnailSize)
+        let layout = GridMetrics.ColumnZoom(viewportWidth: viewportWidth, spacing: MimmichCoverGrid.spacing).layout(at: thumbnailSize)
         return min(layout.tileSide, thumbnailSize * 1.8)
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: GridMetrics.tileSpacing) { cards }
+                LazyHStack(alignment: .top, spacing: timelineColumns?.spacing ?? MimmichCoverGrid.spacing) { cards }
                     .scrollTargetLayout()
                     .environment(\.mimmichBrowseCardWidth, cardWidth)
                     .background {
@@ -109,11 +109,12 @@ private struct MimmichBrowseRail<Cards: View>: View {
 }
 
 enum MimmichCoverGrid {
+    static let spacing: CGFloat = 4
     static let rowSpacing: CGFloat = 20
 
     static func columns(at thumbnailSize: Double) -> [GridItem] {
         // Let wrapped titles grow down without shifting neighboring covers.
-        var column = GridMetrics.tileColumn(size: thumbnailSize)
+        var column = GridMetrics.tileColumn(size: thumbnailSize, spacing: spacing)
         column.alignment = .top
         return [column]
     }

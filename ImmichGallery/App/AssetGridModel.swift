@@ -147,13 +147,15 @@ struct TimelineViewport: Equatable {
     let offset: CGFloat?
     let width: CGFloat
     let thumbnailSize: Double
+    let naturalAspect: Bool
 
-    init(offset: CGFloat, topInset: CGFloat, width: CGFloat, thumbnailSize: Double, source: GridSource) {
+    init(offset: CGFloat, topInset: CGFloat, width: CGFloat, thumbnailSize: Double, source: GridSource, naturalAspect: Bool = false) {
         // Albums use safe-area padding. A scroll request after layout measures from the padded top.
         let distance = offset + topInset
         self.offset = distance > 0.5 ? (source.albumID == nil ? offset : distance) : nil
         self.width = width
         self.thumbnailSize = thumbnailSize
+        self.naturalAspect = naturalAspect
     }
 }
 
@@ -212,7 +214,7 @@ final class AssetGridModel {
     @ObservationIgnored var timelineViewport: TimelineViewport?
     private(set) var timelineMode = LibraryMode.days
     // A page push can render two modes at once. Keep their grouping work independent.
-    @ObservationIgnored private var cachedGroups: [LibraryMode: (firstWeekday: Int, columns: Int, groups: [TimelineGrouping.Group])] = [:]
+    @ObservationIgnored private var cachedGroups: [LibraryMode: (firstWeekday: Int, columns: Int, gallery: JustifiedGallery?, groups: [TimelineGrouping.Group])] = [:]
     @ObservationIgnored private var cachedRuns: [LibraryMode: [String: CachedRuns]] = [:]
     private struct CachedRuns {
         let identity: UUID
@@ -239,11 +241,11 @@ final class AssetGridModel {
         timelineMode = mode
     }
 
-    func dateGroups(for mode: LibraryMode, columns: Int = 1) -> [TimelineGrouping.Group] {
+    func dateGroups(for mode: LibraryMode, columns: Int = 1, gallery: JustifiedGallery? = nil) -> [TimelineGrouping.Group] {
         let firstWeekday = Calendar.autoupdatingCurrent.firstWeekday
         let dayColumns = mode == .days && source.supportsDateGrouping ? max(1, columns) : 1
         // Scrolling and selection redraw the grid without changing any section boundaries or titles.
-        if let cached = cachedGroups[mode], cached.firstWeekday == firstWeekday, cached.columns == dayColumns {
+        if let cached = cachedGroups[mode], cached.firstWeekday == firstWeekday, cached.columns == dayColumns, cached.gallery == gallery {
             return cached.groups
         }
         let byDateAdded = arrangement?.sortsByDateAdded(dateAdded) == true
@@ -264,9 +266,21 @@ final class AssetGridModel {
             }
             grouping.append(section: index, id: section.id, runs: runs)
         }
-        let groups = grouping.layout(columns: dayColumns)
-        cachedGroups[mode] = (firstWeekday, dayColumns, groups)
+        let groups = grouping.layout(columns: dayColumns, gallery: gallery, ratio: aspectRatio)
+        cachedGroups[mode] = (firstWeekday, dayColumns, gallery, groups)
         return groups
+    }
+
+    func aspectRatio(_ section: Int, _ item: Int) -> Double? {
+        asset(section, item)?.ratio
+    }
+
+    func galleryRow(section: Int, item: Int, gallery: JustifiedGallery) -> (group: TimelineGrouping.Group, row: JustifiedGallery.Row)? {
+        let groups = dateGroups(for: timelineMode, columns: columns, gallery: gallery)
+        for group in groups where group.slices.contains(where: { $0.section == section && $0.indices.contains(item) }) {
+            if let row = group.rows.first(where: { $0.section == section && $0.indices.contains(item) }) { return (group, row) }
+        }
+        return nil
     }
 
     convenience init(source: GridSource, session: LibrarySession, preview items: [AssetItem]) {
@@ -1027,6 +1041,7 @@ final class AssetGridModel {
     @ObservationIgnored private var keyboardMoveGeneration = UUID()
     /// How many items a row of the grid holds, set by the grid from its width.
     @ObservationIgnored var columns = 1
+    @ObservationIgnored var gallery: JustifiedGallery?
     /// The grid's visible height, a row's and a month header's, set by the grid, for Page Up and Page Down.
     struct PageMetrics: Equatable {
         var height: CGFloat = 0
@@ -1144,8 +1159,16 @@ final class AssetGridModel {
             while let next = await target(from: current, direction == .pageUp ? .up : .down),
                   generation == loadGeneration, !Task.isCancelled,
                   let from = index[current], let to = index[next] {
-                let crossesHeader = from.section != to.section || !gridRange(section: from.section, item: from.item).contains(to.item)
-                let height = page.row + (showsSectionHeaders && crossesHeader ? page.header : 0)
+                let crossesHeader: Bool
+                let pitch: CGFloat
+                if let gallery, let destination = galleryRow(section: to.section, item: to.item, gallery: gallery) {
+                    crossesHeader = !destination.group.slices.contains { $0.section == from.section && $0.indices.contains(from.item) }
+                    pitch = destination.row.height + gallery.spacing
+                } else {
+                    crossesHeader = from.section != to.section || !gridRange(section: from.section, item: from.item).contains(to.item)
+                    pitch = page.row
+                }
+                let height = pitch + (showsSectionHeaders && crossesHeader ? page.header : 0)
                 if current != id && height > room { break }
                 room -= height
                 current = next
@@ -1155,6 +1178,19 @@ final class AssetGridModel {
         case .right: return await neighbor(of: id, delta: 1)?.id
         case .up, .down:
             guard let pos = index[id] else { return nil }
+            if let gallery {
+                guard let current = galleryRow(section: pos.section, item: pos.item, gallery: gallery) else { return nil }
+                let tiles = gallery.tiles(in: current.row, days: current.group.days, ratio: aspectRatio)
+                let x = tiles[pos.item - current.row.indices.lowerBound].frame.midX
+                let edge = direction == .up ? current.row.indices.lowerBound : current.row.indices.upperBound - 1
+                guard let edgeID = asset(pos.section, edge)?.id,
+                      let next = await neighbor(of: edgeID, delta: direction == .up ? -1 : 1),
+                      let target = index[next.id],
+                      let adjacent = galleryRow(section: target.section, item: target.item, gallery: gallery) else { return nil }
+                let candidates = gallery.tiles(in: adjacent.row, days: adjacent.group.days, ratio: aspectRatio)
+                let closest = candidates.min { abs($0.frame.midX - x) < abs($1.frame.midX - x) }
+                return closest.flatMap { asset(target.section, $0.index)?.id }
+            }
             let range = gridRange(section: pos.section, item: pos.item)
             let width = max(1, columns), column = (pos.item - range.lowerBound) % width
             let count = sections[pos.section].assets?.count ?? 0

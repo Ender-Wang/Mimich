@@ -1,8 +1,10 @@
+import CoreGraphics
 import Foundation
 
 @main struct TimelineGroupingChecks {
     static func main() {
         checkSharedDays()
+        checkJustifiedRows()
         let sunday = ImmichDate.parse("2026-12-13")!
         let week = (0..<35).map { sunday.addingTimeInterval(Double($0 / 5) * 86400) }
         for mode in LibraryMode.allCases {
@@ -45,6 +47,68 @@ import Foundation
             precondition(grouped([[sunday], [sunday]], mode: mode).count == 1)
         }
         print("Timeline grouping checks passed for all four modes.")
+    }
+
+    private static func checkJustifiedRows() {
+        let gallery = JustifiedGallery(width: 418, target: 100, spacing: 6)
+        let dates = ["2026-12-23", "2026-12-20", "2026-12-19", "2026-12-18"].map(ImmichDate.parse)
+        let assets = zip(dates, [1, 1, 4, 9]).flatMap { Array(repeating: $0, count: $1) }
+        let ratios = [0.2, 0.75, 0.75, 0.5, 0.5, 0.75, 2, 2, 1.5, 1, 0.6, 1, 0.7, 1.2, 0.5]
+        func ratio(_: Int, _ item: Int) -> Double? { ratios[item] }
+        var grouping = TimelineGrouping(mode: .days)
+        grouping.append(section: 0, id: "dec", runs: grouping.runs(count: assets.count) { assets[$0] })
+        let groups = grouping.layout(columns: 4, gallery: gallery, ratio: ratio)
+        precondition(groups.count == 2 && groups[0].days.map(\.columns) == [0..<1, 1..<2, 2..<6])
+        precondition(groups[0].rows.count == 1 && groups[1].rows.first?.indices == 6..<8)
+        let shared = gallery.tiles(in: groups[0].rows[0], days: groups[0].days, ratio: ratio)
+        precondition(shared[1].frame.minX >= 34 + 12)
+        precondition(abs(shared[2].frame.minX - shared[1].frame.maxX - 12) < 0.001)
+        precondition(abs(shared[3].frame.minX - shared[2].frame.maxX - 6) < 0.001)
+        precondition(groups.flatMap(\.rows).flatMap(\.indices) == Array(assets.indices))
+
+        for width: CGFloat in [168, 412, 890, 1430] {
+            let layout = JustifiedGallery(width: width, target: 100, spacing: 6)
+            for group in grouping.layout(columns: 4, gallery: layout, ratio: ratio) {
+                for row in group.rows {
+                    let tiles = layout.tiles(in: row, days: group.days, ratio: ratio)
+                    precondition(tiles.first?.frame.minX == 0 && tiles.last!.frame.maxX <= width + 0.001)
+                    if row.id != group.rows.last?.id {
+                        precondition(abs(tiles.last!.frame.maxX - width) < 0.001)
+                    } else {
+                        precondition(row.height <= layout.target)
+                    }
+                    for tile in tiles {
+                        precondition(abs(tile.frame.width / tile.frame.height - ratios[tile.index]) < 0.001)
+                    }
+                    for (left, right) in zip(tiles, tiles.dropFirst()) {
+                        precondition(abs(right.frame.minX - left.frame.maxX - right.leading - layout.spacing) < 0.001)
+                    }
+                }
+            }
+        }
+        var loading = TimelineGrouping(mode: .months)
+        loading.appendBucket(section: 0, id: "jan", title: nil, count: 9)
+        let placeholders = loading.layout(columns: 4, gallery: gallery)[0].rows
+        precondition(placeholders.map(\.indices) == [0..<4, 4..<8, 8..<9])
+        let loaded = loading.layout(columns: 4, gallery: gallery) { _, _ in 2 }[0].rows
+        precondition(loaded.last?.indices == 8..<9 && loaded.last?.height == 100)
+        precondition(loaded[0].indices == 0..<2 && loaded[0].id.start == placeholders[0].id.start)
+        precondition(Set(loaded.map(\.id)).isDisjoint(with: placeholders.map(\.id)))
+
+        // The second placeholder and the first row of a new day both start at item five.
+        // That row must be rebuilt with seven portraits, then reflow to five on resize.
+        let wide = JustifiedGallery(width: 1266, target: 248.4, spacing: 6)
+        let narrow = JustifiedGallery(width: 977, target: 239.75, spacing: 6)
+        var month = TimelineGrouping(mode: .days)
+        month.appendBucket(section: 0, id: "dec", title: nil, count: 15)
+        let placeholder = month.layout(columns: 5, gallery: wide)[0].rows[1]
+        month = TimelineGrouping(mode: .days)
+        month.append(section: 0, id: "dec", runs: month.runs(count: 15) { dates[$0 < 5 ? 0 : 1] })
+        let seven = month.layout(columns: 5, gallery: wide) { _, _ in 0.75 }[1].rows[0]
+        let five = month.layout(columns: 4, gallery: narrow) { _, _ in 0.75 }[1].rows[0]
+        precondition(placeholder.indices == 5..<10 && seven.indices == 5..<12 && five.indices == 5..<10)
+        precondition(placeholder.id != seven.id && seven.id == five.id)
+        precondition([0.0, -1, .nan, .infinity].allSatisfy { JustifiedGallery.aspect($0) == 1 })
     }
 
     private static func checkSharedDays() {

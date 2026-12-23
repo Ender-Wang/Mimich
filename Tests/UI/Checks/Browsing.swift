@@ -31,10 +31,11 @@ func checkBrowsing() {
     settle()
     precondition(catalog.capture("returned").pixel(100, 50) == idle.pixel(100, 50))
     for fit in [false, true] {
-        let shape = RenderWindow(CropPreview(fit: fit).background(.white), width: 150, height: 150)
+        let shape = RenderWindow(CropPreview(fit: fit).frame(width: 150, height: 150).background(.white), width: 150, height: 150)
         let bitmap = shape.capture(fit ? "natural" : "square")
         precondition(bitmap.pixel(75, 75).greenComponent < 0.5)
         precondition((bitmap.pixel(75, 25).greenComponent > 0.95) == fit)
+        precondition(bitmap.pixel(2, 75).greenComponent < 0.5, "The asset should reach the sides of its frame")
         shape.window.orderOut(nil)
     }
     let search = RenderWindow(SearchFixture().background(.white), width: 380, height: 520)

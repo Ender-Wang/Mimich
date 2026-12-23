@@ -34,7 +34,7 @@ extension ImmichDate {
 }
 extension SampleAsset {
     var localDateTime: String? { nil }
-    var ratio: CGFloat { 2 }
+    var ratio: Double { 2 }
 }
 struct ExploreMemory {
     let id: String

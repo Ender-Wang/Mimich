@@ -68,8 +68,12 @@ def browsing():
     yield section(columns, "struct GridColumns", "/// Exactly one view")
     grid = (views / "Grid/AssetGridView.swift").read_text()
     yield grid[:grid.index("struct AssetGridContainer")]
+    grouping = (views.parent / "App/TimelineGrouping.swift").read_text()
+    yield "enum JustifiedGallery {"
+    yield section(grouping, "    static func aspect(", "\n    /// A shared header")
+    yield "}"
     yield "extension CropPreview { @ViewBuilder var body: some View { let corner: CGFloat = fit ? 6 : 0"
-    yield section(grid, "        Color.clear\n            .aspectRatio(1, contentMode: .fit)\n            .overlay {",
+    yield section(grid[grid.index("struct ThumbnailCell<"):], "        Color.clear\n            .aspectRatio(",
                   "            .onScrollVisibilityChange")
     yield "} }"
     cards = (views / "MimmichBrowseRows.swift").read_text()

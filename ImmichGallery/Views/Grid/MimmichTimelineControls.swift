@@ -184,7 +184,7 @@ struct MimmichTimelineViewOptions: View {
             if model.source.gridPage == nil && scope.isFiltered {
                 Text(verbatim: scope.value).font(.callout).foregroundStyle(.secondary)
             }
-            TimelineThumbnailSizeControl(thumbnailSize: $thumbnailSize, columnZoom: columnZoom)
+            TimelineThumbnailSizeControl(thumbnailSize: $thumbnailSize, columnZoom: columnZoom, naturalAspect: aspect)
             Picker("Crop", selection: $aspect) {
                 Label("Square", systemImage: "square").tag(false)
                 Label("Natural Aspect", systemImage: "rectangle").tag(true)
@@ -208,6 +208,7 @@ struct MimmichTimelineViewOptions: View {
 private struct TimelineThumbnailSizeControl: View {
     @Binding var thumbnailSize: Double
     let columnZoom: GridMetrics.ColumnZoom
+    let naturalAspect: Bool
 
     private var count: Int { columnZoom.columns(at: thumbnailSize) }
 
@@ -222,7 +223,7 @@ private struct TimelineThumbnailSizeControl: View {
 
     var body: some View {
         let columns = columnZoom.columnRange
-        let rowCount = Text("\(count) per row")
+        let rowCount = (naturalAspect ? Text(verbatim: "≈ ") : Text(verbatim: "")) + Text("\(count) per row")
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text("Thumbnail Size").font(.callout.weight(.medium))
