@@ -998,7 +998,7 @@ struct AssetGridView: View {
                 pinnedViews: model.showsSectionHeaders ? [.sectionHeaders] : []
             ) {
                 let sections = model.sections
-                ForEach(model.dateGroups(for: mode)) { group in
+                ForEach(model.dateGroups(for: mode, columns: gridColumns.count)) { group in
                     gridDateGroup(group, sections: sections)
                 }
             }
@@ -1161,12 +1161,15 @@ struct AssetGridView: View {
     }
 
     private func gridDateGroup(_ group: TimelineGrouping.Group, sections: [GridSection]) -> some View {
-        Section {
+        let row = TimelineDayRow(days: group.days)
+        return Section {
             // One visual section can span several months. Retain the bucket indices for paging and rail jumps.
             ForEach(group.slices, id: \.section) { slice in
                 let section = sections[slice.section]
                 ForEach(slice.indices.map { GridCellKey(section: section.id, index: $0, asset: section.assets?[$0].id) }) { key in
                     cell(slice.section, key.index)
+                        .padding(.horizontal, row.inset)
+                        .offset(x: row.offset(column: key.index - slice.indices.lowerBound))
                         .modifier(GridCellVisibility(key: key))
                         .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
                             guard showsGridWash, slice.section == group.slices.last?.section,
@@ -1178,7 +1181,9 @@ struct AssetGridView: View {
                 }
             }
         } header: {
-            if model.showsSectionHeaders, let title = group.title {
+            if model.showsSectionHeaders, row.isShared {
+                row.header(columns: gridColumns)
+            } else if model.showsSectionHeaders, let title = group.title {
                 TimelineDateChip(title: title)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -1401,6 +1406,44 @@ private final class VisibleCells {
         let shown = Set(keys.map(\.section))
         guard let section = sections.first(where: { shown.contains($0.id) }) else { return nil }
         return keys.filter { $0.section == section.id }.min { $0.index < $1.index }
+    }
+}
+
+/// Keep the grid's column count and lazy scroll targets. Share the cost of the
+/// extra gaps equally across all tiles so every thumbnail in a row stays square.
+private struct TimelineDayRow {
+    let days: [TimelineGrouping.Day]
+    private let gap: CGFloat = 6
+    var isShared: Bool { days.count > 1 }
+
+    var inset: CGFloat {
+        guard isShared, let last = days.last else { return 0 }
+        return gap * CGFloat(days.count - 1) / CGFloat(last.columns.upperBound) / 2
+    }
+
+    func offset(column: Int) -> CGFloat {
+        guard isShared, let index = days.firstIndex(where: { $0.columns.contains(column) }) else { return 0 }
+        return CGFloat(index) * gap - CGFloat(2 * column + 1) * inset
+    }
+
+    @MainActor func header(columns: GridColumns) -> some View {
+        HStack(spacing: columns.spacing + gap) {
+            ForEach(days) { day in
+                let pitch = columns.tileSide + columns.spacing - 2 * inset
+                let width = max(0, pitch * CGFloat(day.columns.count) - columns.spacing)
+                ViewThatFits(in: .horizontal) {
+                    TimelineDateChip(title: day.title)
+                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.abbreviated).month(.abbreviated).day()))
+                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).month(.abbreviated).day()))
+                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).day()))
+                }
+                .frame(width: width / TimelineDatePill.highlightedScale, alignment: .leading)
+                .frame(width: width, alignment: .leading)
+                .accessibilityLabel(day.title)
+                .help(day.title)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

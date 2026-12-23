@@ -2,6 +2,7 @@ import Foundation
 
 @main struct TimelineGroupingChecks {
     static func main() {
+        checkSharedDays()
         let sunday = ImmichDate.parse("2026-12-13")!
         let week = (0..<35).map { sunday.addingTimeInterval(Double($0 / 5) * 86400) }
         for mode in LibraryMode.allCases {
@@ -46,19 +47,44 @@ import Foundation
         print("Timeline grouping checks passed for all four modes.")
     }
 
+    private static func checkSharedDays() {
+        let dates = ["2026-12-23", "2026-12-20", "2026-12-19", "2026-12-18", "2026-12-16", "2026-12-13"]
+            .map(ImmichDate.parse)
+        let assets = zip(dates, [1, 1, 4, 2, 5, 8]).flatMap { Array(repeating: $0, count: $1) }
+        let six = grouped([assets], mode: .days, columns: 6)
+        precondition(six.map { $0.slices[0].indices } == [0..<6, 6..<8, 8..<13, 13..<21])
+        precondition(six[0].days.map(\.columns) == [0..<1, 1..<2, 2..<6])
+        precondition(six[0].days.map(\.date) == dates.prefix(3).compactMap { $0 })
+        let narrow = grouped([assets], mode: .days, columns: 3)
+        precondition(narrow.map { $0.slices[0].indices } == [0..<2, 2..<6, 6..<8, 8..<13, 13..<21])
+        let ascending = grouped([Array(assets.reversed())], mode: .days, columns: 6)
+        precondition(ascending.last?.days.map(\.columns) == [0..<1, 1..<2])
+        let unknown = grouped([[dates[0], nil, dates[1]]], mode: .days, columns: 6)
+        precondition(unknown.count == 3)
+        let boundary = grouped([[dates[0]], [ImmichDate.parse("2026-11-30")]], mode: .days, columns: 6)
+        precondition(boundary.count == 2)
+        let split = grouped([[dates[0], dates[1]], [dates[1], dates[1], dates[2]]], mode: .days, columns: 3)
+        precondition(split.count == 3 && split[1].days.isEmpty && split[1].slices.map(\.indices) == [1..<2, 0..<2])
+        for mode in [LibraryMode.weeks, .months, .years] {
+            let original = grouped([assets], mode: mode)
+            precondition(grouped([assets], mode: mode, columns: 40).map(\.id) == original.map(\.id))
+        }
+    }
+
     /// Every input position must remain addressable exactly once by its original bucket and item index.
-    private static func grouped(_ buckets: [[Date?]], mode: LibraryMode, firstWeekday: Int = 1) -> [TimelineGrouping.Group] {
+    private static func grouped(_ buckets: [[Date?]], mode: LibraryMode, firstWeekday: Int = 1, columns: Int = 1) -> [TimelineGrouping.Group] {
         var grouping = TimelineGrouping(mode: mode, firstWeekday: firstWeekday)
         for (index, dates) in buckets.enumerated() {
             let runs = grouping.runs(count: dates.count) { dates[$0] }
             grouping.append(section: index, id: String(index), runs: runs)
         }
-        let slices = grouping.groups.flatMap(\.slices)
-        precondition(Set(grouping.groups.map(\.id)).count == grouping.groups.count)
+        let groups = grouping.layout(columns: columns)
+        let slices = groups.flatMap(\.slices)
+        precondition(Set(groups.map(\.id)).count == groups.count)
         precondition(slices.map(\.section) == slices.map(\.section).sorted())
         for index in buckets.indices {
             precondition(slices.filter { $0.section == index }.flatMap(\.indices) == Array(buckets[index].indices))
         }
-        return grouping.groups
+        return groups
     }
 }

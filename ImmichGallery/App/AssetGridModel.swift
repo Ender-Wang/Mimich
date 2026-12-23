@@ -212,7 +212,7 @@ final class AssetGridModel {
     @ObservationIgnored var timelineViewport: TimelineViewport?
     private(set) var timelineMode = LibraryMode.days
     // A page push can render two modes at once. Keep their grouping work independent.
-    @ObservationIgnored private var cachedGroups: [LibraryMode: (firstWeekday: Int, groups: [TimelineGrouping.Group])] = [:]
+    @ObservationIgnored private var cachedGroups: [LibraryMode: (firstWeekday: Int, columns: Int, groups: [TimelineGrouping.Group])] = [:]
     @ObservationIgnored private var cachedRuns: [LibraryMode: [String: CachedRuns]] = [:]
     private struct CachedRuns {
         let identity: UUID
@@ -239,10 +239,11 @@ final class AssetGridModel {
         timelineMode = mode
     }
 
-    func dateGroups(for mode: LibraryMode) -> [TimelineGrouping.Group] {
+    func dateGroups(for mode: LibraryMode, columns: Int = 1) -> [TimelineGrouping.Group] {
         let firstWeekday = Calendar.autoupdatingCurrent.firstWeekday
+        let dayColumns = mode == .days && source.supportsDateGrouping ? max(1, columns) : 1
         // Scrolling and selection redraw the grid without changing any section boundaries or titles.
-        if let cached = cachedGroups[mode], cached.firstWeekday == firstWeekday {
+        if let cached = cachedGroups[mode], cached.firstWeekday == firstWeekday, cached.columns == dayColumns {
             return cached.groups
         }
         let byDateAdded = arrangement?.sortsByDateAdded(dateAdded) == true
@@ -263,8 +264,9 @@ final class AssetGridModel {
             }
             grouping.append(section: index, id: section.id, runs: runs)
         }
-        cachedGroups[mode] = (firstWeekday, grouping.groups)
-        return grouping.groups
+        let groups = grouping.layout(columns: dayColumns)
+        cachedGroups[mode] = (firstWeekday, dayColumns, groups)
+        return groups
     }
 
     convenience init(source: GridSource, session: LibrarySession, preview items: [AssetItem]) {
@@ -1116,8 +1118,20 @@ final class AssetGridModel {
         keyboardScrollTarget = id
     }
 
-    /// The item one step away: across months for left and right, by row for up and down. Each month starts a new
-    /// row, so moving down from its last row goes to the same column of the next month's first row.
+    /// The range under one pinned header. A shared day row still has just one column origin.
+    private func gridRange(section: Int, item: Int) -> Range<Int> {
+        if source.supportsDateGrouping, timelineMode == .days {
+            let groups = dateGroups(for: .days, columns: columns)
+            for group in groups {
+                if let slice = group.slices.first(where: { $0.section == section && $0.indices.contains(item) }) {
+                    return slice.indices
+                }
+            }
+        }
+        return 0..<(sections[section].assets?.count ?? 0)
+    }
+
+    /// Move across months for left and right, by visible row for up and down.
     private func target(from id: String, _ direction: Move) async -> String? {
         let generation = loadGeneration
         switch direction {
@@ -1130,7 +1144,8 @@ final class AssetGridModel {
             while let next = await target(from: current, direction == .pageUp ? .up : .down),
                   generation == loadGeneration, !Task.isCancelled,
                   let from = index[current], let to = index[next] {
-                let height = page.row + (showsSectionHeaders && from.section != to.section ? page.header : 0)
+                let crossesHeader = from.section != to.section || !gridRange(section: from.section, item: from.item).contains(to.item)
+                let height = page.row + (showsSectionHeaders && crossesHeader ? page.header : 0)
                 if current != id && height > room { break }
                 room -= height
                 current = next
@@ -1140,12 +1155,15 @@ final class AssetGridModel {
         case .right: return await neighbor(of: id, delta: 1)?.id
         case .up, .down:
             guard let pos = index[id] else { return nil }
-            let width = max(1, columns), column = pos.item % width
+            let range = gridRange(section: pos.section, item: pos.item)
+            let width = max(1, columns), column = (pos.item - range.lowerBound) % width
             let count = sections[pos.section].assets?.count ?? 0
             if direction == .down {
-                if pos.item + width < count { return sections[pos.section].assets?[pos.item + width].id }
-                // A shorter last row: its last item, as Finder does.
-                if pos.item / width < (count - 1) / width { return sections[pos.section].assets?.last?.id }
+                let start = min(pos.item - column + width, range.upperBound)
+                if start < count {
+                    let next = gridRange(section: pos.section, item: start)
+                    return asset(pos.section, min(start + column, next.upperBound - 1))?.id
+                }
                 var s = pos.section + 1
                 while sections.indices.contains(s) {
                     let sectionID = sections[s].id
@@ -1155,11 +1173,18 @@ final class AssetGridModel {
                               let current = sections.firstIndex(where: { $0.id == sectionID }) else { return nil }
                         s = current
                     }
-                    if let assets = sections[s].assets, !assets.isEmpty { return assets[min(column, assets.count - 1)].id }
+                    if let assets = sections[s].assets, !assets.isEmpty {
+                        let first = gridRange(section: s, item: 0)
+                        return assets[min(column, first.upperBound - 1)].id
+                    }
                     s += 1
                 }
             } else {
-                if pos.item - width >= 0 { return sections[pos.section].assets?[pos.item - width].id }
+                if pos.item - width >= range.lowerBound { return asset(pos.section, pos.item - width)?.id }
+                if range.lowerBound > 0 {
+                    let previous = gridRange(section: pos.section, item: range.lowerBound - 1)
+                    return asset(pos.section, lastRowItem(in: previous, column: column))?.id
+                }
                 var s = pos.section - 1
                 while sections.indices.contains(s) {
                     let sectionID = sections[s].id
@@ -1170,14 +1195,20 @@ final class AssetGridModel {
                         s = current
                     }
                     if let assets = sections[s].assets, !assets.isEmpty {
-                        let lastRow = (assets.count - 1) / width * width
-                        return assets[min(lastRow + column, assets.count - 1)].id
+                        let last = gridRange(section: s, item: assets.count - 1)
+                        return assets[lastRowItem(in: last, column: column)].id
                     }
                     s -= 1
                 }
             }
             return nil
         }
+    }
+
+    private func lastRowItem(in range: Range<Int>, column: Int) -> Int {
+        let width = max(1, columns)
+        let start = range.lowerBound + (range.count - 1) / width * width
+        return min(start + column, range.upperBound - 1)
     }
 
     /// The grid's first or last item, loading its month, or a paged source's remaining pages, if needed. Stops if
