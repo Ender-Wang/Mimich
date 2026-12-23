@@ -569,6 +569,13 @@ final class AccountServices {
     }
 }
 
+@MainActor protocol WindowPictureInPicture: AnyObject {
+    var assetID: String { get }
+    var restoring: Bool { get }
+    func viewerDidAppear()
+    func stopPictureInPicture()
+}
+
 /// Navigation, selection and presentations belong to one window.
 @MainActor @Observable
 final class LibrarySession {
@@ -582,7 +589,9 @@ final class LibrarySession {
     @ObservationIgnored var closeViewer: () -> Void = {}
     /// The library window showing this session (Widget: clicks open photos in the frontmost one).
     @ObservationIgnored weak var macWindow: NSWindow?
+    @ObservationIgnored var pictureInPicture: (any WindowPictureInPicture)?
     func endSession() {
+        pictureInPicture?.stopPictureInPicture()
         lockFolder()
         closeViewer()
         for model in gridModels.values { model.cancelLoading() }
@@ -744,6 +753,7 @@ final class LibrarySession {
     }
 
     func removeFromGrids(_ ids: Set<String>) {
+        if let pictureInPicture, ids.contains(pictureInPicture.assetID) { pictureInPicture.stopPictureInPicture() }
         if let snapshot = metadata.viewerSnapshot, ids.contains(snapshot.id) { metadata.viewerSnapshot = nil }
         for model in gridModels.values {
             // Items moved into the Locked Folder from elsewhere belong in this grid.

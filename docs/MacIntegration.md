@@ -53,6 +53,8 @@ At fit, horizontal two-finger swipes navigate photos and videos when the system�
 
 In the inline viewer, pinch a photo or a playing or paused video to zoom up to 8×. At 1× the media fits between the toolbar and filmstrip. Zooming uses the entire window behind those controls. Scroll with two fingers to pan. Click the percentage and Fit button in the upper left to animate back to the original framing over 280 ms, or pinch back directly. `Tests/ViewerSwipeNavigationChecks.swift` covers the photo Fit control, video frame growth, cancellation, reset and gesture routing.
 
+After starting Picture in Picture, Back leaves playback with the originating window. Returning from PiP reuses the same player and stream. The viewer fades in before AVKit completes its return animation. Closing detached PiP, removing the asset or ending the session releases playback. Verify playback, pause and return with the system PiP window on a Mac.
+
 ## Verification for review fixes
 
 The required Debug command was run without launching the app:

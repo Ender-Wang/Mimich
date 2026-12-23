@@ -526,6 +526,20 @@ struct AssetGridHost<Header: View>: View {
     private func updateViewerFrames(_ frames: ViewerFrames) {
         viewerFrames = frames
         guard let id = frames.assetID, let stage = frames.stage, stage.width > 0, stage.height > 0 else { return }
+        // Give AVKit a visible destination before it animates the video back from PiP.
+        // A simultaneous flight from the grid would show a second copy of the asset.
+        if let pip = session.pictureInPicture, pip.restoring, pip.assetID == id {
+            guard presentedAssetID != id else { return }
+            flightAnimation = UUID()
+            flight = nil
+            clearPreview()
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
+                presentedAssetID = id
+            } completion: {
+                pip.viewerDidAppear()
+            }
+            return
+        }
         let opening = presentedAssetID == nil
         presentedAssetID = id
         if opening {

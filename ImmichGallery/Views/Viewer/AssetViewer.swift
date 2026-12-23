@@ -343,6 +343,7 @@ struct AssetViewer: View {
                 Color.clear
             } else if item.isVideo {
                 AssetVideoPlayer(client: session.client, assetID: item.id,
+                                sourceGrid: isPresentation ? nil : model,
                                 showsFullScreenToggle: !isPresentation,
                                 playing: videoPlaying, videoToggle: videoToggle,
                                 posterPipeline: session.pipeline, posterRatio: item.ratio,
@@ -1027,6 +1028,7 @@ struct AssetVideoPlayer: View {
     @Environment(LibrarySession.self) private var session: LibrarySession?
     let client: ImmichClient
     let assetID: String
+    var sourceGrid: AssetGridModel?
     var showsControls = true
     var showsFullScreenToggle = false
     var muteOverride: Bool?
@@ -1085,6 +1087,7 @@ struct AssetVideoPlayer: View {
 
     private func player(top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
         VideoPlayerView(client: client, assetID: assetID, showsControls: showsControls,
+                        sourceGrid: sourceGrid,
                         fittedRatio: fitsVideoFrame && showsControls ? videoRatio : nil,
                         topInset: max(0, top), bottomInset: max(0, bottom),
                         showsFullScreenToggle: showsFullScreenToggle, muteOverride: muteOverride,
@@ -1106,9 +1109,12 @@ struct AssetVideoPlayer: View {
 
 /// Sound settings persist across assets and app launches.
 struct VideoPlayerView: NSViewRepresentable {
+    @Environment(LibrarySession.self) private var session: LibrarySession?
+    @Environment(PageNavigation.self) private var navigation: PageNavigation?
     let client: ImmichClient
     let assetID: String
     var showsControls = true
+    var sourceGrid: AssetGridModel?
     var fittedRatio: CGFloat?
     var topInset: CGFloat = 0
     var bottomInset: CGFloat = 0
@@ -1125,8 +1131,28 @@ struct VideoPlayerView: NSViewRepresentable {
     @AppStorage("viewer.videoSpeed") private var speed = 1.0
 
     func makeNSView(context: Context) -> ViewerVideoViewport {
+        let coordinator = context.coordinator
+        if let sourceGrid {
+            coordinator.session = session
+            coordinator.grid = sourceGrid
+            coordinator.navigation = navigation
+            coordinator.route = navigation?.item
+        }
+        if let view = coordinator.detachedView, let player = view.player, let item = player.currentItem {
+            let viewport = ViewerVideoViewport(frame: .zero, playerView: view)
+            coordinator.detachedView = nil
+            coordinator.playing = playing
+            coordinator.videoToggle = videoToggle
+            coordinator.speed = speed
+            updateNSView(viewport, context: context)
+            coordinator.observeDisplay(view, player: player, item: item)
+            // During PiP the inline layer may stay unready until AVKit has a visible destination.
+            Task { @MainActor [weak coordinator] in coordinator?.onDisplayReady?(item.presentationSize) }
+            return viewport
+        }
         let viewport = ViewerVideoViewport(frame: .zero)
         let view = viewport.playerView
+        if sourceGrid != nil { view.pictureInPictureDelegate = coordinator }
         view.controlsStyle = showsControls ? .floating : .none
         view.allowsMagnification = showsControls && fittedRatio == nil
         view.allowsPictureInPicturePlayback = showsControls
@@ -1198,15 +1224,31 @@ struct VideoPlayerView: NSViewRepresentable {
 
     static func dismantleNSView(_ viewport: ViewerVideoViewport, coordinator: Coordinator) {
         let view = viewport.playerView
+        if coordinator.detachForPictureInPicture(view) { return }
+        view.pictureInPictureDelegate = nil
         view.player?.pause()
         coordinator.stop()
         view.player = nil
         coordinator.traceLifecycle("videoDetached")
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator {
+        if sourceGrid != nil, let active = session?.pictureInPicture as? Coordinator,
+           active.assetID == assetID, active.detachedView != nil { return active }
+        return Coordinator(assetID: assetID)
+    }
 
-    @MainActor final class Coordinator {
+    @MainActor final class Coordinator: NSObject {
+        let assetID: String
+        weak var session: LibrarySession?
+        weak var grid: AssetGridModel?
+        weak var navigation: PageNavigation?
+        var route: SidebarItem?
+        var detachedView: AVPlayerView?
+        var restoreCompletion: ((Bool) -> Void)?
+        var restoreTimeout: Task<Void, Never>?
+        init(assetID: String) { self.assetID = assetID }
+
         var onFinished: (@MainActor @Sendable () -> Void)?
         var onProgress: (@MainActor @Sendable () -> Void)?
         var onFailed: (@MainActor @Sendable (Error?) -> Void)?
@@ -1292,6 +1334,17 @@ struct VideoPlayerView: NSViewRepresentable {
                     }
                 }
             }
+        }
+
+        func detachForPictureInPicture(_ view: AVPlayerView) -> Bool {
+            guard session?.pictureInPicture === self else { return false }
+            detachedView = view
+            displayObservation = nil
+            onFinished = nil
+            onProgress = nil
+            onFailed = nil
+            onDisplayReady = nil
+            return true
         }
 
         func stop() {
