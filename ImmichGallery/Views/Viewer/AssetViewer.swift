@@ -103,6 +103,7 @@ struct AssetViewer: View {
                     .offset(y: reduceMotion ? 0 : 12 * (1 - controlsOpacity))
             }
         }
+        .clipped()
         .deferredContextMenu {
             if isPresentation, let viewer {
                 if !item.isVideo {
@@ -205,7 +206,6 @@ struct AssetViewer: View {
                     }
                 }
             }
-            .clipped()
             .scaleEffect(pull.wrappedValue.scale)
             .offset(y: pull.wrappedValue.distance)
             .opacity(showsMedia ? 1 : 0)
@@ -832,6 +832,7 @@ extension ImagePipeline {
 /// originals are drawn in extended dynamic range over the SDR preview.
 private struct ZoomableImage: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: AssetItem
     let rotation: Int
     var faces: [PeopleFace] = []
@@ -846,9 +847,19 @@ private struct ZoomableImage: View {
     @State private var hdrCandidate: Bool?
     @State private var hasOriginal = false
     @State private var scale: CGFloat = 1
-    @State private var gestureScale: CGFloat = 1
+    @GestureState private var gestureScale: CGFloat = 1
+    @State private var fitAnimation = ViewerFitAnimation()
     @State private var offset: CGSize = .zero
     @State private var dragStart: CGSize?
+
+    private var displayedScale: CGFloat { min(8, max(1, scale * gestureScale)) }
+
+    // Bring a panned photo back to center continuously as the pinch approaches Fit.
+    private func panOffset(at target: CGFloat) -> CGSize {
+        guard target < scale else { return offset }
+        let remaining = (target - 1) / (scale - 1)
+        return CGSize(width: offset.width * remaining, height: offset.height * remaining)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -865,13 +876,13 @@ private struct ZoomableImage: View {
                         // On the photo itself, so the boxes zoom and pan with it.
                         .overlay {
                             Group {
-                                if rotation % 360 == 0, !faces.isEmpty { PhotoFaceBoxes(faces: faces, zoom: scale * gestureScale) }
+                                if rotation % 360 == 0, !faces.isEmpty { PhotoFaceBoxes(faces: faces, zoom: displayedScale) }
                             }
                             .animation(.easeInOut(duration: 0.2), value: faces.isEmpty)
                         }
                         .macOriginalDraggable(OriginalTransfer(id: item.id, client: session.client),
-                                              isEnabled: scale * gestureScale <= 1)
-                        .simultaneousGesture(livePress, isEnabled: item.livePhotoVideoID != nil && scale * gestureScale <= 1)
+                                              isEnabled: displayedScale <= 1)
+                        .simultaneousGesture(livePress, isEnabled: item.livePhotoVideoID != nil && displayedScale <= 1)
                 } else if let hash = item.thumbhash, let placeholder = ThumbHash.image(base64: hash) {
                     Image(decorative: placeholder, scale: 1)
                         .resizable()
@@ -885,26 +896,32 @@ private struct ZoomableImage: View {
             .frame(width: swapsAxes ? geo.size.height : geo.size.width, height: swapsAxes ? geo.size.width : geo.size.height)
             .rotationEffect(.degrees(Double(rotation)))
             .frame(width: geo.size.width, height: geo.size.height)
-            .scaleEffect(scale * gestureScale)
-            .offset(offset)
+            .scaleEffect(displayedScale)
+            .offset(panOffset(at: displayedScale))
             .contentShape(Rectangle())
             .gesture(magnify)
-            .simultaneousGesture(pan(in: geo.size), isEnabled: scale * gestureScale > 1)
-            .onTapGesture(count: 2) {
-                withAnimation(.snappy) {
-                    if scale > 1 { scale = 1; offset = .zero } else { scale = 2.5 }
-                }
-            }
+            .simultaneousGesture(pan, isEnabled: displayedScale > 1)
+            .onTapGesture(count: 2) { zoom(.toggle) }
         }
-        .clipped()
-        .background(ViewerScrollPan(isEnabled: scale * gestureScale > 1) { delta in
+        // The window clips zoomed media. Keep the stage and its controls at the fitted size.
+        .overlay(alignment: .topLeading) {
+            ViewerPhotoFitButton(scale: displayedScale, onFit: zoomToFit)
+                .controlSize(.large)
+                .fixedSize()
+                .padding(16)
+                .allowsHitTesting(displayedScale > 1)
+                .accessibilityHidden(displayedScale <= 1)
+        }
+        .background(ViewerScrollPan(isEnabled: displayedScale > 1) { delta in
+            fitAnimation.stop()
             offset.width += delta.width
             offset.height += delta.height
         })
+        .onDisappear { fitAnimation.stop() }
         .task { await load() }
         .onChange(of: holdingPhoto) { livePressChanged(holdingPhoto) }
         .task(id: [showHDR, hasOriginal]) { await loadDetail() }
-        .onChange(of: scale * gestureScale) { _, value in isZoomed = value > 1 }
+        .onChange(of: displayedScale) { _, value in isZoomed = value > 1 }
         .onChange(of: scale) { _, newValue in
             if newValue > 1.1 { hasOriginal = true }
         }
@@ -920,9 +937,20 @@ private struct ZoomableImage: View {
         case .zoomOut: max(1, scale / 1.5)
         case .toggle: scale > 1 ? 1 : 2.5
         }
-        withAnimation(.snappy) {
-            offset = target <= 1 ? .zero : CGSize(width: offset.width * target / scale, height: offset.height * target / scale)
+        if target == 1 { zoomToFit(); return }
+        fitAnimation.stop()
+        withAnimation(reduceMotion ? nil : .snappy) {
+            offset = CGSize(width: offset.width * target / scale, height: offset.height * target / scale)
             scale = target
+        }
+    }
+
+    private func zoomToFit() {
+        let start = (scale: displayedScale, offset: panOffset(at: displayedScale))
+        dragStart = nil
+        fitAnimation.start(on: NSApp.keyWindow?.screen, reduceMotion: reduceMotion) { remaining in
+            scale = 1 + (start.scale - 1) * remaining
+            offset = CGSize(width: start.offset.width * remaining, height: start.offset.height * remaining)
         }
     }
 
@@ -937,18 +965,20 @@ private struct ZoomableImage: View {
 
     private var magnify: some Gesture {
         MagnifyGesture()
-            .onChanged { gestureScale = $0.magnification }
+            .updating($gestureScale) { value, state, _ in state = value.magnification }
+            .onChanged { _ in fitAnimation.stop() }
             .onEnded { value in
-                scale = min(8, max(1, scale * value.magnification))
-                gestureScale = 1
-                if scale == 1 { withAnimation(.snappy) { offset = .zero } }
+                let target = min(8, max(1, scale * value.magnification))
+                offset = panOffset(at: target)
+                scale = target
             }
     }
 
-    private func pan(in size: CGSize) -> some Gesture {
+    private var pan: some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { value in
                 guard scale > 1 else { return }
+                fitAnimation.stop()
                 let start = dragStart ?? offset
                 dragStart = start
                 offset = CGSize(width: start.width + value.translation.width, height: start.height + value.translation.height)
@@ -1029,20 +1059,34 @@ struct AssetVideoPlayer: View {
                         }
                         .accessibilityHidden(true)
                 }
-                if fitsVideoFrame {
-                    // AVPlayerView paints its letterbox black. Give it only the fitted picture area.
+                if fitsVideoFrame && showsControls {
+                    // Keep the fitted stage for 1× and let a pinch use the space behind both bars.
+                    GeometryReader { stage in
+                        GeometryReader { canvas in
+                            let rest = stage.frame(in: .global)
+                            let full = canvas.frame(in: .global)
+                            player(top: rest.minY - full.minY, bottom: full.maxY - rest.maxY)
+                        }
+                        .ignoresSafeArea(.container, edges: .vertical)
+                    }
+                } else if fitsVideoFrame {
+                    // Previews and Live Photos always stay fitted.
                     Color.clear.overlay {
-                        player.aspectRatio(presentationRatio ?? max(0.2, min(5, posterRatio)), contentMode: .fit)
+                        player().aspectRatio(videoRatio, contentMode: .fit)
                     }
                 } else {
-                    player
+                    player()
                 }
             }
         }
     }
 
-    private var player: some View {
+    private var videoRatio: CGFloat { presentationRatio ?? max(0.2, min(5, posterRatio)) }
+
+    private func player(top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
         VideoPlayerView(client: client, assetID: assetID, showsControls: showsControls,
+                        fittedRatio: fitsVideoFrame && showsControls ? videoRatio : nil,
+                        topInset: max(0, top), bottomInset: max(0, bottom),
                         showsFullScreenToggle: showsFullScreenToggle, muteOverride: muteOverride,
                         playing: playing, videoToggle: videoToggle,
                         onFinished: onFinished, onProgress: onProgress, onFailed: { failure in
@@ -1065,6 +1109,9 @@ struct VideoPlayerView: NSViewRepresentable {
     let client: ImmichClient
     let assetID: String
     var showsControls = true
+    var fittedRatio: CGFloat?
+    var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
     var showsFullScreenToggle = false
     var muteOverride: Bool?
     var playing = true
@@ -1077,9 +1124,11 @@ struct VideoPlayerView: NSViewRepresentable {
     @AppStorage("viewer.videoLoop") private var loop = false
     @AppStorage("viewer.videoSpeed") private var speed = 1.0
 
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
+    func makeNSView(context: Context) -> ViewerVideoViewport {
+        let viewport = ViewerVideoViewport(frame: .zero)
+        let view = viewport.playerView
         view.controlsStyle = showsControls ? .floating : .none
+        view.allowsMagnification = showsControls && fittedRatio == nil
         view.allowsPictureInPicturePlayback = showsControls
         view.showsFullScreenToggleButton = showsControls && showsFullScreenToggle
         view.videoGravity = .resizeAspect
@@ -1110,12 +1159,15 @@ struct VideoPlayerView: NSViewRepresentable {
         context.coordinator.onLifecycle = onLifecycle
         context.coordinator.observe(player, item: item, persistSound: muteOverride == nil)
         context.coordinator.observeDisplay(view, player: player, item: item)
-        updateNSView(view, context: context)
+        updateNSView(viewport, context: context)
         context.coordinator.traceLifecycle("videoAttached")
-        return view
+        return viewport
     }
 
-    func updateNSView(_ view: AVPlayerView, context: Context) {
+    func updateNSView(_ viewport: ViewerVideoViewport, context: Context) {
+        viewport.fittedRatio = fittedRatio
+        viewport.stageInsets = NSEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
+        let view = viewport.playerView
         let coordinator = context.coordinator
         coordinator.onFinished = onFinished
         coordinator.onProgress = onProgress
@@ -1144,7 +1196,8 @@ struct VideoPlayerView: NSViewRepresentable {
         }
     }
 
-    static func dismantleNSView(_ view: AVPlayerView, coordinator: Coordinator) {
+    static func dismantleNSView(_ viewport: ViewerVideoViewport, coordinator: Coordinator) {
+        let view = viewport.playerView
         view.player?.pause()
         coordinator.stop()
         view.player = nil

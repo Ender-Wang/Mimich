@@ -1,5 +1,6 @@
-// swiftc -parse-as-library ImmichGallery/Views/Viewer/ViewerSwipeNavigation.swift ImmichGallery/Views/Viewer/ViewerScrollPan.swift Tests/ViewerSwipeNavigationChecks.swift -o build/check-viewer-swipe && build/check-viewer-swipe
+// swiftc -parse-as-library ImmichGallery/Views/Viewer/{ViewerSwipeNavigation,ViewerScrollPan,ViewerZoomFit,ViewerVideoViewport}.swift Tests/ViewerSwipeNavigationChecks.swift -o build/check-viewer-swipe && build/check-viewer-swipe
 import AppKit
+import AVKit
 import SwiftUI
 
 @main struct ViewerSwipeNavigationChecks {
@@ -147,6 +148,8 @@ import SwiftUI
         container.addSubview(slider)
         precondition(swipe(view, window, steps: horizontal) == 0, "Native sliders keep their gestures")
         slider.removeFromSuperview()
+        checkPhotoFit(container)
+        checkVideoZoom(view, window, container)
         _ = view.handleScroll(event(window, 12, 0, phase: .began))
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
         precondition(actions.last == .cancel(velocity: 0), "Losing focus must retract an in-progress peek")
@@ -253,6 +256,107 @@ import SwiftUI
         pan.stopMonitoring()
         window.orderOut(nil)
         print("Viewer swipe navigation checks passed")
+    }
+
+    @MainActor private static func checkPhotoFit(_ container: NSView) {
+        let animation = ViewerFitAnimation()
+        var remaining: CGFloat = 1
+        let host = NSHostingView(rootView: ViewerPhotoFitButton(scale: 2.5) {
+            animation.start(on: container.window?.screen, reduceMotion: true) { remaining = $0 }
+        })
+        host.frame = container.bounds
+        container.addSubview(host)
+        defer { host.removeFromSuperview() }
+        host.layoutSubtreeIfNeeded()
+        func findButton(in view: NSView) -> ViewerFitButton? {
+            if let button = view as? ViewerFitButton { return button }
+            for child in view.subviews {
+                if let button = findButton(in: child) { return button }
+            }
+            return nil
+        }
+        guard let button = findButton(in: host) else { fatalError("Missing photo Fit button") }
+        precondition(button.isEnabled && button.title.contains("250"))
+        button.performClick(nil)
+        precondition(remaining == 0, "Reduce Motion should restore fit immediately")
+        host.rootView = ViewerPhotoFitButton(scale: 1) {}
+        host.layoutSubtreeIfNeeded()
+        precondition(!button.isEnabled, "Fit should be inactive at the original photo size")
+    }
+
+    private final class Pinch: NSEvent {
+        var amount: CGFloat = 0
+        var step: NSEvent.Phase = []
+        override var type: NSEvent.EventType { .magnify }
+        override var locationInWindow: NSPoint { CGPoint(x: 150, y: 150) }
+        override var phase: NSEvent.Phase { step }
+        override var magnification: CGFloat { amount }
+    }
+
+    @MainActor private static func checkVideoZoom(_ view: ViewerSwipeNavigation.SwipeView, _ window: NSWindow, _ container: NSView) {
+        let viewport = ViewerVideoViewport(frame: container.bounds)
+        let video = viewport.playerView
+        viewport.fittedRatio = 0.5
+        container.addSubview(viewport)
+        defer { viewport.removeFromSuperview() }
+        viewport.layoutSubtreeIfNeeded()
+        let fit = video.frame
+        precondition(fit == CGRect(x: 75, y: 0, width: 150, height: 300))
+        func pinch(_ amount: CGFloat, end: NSEvent.Phase = .ended) {
+            for phase in [NSEvent.Phase.began, .changed, end] {
+                let event = Pinch()
+                event.amount = phase == .changed ? amount : 0
+                event.step = phase
+                viewport.magnify(with: event)
+            }
+        }
+        pinch(0.5)
+        precondition(video.frame.width == 225 && video.frame.height == 300 && video.frame.midX == fit.midX,
+                     "Pinching a portrait video must expand its box into the side margins")
+        guard let button = viewport.subviews.compactMap({ $0 as? NSButton }).first else { fatalError("Missing Fit button") }
+        precondition(button.isEnabled && button.title.contains("150"))
+        pinch(1, end: .cancelled)
+        precondition(video.frame.width == 225 && video.magnification == 1.5)
+        let horizontal: [(CGFloat, CGFloat)] = [(-6, 0), (-12, 1), (-20, -1), (-15, 0)]
+        precondition(swipe(view, window, steps: horizontal, momentum: [(-20, 0), (-10, 0)]) == 0,
+                     "Panning a magnified video must not switch assets")
+        precondition(swipe(view, window, steps: [(0, 10), (0, 90)]) == 0,
+                     "Panning a magnified video must not dismiss the viewer")
+        button.performClick(nil)
+        let deadline = Date(timeIntervalSinceNow: 1)
+        while button.isEnabled && Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        precondition(!button.isEnabled && video.frame == fit && video.magnification == 1)
+        precondition(swipe(view, window, steps: horizontal, end: .cancelled) == 4,
+                     "Returning to fit restores viewer gestures")
+        viewport.fittedRatio = 2
+        viewport.layoutSubtreeIfNeeded()
+        pinch(0.5)
+        precondition(video.frame.height == 225 && video.frame.width == 300)
+        pinch(-0.5)
+        precondition(!button.isEnabled && video.frame.height == 150)
+        // A full-size content window passes its titlebar safe area to the player.
+        container.additionalSafeAreaInsets.top = 54
+        defer { container.additionalSafeAreaInsets.top = 0 }
+        viewport.stageInsets = NSEdgeInsets(top: 54, left: 0, bottom: 56, right: 0)
+        viewport.fittedRatio = 0.5
+        viewport.layoutSubtreeIfNeeded()
+        let resting = video.frame
+        precondition(resting.minY == 56 && resting.maxY == 246)
+        pinch(0.2)
+        precondition(video.frame.height == 228 && video.frame.width == 114 && video.magnification == 1)
+        precondition(video.safeAreaInsets.top == 0, "The toolbar must not push down the growing video")
+        precondition(swipe(view, window, steps: horizontal) == 0, "A growing video owns the gesture before any cropping")
+        pinch(2)
+        precondition(video.frame == viewport.bounds && button.frame.maxY < resting.maxY)
+        precondition(container.safeAreaInsets.top == 54 && video.safeAreaInsets.top == 0,
+                     "Only the video canvas consumes the titlebar inset")
+        button.performClick(nil)
+        pinch(0.2)
+        let interrupted = video.frame
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
+        precondition(viewport.isZoomed && video.frame == interrupted, "A new pinch takes over the Fit animation")
+        pinch(-0.95)
+        precondition(video.frame == resting && !button.isEnabled)
     }
 
     private static func checkPageSwipes() {

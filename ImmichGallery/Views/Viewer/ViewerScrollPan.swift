@@ -19,6 +19,7 @@ struct ViewerScrollPan: NSViewRepresentable {
 
     final class ScrollPanView: NSView {
         var isEnabled = false
+        var acceptsScroll: ((NSEvent) -> Bool)?
         var onScroll: ((CGSize) -> Void)?
         private var monitor: Any?
 
@@ -41,7 +42,8 @@ struct ViewerScrollPan: NSViewRepresentable {
 
         func handleScroll(_ event: NSEvent) -> NSEvent? {
             guard isEnabled, let window, event.window === window,
-                  visibleRect.contains(convert(event.locationInWindow, from: nil))
+                  visibleRect.contains(convert(event.locationInWindow, from: nil)),
+                  acceptsScroll?(event) != false
             else { return event }
             onScroll?(CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY))
             return nil

@@ -1,4 +1,5 @@
 import AppKit
+import AVKit
 import SwiftUI
 
 /// All assets share one page width, including the gap between consecutive pages.
@@ -167,7 +168,11 @@ struct ViewerSwipeTracker {
     }
 }
 
-/// Local scroll monitor for the media viewport. Zoomed panning stays in ViewerScrollPan.
+@MainActor protocol ViewerZoomSurface {
+    var isZoomed: Bool { get }
+}
+
+/// Local scroll monitor for the media viewport. Zoomed images and videos handle their own panning.
 struct ViewerSwipeNavigation: NSViewRepresentable {
     let isEnabled: Bool
     let isCurrent: () -> Bool
@@ -226,12 +231,14 @@ struct ViewerSwipeNavigation: NSViewRepresentable {
             tracker = ViewerSwipeTracker()
         }
 
-        // A video slider or another native control keeps a scroll that starts over it.
-        private func overControl(_ event: NSEvent, in window: NSWindow) -> Bool {
+        // Give native controls and magnified video the entire gesture, including momentum.
+        private func keepsNativeScroll(_ event: NSEvent, in window: NSWindow) -> Bool {
             guard let root = window.contentView else { return false }
             var hit = root.hitTest(root.convert(event.locationInWindow, from: nil))
             while let view = hit {
                 if view is NSControl { return true }
+                if let surface = view as? ViewerZoomSurface, surface.isZoomed { return true }
+                if let video = view as? AVPlayerView, video.magnification > 1 { return true }
                 hit = view.superview
             }
             return false
@@ -269,7 +276,7 @@ struct ViewerSwipeNavigation: NSViewRepresentable {
             if !event.phase.intersection([.mayBegin, .began]).isEmpty {
                 Self.momentumWindow = nil
                 cancelSwipe()
-                if event.phase.contains(.began), overControl(event, in: window) { return event }
+                if event.phase.contains(.began), keepsNativeScroll(event, in: window) { return event }
             }
             // Info can own key focus. Only accept events over its main viewer, never the popover itself.
             let showingInfo = infoOpen()

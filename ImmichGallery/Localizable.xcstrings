@@ -5601,6 +5601,16 @@
         }
       }
     },
+    "Fit" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adatta"
+          }
+        }
+      }
+    },
     "Folders" : {
       "localizations" : {
         "it" : {
