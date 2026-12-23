@@ -848,25 +848,25 @@ private struct ZoomableImage: View {
     @State private var hdrCandidate: Bool?
     @State private var hasOriginal = false
     @State private var scale: CGFloat = 1
-    @GestureState private var gestureScale: CGFloat = 1
+    @GestureState private var pinch: MagnifyGesture.Value?
+    @State private var pointer: CGPoint?
     @State private var fitAnimation = ViewerFitAnimation()
-    @State private var offset: CGSize = .zero
-    @State private var dragStart: CGSize?
+    @State private var offset: CGPoint = .zero
+    @State private var dragStart: CGPoint?
 
-    private var displayedScale: CGFloat { min(8, max(1, scale * gestureScale)) }
-
-    // Bring a panned photo back to center continuously as the pinch approaches Fit.
-    private func panOffset(at target: CGFloat) -> CGSize {
-        guard target < scale else { return offset }
-        let remaining = (target - 1) / (scale - 1)
-        return CGSize(width: offset.width * remaining, height: offset.height * remaining)
-    }
+    private var displayedScale: CGFloat { min(8, max(1, scale * (pinch?.magnification ?? 1))) }
 
     var body: some View {
         GeometryReader { geo in
             let swapsAxes = abs(rotation % 180) == 90
+            let bitmap = image ?? session.pipeline.viewerPreview(item.id)
+            let aspect = bitmap.map { Double($0.width) / Double($0.height) } ?? (item.ratio > 0 ? item.ratio : 1)
+            let ratio = swapsAxes ? 1 / aspect : aspect
+            let fit = AVMakeRect(aspectRatio: CGSize(width: ratio, height: 1), insideRect: CGRect(origin: .zero, size: geo.size))
+            let geometry = ViewerZoomGeometry(fit: fit)
+            let position = geometry.offset(offset, from: scale, to: displayedScale, around: pinch?.startLocation)
             ZStack {
-                if let image = image ?? session.pipeline.viewerPreview(item.id) {
+                if let image = bitmap {
                     Image(decorative: image, scale: 1)
                         .resizable()
                         .interpolation(.high)
@@ -898,11 +898,23 @@ private struct ZoomableImage: View {
             .rotationEffect(.degrees(Double(rotation)))
             .frame(width: geo.size.width, height: geo.size.height)
             .scaleEffect(displayedScale)
-            .offset(panOffset(at: displayedScale))
+            .offset(x: position.x, y: position.y)
+            // Keep gesture locations in the untransformed viewport.
+            .frame(width: geo.size.width, height: geo.size.height)
             .contentShape(Rectangle())
-            .gesture(magnify)
-            .simultaneousGesture(pan, isEnabled: displayedScale > 1)
-            .onTapGesture(count: 2) { zoom(.toggle) }
+            .gesture(magnify(in: geometry))
+            .simultaneousGesture(pan(in: geometry), isEnabled: displayedScale > 1)
+            .onTapGesture(count: 2) { point in zoom(.toggle, around: point, in: geometry) }
+            .onContinuousHover { phase in
+                if case .active(let point) = phase { pointer = point } else { pointer = nil }
+            }
+            .onChange(of: zoomRequest) { _, request in
+                if let request { zoom(request.zoom, around: pointer, in: geometry) }
+            }
+            .background(ViewerScrollPan(isEnabled: displayedScale > 1) { delta in
+                fitAnimation.stop()
+                offset = geometry.bounded(CGPoint(x: offset.x + delta.width, y: offset.y + delta.height), at: scale)
+            })
         }
         // The window clips zoomed media. Keep the stage and its controls at the fitted size.
         .overlay(alignment: .topLeading) {
@@ -913,11 +925,6 @@ private struct ZoomableImage: View {
                 .allowsHitTesting(displayedScale > 1)
                 .accessibilityHidden(displayedScale <= 1)
         }
-        .background(ViewerScrollPan(isEnabled: displayedScale > 1) { delta in
-            fitAnimation.stop()
-            offset.width += delta.width
-            offset.height += delta.height
-        })
         .onDisappear { fitAnimation.stop() }
         .task { await load() }
         .onChange(of: holdingPhoto) { livePressChanged(holdingPhoto) }
@@ -926,13 +933,9 @@ private struct ZoomableImage: View {
         .onChange(of: scale) { _, newValue in
             if newValue > 1.1 { hasOriginal = true }
         }
-        .onChange(of: zoomRequest) { _, request in
-            if let request { zoom(request.zoom) }
-        }
     }
 
-    /// Keeps the point in the middle of the view where it is, as pinching does. Toggling zooms as double-clicking does.
-    private func zoom(_ zoom: PhotoZoomRequest.Zoom) {
+    private func zoom(_ zoom: PhotoZoomRequest.Zoom, around point: CGPoint?, in geometry: ViewerZoomGeometry) {
         let target: CGFloat = switch zoom {
         case .zoomIn: min(8, scale * 1.5)
         case .zoomOut: max(1, scale / 1.5)
@@ -941,17 +944,17 @@ private struct ZoomableImage: View {
         if target == 1 { zoomToFit(); return }
         fitAnimation.stop()
         withAnimation(reduceMotion ? nil : .snappy) {
-            offset = CGSize(width: offset.width * target / scale, height: offset.height * target / scale)
+            offset = geometry.offset(offset, from: scale, to: target, around: point)
             scale = target
         }
     }
 
     private func zoomToFit() {
-        let start = (scale: displayedScale, offset: panOffset(at: displayedScale))
+        let start = (scale: scale, offset: offset)
         dragStart = nil
         fitAnimation.start(on: NSApp.keyWindow?.screen, reduceMotion: reduceMotion) { remaining in
             scale = 1 + (start.scale - 1) * remaining
-            offset = CGSize(width: start.offset.width * remaining, height: start.offset.height * remaining)
+            offset = CGPoint(x: start.offset.x * remaining, y: start.offset.y * remaining)
         }
     }
 
@@ -964,25 +967,25 @@ private struct ZoomableImage: View {
             }
     }
 
-    private var magnify: some Gesture {
+    private func magnify(in geometry: ViewerZoomGeometry) -> some Gesture {
         MagnifyGesture()
-            .updating($gestureScale) { value, state, _ in state = value.magnification }
+            .updating($pinch) { value, state, _ in state = value }
             .onChanged { _ in fitAnimation.stop() }
             .onEnded { value in
                 let target = min(8, max(1, scale * value.magnification))
-                offset = panOffset(at: target)
+                offset = geometry.offset(offset, from: scale, to: target, around: value.startLocation)
                 scale = target
             }
     }
 
-    private var pan: some Gesture {
+    private func pan(in geometry: ViewerZoomGeometry) -> some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { value in
                 guard scale > 1 else { return }
                 fitAnimation.stop()
                 let start = dragStart ?? offset
                 dragStart = start
-                offset = CGSize(width: start.width + value.translation.width, height: start.height + value.translation.height)
+                offset = geometry.bounded(CGPoint(x: start.x + value.translation.width, y: start.y + value.translation.height), at: scale)
             }
             .onEnded { _ in dragStart = nil }
     }

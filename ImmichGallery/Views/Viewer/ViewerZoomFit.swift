@@ -1,5 +1,25 @@
 import SwiftUI
 
+/// Offsets are relative to the fitted image center, in the viewport's coordinates.
+struct ViewerZoomGeometry {
+    let fit: CGRect
+
+    func offset(_ offset: CGPoint, from scale: CGFloat, to target: CGFloat, around pointer: CGPoint?) -> CGPoint {
+        let factor = target / scale
+        let anchor = pointer ?? CGPoint(x: fit.midX, y: fit.midY)
+        // Keep the image point beneath the pointer stationary, even after panning.
+        return bounded(CGPoint(x: offset.x * factor + (anchor.x - fit.midX) * (1 - factor),
+                               y: offset.y * factor + (anchor.y - fit.midY) * (1 - factor)), at: target)
+    }
+
+    // Keep the original fitted area covered and converge to the center at 1×.
+    func bounded(_ offset: CGPoint, at scale: CGFloat) -> CGPoint {
+        let x = fit.width * (scale - 1) / 2
+        let y = fit.height * (scale - 1) / 2
+        return CGPoint(x: min(x, max(-x, offset.x)), y: min(y, max(-y, offset.y)))
+    }
+}
+
 /// Both viewers drive the actual scale and pan on each display refresh. A new
 /// gesture can pick up the current values without waiting for Fit to finish.
 @MainActor final class ViewerFitAnimation {

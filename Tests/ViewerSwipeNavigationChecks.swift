@@ -259,6 +259,18 @@ import SwiftUI
     }
 
     @MainActor private static func checkPhotoFit(_ container: NSView) {
+        let fit = CGRect(x: 205, y: 54, width: 390, height: 390)
+        let geometry = ViewerZoomGeometry(fit: fit)
+        let cursor = CGPoint(x: 498, y: 174)
+        let zoomed = geometry.offset(.zero, from: 1, to: 2.5, around: cursor)
+        precondition(zoomed == CGPoint(x: -147, y: 112.5), "Both axes must zoom about the pointer")
+        let panned = CGPoint(x: zoomed.x + 25, y: zoomed.y - 10)
+        let next = geometry.offset(panned, from: 2.5, to: 5, around: cursor)
+        precondition(next == CGPoint(x: -342, y: 280), "A second zoom must preserve the point after a pan")
+        precondition(geometry.offset(next, from: 5, to: 2.5, around: cursor) == panned)
+        precondition(geometry.offset(panned, from: 2.5, to: 1, around: cursor) == .zero)
+        precondition(geometry.offset(.zero, from: 1, to: 2.5, around: nil) == .zero)
+
         let animation = ViewerFitAnimation()
         var remaining: CGFloat = 1
         let host = NSHostingView(rootView: ViewerPhotoFitButton(scale: 2.5) {
@@ -287,8 +299,9 @@ import SwiftUI
     private final class Pinch: NSEvent {
         var amount: CGFloat = 0
         var step: NSEvent.Phase = []
+        var point = CGPoint(x: 150, y: 150)
         override var type: NSEvent.EventType { .magnify }
-        override var locationInWindow: NSPoint { CGPoint(x: 150, y: 150) }
+        override var locationInWindow: NSPoint { point }
         override var phase: NSEvent.Phase { step }
         override var magnification: CGFloat { amount }
     }
@@ -302,14 +315,21 @@ import SwiftUI
         viewport.layoutSubtreeIfNeeded()
         let fit = video.frame
         precondition(fit == CGRect(x: 75, y: 0, width: 150, height: 300))
-        func pinch(_ amount: CGFloat, end: NSEvent.Phase = .ended) {
+        func pinch(_ amount: CGFloat, end: NSEvent.Phase = .ended, at point: CGPoint = CGPoint(x: 150, y: 150)) {
             for phase in [NSEvent.Phase.began, .changed, end] {
                 let event = Pinch()
+                event.point = point
                 event.amount = phase == .changed ? amount : 0
                 event.step = phase
                 viewport.magnify(with: event)
             }
         }
+        let cursor = CGPoint(x: 190, y: 180)
+        pinch(0.5, at: cursor)
+        precondition(video.frame.minX + (cursor.x - fit.minX) * 1.5 == cursor.x,
+                     "The video must follow the pointer while growing into the side margins")
+        pinch(-0.5, at: cursor)
+        precondition(video.frame == fit)
         pinch(0.5)
         precondition(video.frame.width == 225 && video.frame.height == 300 && video.frame.midX == fit.midX,
                      "Pinching a portrait video must expand its box into the side margins")

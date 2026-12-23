@@ -16,8 +16,16 @@ final class ViewerVideoViewport: NSView, ViewerZoomSurface {
     private var scale: CGFloat = 1
     private var offset: CGPoint = .zero
     private var pinchStart: (scale: CGFloat, offset: CGPoint)?
-    private var appliedOffset: CGPoint = .zero
+    private var appliedPicture = CGRect.zero
     private let fitAnimation = ViewerFitAnimation()
+
+    private var geometry: ViewerZoomGeometry? {
+        guard let fittedRatio else { return nil }
+        let stage = CGRect(x: 0, y: stageInsets.bottom, width: bounds.width,
+                           height: bounds.height - stageInsets.top - stageInsets.bottom)
+        guard !stage.isEmpty else { return nil }
+        return ViewerZoomGeometry(fit: AVMakeRect(aspectRatio: CGSize(width: fittedRatio, height: 1), insideRect: stage))
+    }
 
     init(frame: NSRect, playerView: AVPlayerView = AVPlayerView()) {
         self.playerView = playerView
@@ -37,8 +45,13 @@ final class ViewerVideoViewport: NSView, ViewerZoomSurface {
         pan.onScroll = { [weak self] delta in
             guard let self else { return }
             fitAnimation.stop()
-            offset.x += delta.width
-            offset.y -= delta.height
+            // Scrolling may reveal a cropped edge, but must not increase a margin.
+            let left = max(0, bounds.minX - appliedPicture.minX)
+            let right = max(0, appliedPicture.maxX - bounds.maxX)
+            let bottom = max(0, bounds.minY - appliedPicture.minY)
+            let top = max(0, appliedPicture.maxY - bounds.maxY)
+            offset.x += min(left, max(-right, delta.width))
+            offset.y += min(bottom, max(-top, -delta.height))
             updatePicture()
         }
     }
@@ -76,7 +89,7 @@ final class ViewerVideoViewport: NSView, ViewerZoomSurface {
     }
 
     override func magnify(with event: NSEvent) {
-        guard fittedRatio != nil else { super.magnify(with: event); return }
+        guard let geometry else { super.magnify(with: event); return }
         fitAnimation.stop()
         if event.phase.contains(.began) { pinchStart = (scale, offset) }
         if event.phase.contains(.cancelled), let pinchStart {
@@ -84,9 +97,7 @@ final class ViewerVideoViewport: NSView, ViewerZoomSurface {
         } else {
             let point = convert(event.locationInWindow, from: nil)
             let next = min(8, max(1, scale * (1 + event.magnification)))
-            let change = next / scale
-            offset.x = offset.x * change + (point.x - bounds.midX) * (1 - change)
-            offset.y = offset.y * change + (point.y - bounds.midY) * (1 - change)
+            offset = geometry.offset(offset, from: scale, to: next, around: point)
             scale = next
         }
         if event.phase.contains(.ended), scale < 1.005 { scale = 1 }
@@ -96,7 +107,7 @@ final class ViewerVideoViewport: NSView, ViewerZoomSurface {
 
     private func updatePicture() {
         guard !bounds.isEmpty, playerView.superview === self else { return }
-        guard let fittedRatio else { playerView.frame = bounds; return }
+        guard let geometry else { playerView.frame = bounds; return }
         // The fitted stage already reserves toolbar space. Let AVKit pan over the
         // entire canvas without applying the window's titlebar inset a second time.
         if let superview {
@@ -105,23 +116,17 @@ final class ViewerVideoViewport: NSView, ViewerZoomSurface {
             if additionalSafeAreaInsets.top != -overlap { additionalSafeAreaInsets.top = -overlap }
         }
         updateFitButton()
-        let stage = CGRect(x: 0, y: stageInsets.bottom, width: bounds.width,
-                           height: bounds.height - stageInsets.top - stageInsets.bottom)
-        guard !stage.isEmpty else { return }
-        let fit = AVMakeRect(aspectRatio: CGSize(width: fittedRatio, height: 1), insideRect: stage)
+        let fit = geometry.fit
         let width = fit.width * scale
         let height = fit.height * scale
-        let dx = max(0, (width - bounds.width) / 2)
-        let dy = max(0, (height - bounds.height) / 2)
-        offset.x = min(dx, max(-dx, offset.x))
-        offset.y = min(dy, max(-dy, offset.y))
-        let frame = CGRect(x: max(0, (bounds.width - width) / 2),
-                           y: max(0, min(fit.midY - height / 2, bounds.height - height)),
-                           width: min(width, bounds.width), height: min(height, bounds.height))
+        offset = geometry.bounded(offset, at: scale)
+        let picture = CGRect(x: fit.midX + offset.x - width / 2, y: fit.midY + offset.y - height / 2,
+                             width: width, height: height)
+        let frame = bounds.contains(picture) ? picture : picture.intersection(bounds)
         // Until an edge reaches the window, resizing alone supplies the entire zoom.
         let magnification = max(width / frame.width, height / frame.height)
-        guard frame != playerView.frame || playerView.magnification != magnification || appliedOffset != offset else { return }
-        appliedOffset = offset
+        guard frame != playerView.frame || playerView.magnification != magnification || appliedPicture != picture else { return }
+        appliedPicture = picture
 
         // AVKit interprets the anchor in the previous zoom's coordinates. Start each
         // layout from fit so resizing and magnifying together never accumulate drift.
@@ -130,8 +135,9 @@ final class ViewerVideoViewport: NSView, ViewerZoomSurface {
         if scale > 1 {
             playerView.layoutSubtreeIfNeeded()
             if magnification > 1 {
-                let anchor = CGPoint(x: frame.width / 2 - offset.x / (magnification - 1),
-                                     y: frame.height / 2 - offset.y / (magnification - 1))
+                // Frame placement already accounts for the part that fits in the window.
+                let anchor = CGPoint(x: frame.width / 2 - (picture.midX - frame.midX) / (magnification - 1),
+                                     y: frame.height / 2 - (picture.midY - frame.midY) / (magnification - 1))
                 playerView.setMagnification(magnification, centeredAt: anchor)
             }
             if pan.superview == nil { addSubview(pan) }
