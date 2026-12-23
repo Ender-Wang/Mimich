@@ -1487,15 +1487,28 @@ extension View {
 
     func timelineSelection(_ selected: Bool, corner: CGFloat, fit: Bool = false) -> some View {
         overlay {
-            if selected {
-                // Fitted photos get a ring just outside them. Cropped thumbnails get a frame and tint.
-                RoundedRectangle(cornerRadius: fit ? corner + 3 : corner)
-                    .strokeBorder(Color.accentColor, lineWidth: 3)
-                    .padding(fit ? -4 : 0)
-                    .background { if !fit { RoundedRectangle(cornerRadius: corner).fill(Color.accentColor.opacity(0.12)) } }
-                    .allowsHitTesting(false)
-            }
+            TimelineSelectionRing(corner: fit ? corner + 3 : corner)
+                .padding(fit ? -4 : 0)
+                .opacity(selected ? 1 : 0)
+                .animation(.mimmichHover(selected), value: selected)
+                .allowsHitTesting(false)
         }
+    }
+}
+
+private struct TimelineSelectionRing: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+    let corner: CGFloat
+
+    var body: some View {
+        let outline = RoundedRectangle(cornerRadius: corner)
+        let contrast = scheme == .dark ? Color.black : Color.white
+        outline.strokeBorder(Color(white: scheme == .dark ? 0.93 : 0.20), lineWidth: 3)
+            .overlay {
+                // Keep the boundary visible even when the photo matches the ring.
+                outline.inset(by: 3).strokeBorder(contrast.opacity(0.65), lineWidth: 1 / displayScale)
+            }
     }
 }
 
