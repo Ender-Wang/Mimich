@@ -36,7 +36,7 @@ struct AssetsDuplicatesView: View {
                                                     if value { keep[group.id, default: []].insert(asset.id) }
                                                     else { keep[group.id, default: []].remove(asset.id) }
                                                 }))
-                                                .mimmichRowHover()
+                                                .mimichRowHover()
                                             }.frame(width: 280)
                                                 .browseItem(asset.id)
                                         }
@@ -57,7 +57,7 @@ struct AssetsDuplicatesView: View {
                     }
                     .scrollTargetLayout()
                     .safeAreaPadding(.horizontal, contentInset)
-                    .padding(.top, MimmichChromeMetrics.catalogTopInset)
+                    .padding(.top, MimichChromeMetrics.catalogTopInset)
                     .padding(.bottom, contentInset)
                 }
                 .suppressHoverWhileScrolling()
@@ -67,10 +67,10 @@ struct AssetsDuplicatesView: View {
         .catalogPageTitle(String(localized: "Duplicates"))
         .navigationTitle("Duplicates")
         .disabled(busy)
-        .mimmichPageToolbar {
-            MimmichToolbarButtonGroup {
+        .mimichPageToolbar {
+            MimichToolbarButtonGroup {
                 Button { Task { await load() } } label: {
-                    MimmichToolbarIcon(title: "Reload", symbol: "arrow.clockwise")
+                    MimichToolbarIcon(title: "Reload", symbol: "arrow.clockwise")
                 }
                 ViewOptionsButton {
                     ViewOptionsGroup("Sort By", symbol: "arrow.up.arrow.down") {

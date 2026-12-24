@@ -6,14 +6,14 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/icon.png" width="128" alt="Mimmich icon">
+  <img src=".github/assets/icon.png" width="128" alt="Mimich icon">
 </p>
-<h1 align="center">Mimmich</h1>
+<h1 align="center">Mimich</h1>
 <h3 align="center">A native macOS app for your <a href="https://immich.app">Immich</a> library, with an Apple Photos–style interface</h3>
 <br/>
 
 <p align="center">
-  <img src=".github/assets/library.webp" alt="Mimmich showing the library timeline">
+  <img src=".github/assets/library.webp" alt="Mimich showing the library timeline">
 </p>
 
 <p align="center">
@@ -26,18 +26,18 @@
 </p>
 
 > [!NOTE]
-> Mimmich is an independent open-source client and is **not affiliated with the Immich project**. It connects to your own [Immich](https://immich.app) server or the public demo.
+> Mimich is an independent open-source client and is **not affiliated with the Immich project**. It connects to your own [Immich](https://immich.app) server or the public demo.
 
 > [!WARNING]
 > This is an early preview. It can edit, move and delete photos on your server, so expect rough edges, and always follow a [3-2-1 backup plan](https://www.backblaze.com/blog/the-3-2-1-backup-strategy/) for your photos and videos.
 
 ## Why
 
-Mimmich is a native SwiftUI client for macOS. It supports keyboard shortcuts, multiple windows and tabs, thumbnail previews, Finder drag and drop, the share sheet, Shortcuts, and native full screen.
+Mimich is a native SwiftUI client for macOS. It supports keyboard shortcuts, multiple windows and tabs, thumbnail previews, Finder drag and drop, the share sheet, Shortcuts, and native full screen.
 
 ## Install
 
-For Mimmich, [build from source](#build-from-source). The Homebrew and release downloads below install upstream Immich Gallery.
+For Mimich, [build from source](#build-from-source). The Homebrew and release downloads below install upstream Immich Gallery.
 
 With [Homebrew](https://brew.sh), run:
 
@@ -88,7 +88,7 @@ The demo is shared with everyone and doesn't accept uploads.
 
 ## Features
 
-| Feature                                                          |    Mimmich     |
+| Feature                                                          |    Mimich     |
 | :--------------------------------------------------------------- | :------------: |
 | Timeline grouped by month, with ThumbHash placeholders           | ✅ |
 | Library as Years, Months or All Photos, like Photos; square or aspect-ratio grid | ✅ |
@@ -215,7 +215,7 @@ When filtering Library to photos or videos only, results contain your own items.
 
 ### Works with other Immich apps
 
-Mimmich takes part in [Immich Crosslink](https://jakob.hviid.phd/immich-crosslink/), an open protocol for links
+Mimich takes part in [Immich Crosslink](https://jakob.hviid.phd/immich-crosslink/), an open protocol for links
 between Immich apps on the same Mac. With another app that takes part installed, such as
 [Immich Mount](https://github.com/jakobhviid/immich-mount), which shows your library as a drive in Finder, photos,
 albums, people and places get a **Show in** item for it, and the gallery opens what that app sends in return. There is
@@ -243,28 +243,28 @@ app or for one.
 
 ## Privacy
 
-Mimmich talks only to the servers you sign in to. There is no analytics, no tracking and no third-party service. Credentials are stored in the macOS Keychain, and thumbnails are cached on disk separately for each account. Showing an account in Finder (Settings ▸ Finder, off by default) creates an API key on your server used only by Finder, which can't open the Locked Folder; turning it off deletes it. See [docs/FileProvider.md](docs/FileProvider.md).
+Mimich talks only to the servers you sign in to. There is no analytics, no tracking and no third-party service. Credentials are stored in the macOS Keychain, and thumbnails are cached on disk separately for each account. Showing an account in Finder (Settings ▸ Finder, off by default) creates an API key on your server used only by Finder, which can't open the Locked Folder; turning it off deletes it. See [docs/FileProvider.md](docs/FileProvider.md).
 
 ## Build from source
 
 You need Xcode 26 or later. The app builds with the macOS 26 SDK or later and runs on macOS 15 or later; macOS 26–only APIs are wrapped in `#available` checks in `ImmichGallery/Views/MacIntegration/OSCompatibility.swift`.
 
 ```sh
-git clone https://github.com/Ender-Wang/Mimmich.git
-cd Mimmich
-open Mimmich.xcodeproj         # Select Mimmich and My Mac, then press ⌘R.
+git clone https://github.com/Ender-Wang/Mimich.git
+cd Mimich
+open Mimich.xcodeproj         # Select Mimich and My Mac, then press ⌘R.
 ```
 
 Or from the command line:
 
 ```sh
-xcodebuild -project Mimmich.xcodeproj -scheme Mimmich -configuration Release -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Release/Mimmich.app
+xcodebuild -project Mimich.xcodeproj -scheme Mimich -configuration Release -derivedDataPath build/DerivedData build
+open build/DerivedData/Build/Products/Release/Mimich.app
 ```
 
 Debug builds default to “Sign to Run Locally”. To keep Keychain access across rebuilds, [configure local Debug signing](docs/Development.md#sign-debug-builds-in-xcode) once for the app and both extensions. Xcode automatically picks up files added under `ImmichGallery/`.
 
-Debug and Release both appear as **Mimmich**. Each has its own bundle identifier, saved accounts, and widget storage. To install and update the Debug build from this checkout, run `python3 scripts/dev-app.py` with a local Developer ID Application signing certificate. See [local development](docs/Development.md) for automatic updates and the demo account.
+Debug and Release both appear as **Mimich**. Each has its own bundle identifier, saved accounts, and widget storage. To install and update the Debug build from this checkout, run `python3 scripts/dev-app.py` with a local Developer ID Application signing certificate. See [local development](docs/Development.md) for automatic updates and the demo account.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -336,4 +336,4 @@ Please never test write actions (uploads, edits, deletes) against someone else's
 
 ## License
 
-Mimmich is released under the [MIT License](LICENSE). Immich is a trademark of its respective owners. This project is not endorsed by or affiliated with them.
+Mimich is released under the [MIT License](LICENSE). Immich is a trademark of its respective owners. This project is not endorsed by or affiliated with them.

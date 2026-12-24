@@ -16,18 +16,18 @@ def section(source, start, end):
 
 
 def fixture():
-    for name in ["MimmichControlStyle", "MimmichHoverReveal", "MimmichChromeLayout",
-                 "MimmichLayoutLog", "MimmichPrimaryPlacement", "MimmichUITraceElements",
+    for name in ["MimichControlStyle", "MimichHoverReveal", "MimichChromeLayout",
+                 "MimichLayoutLog", "MimichPrimaryPlacement", "MimichUITraceElements",
                  "Settings/PhotonSettingsView", "Account/AccountPreferencesView"]:
         yield (views / (name + ".swift")).read_text()
     yield (views.parent / "App/AccountOperation.swift").read_text()
     models = (views.parent / "API/Models+Account.swift").read_text()
     yield models[models.index("struct AccountPreferences:"):]
-    nav = (views / "MimmichNavigationBar.swift").read_text()
-    yield section(nav, "enum MimmichTab:", "    var traceElement:")
+    nav = (views / "MimichNavigationBar.swift").read_text()
+    yield section(nav, "enum MimichTab:", "    var traceElement:")
     yield section(nav, "    var title: LocalizedStringResource", "extension EnvironmentValues")
-    yield section(nav, "private extension MimmichTabStyle", "private enum SearchSlotMetrics")
-    yield section(nav, "struct MimmichTabStrip", "struct MimmichSecondaryPicker")
+    yield section(nav, "private extension MimichTabStyle", "private enum SearchSlotMetrics")
+    yield section(nav, "struct MimichTabStrip", "struct MimichSecondaryPicker")
     account = (views / "Account/AccountSettingsView.swift").read_text()
     yield section(account, "struct AccountOperationStatus", "struct AccountSwitcherView")
     general = (views / "Settings/SettingsView.swift").read_text()
@@ -46,7 +46,7 @@ def paging(nav):
     yield routes[:routes.index("extension View {")]
     links = (views.parent / "App/CrosslinkNavigation.swift").read_text()
     yield links[:links.index("\n}") + 2]
-    yield "extension MimmichTab {"
+    yield "extension MimichTab {"
     yield section(nav, "    init(item: SidebarItem)", "    var title: LocalizedStringResource")
     yield "}"
     yield "extension TabPreview {"
@@ -76,9 +76,9 @@ def browsing():
     yield section(grid[grid.index("struct ThumbnailCell<"):], "        Color.clear\n            .aspectRatio(",
                   "            .onScrollVisibilityChange")
     yield "} }"
-    cards = (views / "MimmichBrowseRows.swift").read_text()
-    yield cards[:cards.index("@MainActor\nstruct MimmichBrowsePreview")]
-    yield section(cards, "private struct MimmichPersonCard", "struct MimmichMemoriesRow")
+    cards = (views / "MimichBrowseRows.swift").read_text()
+    yield cards[:cards.index("@MainActor\nstruct MimichBrowsePreview")]
+    yield section(cards, "private struct MimichPersonCard", "struct MimichMemoriesRow")
     albums = (views / "Albums/AlbumsView.swift").read_text()
     yield albums[albums.index("private struct AlbumCell:"):]
 

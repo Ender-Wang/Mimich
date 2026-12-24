@@ -65,7 +65,7 @@ actor OfflinePhotoStore {
     nonisolated var placeCacheFile: URL { root.appending(path: "places-v1.json") }
 
     init(authorization: UUID, base: URL = URL.applicationSupportDirectory) {
-        root = base.appending(path: "Mimmich/Offline/\(authorization.uuidString)", directoryHint: .isDirectory)
+        root = base.appending(path: "Mimich/Offline/\(authorization.uuidString)", directoryHint: .isDirectory)
     }
 
     func snapshot() throws -> Snapshot? {

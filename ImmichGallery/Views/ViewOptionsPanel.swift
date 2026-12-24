@@ -26,7 +26,7 @@ struct ViewOptionsScope {
     }
 
     var isFiltered: Bool { clear != nil }
-    var symbol: String { isFiltered ? "line.3.horizontal.decrease.circle.fill" : MimmichSymbol.viewOptions }
+    var symbol: String { isFiltered ? "line.3.horizontal.decrease.circle.fill" : MimichSymbol.viewOptions }
 }
 
 struct ViewOptionsIcon: View {
@@ -34,12 +34,12 @@ struct ViewOptionsIcon: View {
     let scope: ViewOptionsScope
     /// A search category or selection menu must keep its own identity.
     var fixedSymbol: String?
-    var width = MimmichChromeMetrics.primaryControlHeight
-    var height = MimmichChromeMetrics.primaryControlHeight
+    var width = MimichChromeMetrics.primaryControlHeight
+    var height = MimichChromeMetrics.primaryControlHeight
 
     var body: some View {
         Image(systemName: fixedSymbol ?? scope.symbol)
-            .mimmichIcon(.toolbar)
+            .mimichIcon(.toolbar)
             .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
             .overlay(alignment: .topTrailing) {
                 if fixedSymbol != nil && scope.isFiltered {
@@ -71,10 +71,10 @@ struct ViewOptionsButton<Options: View>: View {
 
     var body: some View {
         Button {
-            MimmichLayoutLog.event("view options requested=\(!showing)")
+            MimichLayoutLog.event("view options requested=\(!showing)")
             showing.toggle()
         } label: { ViewOptionsIcon(scope: scope) }
-            .buttonStyle(MimmichControlStyle())
+            .buttonStyle(MimichControlStyle())
             .viewOptionsHelp(scope)
             .popover(isPresented: $showing, arrowEdge: .top) {
                 ViewOptionsPanel(scope: scope) { options() }
@@ -95,7 +95,7 @@ struct ViewOptionsPanel<Content: View>: View {
                 if let clear = scope.clear {
                     Spacer(minLength: 12)
                     Button("Clear Filters", action: clear).buttonStyle(.link).font(.callout)
-                        .mimmichLabelHover()
+                        .mimichLabelHover()
                 }
             }
             content
@@ -136,9 +136,9 @@ struct ViewOptionsGroup<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(title, systemImage: symbol)
-                .labelStyle(MimmichIconLabelStyle())
+                .labelStyle(MimichIconLabelStyle())
                 .font(.callout.weight(.medium))
-            content.pickerStyle(.segmented).labelsHidden().mimmichPickerHover()
+            content.pickerStyle(.segmented).labelsHidden().mimichPickerHover()
         }
     }
 }

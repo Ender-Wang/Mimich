@@ -6,7 +6,7 @@ private struct CardRevealSource: Equatable {
 }
 
 private enum CardRevealCoordinates {
-    static let name = "mimmichCardReveal"
+    static let name = "mimichCardReveal"
 }
 
 private struct CardToolbarRoute: Hashable {
@@ -15,7 +15,7 @@ private struct CardToolbarRoute: Hashable {
 }
 
 extension EnvironmentValues {
-    @Entry var mimmichCardDetailInteractive: Bool?
+    @Entry var mimichCardDetailInteractive: Bool?
 }
 
 private struct CardRevealSources: PreferenceKey {
@@ -27,7 +27,7 @@ private struct CardRevealSources: PreferenceKey {
 }
 
 extension View {
-    func mimmichCardSource<ID: Hashable>(_ id: ID?, cornerRadius: CGFloat) -> some View {
+    func mimichCardSource<ID: Hashable>(_ id: ID?, cornerRadius: CGFloat) -> some View {
         background {
             if let id {
                 GeometryReader { geometry in
@@ -39,20 +39,20 @@ extension View {
     }
 }
 
-enum MimmichCardCatalogPhase {
+enum MimichCardCatalogPhase {
     case interactive, revealing, covered
 }
 
 /// Retain the catalog while the active card owns the part of the pane that its reveal covers.
-struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
+struct MimichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
     @Environment(\.pageSwipePreview) private var preview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.mimmichPageRoute) private var page
-    @Environment(\.mimmichCardToolbarRoute) private var enclosingCard
+    @Environment(\.mimichPageRoute) private var page
+    @Environment(\.mimichCardToolbarRoute) private var enclosingCard
     let destination: Route?
     let cover: (Route) -> CGImage?
     let onReturn: (Route) -> Void
-    let catalog: (MimmichCardCatalogPhase) -> Catalog
+    let catalog: (MimichCardCatalogPhase) -> Catalog
     let detail: (Route) -> Detail
 
     @State private var presented: Route?
@@ -64,7 +64,7 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
     @State private var transition: UUID?
 
     init(destination: Route?, cover: @escaping (Route) -> CGImage? = { _ in nil },
-         onReturn: @escaping (Route) -> Void = { _ in }, @ViewBuilder catalog: @escaping (MimmichCardCatalogPhase) -> Catalog,
+         onReturn: @escaping (Route) -> Void = { _ in }, @ViewBuilder catalog: @escaping (MimichCardCatalogPhase) -> Catalog,
          @ViewBuilder detail: @escaping (Route) -> Detail) {
         self.destination = destination
         self.cover = cover
@@ -83,12 +83,12 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
 
     var body: some View {
         let slide = backSlide
-        let phase: MimmichCardCatalogPhase = presented == nil ? .interactive : (transition == nil && slide == nil ? .covered : .revealing)
+        let phase: MimichCardCatalogPhase = presented == nil ? .interactive : (transition == nil && slide == nil ? .covered : .revealing)
         // Keep the same catalog and detail mounted. A swipe exposes their full edges, without replaying the cover reveal.
         let catalogProgress = slide == nil ? progress : 0
         ZStack {
             catalog(phase)
-                .transformPreference(MimmichPageLayoutKey.self) { layout in
+                .transformPreference(MimichPageLayoutKey.self) { layout in
                     if phase == .covered, let page { layout[page]?.secondary = nil }
                 }
                 .clipShape(CardRevealMask(source: slide == nil ? origin : nil, progress: catalogProgress, outside: true), style: FillStyle(eoFill: true))
@@ -102,8 +102,8 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
                     detail(presented)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .id(presented)
-                        .environment(\.mimmichCardDetailInteractive, interactive)
-                        .environment(\.mimmichCardToolbarRoute, toolbarRoute(for: presented))
+                        .environment(\.mimichCardDetailInteractive, interactive)
+                        .environment(\.mimichCardToolbarRoute, toolbarRoute(for: presented))
                         .allowsHitTesting(interactive)
                         .accessibilityHidden(!interactive)
                         .task(id: presented) {
@@ -122,13 +122,13 @@ struct MimmichCardReveal<Route: Hashable, Catalog: View, Detail: View>: View {
                 .clipShape(CardRevealMask(source: origin, progress: progress, outside: false))
         }
         .coordinateSpace(name: CardRevealCoordinates.name)
-        .transformPreference(MimmichPageToolbarKey.self) { toolbar in
+        .transformPreference(MimichPageToolbarKey.self) { toolbar in
             if let parentRoute, let presented, let card = toolbarRoute(for: presented) {
                 if let slide {
-                    toolbar.cardHandoffs[parentRoute] = MimmichToolbarHandoff(current: card, target: parentRoute, progress: slide.progress)
+                    toolbar.cardHandoffs[parentRoute] = MimichToolbarHandoff(current: card, target: parentRoute, progress: slide.progress)
                 } else {
-                    toolbar.cardHandoffs[parentRoute] = transition == nil ? MimmichToolbarHandoff(current: card)
-                        : MimmichToolbarHandoff(current: parentRoute, target: card, progress: progress)
+                    toolbar.cardHandoffs[parentRoute] = transition == nil ? MimichToolbarHandoff(current: card)
+                        : MimichToolbarHandoff(current: parentRoute, target: card, progress: progress)
                 }
             }
         }

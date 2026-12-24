@@ -8,7 +8,7 @@ import SwiftUI
 
     func dismiss(_ filter: SearchFilterCategory, applyingTo query: Binding<SearchQuery>) {
         guard category == filter else { return }
-        MimmichUITrace.action(.searchPicker, "dismiss")
+        MimichUITrace.action(.searchPicker, "dismiss")
         if draft.validDates { query.wrappedValue = draft }
         category = nil
     }
@@ -36,7 +36,7 @@ struct SearchFilterControls: View {
 
     private func filterButton(_ filter: SearchFilterCategory, scope: ViewOptionsScope) -> some View {
         let button = Button {
-            MimmichUITrace.action(.searchFilter, "togglePicker")
+            MimichUITrace.action(.searchFilter, "togglePicker")
             let active = popover.category
             if let active { popover.dismiss(active, applyingTo: $query) }
             if active != filter {
@@ -48,13 +48,13 @@ struct SearchFilterControls: View {
                 .opacity(showsContent ? 1 : 0)
                 .contentShape(Circle())
         }
-        .buttonStyle(MimmichControlStyle())
+        .buttonStyle(MimichControlStyle())
         return Group {
             if showsContent { button.adaptiveGlass(in: Circle(), interactive: true) }
             else { button }
         }
         .viewOptionsHelp(scope, title: filter.title)
-        .traceMimmichElement(.searchFilter)
+        .traceMimichElement(.searchFilter)
         .accessibilityAddTraits(scope.isFiltered ? .isSelected : [])
         .popover(isPresented: Binding(get: { canPresentPopover && popover.category == filter }, set: { showing in
             if canPresentPopover && !showing { popover.dismiss(filter, applyingTo: $query) }

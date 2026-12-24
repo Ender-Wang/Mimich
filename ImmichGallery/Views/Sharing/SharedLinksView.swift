@@ -50,10 +50,10 @@ struct SharedLinksView: View {
                             HStack {
                                 Label(link.title, systemImage: link.type == "ALBUM" ? "rectangle.stack" : "photo.on.rectangle")
                                 Spacer()
-                                Button("Copy Link") { Task { await copy(link) } }.mimmichLabelHover()
-                                Button("Share…") { sharingLink = link }.mimmichLabelHover()
-                                Button("Edit…") { editing = link }.mimmichLabelHover()
-                                Button("Delete…", role: .destructive) { deleting = link }.mimmichLabelHover(destructive: true)
+                                Button("Copy Link") { Task { await copy(link) } }.mimichLabelHover()
+                                Button("Share…") { sharingLink = link }.mimichLabelHover()
+                                Button("Edit…") { editing = link }.mimichLabelHover()
+                                Button("Delete…", role: .destructive) { deleting = link }.mimichLabelHover(destructive: true)
                             }
                             Text(link.expiresAt.flatMap(ImmichDate.parse).map { $0 <= Date() ? "Expired" : "Expires \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Never expires").font(.caption).foregroundStyle(.secondary)
                             if link.type == "INDIVIDUAL" {
@@ -61,7 +61,7 @@ struct SharedLinksView: View {
                                     navigation.openPage(.sharedLinkAssets(link.id))
                                 }
                                 .buttonStyle(.link)
-                                .mimmichLabelHover()
+                                .mimichLabelHover()
                             }
                         }.padding(.vertical, 6)
                             .browseListRow(link.id)
@@ -73,23 +73,23 @@ struct SharedLinksView: View {
         }
         .catalogPageTitle(String(localized: "Shared Links"))
         .navigationTitle("Shared Links")
-        .mimmichPageToolbar {
-            MimmichToolbarButtonGroup {
+        .mimichPageToolbar {
+            MimichToolbarButtonGroup {
                 Menu {
                     ForEach(session.albums) { album in
                         Button(album.albumName) { albumID = album.id; showCreate = true }
                     }
                 } label: {
-                    MimmichToolbarIcon(title: "Share Album", symbol: "plus")
+                    MimichToolbarIcon(title: "Share Album", symbol: "plus")
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
                 .disabled(!sharing.linksAvailable || session.albums.isEmpty)
             }
         } actions: {
-            MimmichToolbarButtonGroup {
+            MimichToolbarButtonGroup {
                 Button { refresh += 1 } label: {
-                    MimmichToolbarIcon(title: "Refresh", symbol: "arrow.clockwise")
+                    MimichToolbarIcon(title: "Refresh", symbol: "arrow.clockwise")
                 }
                 .disabled(loading)
                 viewOptions.disabled(!sharing.linksAvailable)
@@ -130,7 +130,7 @@ struct SharedLinksView: View {
             }
             Divider()
             Toggle("Hide Expired Links", isOn: $hideExpired.animation(.smooth(duration: 0.35)))
-                .mimmichRowHover()
+                .mimichRowHover()
         }
     }
 
@@ -158,22 +158,22 @@ struct SharedLinkAssetsView: View {
                     Text(asset.originalFileName)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .mimmichRowHover(selected: selected.contains(asset.id))
+                .mimichRowHover(selected: selected.contains(asset.id))
                 .tag(asset.id).browseListRow(asset.id)
             }
         }
         .rememberListPosition(session.browsing.links.row(linkID), ids: link?.assets.map(\.id) ?? [])
         .catalogPageTitle(title)
         .navigationTitle(title)
-        .mimmichPageToolbar {
-            MimmichToolbarButtonGroup {
+        .mimichPageToolbar {
+            MimichToolbarButtonGroup {
                 Button {
                     Task {
                         await session.sharing.perform { try await session.client.changeSharedLinkAssets(linkID, assetIDs: Array(selected), adding: false) }
                         await load()
                     }
                 } label: {
-                    MimmichToolbarIcon(title: "Remove Selected Photos", symbol: "minus.circle")
+                    MimichToolbarIcon(title: "Remove Selected Photos", symbol: "minus.circle")
                 }
                 .disabled(selected.isEmpty || session.sharing.busy)
             }

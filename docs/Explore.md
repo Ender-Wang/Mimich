@@ -57,7 +57,7 @@ No finding was rejected. Finding 2 follows the versioned contract's date-only re
 ## Verification
 
 ```
-xcodebuild -project Mimmich.xcodeproj -scheme Mimmich -configuration Debug -derivedDataPath build/DerivedData build
+xcodebuild -project Mimich.xcodeproj -scheme Mimich -configuration Debug -derivedDataPath build/DerivedData build
 
 swiftc -parse-as-library ImmichGallery/API/ImmichClient.swift ImmichGallery/API/ImmichClient+Explore.swift ImmichGallery/API/Models.swift ImmichGallery/API/Models+Explore.swift ImmichGallery/Support/ImagePipeline.swift ImmichGallery/App/ExploreClustering.swift ImmichGallery/App/ExploreFolders.swift Tests/ExploreChecks.swift -o build/explore/review-checks
 build/explore/review-checks

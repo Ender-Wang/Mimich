@@ -98,11 +98,11 @@ struct UpdateSettingsView: View {
         Section {
             Section {
                 Toggle("Check for Updates Automatically", isOn: $updater.automaticallyChecks)
-                    .mimmichRowHover()
+                    .mimichRowHover()
                     .disabled(!AppUpdater.available)
                 if updater.allowsAutomaticDownloads {
                     Toggle("Download and Install Updates Automatically", isOn: $updater.automaticallyDownloads)
-                        .mimmichRowHover()
+                        .mimichRowHover()
                         .disabled(!updater.automaticallyChecks)
                 }
             } footer: {
@@ -110,18 +110,18 @@ struct UpdateSettingsView: View {
                     Text("Development builds update automatically from the local source code.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else if AppUpdater.available {
-                    Text("Mimmich checks when it opens and once a day. Automatic updates install the next time you quit the app.")
+                    Text("Mimich checks when it opens and once a day. Automatic updates install the next time you quit the app.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("A signed Mimmich update feed hasn’t been configured.").font(.caption).foregroundStyle(.secondary)
+                    Text("A signed Mimich update feed hasn’t been configured.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Section {
                 LabeledContent("Current Version", value: updater.versionDescription)
                 HStack {
                     Spacer()
-                    Button("Check for Updates…") { updater.checkForUpdates() }.mimmichLabelHover()
+                    Button("Check for Updates…") { updater.checkForUpdates() }.mimichLabelHover()
                         .disabled(!updater.canCheckForUpdates)
                 }
             }

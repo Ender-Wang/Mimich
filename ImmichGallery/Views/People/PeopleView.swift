@@ -4,8 +4,8 @@ struct PeopleView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
-    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @Environment(\.mimichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimichWindowWidth) private var windowWidth
     @Binding var search: CatalogSearch
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var people: [Person] = []
@@ -46,7 +46,7 @@ struct PeopleView: View {
                                        description: Text("People recognized by Immich appear here."))
             } else {
                 ScrollView {
-                    LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) {
+                    LazyVGrid(columns: MimichCoverGrid.columns(at: thumbnailSize), spacing: MimichCoverGrid.rowSpacing) {
                         ForEach(people) { person in
                             Button {
                                 session.browsing.people.update(displayedScope) { $0.focus = person.id }
@@ -56,7 +56,7 @@ struct PeopleView: View {
                                 if !person.isHidden || arrangement.withHidden { PersonCell(person: person) }
                             }
                             .buttonStyle(.plain)
-                            .mimmichMediaTarget()
+                            .mimichMediaTarget()
                             .focused($focusedPerson, equals: person.id)
                             .browseItem(person.id)
                             .contextMenu {
@@ -75,8 +75,8 @@ struct PeopleView: View {
                         }
                     }
                     .scrollTargetLayout()
-                    .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
-                    .padding(.top, MimmichChromeMetrics.catalogTopInset)
+                    .padding([.horizontal, .bottom], MimichChromeMetrics.catalogSideInset)
+                    .padding(.top, MimichChromeMetrics.catalogTopInset)
                 }
                 .rememberPosition(session.browsing.people, ids: people.map(\.id), scope: displayedScope, thumbnailSize: thumbnailSize)
                 .suppressHoverWhileScrolling()
@@ -84,7 +84,7 @@ struct PeopleView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .mimmichCollectionCrossfade(displayedScope.filter)
+        .mimichCollectionCrossfade(displayedScope.filter)
         .catalogPageTitle(search: peopleSearch)
         .safeAreaInset(edge: .bottom) {
             if let error, !people.isEmpty {
@@ -122,9 +122,9 @@ struct PeopleView: View {
             Text("All faces of \(mergePair?.source.displayName ?? "this person") will move to \(mergePair?.target.displayName ?? "the selected person"). This cannot be undone.")
         }
         .navigationTitle("People")
-        .mimmichSlidingPageContent()
-        .mimmichPageToolbar {
-            MimmichToolbarButtonGroup { viewOptions }
+        .mimichSlidingPageContent()
+        .mimichPageToolbar {
+            MimichToolbarButtonGroup { viewOptions }
         }
         .toolbar {
             if !nativeToolbar {
@@ -179,9 +179,9 @@ struct PeopleView: View {
             }
             Toggle(isOn: Binding(get: { arrangement.withHidden }, set: { includeHidden = $0 })) {
                 Label("Include Hidden People", systemImage: "eye.slash")
-                    .labelStyle(MimmichIconLabelStyle())
+                    .labelStyle(MimichIconLabelStyle())
             }
-            .mimmichRowHover()
+            .mimichRowHover()
             .disabled(show == .hidden)
         }
     }
@@ -250,7 +250,7 @@ struct PersonCell: View {
                 .overlay {
                     if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
                 }
-                .mimmichHoverCover(in: Circle())
+                .mimichHoverCover(in: Circle())
                 .aspectRatio(1, contentMode: .fit)
             if showsName {
                 HStack(spacing: 4) {

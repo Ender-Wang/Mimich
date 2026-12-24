@@ -28,7 +28,7 @@ struct OfflinePhotosView: View {
                             .overlay {
                                 OfflineArtwork(url: launch.snapshot.file(photo.imageName), maxPixelSize: 300, fills: true)
                             }
-                            .mimmichMediaZoom()
+                            .mimichMediaZoom()
                             .clipped()
                             .contentShape(Rectangle())
                             .overlay(alignment: .bottomTrailing) {
@@ -38,7 +38,7 @@ struct OfflinePhotosView: View {
                             }
                     }
                     .buttonStyle(.plain)
-                    .mimmichMediaTarget(enabled: selected == nil)
+                    .mimichMediaTarget(enabled: selected == nil)
                     .accessibilityLabel(photo.isVideo ? "Open cached video" : "Open cached photo")
                 }
             }
@@ -78,7 +78,7 @@ struct OfflinePhotosView: View {
                     ForEach(OfflinePhotoStore.Scope.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 205)
-                .mimmichPickerHover()
+                .mimichPickerHover()
                 Spacer()
                 if case .launching = app.phase {
                     ProgressView("Connecting…").controlSize(.small)

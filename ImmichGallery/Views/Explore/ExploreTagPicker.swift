@@ -27,7 +27,7 @@ struct ExploreTagPicker: View {
         return VStack(alignment: .leading, spacing: 16) {
             Text(removing ? "Remove Tag" : "Add Tag").font(.title2.bold())
             TextField("Search Tags", text: $query).textFieldStyle(.roundedBorder).focused($searchFocused)
-                .mimmichRowHover()
+                .mimichRowHover()
             List(matches) { tag in
                 Button {
                     guard !busy else { return }
@@ -40,7 +40,7 @@ struct ExploreTagPicker: View {
                 } label: {
                     Text(tag.value).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
-                .buttonStyle(MimmichControlStyle(row: true))
+                .buttonStyle(MimichControlStyle(row: true))
                 .disabled(busy)
             }
             .suppressHoverWhileScrolling()

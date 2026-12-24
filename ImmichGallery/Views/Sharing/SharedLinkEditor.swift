@@ -27,22 +27,22 @@ struct SharedLinkEditor: View {
                 }
             } else {
                 Form {
-                    TextField("Description", text: $options.description).mimmichRowHover()
-                    TextField("Custom URL slug", text: $options.slug).mimmichRowHover()
+                    TextField("Description", text: $options.description).mimichRowHover()
+                    TextField("Custom URL slug", text: $options.slug).mimichRowHover()
                     if link?.hasPassword == true {
                         Toggle("Keep existing password", isOn: $preservePassword.animation(.smooth(duration: 0.25)))
-                            .mimmichRowHover()
+                            .mimichRowHover()
                     }
                     if link?.hasPassword != true || !preservePassword {
-                        SecureField("Password (empty for none)", text: $options.password).mimmichRowHover()
+                        SecureField("Password (empty for none)", text: $options.password).mimichRowHover()
                     }
-                    Toggle("Expires", isOn: $expires.animation(.smooth(duration: 0.25))).mimmichRowHover()
-                    if expires { DatePicker("Expiration", selection: $expiry, in: min(Date(), expiry)...).mimmichPickerHover() }
-                    Toggle("Show metadata", isOn: $options.showMetadata).mimmichRowHover()
+                    Toggle("Expires", isOn: $expires.animation(.smooth(duration: 0.25))).mimichRowHover()
+                    if expires { DatePicker("Expiration", selection: $expiry, in: min(Date(), expiry)...).mimichPickerHover() }
+                    Toggle("Show metadata", isOn: $options.showMetadata).mimichRowHover()
                         .onChange(of: options.showMetadata) { _, value in if !value { options.allowDownload = false } }
-                    Toggle("Allow download", isOn: $options.allowDownload).mimmichRowHover().disabled(!options.showMetadata)
+                    Toggle("Allow download", isOn: $options.allowDownload).mimichRowHover().disabled(!options.showMetadata)
                     Toggle("Allow upload", isOn: $options.allowUpload.animation(.smooth(duration: 0.25)))
-                        .mimmichRowHover()
+                        .mimichRowHover()
                     if options.allowUpload { Text("Visitors can upload photos to your account.").font(.caption).foregroundStyle(.secondary) }
                 }.formStyle(.grouped)
                 .suppressHoverWhileScrolling()

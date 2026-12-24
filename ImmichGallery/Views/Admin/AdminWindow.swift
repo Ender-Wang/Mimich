@@ -58,7 +58,7 @@ private struct AdminView: View {
                         ForEach(AdminModel.Section.allCases.filter { !model.unavailable.contains($0) }) { section in
                             Label(String(localized: section.title), systemImage: section.icon)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .mimmichRowHover(selected: model.section == section)
+                                .mimichRowHover(selected: model.section == section)
                                 .tag(section)
                         }
                     }

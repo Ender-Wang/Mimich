@@ -8,7 +8,7 @@ struct UploadCommands: Commands {
     var body: some Commands {
         CommandGroup(before: .importExport) {
             Button("Import…") {
-                MimmichUITrace.action(.importAction, "chooseFiles")
+                MimichUITrace.action(.importAction, "chooseFiles")
                 session?.upload.chooseFiles()
             }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
@@ -30,11 +30,11 @@ struct UploadProgressView: View {
                 Text("Import").font(.headline)
                 Spacer()
                 Button("Choose Files…") {
-                    MimmichUITrace.action(.importAction, "chooseFiles")
+                    MimichUITrace.action(.importAction, "chooseFiles")
                     queue.chooseFiles(albumID: destination)
                 }
                     .disabled(queue.discovering)
-                    .traceMimmichElement(.importAction)
+                    .traceMimichElement(.importAction)
             }
             Picker("Destination", selection: $destination) {
                 Text("Photos").tag(nil as String?)

@@ -63,21 +63,21 @@ private struct PerformanceFixture: View {
                     try? await Task.sleep(for: .milliseconds(120))
                     let start = CACurrentMediaTime()
                     let requestsBefore = ThumbnailFixture.requests.withLock { $0 }
-                    let run = MimmichPerformanceTrace.begin(.scroll, in: window)
-                    precondition(run != nil, "Set MIMMICH_TRACE_PERF=1 for this Debug fixture")
+                    let run = MimichPerformanceTrace.begin(.scroll, in: window)
+                    precondition(run != nil, "Set MIMICH_TRACE_PERF=1 for this Debug fixture")
                     withAnimation(.linear(duration: 0.36)) { proxy.scrollTo(tiles - 1, anchor: .bottom) }
 
                     var deliveries: [Double] = []
                     for tile in 0..<tiles {
                         let id = "fixture-\(tile)"
                         let requested = CACurrentMediaTime()
-                        let work = MimmichPerformanceTrace.startThumbnail(in: window)
+                        let work = MimichPerformanceTrace.startThumbnail(in: window)
                         let cached = pipeline.cachedThumbnail(id, size: .thumbnail)
                         precondition((cached != nil) == expectMemory)
                         if let cached { images[tile] = cached }
                         else { images[tile] = await pipeline.gridThumbnail(id, size: .thumbnail) }
                         precondition(images[tile] != nil)
-                        MimmichPerformanceTrace.thumbnailDelivered(work, fromMemory: cached != nil)
+                        MimichPerformanceTrace.thumbnailDelivered(work, fromMemory: cached != nil)
                         deliveries.append((CACurrentMediaTime() - requested) * 1_000)
                     }
                     let count = ThumbnailFixture.requests.withLock { $0 } - requestsBefore
@@ -87,7 +87,7 @@ private struct PerformanceFixture: View {
                     let sorted = deliveries.sorted()
                     let median = sorted[sorted.count / 2]
                     print("\(label) fixtureRequests=\(count) medianDeliveryMs=\(String(format: "%.2f", median))")
-                    MimmichPerformanceTrace.end(run, outcome: label)
+                    MimichPerformanceTrace.end(run, outcome: label)
                 }
                 await comparePrefetch(client: client, in: window, proxy: proxy)
                 await checkOverlappingDemand(client: client)
@@ -121,7 +121,7 @@ private struct PerformanceFixture: View {
             proxy.scrollTo(0, anchor: .top)
             try? await Task.sleep(for: .milliseconds(140))
             let before = ThumbnailFixture.requests.withLock { $0 }
-            let run = MimmichPerformanceTrace.begin(.scroll, in: window)
+            let run = MimichPerformanceTrace.begin(.scroll, in: window)
             var memoryHits = 0
             var deliveries: [Double] = []
             for edge in stride(from: 1, to: tiles - 1, by: 2) {
@@ -131,7 +131,7 @@ private struct PerformanceFixture: View {
                         $0 == 0 ? tiles : nil
                     } asset: { _, tile in "lookahead-\(tile)" }
                     prefetch.update(ids.map { .init(id: $0, rendition: rendition) }, pipeline: pipeline) {
-                        MimmichPerformanceTrace.prefetchDelivered(in: window)
+                        MimichPerformanceTrace.prefetchDelivered(in: window)
                     }
                 }
                 try? await Task.sleep(for: .milliseconds(160))
@@ -139,15 +139,15 @@ private struct PerformanceFixture: View {
                 for tile in (edge + 1)...(edge + 2) {
                     let id = "lookahead-\(tile)"
                     let began = CACurrentMediaTime()
-                    let work = MimmichPerformanceTrace.startThumbnail(in: window)
+                    let work = MimichPerformanceTrace.startThumbnail(in: window)
                     if let image = pipeline.cachedDisplayThumbnail(id, rendition: rendition) {
                         images[tile] = image
                         memoryHits += 1
-                        MimmichPerformanceTrace.thumbnailDelivered(work, fromMemory: true)
+                        MimichPerformanceTrace.thumbnailDelivered(work, fromMemory: true)
                     } else {
                         images[tile] = await pipeline.displayThumbnail(id, rendition: rendition)
                         precondition(images[tile] != nil)
-                        MimmichPerformanceTrace.thumbnailDelivered(work, fromMemory: false)
+                        MimichPerformanceTrace.thumbnailDelivered(work, fromMemory: false)
                     }
                     deliveries.append((CACurrentMediaTime() - began) * 1_000)
                 }
@@ -160,7 +160,7 @@ private struct PerformanceFixture: View {
             precondition(enabled ? memoryHits >= 4 : memoryHits == 0)
             let p95 = deliveries.sorted()[deliveries.count - 1 - deliveries.count / 20]
             print("\(label) memoryHits=\(memoryHits)/\(deliveries.count) requests=\(requests) deliveryP95Ms=\(String(format: "%.2f", p95))")
-            MimmichPerformanceTrace.end(run, outcome: label)
+            MimichPerformanceTrace.end(run, outcome: label)
         }
     }
 
@@ -179,20 +179,20 @@ private struct PerformanceFixture: View {
 
     private func checkLateCover(client: ImmichClient, in window: NSWindow) async {
         let pipeline = ImagePipeline(client: client)
-        let run = MimmichPerformanceTrace.begin(.pagePush, in: window, destination: "albums")
-        MimmichPerformanceTrace.destinationMounted(run)
-        let cover = MimmichPerformanceTrace.startAlbumCover(in: run)
-        MimmichPerformanceTrace.destinationLaidOut(run)
-        MimmichPerformanceTrace.motionStarted(run)
-        MimmichPerformanceTrace.end(run, outcome: "fixture-cover-after-settle")
+        let run = MimichPerformanceTrace.begin(.pagePush, in: window, destination: "albums")
+        MimichPerformanceTrace.destinationMounted(run)
+        let cover = MimichPerformanceTrace.startAlbumCover(in: run)
+        MimichPerformanceTrace.destinationLaidOut(run)
+        MimichPerformanceTrace.motionStarted(run)
+        MimichPerformanceTrace.end(run, outcome: "fixture-cover-after-settle")
         let delivered = await pipeline.thumbnail("cover", size: .preview)
         precondition(delivered != nil)
-        MimmichPerformanceTrace.albumCoverFinished(cover, result: .pipeline)
+        MimichPerformanceTrace.albumCoverFinished(cover, result: .pipeline)
     }
 }
 
 @main private struct MediaPerformanceChecks: App {
     var body: some Scene {
-        WindowGroup("Mimmich Media Performance Fixture") { PerformanceFixture() }
+        WindowGroup("Mimich Media Performance Fixture") { PerformanceFixture() }
     }
 }

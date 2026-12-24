@@ -33,7 +33,7 @@ struct ExploreWorkflowsView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(MimmichControlStyle(row: true))
+                    .buttonStyle(MimichControlStyle(row: true))
                     .browseListRow(workflow.id.uuidString)
                 }
                 .rememberListPosition(session.browsing.workflows, ids: workflows.map { $0.id.uuidString })
@@ -41,10 +41,10 @@ struct ExploreWorkflowsView: View {
         }
         .catalogPageTitle(String(localized: "Workflows"))
         .navigationTitle("Workflows")
-        .mimmichPageToolbar {
-            MimmichToolbarButtonGroup {
+        .mimichPageToolbar {
+            MimichToolbarButtonGroup {
                 Button { openWeb(nil) } label: {
-                    MimmichToolbarIcon(title: "Open in Immich Web", symbol: "arrow.up.right.square")
+                    MimichToolbarIcon(title: "Open in Immich Web", symbol: "arrow.up.right.square")
                 }
             }
         }

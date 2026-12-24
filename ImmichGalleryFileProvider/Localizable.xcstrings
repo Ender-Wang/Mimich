@@ -1,12 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Finder is waiting for this server’s proxy settings. Open Mimmich to reconnect.": {
+    "Finder is waiting for this server’s proxy settings. Open Mimich to reconnect.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il Finder è in attesa delle impostazioni proxy per questo server. Apri Mimmich per riconnetterti."
+            "value": "Il Finder è in attesa delle impostazioni proxy per questo server. Apri Mimich per riconnetterti."
           }
         }
       }
@@ -171,12 +171,12 @@
         }
       }
     },
-    "Changes from Finder are turned off for this account in Mimmich Settings.": {
+    "Changes from Finder are turned off for this account in Mimich Settings.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le modifiche dal Finder sono disattivate per questo account nelle impostazioni di Mimmich."
+            "value": "Le modifiche dal Finder sono disattivate per questo account nelle impostazioni di Mimich."
           }
         }
       }
@@ -211,12 +211,12 @@
         }
       }
     },
-    "Finder access can't reach Mimmich's shared folder. Reinstall Mimmich.": {
+    "Finder access can't reach Mimich's shared folder. Reinstall Mimich.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "L'accesso dal Finder non raggiunge la cartella condivisa di Mimmich. Reinstalla Mimmich."
+            "value": "L'accesso dal Finder non raggiunge la cartella condivisa di Mimich. Reinstalla Mimich."
           }
         }
       }
@@ -271,12 +271,12 @@
         }
       }
     },
-    "Open Mimmich and turn on Finder access again in Settings ▸ Finder.": {
+    "Open Mimich and turn on Finder access again in Settings ▸ Finder.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apri Mimmich e riattiva l'accesso dal Finder in Impostazioni ▸ Finder."
+            "value": "Apri Mimich e riattiva l'accesso dal Finder in Impostazioni ▸ Finder."
           }
         }
       }
@@ -291,12 +291,12 @@
         }
       }
     },
-    "Removing from Finder is turned off for this account in Mimmich Settings.": {
+    "Removing from Finder is turned off for this account in Mimich Settings.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La rimozione dal Finder è disattivata per questo account nelle impostazioni di Mimmich."
+            "value": "La rimozione dal Finder è disattivata per questo account nelle impostazioni di Mimich."
           }
         }
       }

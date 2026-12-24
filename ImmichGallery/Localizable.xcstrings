@@ -1605,7 +1605,7 @@
         }
       }
     },
-    "A signed Mimmich update feed hasn’t been configured." : {
+    "A signed Mimich update feed hasn’t been configured." : {
 
     },
     "A stack changed. Find similar photos again to refresh the suggestions." : {
@@ -2624,12 +2624,12 @@
         }
       }
     },
-    "Another app asked Mimmich to show an item, but Immich Crosslink is turned off." : {
+    "Another app asked Mimich to show an item, but Immich Crosslink is turned off." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un'altra app ha chiesto a Mimmich di mostrare un elemento, ma Immich Crosslink è disattivato."
+            "value" : "Un'altra app ha chiesto a Mimich di mostrare un elemento, ma Immich Crosslink è disattivato."
           }
         }
       }
@@ -4992,12 +4992,12 @@
         }
       }
     },
-    "Enable notifications for Mimmich in System Settings → Notifications." : {
+    "Enable notifications for Mimich in System Settings → Notifications." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abilita le notifiche per Mimmich in Impostazioni di Sistema → Notifiche."
+            "value" : "Abilita le notifiche per Mimich in Impostazioni di Sistema → Notifiche."
           }
         }
       }
@@ -5561,12 +5561,12 @@
         }
       }
     },
-    "Finder access needs a copy of Mimmich signed with its App Group." : {
+    "Finder access needs a copy of Mimich signed with its App Group." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'accesso dal Finder richiede una copia di Mimmich firmata con il suo App Group."
+            "value" : "L'accesso dal Finder richiede una copia di Mimich firmata con il suo App Group."
           }
         }
       }
@@ -7071,45 +7071,45 @@
         }
       }
     },
-    "Mimmich" : {
+    "Mimich" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mimmich"
+            "value" : "Mimich"
           }
         }
       }
     },
-    "Mimmich cannot show what this link from another app names." : {
+    "Mimich cannot show what this link from another app names." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mimmich non può mostrare ciò che indica questo link da un'altra app."
+            "value" : "Mimich non può mostrare ciò che indica questo link da un'altra app."
           }
         }
       }
     },
-    "Mimmich checks when it opens and once a day. Automatic updates install the next time you quit the app." : {
+    "Mimich checks when it opens and once a day. Automatic updates install the next time you quit the app." : {
 
     },
-    "Mimmich could not open %@: %@" : {
+    "Mimich could not open %@: %@" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mimmich non ha potuto aprire %1$@: %2$@"
+            "value" : "Mimich non ha potuto aprire %1$@: %2$@"
           }
         }
       }
     },
-    "Mimmich is not signed in to %@ with this account." : {
+    "Mimich is not signed in to %@ with this account." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mimmich non ha effettuato l'accesso a %@ con questo account."
+            "value" : "Mimich non ha effettuato l'accesso a %@ con questo account."
           }
         }
       }
@@ -8280,12 +8280,12 @@
         }
       }
     },
-    "Open it from the Locked Folder in Mimmich." : {
+    "Open it from the Locked Folder in Mimich." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aprila dalla cartella bloccata in Mimmich."
+            "value" : "Aprila dalla cartella bloccata in Mimich."
           }
         }
       }
@@ -10778,12 +10778,12 @@
         }
       }
     },
-    "Show photos, albums, people and places in other apps that take part, and open the items they send to Mimmich." : {
+    "Show photos, albums, people and places in other apps that take part, and open the items they send to Mimich." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra foto, album, persone e luoghi nelle altre app che partecipano e apri gli elementi che inviano a Mimmich."
+            "value" : "Mostra foto, album, persone e luoghi nelle altre app che partecipano e apri gli elementi che inviano a Mimich."
           }
         }
       }
@@ -10891,12 +10891,12 @@
     "Sign In to Import" : {
 
     },
-    "Sign in to Mimmich first." : {
+    "Sign in to Mimich first." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Accedi prima a Mimmich."
+            "value" : "Accedi prima a Mimich."
           }
         }
       }
@@ -11992,12 +11992,12 @@
         }
       }
     },
-    "This item is in the Locked Folder. Open it from the Locked Folder in Mimmich." : {
+    "This item is in the Locked Folder. Open it from the Locked Folder in Mimich." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo elemento è nella cartella bloccata. Aprilo dalla cartella bloccata in Mimmich."
+            "value" : "Questo elemento è nella cartella bloccata. Aprilo dalla cartella bloccata in Mimich."
           }
         }
       }

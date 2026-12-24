@@ -17,18 +17,18 @@ struct HoverPage: View {
                 Button { model.taps += 1 } label: {
                     Text("Photos").frame(width: 100, height: 32).contentShape(Capsule())
                 }
-                .buttonStyle(MimmichControlStyle(selected: model.selected))
+                .buttonStyle(MimichControlStyle(selected: model.selected))
                 .accessibilityIdentifier("tab")
                 Button(role: .destructive) {} label: {
                     Text("Remove").frame(width: 100, height: 32).contentShape(Rectangle())
                 }
-                .buttonStyle(MimmichControlStyle(row: true))
+                .buttonStyle(MimichControlStyle(row: true))
                 .accessibilityIdentifier("row")
                 Button("Edit") {}
                     .buttonStyle(.plain)
                     .frame(width: 100, height: 32)
                     .contentShape(Rectangle())
-                    .mimmichLabelHover()
+                    .mimichLabelHover()
                     .accessibilityIdentifier("label")
             }
             Picker("Order", selection: $model.order) {
@@ -36,22 +36,22 @@ struct HoverPage: View {
                 Text("Year").tag(1)
             }
             .labelsHidden().pickerStyle(.segmented).frame(width: 160, height: 24)
-            .mimmichPickerHover()
+            .mimichPickerHover()
             .accessibilityIdentifier("order")
             HStack(spacing: 20) {
                 Color.black.frame(width: 100, height: 80)
                     .overlay { Color.yellow.frame(width: 60, height: 32) }
-                    .mimmichMediaZoom(selected: model.selected)
+                    .mimichMediaZoom(selected: model.selected)
                     .clipped()
                     .overlay(alignment: .topLeading) {
-                        MimmichHoverReveal(alwaysVisible: false) {
+                        MimichHoverReveal(alwaysVisible: false) {
                             Image(systemName: "heart").foregroundStyle(.white)
                                 .accessibilityLabel("Favorite")
                         }
                     }
                     .overlay(alignment: .bottomTrailing) { Color.red.frame(width: 12, height: 12) }
                     .contentShape(Rectangle())
-                    .mimmichMediaTarget()
+                    .mimichMediaTarget()
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Photo")
                     .accessibilityIdentifier("asset")
@@ -60,21 +60,21 @@ struct HoverPage: View {
                         let art = Color.black.frame(width: 80, height: 60)
                             .overlay { Color.yellow.frame(width: 60, height: 32) }
                         if title == "Person" {
-                            art.mimmichHoverCover(in: Circle())
+                            art.mimichHoverCover(in: Circle())
                         } else {
-                            art.mimmichHoverCover(in: .rect(cornerRadius: 8))
+                            art.mimichHoverCover(in: .rect(cornerRadius: 8))
                         }
                         Text(title)
                     }
                     .contentShape(Rectangle())
-                    .mimmichMediaTarget()
+                    .mimichMediaTarget()
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier(title)
                 }
             }
         }
         .disabled(!model.enabled)
-        .environment(\.mimmichHoverSuppressed, model.suppress)
+        .environment(\.mimichHoverSuppressed, model.suppress)
         .frame(width: 480, height: 260)
         .background(.white)
         .environment(\.colorScheme, .light)

@@ -21,7 +21,7 @@ struct DisplayThumbnail {
     let pixelHeight: CGFloat
     let surface: Surface
 }
-struct MimmichBrowsePreview {}
+struct MimichBrowsePreview {}
 @Observable final class LibrarySession {
     var services: LibrarySession { self }
     let hiddenAssetIDs = Set<String>()
@@ -42,7 +42,7 @@ struct ExploreMemory {
     let memoryAt: String? = nil
     var assets: [SampleAsset] { [SampleAsset(id: id)] }
 }
-@Observable final class MimmichBrowseAnchors {
+@Observable final class MimichBrowseAnchors {
     var movingID: String?
     var frames: [String: CGRect] = [:]
 }
@@ -62,29 +62,29 @@ struct CropPreview: View {
 
 extension View {
     func timelineSelection(_ selected: Bool, corner: CGFloat) -> some View { self }
-    func mimmichCardSource(_ route: SidebarItem?, cornerRadius: CGFloat) -> some View { self }
-    func reportMimmichScrollDistance() -> some View { self }
-    func trackMimmichNavigationScroll(_ enabled: Bool) -> some View { self }
+    func mimichCardSource(_ route: SidebarItem?, cornerRadius: CGFloat) -> some View { self }
+    func reportMimichScrollDistance() -> some View { self }
+    func trackMimichNavigationScroll(_ enabled: Bool) -> some View { self }
 }
 
 struct CatalogFixture: View {
-    let anchors = MimmichBrowseAnchors()
+    let anchors = MimichBrowseAnchors()
     let session = LibrarySession()
     let ids = ["A", "B", "C", "D", "E", "F", "G"]
 
     var body: some View {
         VStack(spacing: 20) {
-            MimmichBrowseRail(title: "Memories", ids: ids) {
+            MimichBrowseRail(title: "Memories", ids: ids) {
                 ForEach(ids, id: \.self) { id in
-                    MimmichMemoryCard(memory: ExploreMemory(id: id), anchors: anchors, isTimeline: true)
+                    MimichMemoryCard(memory: ExploreMemory(id: id), anchors: anchors, isTimeline: true)
                         .browseItem(id)
                 }
             }
             .frame(height: 176)
             HStack(alignment: .top, spacing: 20) {
                 AlbumCell(album: Album(), pipeline: ImagePipeline(), sortBy: .title)
-                    .frame(width: 144).mimmichMediaTarget()
-                MimmichPersonCard(pipeline: ImagePipeline(), person: Person())
+                    .frame(width: 144).mimichMediaTarget()
+                MimichPersonCard(pipeline: ImagePipeline(), person: Person())
             }
             Spacer()
         }

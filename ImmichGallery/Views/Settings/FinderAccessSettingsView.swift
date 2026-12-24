@@ -12,7 +12,7 @@ struct FinderAccessSettingsView: View {
                 Text("Show your Immich library in the Finder sidebar, with folders for Albums, Library (by year and month) and Favorites. Photos download only when you open them.")
                     .foregroundStyle(.secondary)
                 if !model.available {
-                    Label("Finder access needs a copy of Mimmich signed with its App Group.", systemImage: "exclamationmark.triangle")
+                    Label("Finder access needs a copy of Mimich signed with its App Group.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -34,7 +34,7 @@ struct FinderAccessSettingsView: View {
                             Button("Remove", role: .destructive) {
                                 Task { await model.disable(location.id, client: nil) }
                             }
-                            .mimmichLabelHover(destructive: true)
+                            .mimichLabelHover(destructive: true)
                             .disabled(model.busy.contains(location.id))
                         }
                     }
@@ -92,7 +92,7 @@ private struct FinderAccessAccountSection: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .mimmichRowHover()
+                .mimichRowHover()
                 .disabled(busy || !model.available)
                 if busy { ProgressView().controlSize(.small) }
             }
@@ -104,7 +104,7 @@ private struct FinderAccessAccountSection: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .mimmichRowHover()
+                .mimichRowHover()
                 .disabled(busy)
                 Toggle(isOn: Binding(get: { configuration.allowRemoving }, set: { model.setOptions(domainID, allowRemoving: $0) })) {
                     VStack(alignment: .leading) {
@@ -113,22 +113,22 @@ private struct FinderAccessAccountSection: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .mimmichRowHover()
+                .mimichRowHover()
                 .disabled(busy || !configuration.allowChanges)
                 HStack {
-                    Button("Show in Finder") { Task { await model.reveal(domainID) } }.mimmichLabelHover()
-                    Button("Refresh") { model.refresh(domainID) }.mimmichLabelHover()
+                    Button("Show in Finder") { Task { await model.reveal(domainID) } }.mimichLabelHover()
+                    Button("Refresh") { model.refresh(domainID) }.mimichLabelHover()
                         .help("Check every folder in Finder against the server again")
                     Spacer()
                     if configuration.keyID != nil {
-                        Button("Reconnect") { Task { await model.reconnect(entry) } }.mimmichLabelHover()
+                        Button("Reconnect") { Task { await model.reconnect(entry) } }.mimichLabelHover()
                             .help("Make a new Finder key, for example after deleting it on the server")
                     }
                 }.disabled(busy)
             }
             if let location, location.proxyRoute != .system {
                 Button("Reconnect Proxy") { Task { await model.retryProxy(for: entry) } }
-                    .mimmichLabelHover()
+                    .mimichLabelHover()
                     .disabled(busy)
             }
         } footer: {

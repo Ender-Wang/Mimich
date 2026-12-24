@@ -31,7 +31,7 @@ struct ExploreMapTimeline: View {
                                 .padding(.vertical, 5)
                                 .adaptiveGlass(in: Capsule(), interactive: true)
                         }
-                        .buttonStyle(MimmichControlStyle())
+                        .buttonStyle(MimichControlStyle())
                         .transition(.opacity)
                     }
                 }

@@ -22,7 +22,7 @@ struct CollectionCrossfadeChecks {
             }
             .onAppear { selection.activeFilters.insert(filter) }
             .onDisappear { selection.activeFilters.remove(filter) }
-            .mimmichCollectionCrossfade(filter)
+            .mimichCollectionCrossfade(filter)
         }
     }
 

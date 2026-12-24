@@ -4,16 +4,16 @@ import SwiftUI
 
 // The offline harness has no window toolbar, image pipeline or login session.
 // Exercise the landing page's real scroll hierarchy with fixed-size artwork.
-enum MimmichChromeMetrics { static let catalogSideInset: CGFloat = 20 }
-typealias MimmichIconLabelStyle = TitleAndIconLabelStyle
+enum MimichChromeMetrics { static let catalogSideInset: CGFloat = 20 }
+typealias MimichIconLabelStyle = TitleAndIconLabelStyle
 
 extension View {
-    func reportMimmichScrollDistance() -> some View { self }
-    func trackMimmichNavigationScroll(_ enabled: Bool) -> some View { self }
-    func mimmichSlidingPageContent() -> some View { self }
+    func reportMimichScrollDistance() -> some View { self }
+    func trackMimichNavigationScroll(_ enabled: Bool) -> some View { self }
+    func mimichSlidingPageContent() -> some View { self }
 }
 
-struct MimmichBrowseRow<Cards: View>: View {
+struct MimichBrowseRow<Cards: View>: View {
     let title: String
     let symbol: String
     let open: () -> Void
@@ -28,7 +28,7 @@ struct MimmichBrowseRow<Cards: View>: View {
     }
 }
 
-struct MimmichBrowseCard: View {
+struct MimichBrowseCard: View {
     let assetID: String
     let title: String
     var body: some View { Text(title).frame(width: 180, height: 150) }

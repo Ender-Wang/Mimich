@@ -1,19 +1,19 @@
 import SwiftUI
 
-struct MimmichBackdropSelection: Hashable {
+struct MimichBackdropSelection: Hashable {
     let route: SidebarItem
     let assetID: String
 }
 
-struct MimmichBackdropSelections: PreferenceKey {
-    static let defaultValue: [MimmichBackdropSelection] = []
+struct MimichBackdropSelections: PreferenceKey {
+    static let defaultValue: [MimichBackdropSelection] = []
 
-    static func reduce(value: inout [MimmichBackdropSelection], nextValue: () -> [MimmichBackdropSelection]) {
+    static func reduce(value: inout [MimichBackdropSelection], nextValue: () -> [MimichBackdropSelection]) {
         value += nextValue()
     }
 }
 
-struct MimmichViewerRoutes: PreferenceKey {
+struct MimichViewerRoutes: PreferenceKey {
     static var defaultValue: Set<SidebarItem> { [] }
 
     static func reduce(value: inout Set<SidebarItem>, nextValue: () -> Set<SidebarItem>) {
@@ -22,33 +22,33 @@ struct MimmichViewerRoutes: PreferenceKey {
 }
 
 extension EnvironmentValues {
-    @Entry var mimmichBackdropRoute: SidebarItem?
+    @Entry var mimichBackdropRoute: SidebarItem?
 }
 
 extension View {
-    func mimmichBackdropSelection(_ assetID: String?, in route: SidebarItem?) -> some View {
+    func mimichBackdropSelection(_ assetID: String?, in route: SidebarItem?) -> some View {
         // Preserve a selection supplied by the Memories row inside the grid.
-        transformPreference(MimmichBackdropSelections.self) { selections in
+        transformPreference(MimichBackdropSelections.self) { selections in
             guard let route, let assetID else { return }
-            selections.append(MimmichBackdropSelection(route: route, assetID: assetID))
+            selections.append(MimichBackdropSelection(route: route, assetID: assetID))
         }
     }
 }
 
-struct MimmichBackdrop: View {
+struct MimichBackdrop: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.colorScheme) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    let selection: MimmichBackdropSelection?
+    let selection: MimichBackdropSelection?
 
     private struct Artwork {
-        let selection: MimmichBackdropSelection
+        let selection: MimichBackdropSelection
         let bitmap: AuditedBitmapValue
     }
 
     private struct Request: Equatable {
-        let selection: MimmichBackdropSelection?
+        let selection: MimichBackdropSelection?
         let revision: Int
     }
 
@@ -96,7 +96,7 @@ struct MimmichBackdrop: View {
     }
 }
 
-struct MimmichGridWashAnchors: PreferenceKey {
+struct MimichGridWashAnchors: PreferenceKey {
     struct Stop {
         let hash: String
         let bounds: Anchor<CGRect>
@@ -109,7 +109,7 @@ struct MimmichGridWashAnchors: PreferenceKey {
     }
 }
 
-struct MimmichGridWash: View {
+struct MimichGridWash: View {
     let hash: String
     let opacity: Double
     @AuditedBitmap(.backdrop) private var image: CGImage?

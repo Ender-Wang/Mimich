@@ -37,11 +37,11 @@ struct AlbumSharingSheet: View {
                             Text("Viewer").tag("viewer")
                             Text("Editor").tag("editor")
                         }.labelsHidden().frame(width: 105)
-                        .mimmichPickerHover()
+                        .mimichPickerHover()
                         Button("Remove", role: .destructive) {
                             mutate { try await session.client.removeAlbumUser(album.id, userID: member.id) }
                         }
-                        .mimmichLabelHover(destructive: true)
+                        .mimichLabelHover(destructive: true)
                     } else { Text(member.role.capitalized).foregroundStyle(.secondary) }
                 }
             }.frame(height: 220)
@@ -51,17 +51,17 @@ struct AlbumSharingSheet: View {
                     Text("Choose a user").tag("")
                     ForEach(candidates) { Text("\($0.name) (\($0.email))").tag($0.id) }
                 }
-                .mimmichPickerHover()
+                .mimichPickerHover()
                 HStack {
                     Picker("Permission", selection: $role) { Text("Viewer").tag("viewer"); Text("Editor").tag("editor") }
-                        .mimmichPickerHover()
+                        .mimichPickerHover()
                     Button("Add User") {
                         mutate {
                             try await session.client.addAlbumUser(album.id, userID: selectedUser, role: role)
                             selectedUser = ""
                         }
                     }
-                    .mimmichLabelHover()
+                    .mimichLabelHover()
                     .disabled(selectedUser.isEmpty)
                 }
             }

@@ -1,11 +1,11 @@
 import SwiftUI
 
-struct MimmichLibraryView: View {
+struct MimichLibraryView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
-    @Environment(\.mimmichSecondaryBarOffset) private var secondaryBarOffset
-    @State private var preview: MimmichBrowsePreview?
+    @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimichSecondaryBarOffset) private var secondaryBarOffset
+    @State private var preview: MimichBrowsePreview?
 
     var body: some View {
         let position = session.browsing.library
@@ -13,14 +13,14 @@ struct MimmichLibraryView: View {
             VStack(alignment: .leading, spacing: 18) {
                 assetRow(.favorites, title: "Favorites", icon: "heart") { navigation.select(.favorites) }
                     .browseSection("favorites", in: position)
-                MimmichMemoriesRow().browseSection("memories", in: position)
-                if session.features.facialRecognition { MimmichPeopleBrowseRow().browseSection("people", in: position) }
-                assetRow(.recentlyTaken, title: "Recently Taken", icon: MimmichSymbol.recentlyTaken) {
+                MimichMemoriesRow().browseSection("memories", in: position)
+                if session.features.facialRecognition { MimichPeopleBrowseRow().browseSection("people", in: position) }
+                assetRow(.recentlyTaken, title: "Recently Taken", icon: MimichSymbol.recentlyTaken) {
                     navigation.openTimeline(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
                 }
                 .browseSection("taken", in: position)
                 if GridArrangement.supportsDateAdded(session.version) {
-                    assetRow(.recentlyAdded, title: "Recently Added", icon: MimmichSymbol.recentlyAdded) {
+                    assetRow(.recentlyAdded, title: "Recently Added", icon: MimichSymbol.recentlyAdded) {
                         navigation.openTimeline(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
                     }
                     .browseSection("added", in: position)
@@ -28,11 +28,11 @@ struct MimmichLibraryView: View {
                 assetRow(.archive, title: "Archive", icon: "archivebox") { navigation.select(.archive) }
                     .browseSection("archive", in: position)
                 if session.sharing.partnersAvailable {
-                    MimmichBrowseRow(title: "Partner Sharing", symbol: "person.2.badge.plus", open: { navigation.select(.partners) },
+                    MimichBrowseRow(title: "Partner Sharing", symbol: "person.2.badge.plus", open: { navigation.select(.partners) },
                                      ids: session.sharing.receivedPartners.map(\.id)) {
                         ForEach(session.sharing.receivedPartners) { partner in
                             Button { navigation.select(.partner(partner.id)) } label: {
-                                MimmichBrowseCard(title: partner.name, subtitle: partner.email, icon: "person.2")
+                                MimichBrowseCard(title: partner.name, subtitle: partner.email, icon: "person.2")
                             }
                             .buttonStyle(.plain)
                             .browseItem(partner.id)
@@ -41,14 +41,14 @@ struct MimmichLibraryView: View {
                     .browseSection("partners", in: position)
                 }
                 if session.sharing.linksAvailable {
-                    MimmichBrowseRow(title: "Public Links", symbol: "link", open: { navigation.select(.sharedLinks) },
+                    MimichBrowseRow(title: "Public Links", symbol: "link", open: { navigation.select(.sharedLinks) },
                                      ids: session.sharing.links.map(\.id)) {
                         ForEach(session.sharing.links) { link in
                             Button {
                                 navigation.select(.sharedLinks)
                                 navigation.openPage(.sharedLinkAssets(link.id))
                             } label: {
-                                MimmichBrowseCard(assetID: link.album?.albumThumbnailAssetId
+                                MimichBrowseCard(assetID: link.album?.albumThumbnailAssetId
                                                   ?? link.assets.first(where: { $0.visibility != "locked" })?.id,
                                                   title: link.title, icon: "link")
                             }
@@ -69,9 +69,9 @@ struct MimmichLibraryView: View {
         }
         .rememberPosition(position, ids: sections)
         .suppressHoverWhileScrolling()
-        .modifier(MimmichNavigationInset(fadesControls: false) { utilitiesBar })
-        .mimmichSlidingPageContent()
-        .modifier(MimmichBrowsePresentation(preview: $preview))
+        .modifier(MimichNavigationInset(fadesControls: false) { utilitiesBar })
+        .mimichSlidingPageContent()
+        .modifier(MimichBrowsePresentation(preview: $preview))
         .task(id: session.version?.description) {
             guard let version = session.version, version.major >= 3 else { return }
             do {
@@ -96,16 +96,16 @@ struct MimmichLibraryView: View {
     }
 
     private var utilitiesBar: some View {
-        let inset = MimmichChromeMetrics.windowSideInset + (usesNativeToolbar ? abs(secondaryBarOffset) : 0)
+        let inset = MimichChromeMetrics.windowSideInset + (usesNativeToolbar ? abs(secondaryBarOffset) : 0)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { utilities }
                 .fixedSize(horizontal: true, vertical: false)
             HStack(spacing: 8) { utilities }
                 .labelStyle(.iconOnly)
         }
-        .alignMimmichSecondaryBar()
+        .alignMimichSecondaryBar()
         .frame(maxWidth: .infinity)
-        .frame(height: MimmichChromeMetrics.secondaryRowHeight)
+        .frame(height: MimichChromeMetrics.secondaryRowHeight)
         .padding(.horizontal, inset)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Utilities")
@@ -117,7 +117,7 @@ struct MimmichLibraryView: View {
         if session.services.explorePreferences?.folders?.enabled == true { shortcut("Folders", symbol: "folder", item: .explore(.folders)) }
         shortcut("Duplicates", symbol: "square.on.square", item: .duplicates)
         shortcut("Large Files", symbol: "externaldrive", item: .largeFiles)
-        shortcut("Assign Location", symbol: MimmichSymbol.location, item: .geolocation)
+        shortcut("Assign Location", symbol: MimichSymbol.location, item: .geolocation)
         if session.libraryWorkflows != nil {
             utilityButton("Workflows", symbol: "arrow.triangle.branch") { navigation.openPage(.workflows) }
         }
@@ -126,7 +126,7 @@ struct MimmichLibraryView: View {
 
     private func assetRow(_ source: GridSource, title: LocalizedStringResource, icon: String,
                           open: @escaping () -> Void) -> some View {
-        MimmichAssetBrowseRow(source: source, title: title, symbol: icon, open: open) { preview = $0 }
+        MimichAssetBrowseRow(source: source, title: title, symbol: icon, open: open) { preview = $0 }
     }
 
     private func shortcut(_ title: LocalizedStringResource, symbol: String, item: SidebarItem) -> some View {
@@ -135,15 +135,15 @@ struct MimmichLibraryView: View {
 
     private func utilityButton(_ title: LocalizedStringResource, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label { Text(title) } icon: { Image(systemName: symbol).mimmichIcon(.compact) }
+            Label { Text(title) } icon: { Image(systemName: symbol).mimichIcon(.compact) }
                 .lineLimit(1)
                 .padding(.horizontal, 10)
                 .frame(minHeight: 28)
                 .contentShape(Capsule())
         }
-        .buttonStyle(MimmichControlStyle())
+        .buttonStyle(MimichControlStyle())
         .adaptiveGlass(in: Capsule(), interactive: true)
         .help(Text(title))
-        .traceMimmichElement(.libraryShortcut)
+        .traceMimichElement(.libraryShortcut)
     }
 }

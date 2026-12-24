@@ -25,11 +25,11 @@ struct SearchLandingView: View {
             .scrollTargetLayout()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 24)
-            .reportMimmichScrollDistance()
+            .reportMimichScrollDistance()
         }
         .rememberPosition(memory, ids: sections)
-        .trackMimmichNavigationScroll(canDockControls)
-        .mimmichSlidingPageContent()
+        .trackMimichNavigationScroll(canDockControls)
+        .mimichSlidingPageContent()
     }
 
     private var history: some View {
@@ -48,22 +48,22 @@ struct SearchLandingView: View {
                 Button(action: clearHistory) { Label("Clear", systemImage: "trash") }
                     .buttonStyle(.bordered).buttonBorderShape(.capsule)
             }
-            .labelStyle(MimmichIconLabelStyle())
+            .labelStyle(MimichIconLabelStyle())
             .containerRelativeFrame(.horizontal) { length, _ in max(length, 320) }
         }
-        .contentMargins(.horizontal, MimmichChromeMetrics.catalogSideInset, for: .scrollContent)
+        .contentMargins(.horizontal, MimichChromeMetrics.catalogSideInset, for: .scrollContent)
         .accessibilityLabel("Recent Searches")
     }
 
     private var placesRow: some View {
-        MimmichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: openPlaces, ids: places.map(\.data.id)) {
+        MimichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: openPlaces, ids: places.map(\.data.id)) {
             ForEach(Array(places.enumerated()), id: \.offset) { _, place in
                 Button {
                     var next = query
                     next.city = place.value
                     select(next)
                 } label: {
-                    MimmichBrowseCard(assetID: place.data.id, title: place.value)
+                    MimichBrowseCard(assetID: place.data.id, title: place.value)
                 }
                 .buttonStyle(.plain)
                 .help(place.value)

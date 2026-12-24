@@ -132,16 +132,16 @@ struct PhotoFacesSheets: ViewModifier {
                         HStack {
                             Text(face.person?.displayName ?? "Unassigned Face")
                             Spacer()
-                            Button("Assign…") { showingList = false; assigning = face }.mimmichLabelHover()
+                            Button("Assign…") { showingList = false; assigning = face }.mimichLabelHover()
                             if let person = face.person, let assetID {
                                 Button("Use as Featured Photo") {
                                     faces.perform(on: assetID, session: session) {
                                         try await faces.setFeaturedPhoto(person.id, assetID: assetID, session: session)
                                     }
                                 }
-                                .mimmichLabelHover()
+                                .mimichLabelHover()
                                 Button("Remove…", role: .destructive) { showingList = false; removing = face }
-                                    .mimmichLabelHover(destructive: true)
+                                    .mimichLabelHover(destructive: true)
                             }
                         }.disabled(faces.busy)
                     }

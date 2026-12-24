@@ -9,19 +9,19 @@ private struct ViewerShareLabel: LabelStyle {
             .font(.system(size: 14.5, weight: .medium))
             .imageScale(.medium)
             .offset(y: -0.5)
-            .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+            .frame(width: MimichChromeMetrics.primaryControlHeight, height: MimichChromeMetrics.primaryControlHeight)
             .contentShape(Rectangle())
     }
 }
 
 /// Single-asset viewer shown in place of the grid (like double-clicking in Photos).
 struct AssetViewer: View {
-    @Environment(\.mimmichTimelineLeadingControl) private var timelineLeadingControl
-    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
-    @Environment(\.mimmichWindowWidth) private var windowWidth
-    @Environment(\.mimmichPageRoute) private var page
-    @Environment(\.mimmichCardToolbarRoute) private var cardRoute
-    @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimichTimelineLeadingControl) private var timelineLeadingControl
+    @Environment(\.mimichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimichWindowWidth) private var windowWidth
+    @Environment(\.mimichPageRoute) private var page
+    @Environment(\.mimichCardToolbarRoute) private var cardRoute
+    @Environment(\.mimichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
     @Bindable var model: AssetGridModel
@@ -44,8 +44,8 @@ struct AssetViewer: View {
     @Environment(\.viewerContext) private var viewer
     @Environment(\.appearsActive) private var appearsActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("mimmich.autoplayVideo") private var autoplay = true
-    @AppStorage("mimmich.livePhotoSound") private var livePhotoSound = false
+    @AppStorage("mimich.autoplayVideo") private var autoplay = true
+    @AppStorage("mimich.livePhotoSound") private var livePhotoSound = false
     @AppStorage(PhotoFaces.shownKey) private var faceNamesShown = false
     @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
     @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
@@ -93,7 +93,7 @@ struct AssetViewer: View {
                 else { header.opacity(controlsOpacity) }
             }
         }
-        .transformPreference(MimmichPageToolbarKey.self) { toolbar in
+        .transformPreference(MimichPageToolbarKey.self) { toolbar in
             if !isPresentation, !returning, nativeToolbar, let route = cardRoute ?? page {
                 toolbar.viewers[route] = viewerTools
             }
@@ -134,20 +134,20 @@ struct AssetViewer: View {
         .focusEffectDisabled()
         .onAppear {
             isFocused = true
-            MimmichPerformanceTrace.memoryCheckpoint("viewerOpened", session: session)
+            MimichPerformanceTrace.memoryCheckpoint("viewerOpened", session: session)
         }
         .onDisappear {
             endLiveHold()
             cancelSteps()
             resetSwipe()
-            MimmichPerformanceTrace.memoryCheckpoint("viewerClosed", session: session)
+            MimichPerformanceTrace.memoryCheckpoint("viewerClosed", session: session)
         }
         .onChange(of: item.id) {
             endLiveHold()
             if let landing, landing.id == item.id { settleSwipe(landing.spring.animation) } else { resetSwipe() }
             isZoomed = false
-            MimmichUITrace.changed("viewer.asset")
-            MimmichPerformanceTrace.memoryCheckpoint("viewerAssetChanged", session: session)
+            MimichUITrace.changed("viewer.asset")
+            MimichPerformanceTrace.memoryCheckpoint("viewerAssetChanged", session: session)
         }
         .onChange(of: swipeEnabled) { if !swipeEnabled && !returning { resetSwipe() } }
         .onChange(of: reduceMotion) { resetSwipe() }
@@ -407,7 +407,7 @@ struct AssetViewer: View {
             .frame(height: 34)
             .contentShape(Capsule())
         }
-        .buttonStyle(MimmichControlStyle())
+        .buttonStyle(MimichControlStyle())
         .adaptiveGlass(in: .capsule, interactive: true)
         .accessibilityLabel("Play Live Photos with Sound")
         .accessibilityValue(livePhotoSound ? "Sound on" : "Muted")
@@ -416,7 +416,7 @@ struct AssetViewer: View {
 
     private var header: some View {
         ZStack {
-            HStack(spacing: MimmichChromeMetrics.pillClusterInset) {
+            HStack(spacing: MimichChromeMetrics.pillClusterInset) {
                 viewerBack
                 if hasLeadingTools { viewerLeading.adaptiveGlass(in: Capsule(), interactive: true) }
                 Spacer()
@@ -426,11 +426,11 @@ struct AssetViewer: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 7)
-        .traceMimmichFrame("viewerControls")
+        .traceMimichFrame("viewerControls")
     }
 
-    private var viewerTools: MimmichViewerTools {
-        MimmichViewerTools(item: item, place: playback?.memory.title ?? placeTitle, isPrivate: model.source == .locked,
+    private var viewerTools: MimichViewerTools {
+        MimichViewerTools(item: item, place: playback?.memory.title ?? placeTitle, isPrivate: model.source == .locked,
                           back: AnyView(viewerBack),
                           leading: hasLeadingTools ? AnyView(viewerLeading) : nil,
                           title: item.date == nil && playback == nil ? nil : AnyView(viewerTitle),
@@ -438,21 +438,21 @@ struct AssetViewer: View {
     }
 
     private var viewerBack: some View {
-        MimmichBackButton(action: dismissAsset)
-            .traceMimmichElement(.viewerBack)
+        MimichBackButton(action: dismissAsset)
+            .traceMimichElement(.viewerBack)
     }
 
     private var hasLeadingTools: Bool { !item.isVideo || model.source == .locked && timelineLeadingControl != nil }
 
     private var viewerLeading: some View {
-        MimmichToolbarButtonGroup {
+        MimichToolbarButtonGroup {
             if !item.isVideo {
                 zoomButton("Zoom Out", symbol: "minus", zoom: .zoomOut)
                 zoomButton("Zoom In", symbol: "plus", zoom: .zoomIn)
             }
             if model.source == .locked, let timelineLeadingControl { timelineLeadingControl }
         }
-        .traceMimmichFrame("viewerLeading", duringPush: true)
+        .traceMimichFrame("viewerLeading", duringPush: true)
     }
 
     @ViewBuilder private var viewerTitle: some View {
@@ -460,9 +460,9 @@ struct AssetViewer: View {
             let place = model.isTrashPreview ? nil : placeTitle
             VStack(spacing: 1) {
                 if let playback {
-                    Label(playback.memory.title, systemImage: "sparkles.rectangle.stack").labelStyle(MimmichIconLabelStyle()).font(.headline)
+                    Label(playback.memory.title, systemImage: "sparkles.rectangle.stack").labelStyle(MimichIconLabelStyle()).font(.headline)
                 } else if let place {
-                    Label(place, systemImage: MimmichSymbol.location).labelStyle(MimmichIconLabelStyle()).font(.headline)
+                    Label(place, systemImage: MimichSymbol.location).labelStyle(MimichIconLabelStyle()).font(.headline)
                 }
                 if let date = item.date {
                     Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
@@ -472,9 +472,9 @@ struct AssetViewer: View {
             .lineLimit(1)
             .frame(idealWidth: 180, maxWidth: 240)
             .padding(.horizontal, 12)
-            .frame(height: MimmichChromeMetrics.primaryPillHeight)
+            .frame(height: MimichChromeMetrics.primaryPillHeight)
             .adaptiveGlass(in: Capsule())
-            .traceMimmichFrame("viewerTitle", duringPush: true)
+            .traceMimichFrame("viewerTitle", duringPush: true)
         }
     }
 
@@ -486,10 +486,10 @@ struct AssetViewer: View {
                     Label("Open Trash", systemImage: "trash")
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
-                        .padding(.horizontal, 8).frame(height: MimmichChromeMetrics.primaryPillHeight)
+                        .padding(.horizontal, 8).frame(height: MimichChromeMetrics.primaryPillHeight)
                         .contentShape(Capsule())
                 }
-                .buttonStyle(MimmichControlStyle())
+                .buttonStyle(MimichControlStyle())
             }
         } else {
             viewerActionButtons
@@ -501,20 +501,20 @@ struct AssetViewer: View {
     }
 
     private var viewerActionButtons: some View {
-        MimmichToolbarButtonGroup(spacing: MimmichChromeMetrics.viewerToolSpacing(windowWidth: windowWidth)) {
+        MimichToolbarButtonGroup(spacing: MimichChromeMetrics.viewerToolSpacing(windowWidth: windowWidth)) {
             infoButton
             if model.source != .locked, model.source != .trash {
                 SharingMenu(assetIDs: [item.id], allowPublicLinks: model.canMutate([item.id]))
                     .labelStyle(ViewerShareLabel())
                     .help("Share")
-                    .traceMimmichElement(.viewerShare)
+                    .traceMimichElement(.viewerShare)
             }
             if model.canMutate([item.id]) {
                 Button { Task { await model.toggleFavorite([item.id]) } } label: {
-                    MimmichToolbarIcon(title: item.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                    MimichToolbarIcon(title: item.isFavorite ? "Remove from Favorites" : "Add to Favorites",
                                       symbol: item.isFavorite ? "heart.fill" : "heart")
                 }
-                .traceMimmichElement(.favorite)
+                .traceMimichElement(.favorite)
             }
             Menu {
                 if let playback {
@@ -536,13 +536,13 @@ struct AssetViewer: View {
                 if item.stackCount != nil || item.livePhotoVideoID != nil || manageFaces != nil { Divider() }
                 AssetActionsMenu(model: model, asset: item, ids: [item.id], onDelete: onDelete, onTags: onTags)
             } label: {
-                MimmichToolbarIcon(title: "More", symbol: "ellipsis")
+                MimichToolbarIcon(title: "More", symbol: "ellipsis")
             }
-            .traceMimmichElement(.viewerMore)
+            .traceMimichElement(.viewerMore)
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .traceMimmichFrame("viewerActions", duringPush: true)
+        .traceMimichFrame("viewerActions", duringPush: true)
     }
 
     private func openStack() {
@@ -600,7 +600,7 @@ struct AssetViewer: View {
 
     private func zoomButton(_ title: LocalizedStringKey, symbol: String, zoom: PhotoZoomRequest.Zoom) -> some View {
         Button { onZoom(zoom) } label: {
-            MimmichToolbarIcon(title: title, symbol: symbol)
+            MimichToolbarIcon(title: title, symbol: symbol)
         }
     }
 
@@ -609,12 +609,12 @@ struct AssetViewer: View {
             HStack(spacing: 8) {
                 Button { playback.toggle(in: model) } label: {
                     switch playback.status {
-                    case .playing: MimmichToolbarIcon(title: "Pause", symbol: "pause.fill")
-                    case .paused: MimmichToolbarIcon(title: "Play", symbol: "play.fill")
-                    case .finished: MimmichToolbarIcon(title: "Replay", symbol: "arrow.counterclockwise")
+                    case .playing: MimichToolbarIcon(title: "Pause", symbol: "pause.fill")
+                    case .paused: MimichToolbarIcon(title: "Play", symbol: "play.fill")
+                    case .finished: MimichToolbarIcon(title: "Replay", symbol: "arrow.counterclockwise")
                     }
                 }
-                .buttonStyle(MimmichControlStyle())
+                .buttonStyle(MimichControlStyle())
                 .adaptiveGlass(in: .circle, interactive: true)
                 .frame(width: 72)
                 filmstrip
@@ -648,7 +648,7 @@ struct AssetViewer: View {
                             } label: {
                                 RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id)
                                     .frame(width: width, height: 42)
-                                    .mimmichMediaZoom()
+                                    .mimichMediaZoom()
                                     .clipped()
                                     .contentShape(Rectangle())
                                     .overlay {
@@ -659,7 +659,7 @@ struct AssetViewer: View {
                                     }
                             }
                             .buttonStyle(.plain)
-                            .mimmichMediaTarget(enabled: asset.id != item.id && pageFraction == 0 && turnID == nil)
+                            .mimichMediaTarget(enabled: asset.id != item.id && pageFraction == 0 && turnID == nil)
                             .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
                             .accessibilityAddTraits(asset.id == item.id ? .isSelected : [])
                             .id(asset.id)
@@ -683,7 +683,7 @@ struct AssetViewer: View {
         .clipped()
         .padding(.vertical, 4)
         .accessibilityLabel("Filmstrip")
-        .traceMimmichElement(.filmstrip)
+        .traceMimichElement(.filmstrip)
     }
 
     private var videoPlaying: Bool {
@@ -698,20 +698,20 @@ struct AssetViewer: View {
     }
 
     private func navButton(_ symbol: String, delta: Int) -> some View {
-        let element: MimmichUIElement = delta < 0 ? .viewerPrevious : .viewerNext
+        let element: MimichUIElement = delta < 0 ? .viewerPrevious : .viewerNext
         return Button {
-            MimmichUITrace.action(element, "step")
+            MimichUITrace.action(element, "step")
             step(delta)
         } label: {
             Image(systemName: symbol)
-                .mimmichIcon(.toolbar)
+                .mimichIcon(.toolbar)
                 .frame(width: 36, height: 36)
                 .contentShape(Circle())
         }
-        .buttonStyle(MimmichControlStyle())
+        .buttonStyle(MimichControlStyle())
         .adaptiveGlass(in: .circle, interactive: true)
         .opacity(0.9)
-        .traceMimmichElement(element)
+        .traceMimichElement(element)
     }
 
     private func step(_ delta: Int) {
@@ -1048,10 +1048,10 @@ private struct ZoomableImage: View {
         guard !Task.isCancelled else { return }
         hdrImage = hdr
         if hdr != nil {
-            MimmichPerformanceTrace.memoryCheckpoint("viewerHDRReady", session: session)
+            MimichPerformanceTrace.memoryCheckpoint("viewerHDRReady", session: session)
         } else if hasOriginal, let original = await session.pipeline.original(item.id, edited: true), !Task.isCancelled {
             image = original
-            MimmichPerformanceTrace.memoryCheckpoint("viewerOriginalReady", session: session)
+            MimichPerformanceTrace.memoryCheckpoint("viewerOriginalReady", session: session)
         }
     }
 
@@ -1141,7 +1141,7 @@ struct AssetVideoPlayer: View {
             }
             displayReady = true
         }, onLifecycle: { [weak session = self.session] phase in
-            if let session { MimmichPerformanceTrace.memoryCheckpoint(phase, session: session) }
+            if let session { MimichPerformanceTrace.memoryCheckpoint(phase, session: session) }
         })
         .opacity(displayReady || (!fitsVideoFrame && posterPipeline == nil) ? 1 : 0)
     }
@@ -1312,7 +1312,7 @@ struct VideoPlayerView: NSViewRepresentable {
 
         func traceLifecycle(_ phase: String) {
             #if DEBUG
-            if MimmichPerformanceTrace.isEnabled { onLifecycle?(phase) }
+            if MimichPerformanceTrace.isEnabled { onLifecycle?(phase) }
             #endif
         }
 
@@ -1336,7 +1336,7 @@ struct VideoPlayerView: NSViewRepresentable {
         func observe(_ player: AVPlayer, item: AVPlayerItem, persistSound: Bool) {
             self.player = player
             #if DEBUG
-            if MimmichPerformanceTrace.isEnabled {
+            if MimichPerformanceTrace.isEnabled {
                 timeJumpToken = NotificationCenter.default.addObserver(forName: AVPlayerItem.timeJumpedNotification,
                                                                       object: item, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.traceLifecycle("videoTimeJumped") }

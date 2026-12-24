@@ -382,7 +382,7 @@ struct FakePerson: Hashable { let id: String }
 
 enum ExplorePage: Hashable { case map, places }
 
-enum MimmichTab: Int, CaseIterable {
+enum MimichTab: Int, CaseIterable {
     case photos, videos, albums, map, library, search
     var order: Int { rawValue }
 
@@ -414,7 +414,7 @@ enum SidebarItem: Hashable {
     case library, videos, discovery, favorites, people, albums, archive, search
     case album(String)
     case explore(ExplorePage)
-    case scopedTimeline(MimmichTab, GridRoute)
+    case scopedTimeline(MimichTab, GridRoute)
     case personTimeline(String)
 
     var isWindowPageDetail: Bool {
@@ -435,7 +435,7 @@ enum ImmichClient {
     let features = Features()
 }
 final class SearchFilterPopoverState { var category: String? }
-enum MimmichUITrace {
+enum MimichUITrace {
     enum Element { case searchCollapse }
     static func action(_ element: Element) {}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and install the isolated Mimmich debug build or keep it updated from this checkout."""
+"""Build and install the isolated Mimich debug build or keep it updated from this checkout."""
 import argparse
 import fcntl
 import hashlib
@@ -16,7 +16,7 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / 'build/development'
 DERIVED = ROOT / 'build/DerivedData'
-PRODUCT = DERIVED / 'Build/Products/Debug/Mimmich.app'
+PRODUCT = DERIVED / 'Build/Products/Debug/Mimich.app'
 DESTINATION = Path('/Applications') / PRODUCT.name
 BUNDLE_ID = 'dev.igol.ImmichGallery.Dev'
 WATCH_LOG = STATE / 'watch.log'
@@ -30,7 +30,7 @@ def run(*args, **kwargs):
 def fingerprint():
     digest = hashlib.sha256()
     for folder in ['ImmichGallery', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider', 'FileProviderShared', 'Shared', 'Config',
-                   'Mimmich.xcodeproj']:
+                   'Mimich.xcodeproj']:
         for path in sorted((ROOT / folder).rglob('*')):
             if not path.is_file() or any(part in {'xcuserdata', 'project.xcworkspace'} for part in path.parts):
                 continue
@@ -84,15 +84,15 @@ def update(open_app=True, force=True):
         if not match:
             raise RuntimeError('A Developer ID Application signing identity is required for stable Keychain access.')
         identity, team = match.groups()
-        print('Building Mimmich…', flush=True)
+        print('Building Mimich…', flush=True)
         with (STATE / 'build.log').open('w') as log:
-            run('xcodebuild', '-project', ROOT / 'Mimmich.xcodeproj', '-scheme', 'Mimmich',
+            run('xcodebuild', '-project', ROOT / 'Mimich.xcodeproj', '-scheme', 'Mimich',
                 '-configuration', 'Debug', '-derivedDataPath', DERIVED, 'build',
                 'CODE_SIGN_IDENTITY=' + identity, 'DEVELOPMENT_TEAM=' + team,
                 cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
         info = bundle_info(PRODUCT)
         assert info['CFBundleIdentifier'] == BUNDLE_ID
-        assert info['CFBundleName'] == info['CFBundleDisplayName'] == 'Mimmich'
+        assert info['CFBundleName'] == info['CFBundleDisplayName'] == 'Mimich'
         assert info['CFBundleURLTypes'][0]['CFBundleURLSchemes'] == ['immichgallery-dev']
         # Crosslink: Dev takes only its own scheme and announces no draft other apps follow.
         schemes = [scheme for entry in info['CFBundleURLTypes'] for scheme in entry['CFBundleURLSchemes']]
@@ -125,7 +125,7 @@ def update(open_app=True, force=True):
                 break
             time.sleep(0.1)
         else:
-            raise RuntimeError('Mimmich did not exit. The installed application is intact.')
+            raise RuntimeError('Mimich did not exit. The installed application is intact.')
         if DESTINATION.exists():
             DESTINATION.rename(backup)
         try:
@@ -181,7 +181,7 @@ def watch():
                 update(open_app=False, force=False)
             except Exception as error:
                 failed = current
-                print('Could not update Mimmich. Keeping the last working build. ' + str(error), flush=True)
+                print('Could not update Mimich. Keeping the last working build. ' + str(error), flush=True)
         time.sleep(2)
 
 

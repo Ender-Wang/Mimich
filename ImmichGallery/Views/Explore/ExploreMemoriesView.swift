@@ -4,14 +4,14 @@ struct ExploreMemoriesView: View {
     private enum LoadState { case loading, disabled, loaded, failed(String) }
 
     @Environment(LibrarySession.self) private var session
-    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimichNativePrimaryToolbar) private var nativeToolbar
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var memories: [ExploreMemory] = []
-    @State private var preview: MimmichBrowsePreview?
+    @State private var preview: MimichBrowsePreview?
     // A saved cover can appear in both grids until the crossfade finishes.
-    @State private var allAnchors = MimmichBrowseAnchors()
-    @State private var savedAnchors = MimmichBrowseAnchors()
-    private var anchors: MimmichBrowseAnchors { loadedSavedOnly ? savedAnchors : allAnchors }
+    @State private var allAnchors = MimichBrowseAnchors()
+    @State private var savedAnchors = MimichBrowseAnchors()
+    private var anchors: MimichBrowseAnchors { loadedSavedOnly ? savedAnchors : allAnchors }
     @FocusState private var focusedID: String?
     @State private var error: String?
     @State private var duration: Int?
@@ -32,7 +32,7 @@ struct ExploreMemoriesView: View {
                 .onChange(of: anchors.target) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
                 .onChange(of: anchors.focusID) { _, id in if let id { focusedID = id } }
         }
-        .modifier(MimmichBrowsePresentation(preview: $preview))
+        .modifier(MimichBrowsePresentation(preview: $preview))
         // Wait for the grid's account preference check before following an incoming widget link.
         .task(id: duration == nil ? nil : session.widgetMemoryID) {
             guard let duration, let id = session.widgetMemoryID else { return }
@@ -49,7 +49,7 @@ struct ExploreMemoriesView: View {
     }
 
     private func show(_ memory: ExploreMemory, duration: Int) {
-        guard let next = MimmichBrowsePreview.memory(memory, duration: duration, session: session, anchors: anchors,
+        guard let next = MimichBrowsePreview.memory(memory, duration: duration, session: session, anchors: anchors,
                                                     cards: $memories, savedOnly: loadedSavedOnly) else {
             error = String(localized: "Memory Unavailable")
             return
@@ -57,15 +57,15 @@ struct ExploreMemoriesView: View {
         preview = next
     }
 
-    private func grid(anchors: MimmichBrowseAnchors) -> some View {
+    private func grid(anchors: MimichBrowseAnchors) -> some View {
         ScrollView {
-            LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) {
+            LazyVGrid(columns: MimichCoverGrid.columns(at: thumbnailSize), spacing: MimichCoverGrid.rowSpacing) {
                 ForEach(memories) { memory in
                     Button {
                         session.widgetMemoryID = nil
                         if let duration { show(memory, duration: duration) }
                     } label: {
-                        MimmichMemoryCard(memory: memory, anchors: anchors)
+                        MimichMemoryCard(memory: memory, anchors: anchors)
                     }.buttonStyle(.plain)
                     .browseItem(memory.id)
                     .focused($focusedID, equals: memory.id)
@@ -75,8 +75,8 @@ struct ExploreMemoriesView: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
-            .padding(.top, MimmichChromeMetrics.catalogTopInset)
+            .padding(.horizontal, MimichChromeMetrics.catalogSideInset)
+            .padding(.top, MimichChromeMetrics.catalogTopInset)
             .padding(.bottom)
             if hasMore { Button("Load More") { Task { await load() } }.disabled(busy || loadedSavedOnly != savedOnly) }
         }
@@ -85,11 +85,11 @@ struct ExploreMemoriesView: View {
         .suppressHoverWhileScrolling()
         .overlay { if memories.isEmpty && !hasMore { emptyState } }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchors.viewport = $0 }
-        .mimmichCollectionCrossfade(loadedSavedOnly)
+        .mimichCollectionCrossfade(loadedSavedOnly)
         .catalogPageTitle(String(localized: ExplorePage.memories.title))
-        .mimmichSlidingPageContent()
-        .mimmichPageToolbar(enabled: showsSaved) {
-            MimmichToolbarButtonGroup { viewOptions }
+        .mimichSlidingPageContent()
+        .mimichPageToolbar(enabled: showsSaved) {
+            MimichToolbarButtonGroup { viewOptions }
         }
         .toolbar {
             if !nativeToolbar && showsSaved {

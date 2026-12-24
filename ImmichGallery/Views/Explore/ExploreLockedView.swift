@@ -12,8 +12,8 @@ struct LockedFolderAction {
 /// the server's unlock expires.
 struct ExploreLockedView: View {
     @Environment(LibrarySession.self) private var session
-    @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
-    @Environment(\.mimmichTimelineChromeTop) private var chromeTop
+    @Environment(\.mimichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimichTimelineChromeTop) private var chromeTop
     @State private var status: ExploreAuthStatus?
     @State private var unlocked: LibrarySession?
     @State private var pin = ""
@@ -44,18 +44,18 @@ struct ExploreLockedView: View {
             if !session.client.exploreSupportsLockedFolder {
                 ContentUnavailableView("Session Login Required", systemImage: "lock", description: Text("Sign in with email and password, or with single sign-on, to use Locked Folder. API keys cannot unlock a session."))
                     .padding(.top, primaryChromeHeight + (chromeTop ?? 0))
-                    .mimmichSlidingPageContent()
+                    .mimichSlidingPageContent()
             } else if let unlocked {
                 AssetGridContainer(source: .locked, title: String(localized: "Locked Folder"))
                     .environment(unlocked)
-                    .environment(\.mimmichTimelineLeadingControl, AnyView(lockButton))
+                    .environment(\.mimichTimelineLeadingControl, AnyView(lockButton))
                     .focusedSceneValue(\.lockedFolderAction, LockedFolderAction(lock: lock))
             } else {
                 Group {
                     if canUseTouchID && !usePIN { touchIDPrompt } else { pinForm }
                 }
                 .padding(.top, primaryChromeHeight + (chromeTop ?? 0))
-                .mimmichSlidingPageContent()
+                .mimichSlidingPageContent()
             }
         }
         .task {
@@ -83,8 +83,8 @@ struct ExploreLockedView: View {
     }
 
     private var lockButton: some View {
-        Button { lock() } label: { MimmichToolbarIcon(title: "Lock", symbol: "lock.fill") }
-            .buttonStyle(MimmichControlStyle())
+        Button { lock() } label: { MimichToolbarIcon(title: "Lock", symbol: "lock.fill") }
+            .buttonStyle(MimichControlStyle())
             .help("Lock (⌃⌘L)")
     }
 
@@ -107,8 +107,8 @@ struct ExploreLockedView: View {
             Text(touchFailed ? "Touch ID didn't unlock the Locked Folder." : "Touch ID to unlock")
                 .foregroundStyle(.secondary)
             HStack(spacing: 16) {
-                if touchFailed { Button("Try Again") { retryTouchID() }.mimmichLabelHover() }
-                Button("Use PIN") { touchContext.invalidate(); usePIN = true }.mimmichLabelHover()
+                if touchFailed { Button("Try Again") { retryTouchID() }.mimichLabelHover() }
+                Button("Use PIN") { touchContext.invalidate(); usePIN = true }.mimichLabelHover()
             }
             .buttonStyle(.link)
             .disabled(busy)
@@ -123,14 +123,14 @@ struct ExploreLockedView: View {
         VStack(spacing: 16) {
             Image(systemName: "lock.fill").font(.system(size: 48)).foregroundStyle(.secondary)
             Text(status?.pinCode == false ? "Set Up Locked Folder" : "Unlock Locked Folder").font(.title2)
-            SecureField("Six-digit PIN", text: $pin).frame(width: 220).mimmichRowHover()
-            if status?.pinCode == false { SecureField("Confirm PIN", text: $confirmation).frame(width: 220).mimmichRowHover() }
+            SecureField("Six-digit PIN", text: $pin).frame(width: 220).mimichRowHover()
+            if status?.pinCode == false { SecureField("Confirm PIN", text: $confirmation).frame(width: 220).mimichRowHover() }
             Button(status?.pinCode == false ? "Set PIN and Unlock" : "Unlock") { Task { await unlock() } }
                 .keyboardShortcut(.defaultAction)
                 .disabled(status == nil || busy || pin.range(of: "^[0-9]{6}$", options: .regularExpression) == nil || (status?.pinCode == false && pin != confirmation))
             if canUseTouchID {
                 Button("Use Touch ID") { usePIN = false; retryTouchID() }.buttonStyle(.link)
-                    .mimmichLabelHover()
+                    .mimichLabelHover()
             }
             Text("Locks when you leave the Locked Folder, lock the screen, or keep the app inactive for 15 minutes.").font(.caption).foregroundStyle(.secondary)
             if touchIDEnabled && LockedFolderTouchID.isAvailable && !canUseTouchID {

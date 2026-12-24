@@ -15,7 +15,7 @@ extension LibrarySession {
 
 struct PersonDetailView: View {
     @Environment(LibrarySession.self) private var session
-    @Environment(\.mimmichTimelineChromeTop) private var timelineChromeTop
+    @Environment(\.mimichTimelineChromeTop) private var timelineChromeTop
     @State var person: Person
     @State private var count: Int?
     @State private var editing = false
@@ -31,10 +31,10 @@ struct PersonDetailView: View {
         AssetGridContainer(source: .person(person.id), title: person.displayName, headerScrolls: true) {
             header
         }
-        .environment(\.mimmichTimelineLeadingControl, timelineChromeTop == nil ? nil : AnyView(
-            personMenu(compact: true).menuStyle(.button).buttonStyle(MimmichControlStyle())
+        .environment(\.mimichTimelineLeadingControl, timelineChromeTop == nil ? nil : AnyView(
+            personMenu(compact: true).menuStyle(.button).buttonStyle(MimichControlStyle())
         ))
-        .toolbar(id: mimmichWindowToolbarID) {
+        .toolbar(id: mimichWindowToolbarID) {
             if timelineChromeTop == nil, grid.viewerID == nil {
                 ToolbarItem(id: "personMenu") { personMenu() }
             }
@@ -93,12 +93,12 @@ struct PersonDetailView: View {
                         if count != nil { Text(verbatim: "·") }
                         Button("\(birthday.formatted(date: .abbreviated, time: .omitted)) · Age \(age)") { editing = true }
                             .buttonStyle(.plain)
-                            .mimmichLabelHover()
+                            .mimichLabelHover()
                             .help("Edit Name and Birthday…")
                     } else {
                         if count != nil { Text(verbatim: "·") }
                         Button("Add Birthday") { editing = true }.buttonStyle(.link)
-                            .mimmichLabelHover()
+                            .mimichLabelHover()
                     }
                 }
                 .font(.callout).foregroundStyle(.secondary)
@@ -126,7 +126,7 @@ struct PersonDetailView: View {
             Button("Merge with Another Person…") { merging = true }
         } label: {
             if compact {
-                MimmichToolbarIcon(title: "Person", symbol: "person.crop.circle")
+                MimichToolbarIcon(title: "Person", symbol: "person.crop.circle")
             } else {
                 Label("Person", systemImage: "person.crop.circle")
             }
@@ -190,10 +190,10 @@ struct PersonEditSheet: View {
             Text("Edit Person").font(.headline)
             TextField("Name", text: $name)
             Toggle("Birthday", isOn: $hasBirthday.animation(.smooth(duration: 0.25)))
-                .mimmichRowHover()
+                .mimichRowHover()
             if hasBirthday {
                 DatePicker("Date of Birth", selection: $birthday, in: ...Date.now, displayedComponents: .date)
-                    .mimmichPickerHover()
+                    .mimichPickerHover()
             }
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
@@ -235,7 +235,7 @@ struct InspectorPeopleList: View {
                     }
                 } label: { Label(person.name.isEmpty ? "Unnamed Person" : person.name, systemImage: "person.crop.circle") }
                     .buttonStyle(.link)
-                    .mimmichLabelHover()
+                    .mimichLabelHover()
             }
         }
         .alert("People", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {

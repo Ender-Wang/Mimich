@@ -59,7 +59,7 @@ struct AccountPreferencesView: View {
             Section {
                 AccountFeaturePreference(title: "Shared Links", value: $draft.sharedLinks)
                 Link("Manage Partner Sharing in Immich", destination: session.client.serverURL.appending(path: "user-settings"))
-                    .mimmichLabelHover()
+                    .mimichLabelHover()
             } header: {
                 SettingsHeading.sharing
             }
@@ -71,7 +71,7 @@ struct AccountPreferencesView: View {
         if draft.memories?.duration != nil {
             Stepper("Memory Duration: \(draft.memories?.duration ?? 5) seconds", value: Binding(
                 get: { draft.memories?.duration ?? 5 }, set: { draft.memories?.duration = $0 }), in: 1...60)
-                .mimmichRowHover()
+                .mimichRowHover()
         }
         AccountFeaturePreference(title: "Ratings", value: $draft.ratings)
         AccountFeaturePreference(title: "Folders", value: $draft.folders)
@@ -80,13 +80,13 @@ struct AccountPreferencesView: View {
         if draft.people != nil {
             Stepper("Minimum Faces: \(draft.people?.minimumFaces ?? 1)", value: Binding(
                 get: { draft.people?.minimumFaces ?? 1 }, set: { draft.people?.minimumFaces = $0 }), in: 1...1000)
-                .mimmichRowHover()
+                .mimichRowHover()
             Picker("People Update Strategy", selection: Binding(
                 get: { draft.people?.updateStrategy ?? "self" }, set: { draft.people?.updateStrategy = $0 })) {
                 Text("Only This Person").tag("self")
                 Text("Everyone").tag("everyone")
             }
-            .mimmichPickerHover()
+            .mimichPickerHover()
         }
         Section {
             if draft.albums != nil {
@@ -95,19 +95,19 @@ struct AccountPreferencesView: View {
                     Text("Newest First").tag("desc")
                     Text("Oldest First").tag("asc")
                 }
-                .mimmichPickerHover()
+                .mimichPickerHover()
             }
             if draft.cast?.gCastEnabled != nil {
                 Toggle("Google Cast", isOn: Binding(get: { draft.cast?.gCastEnabled ?? false }, set: { draft.cast?.gCastEnabled = $0 }))
-                    .mimmichRowHover()
+                    .mimichRowHover()
             }
             if draft.recentlyAdded?.sidebarWeb != nil {
                 Toggle("Recently Added in Web Sidebar", isOn: Binding(get: { draft.recentlyAdded?.sidebarWeb ?? false }, set: { draft.recentlyAdded?.sidebarWeb = $0 }))
-                    .mimmichRowHover()
+                    .mimichRowHover()
             }
             if draft.purchase?.showSupportBadge != nil {
                 Toggle("Show Support Badge", isOn: Binding(get: { draft.purchase?.showSupportBadge ?? false }, set: { draft.purchase?.showSupportBadge = $0 }))
-                    .mimmichRowHover()
+                    .mimichRowHover()
             }
         }
     }
@@ -122,10 +122,10 @@ struct AccountPreferencesView: View {
                     guard value.isFinite, abs(value - current) > 0.001 else { return }
                     draft.download?.archiveSize = Int64(min(max(value, 0.01), 8192) * 1_073_741_824)
                 }), format: .number)
-                .mimmichRowHover()
+                .mimichRowHover()
             if draft.download?.includeEmbeddedVideos != nil {
                 Toggle("Include Embedded Videos", isOn: Binding(get: { draft.download?.includeEmbeddedVideos ?? false }, set: { draft.download?.includeEmbeddedVideos = $0 }))
-                    .mimmichRowHover()
+                    .mimichRowHover()
             }
         } header: {
             SettingsHeading.downloads
@@ -137,11 +137,11 @@ struct AccountPreferencesView: View {
         if draft.emailNotifications != nil {
             Section("Email Notifications") {
                 Toggle("Enable Email Notifications", isOn: Binding(get: { draft.emailNotifications?.enabled ?? false }, set: { draft.emailNotifications?.enabled = $0 }))
-                    .mimmichRowHover()
+                    .mimichRowHover()
                 Toggle("Album Invitations", isOn: Binding(get: { draft.emailNotifications?.albumInvite ?? false }, set: { draft.emailNotifications?.albumInvite = $0 }))
-                    .mimmichRowHover()
+                    .mimichRowHover()
                 Toggle("Album Updates", isOn: Binding(get: { draft.emailNotifications?.albumUpdate ?? false }, set: { draft.emailNotifications?.albumUpdate = $0 }))
-                    .mimmichRowHover()
+                    .mimichRowHover()
             }
         }
     }
@@ -190,11 +190,11 @@ private struct AccountFeaturePreference: View {
             Section(title) {
                 if value?.enabled != nil {
                     Toggle("Enabled", isOn: Binding(get: { value?.enabled ?? false }, set: { value?.enabled = $0 }))
-                        .mimmichRowHover()
+                        .mimichRowHover()
                 }
                 if value?.sidebarWeb != nil {
                     Toggle("Show in Web Sidebar", isOn: Binding(get: { value?.sidebarWeb ?? false }, set: { value?.sidebarWeb = $0 }))
-                        .mimmichRowHover()
+                        .mimichRowHover()
                 }
             }
         }

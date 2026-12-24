@@ -1,11 +1,11 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry fileprivate var mimmichBrowseCardWidth: CGFloat?
-    @Entry var browsePreview: Binding<MimmichBrowsePreview?>?
+    @Entry fileprivate var mimichBrowseCardWidth: CGFloat?
+    @Entry var browsePreview: Binding<MimichBrowsePreview?>?
 }
 
-struct MimmichBrowseRow<Cards: View>: View {
+struct MimichBrowseRow<Cards: View>: View {
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     let title: LocalizedStringResource
     let symbol: String
@@ -19,28 +19,28 @@ struct MimmichBrowseRow<Cards: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                MimmichUITrace.action(.libraryRow, "open")
+                MimichUITrace.action(.libraryRow, "open")
                 open()
             } label: {
                 HStack(spacing: 8) {
-                    Label { Text(title) } icon: { Image(systemName: symbol).mimmichIcon(.compact) }
+                    Label { Text(title) } icon: { Image(systemName: symbol).mimichIcon(.compact) }
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
                 .font(.headline)
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(MimmichControlStyle(row: true, padding: .sides))
-            .traceMimmichElement(.libraryRow)
+            .buttonStyle(MimichControlStyle(row: true, padding: .sides))
+            .traceMimichElement(.libraryRow)
             .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+            .padding(.horizontal, MimichChromeMetrics.catalogSideInset)
 
             if showsCoverGrid {
-                LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing) { cards }
+                LazyVGrid(columns: MimichCoverGrid.columns(at: thumbnailSize), spacing: MimichCoverGrid.rowSpacing) { cards }
                     .scrollTargetLayout()
-                    .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+                    .padding(.horizontal, MimichChromeMetrics.catalogSideInset)
             } else {
-                MimmichBrowseRail(title: title, ids: ids, returnTarget: returnTarget, measureViewport: measureViewport) {
+                MimichBrowseRail(title: title, ids: ids, returnTarget: returnTarget, measureViewport: measureViewport) {
                     cards.padding(.bottom, 3)
                 }
             }
@@ -58,10 +58,10 @@ private extension GeometryProxy {
     }
 }
 
-private struct MimmichBrowseRail<Cards: View>: View {
+private struct MimichBrowseRail<Cards: View>: View {
     @Environment(\.browseRowPosition) private var rowPosition
     @State private var localPosition = BrowsePosition()
-    @Environment(\.mimmichTimelineColumns) private var timelineColumns
+    @Environment(\.mimichTimelineColumns) private var timelineColumns
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @State private var viewportWidth: CGFloat?
     let title: LocalizedStringResource
@@ -75,16 +75,16 @@ private struct MimmichBrowseRail<Cards: View>: View {
     private var cardWidth: CGFloat {
         if let timelineColumns { return timelineColumns.tileSide }
         guard let viewportWidth else { return thumbnailSize }
-        let layout = GridMetrics.ColumnZoom(viewportWidth: viewportWidth, spacing: MimmichCoverGrid.spacing).layout(at: thumbnailSize)
+        let layout = GridMetrics.ColumnZoom(viewportWidth: viewportWidth, spacing: MimichCoverGrid.spacing).layout(at: thumbnailSize)
         return min(layout.tileSide, thumbnailSize * 1.8)
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: timelineColumns?.spacing ?? MimmichCoverGrid.spacing) { cards }
+                LazyHStack(alignment: .top, spacing: timelineColumns?.spacing ?? MimichCoverGrid.spacing) { cards }
                     .scrollTargetLayout()
-                    .environment(\.mimmichBrowseCardWidth, cardWidth)
+                    .environment(\.mimichBrowseCardWidth, cardWidth)
                     .background {
                         // The horizontal scroll view intercepts taps before they reach the grid's background.
                         if let onBackgroundTap {
@@ -108,7 +108,7 @@ private struct MimmichBrowseRail<Cards: View>: View {
     }
 }
 
-enum MimmichCoverGrid {
+enum MimichCoverGrid {
     static let spacing: CGFloat = 4
     static let rowSpacing: CGFloat = 20
 
@@ -120,7 +120,7 @@ enum MimmichCoverGrid {
     }
 }
 
-struct MimmichCatalogCover<Artwork: View>: View {
+struct MimichCatalogCover<Artwork: View>: View {
     let route: SidebarItem
     @ViewBuilder let artwork: Artwork
 
@@ -128,15 +128,15 @@ struct MimmichCatalogCover<Artwork: View>: View {
         let cornerRadius: CGFloat = 10
         Color.clear.aspectRatio(4 / 3.0, contentMode: .fit)
             .overlay { artwork }
-            .mimmichHoverCover(in: .rect(cornerRadius: cornerRadius))
-            .mimmichCardSource(route, cornerRadius: cornerRadius)
+            .mimichHoverCover(in: .rect(cornerRadius: cornerRadius))
+            .mimichCardSource(route, cornerRadius: cornerRadius)
     }
 }
 
-struct MimmichBrowseCard: View {
+struct MimichBrowseCard: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.mimmichBrowseCardWidth) private var alignedWidth
+    @Environment(\.mimichBrowseCardWidth) private var alignedWidth
     var assetID: String?
     let title: String?
     var subtitle: String?
@@ -159,31 +159,31 @@ struct MimmichBrowseCard: View {
         let thumbnail = RemoteThumbnail(pipeline: session.pipeline, assetID: visibleAssetID, placeholderSystemImage: icon,
                                         displayRendition: rendition)
             .frame(width: size.width, height: size.height)
-            .mimmichMediaZoom()
+            .mimichMediaZoom()
         VStack(alignment: circle ? .center : .leading, spacing: 5) {
             if circle {
                 thumbnail.clipShape(Circle())
             } else {
                 thumbnail.clipShape(.rect(cornerRadius: 7))
-                    .mimmichCardSource(cardRevealID, cornerRadius: 7)
+                    .mimichCardSource(cardRevealID, cornerRadius: 7)
             }
             if let title { Text(title).font(.callout.weight(.medium)).lineLimit(1) }
             if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }
         .frame(width: cardWidth, alignment: circle ? .center : .leading)
         .contentShape(Rectangle())
-        .mimmichMediaTarget(enabled: visibleAssetID != nil)
-        .traceMimmichElement(.libraryCard)
+        .mimichMediaTarget(enabled: visibleAssetID != nil)
+        .traceMimichElement(.libraryCard)
     }
 }
 
 @MainActor
-struct MimmichBrowsePreview: Identifiable {
+struct MimichBrowsePreview: Identifiable {
     let id = UUID()
     let model: AssetGridModel
-    let anchors: MimmichBrowseAnchors
+    let anchors: MimichBrowseAnchors
 
-    static func memory(_ memory: ExploreMemory, duration: Int, session: LibrarySession, anchors: MimmichBrowseAnchors,
+    static func memory(_ memory: ExploreMemory, duration: Int, session: LibrarySession, anchors: MimichBrowseAnchors,
                        cards: Binding<[ExploreMemory]>, savedOnly: Bool = false) -> Self? {
         guard let model = AssetGridModel(memory: memory, duration: duration, session: session, changed: { updated in
             guard let index = cards.wrappedValue.firstIndex(where: { $0.id == updated.id }) else { return }
@@ -208,7 +208,7 @@ struct MimmichBrowsePreview: Identifiable {
 }
 
 @MainActor @Observable
-final class MimmichBrowseAnchors {
+final class MimichBrowseAnchors {
     var frames: [String: CGRect] = [:]
     var viewport: CGRect = .null
     var target: String?
@@ -230,9 +230,9 @@ final class MimmichBrowseAnchors {
     }
 }
 
-struct MimmichBrowsePresentation: ViewModifier {
+struct MimichBrowsePresentation: ViewModifier {
     @Environment(LibrarySession.self) private var session
-    @Binding var preview: MimmichBrowsePreview?
+    @Binding var preview: MimichBrowsePreview?
     @State private var pull = ViewerPull()
 
     func body(content: Content) -> some View {
@@ -278,29 +278,29 @@ struct MimmichBrowsePresentation: ViewModifier {
     }
 }
 
-struct MimmichAssetBrowseRow: View {
+struct MimichAssetBrowseRow: View {
     @Environment(LibrarySession.self) private var session
     let source: GridSource
     let title: LocalizedStringResource
     let symbol: String
     let open: () -> Void
-    let showPreview: (MimmichBrowsePreview) -> Void
+    let showPreview: (MimichBrowsePreview) -> Void
     @State private var items: [AssetItem] = []
     @State private var loading = true
-    @State private var anchors = MimmichBrowseAnchors()
+    @State private var anchors = MimichBrowseAnchors()
     @FocusState private var focusedID: String?
 
     var body: some View {
         let visible = items.filter { !session.services.hiddenAssetIDs.contains($0.id) }
-        MimmichBrowseRow(title: title, symbol: symbol, open: open, ids: visible.map(\.id), returnTarget: anchors.target, measureViewport: { anchors.viewport = $0 }) {
+        MimichBrowseRow(title: title, symbol: symbol, open: open, ids: visible.map(\.id), returnTarget: anchors.target, measureViewport: { anchors.viewport = $0 }) {
             ForEach(visible) { asset in
                 Button {
                     let model = AssetGridModel(source: source, session: session, preview: visible)
                     model.open(asset.id)
                     anchors.focusID = nil
-                    showPreview(MimmichBrowsePreview(model: model, anchors: anchors))
+                    showPreview(MimichBrowsePreview(model: model, anchors: anchors))
                 } label: {
-                    MimmichBrowseCard(assetID: asset.id, title: nil, icon: asset.isVideo ? "play.rectangle" : "photo")
+                    MimichBrowseCard(assetID: asset.id, title: nil, icon: asset.isVideo ? "play.rectangle" : "photo")
                         .opacity(anchors.movingID == asset.id ? 0 : 1)
                 }
                 .buttonStyle(.plain)
@@ -382,7 +382,7 @@ struct MimmichAssetBrowseRow: View {
     }
 }
 
-struct MimmichPeopleBrowseRow: View {
+struct MimichPeopleBrowseRow: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @State private var people: [Person] = []
@@ -390,13 +390,13 @@ struct MimmichPeopleBrowseRow: View {
     var choose: ((Person) -> Void)?
 
     var body: some View {
-        MimmichBrowseRow(title: "People", symbol: "person.2", open: { navigation.select(.people) }, ids: people.map(\.id)) {
+        MimichBrowseRow(title: "People", symbol: "person.2", open: { navigation.select(.people) }, ids: people.map(\.id)) {
             ForEach(people) { person in
                 Button {
                     if let choose { choose(person) }
                     else { navigation.openCard(.personTimeline(person)) }
                 } label: {
-                    MimmichPersonCard(pipeline: session.pipeline, person: person)
+                    MimichPersonCard(pipeline: session.pipeline, person: person)
                 }
                 .buttonStyle(.plain)
                 .browseItem(person.id)
@@ -413,8 +413,8 @@ struct MimmichPeopleBrowseRow: View {
     }
 }
 
-private struct MimmichPersonCard: View {
-    @Environment(\.mimmichBrowseCardWidth) private var alignedWidth
+private struct MimichPersonCard: View {
+    @Environment(\.mimichBrowseCardWidth) private var alignedWidth
     let pipeline: ImagePipeline
     let person: Person
     @State private var picture: CGImage?
@@ -433,25 +433,25 @@ private struct MimmichPersonCard: View {
                 }
             }
             .frame(width: diameter, height: diameter)
-            .mimmichHoverCover(in: Circle())
+            .mimichHoverCover(in: Circle())
             .accessibilityHidden(true)
             Text(person.name.isEmpty ? String(localized: "Unnamed") : person.name)
                 .font(.callout.weight(.medium)).lineLimit(1)
         }
         .frame(width: cardWidth)
         .contentShape(Rectangle())
-        .mimmichMediaTarget()
+        .mimichMediaTarget()
         .task(id: person.id) {
             picture = await pipeline.personThumbnail(person.id)
         }
     }
 }
 
-struct MimmichMemoryCard: View {
+struct MimichMemoryCard: View {
     @Environment(LibrarySession.self) private var session
-    @Environment(\.mimmichBrowseCardWidth) private var rowWidth
+    @Environment(\.mimichBrowseCardWidth) private var rowWidth
     let memory: ExploreMemory
-    let anchors: MimmichBrowseAnchors
+    let anchors: MimichBrowseAnchors
     var isTimeline = false
     var isSelected = false
 
@@ -469,7 +469,7 @@ struct MimmichMemoryCard: View {
             RemoteThumbnail(pipeline: session.pipeline, assetID: cover?.id, size: rowWidth == nil ? .preview : .thumbnail,
                             placeholderSystemImage: "photo.on.rectangle")
                 .aspectRatio(16.0 / 9, contentMode: .fit)
-                .mimmichHoverCover(in: .rect(cornerRadius: 7), selected: isSelected)
+                .mimichHoverCover(in: .rect(cornerRadius: 7), selected: isSelected)
                 .contentShape(.rect(cornerRadius: 7))
                 .timelineSelection(isSelected, corner: 7)
                 .opacity(anchors.movingID == memory.id ? 0 : 1)
@@ -483,17 +483,17 @@ struct MimmichMemoryCard: View {
             .allowsHitTesting(false)
         }
         .frame(width: rowWidth, alignment: .leading)
-        .mimmichMediaTarget(enabled: anchors.movingID == nil)
-        .traceMimmichElement(.libraryCard)
+        .mimichMediaTarget(enabled: anchors.movingID == nil)
+        .traceMimichElement(.libraryCard)
     }
 }
 
-struct MimmichMemoriesRow: View {
+struct MimichMemoriesRow: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.browsePreview) private var browsePreview
-    @Environment(\.mimmichBackdropRoute) private var backdropRoute
-    @Environment(\.mimmichTimelineColumns) private var timelineColumns
+    @Environment(\.mimichBackdropRoute) private var backdropRoute
+    @Environment(\.mimichTimelineColumns) private var timelineColumns
     var timeline: AssetGridModel?
     var topInset: CGFloat = 0
     @State private var libraryMemories: [ExploreMemory] = []
@@ -501,7 +501,7 @@ struct MimmichMemoriesRow: View {
     @State private var nextPage: Int?
     @State private var loading = true
     @State private var duration = 5
-    @State private var anchors = MimmichBrowseAnchors()
+    @State private var anchors = MimichBrowseAnchors()
     @FocusState private var focusedID: String?
 
     private var memories: [ExploreMemory] {
@@ -524,7 +524,7 @@ struct MimmichMemoriesRow: View {
     var body: some View {
         Group {
             if timeline == nil {
-                MimmichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
+                MimichBrowseRow(title: "Memories", symbol: "sparkles.rectangle.stack",
                                  open: { navigation.select(.explore(.memories)) }, ids: memories.map(\.id), returnTarget: anchors.target,
                                  measureViewport: { anchors.viewport = $0 }) {
                     cards
@@ -533,12 +533,12 @@ struct MimmichMemoriesRow: View {
                     }
                 }
             } else if !memories.isEmpty {
-                MimmichBrowseRail(title: "Memories", indicators: .hidden, returnTarget: anchors.target,
+                MimichBrowseRail(title: "Memories", indicators: .hidden, returnTarget: anchors.target,
                                   measureViewport: { anchors.viewport = $0 }, onBackgroundTap: clearSelection) { cards }
                     // Let cards scroll under the date rail while the grid below keeps its inset.
                     .padding(.trailing, -(timelineColumns?.reservedWidth ?? 0))
-                    .mimmichBackdropSelection(selectedCoverID, in: backdropRoute)
-                    .padding(.vertical, MimmichChromeMetrics.dateRowInset)
+                    .mimichBackdropSelection(selectedCoverID, in: backdropRoute)
+                    .padding(.vertical, MimichChromeMetrics.dateRowInset)
                     .padding(.top, topInset)
                     .transition(.opacity)
             }
@@ -596,7 +596,7 @@ struct MimmichMemoriesRow: View {
             Group {
                 if let timeline {
                     let selected = timeline.selectedMemoryID == memory.id
-                    MimmichMemoryCard(memory: memory, anchors: anchors, isTimeline: true, isSelected: selected)
+                    MimichMemoryCard(memory: memory, anchors: anchors, isTimeline: true, isSelected: selected)
                         .timelineClicks {
                             timeline.selectMemory(memory.id)
                             focusedID = memory.id
@@ -620,7 +620,7 @@ struct MimmichMemoriesRow: View {
                         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                         .accessibilityAction { play(memory) }
                 } else {
-                    Button { play(memory) } label: { MimmichMemoryCard(memory: memory, anchors: anchors) }
+                    Button { play(memory) } label: { MimichMemoryCard(memory: memory, anchors: anchors) }
                         .buttonStyle(.plain)
                 }
             }
@@ -639,7 +639,7 @@ struct MimmichMemoriesRow: View {
             Binding(get: { grid.timelineMemories?.cards ?? [] }, set: { grid.timelineMemories?.cards = $0 })
         } ?? $libraryMemories
         let seconds = timeline?.timelineMemories?.duration ?? duration
-        if let preview = MimmichBrowsePreview.memory(memory, duration: seconds, session: session, anchors: anchors, cards: binding) {
+        if let preview = MimichBrowsePreview.memory(memory, duration: seconds, session: session, anchors: anchors, cards: binding) {
             // Tab and accessibility actions can activate a card without a preceding click.
             if let timeline, timeline.selectedMemoryID != memory.id { timeline.selectMemory(memory.id) }
             browsePreview?.wrappedValue = preview

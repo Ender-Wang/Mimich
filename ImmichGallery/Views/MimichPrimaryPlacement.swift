@@ -1,6 +1,6 @@
 import Foundation
 
-struct MimmichPrimaryPlacement: Equatable {
+struct MimichPrimaryPlacement: Equatable {
     // The native item also hosts the centered page controls when they are promoted.
     private static let maximumSlotExpansion: CGFloat = 472
     // Clearance for the traffic lights and account item. The leading tools include Back.

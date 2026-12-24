@@ -5,34 +5,34 @@ import SwiftUI
 struct GridInfoTool: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: AssetGridModel?
-    var width: CGFloat = MimmichChromeMetrics.primaryPillHeight
-    var height: CGFloat = MimmichChromeMetrics.primaryPillHeight
-    var spacing: CGFloat = MimmichChromeMetrics.toolbarButtonSpacing
+    var width: CGFloat = MimichChromeMetrics.primaryPillHeight
+    var height: CGFloat = MimichChromeMetrics.primaryPillHeight
+    var spacing: CGFloat = MimichChromeMetrics.toolbarButtonSpacing
 
     func body(content: Content) -> some View {
         let available = model?.currentAssetID != nil
         content
-            .modifier(MimmichToolbarLeadingInset(inset: available ? width + spacing : 0))
+            .modifier(MimichToolbarLeadingInset(inset: available ? width + spacing : 0))
             .overlay(alignment: .leading) {
                 if let model, available {
                     AssetInfoButton(model: model, width: width, height: height)
-                        .mimmichPageToolGlass(interactive: true)
+                        .mimichPageToolGlass(interactive: true)
                         .transition(.scale(scale: 0.06, anchor: .leading).combined(with: .opacity))
                 }
             }
-            .animation(reduceMotion ? nil : MimmichChromeMetrics.backAnimation, value: available)
+            .animation(reduceMotion ? nil : MimichChromeMetrics.backAnimation, value: available)
     }
 }
 
 struct AssetInfoButton: View {
-    @Environment(\.mimmichNavigationScroll) private var navigationScroll
-    @Environment(\.mimmichBackdropRoute) private var route
+    @Environment(\.mimichNavigationScroll) private var navigationScroll
+    @Environment(\.mimichBackdropRoute) private var route
     @State private var source = InfoPopoverSource()
     @State private var holdsNavigation = false
     let model: AssetGridModel
     var anchor: AssetGridModel.InfoAnchor = .grid
-    var width: CGFloat = MimmichChromeMetrics.primaryControlHeight
-    var height: CGFloat = MimmichChromeMetrics.primaryControlHeight
+    var width: CGFloat = MimichChromeMetrics.primaryControlHeight
+    var height: CGFloat = MimichChromeMetrics.primaryControlHeight
     var step: ((Int) -> Void)?
 
     private var presented: Binding<Bool> {
@@ -50,16 +50,16 @@ struct AssetInfoButton: View {
         let above = anchor == .fullScreen
         let progress = anchor == .grid ? 0 : model.infoSwipeProgress
         return Button { model.toggleInfo(at: anchor) } label: {
-            Image(systemName: "info.circle").mimmichIcon(.toolbar)
+            Image(systemName: "info.circle").mimichIcon(.toolbar)
                 .frame(width: width, height: height)
                 .background(Circle().fill(.primary.opacity(0.14 * progress)))
                 .scaleEffect(1 + 0.1 * progress)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(MimmichControlStyle(selected: progress > 0))
+        .buttonStyle(MimichControlStyle(selected: progress > 0))
         .accessibilityLabel("Info")
         .help("Info")
-        .traceMimmichElement(anchor == .grid ? .gridInfo : .viewerInfo)
+        .traceMimichElement(anchor == .grid ? .gridInfo : .viewerInfo)
         .background(source.allowsHitTesting(false))
         .popover(isPresented: presented, arrowEdge: above ? .top : .bottom) {
             // Native toolbar items live outside the grid's environment, including Locked Folder.
@@ -81,7 +81,7 @@ struct AssetInfoButton: View {
         guard holdsNavigation != showing else { return }
         holdsNavigation = showing
         navigationScroll?.hold(showing, for: route)
-        MimmichUITrace.state(anchor == .grid ? .gridInfo : .viewerInfo, "presented", showing)
+        MimichUITrace.state(anchor == .grid ? .gridInfo : .viewerInfo, "presented", showing)
     }
 
     private func move(_ press: KeyPress) -> KeyPress.Result {
@@ -391,10 +391,10 @@ private struct InspectorMap: View {
             Button {
                 MKMapItem(placemark: MKPlacemark(coordinate: coordinate)).openInMaps()
             } label: {
-                Image(systemName: "arrow.up.right.square").mimmichIcon(.compact)
+                Image(systemName: "arrow.up.right.square").mimichIcon(.compact)
                     .frame(width: 28, height: 28).contentShape(Circle())
             }
-            .buttonStyle(MimmichControlStyle())
+            .buttonStyle(MimichControlStyle())
             .adaptiveGlass(in: Circle(), interactive: true)
             .accessibilityLabel("Open Location in Maps")
             .help("Open Location in Maps")
@@ -403,8 +403,8 @@ private struct InspectorMap: View {
     }
 
     private func trace(_ phase: String) {
-        MimmichPerformanceTrace.mapCanvas(phase, in: session.macWindow, markers: 1,
+        MimichPerformanceTrace.mapCanvas(phase, in: session.macWindow, markers: 1,
                                            clusters: 0, places: 0, renderer: "inspector-maplibre")
-        MimmichPerformanceTrace.memoryCheckpoint(phase, session: session)
+        MimichPerformanceTrace.memoryCheckpoint(phase, session: session)
     }
 }

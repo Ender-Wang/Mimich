@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Keep symbol artwork independent of the surrounding caption and button hit area.
-enum MimmichIconSize {
+enum MimichIconSize {
     case inline, compact, tab, toolbar
 
     var font: Font { .system(size: points, weight: .medium) }
@@ -18,25 +18,25 @@ enum MimmichIconSize {
 }
 
 extension View {
-    nonisolated func mimmichIcon(_ size: MimmichIconSize) -> some View {
+    nonisolated func mimichIcon(_ size: MimichIconSize) -> some View {
         font(size.font)
             .imageScale(.medium)
             .frame(width: ceil(size.points * 1.25), height: size.points + 2)
     }
 }
 
-struct MimmichIconLabelStyle: LabelStyle {
-    var size: MimmichIconSize = .inline
+struct MimichIconLabelStyle: LabelStyle {
+    var size: MimichIconSize = .inline
 
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 6) {
-            configuration.icon.mimmichIcon(size)
+            configuration.icon.mimichIcon(size)
             configuration.title
         }
     }
 }
 
-enum MimmichSymbol {
+enum MimichSymbol {
     static let viewOptions = "slider.horizontal.3"
     static let location = "mappin.and.ellipse"
     static let recentlyTaken = "camera.badge.clock"
@@ -48,7 +48,7 @@ enum MimmichSymbol {
     }
 }
 
-enum MimmichChromeMetrics {
+enum MimichChromeMetrics {
     static let titlebarHeight: CGFloat = 52
     static let primaryRowHeight: CGFloat = 54
     static let secondaryRowHeight: CGFloat = 42
@@ -123,7 +123,7 @@ enum MimmichChromeMetrics {
     static func pageLeadingWidth(windowWidth: CGFloat) -> CGFloat {
         let mapTools = toolbarGroupWidth(count: 3, controlWidth: primaryControlHeight)
         let expandedSearch = primaryPillHeight + catalogSearchInsets + searchTextWidth(albumSearchTitle)
-        let preferredWidth = max(expandedSearch, MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
+        let preferredWidth = max(expandedSearch, MimichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
         return min(max(mapTools, preferredWidth), mapTools + max(0, windowWidth - 780) / 2)
     }
 
@@ -132,15 +132,15 @@ enum MimmichChromeMetrics {
     static let secondaryPillTopInset = (secondaryRowHeight - compactPillHeight) / 2
 }
 
-struct MimmichWindowSurface<Page: View, Controls: View>: View {
+struct MimichWindowSurface<Page: View, Controls: View>: View {
     var sharesNativeTitlebar = false
     @ViewBuilder let page: (CGFloat) -> Page
     @ViewBuilder let controls: () -> Controls
-    @State private var nativeInset = MimmichChromeMetrics.titlebarHeight
+    @State private var nativeInset = MimichChromeMetrics.titlebarHeight
 
     private var controlsTop: CGFloat {
-        if sharesNativeTitlebar, nativeInset <= MimmichChromeMetrics.titlebarHeight { return 0 }
-        return max(MimmichChromeMetrics.titlebarHeight, nativeInset)
+        if sharesNativeTitlebar, nativeInset <= MimichChromeMetrics.titlebarHeight { return 0 }
+        return max(MimichChromeMetrics.titlebarHeight, nativeInset)
     }
 
     var body: some View {
@@ -159,41 +159,41 @@ struct MimmichWindowSurface<Page: View, Controls: View>: View {
 }
 
 extension EnvironmentValues {
-    @Entry var mimmichTimelineChromeTop: CGFloat?
-    @Entry var mimmichWindowToolbarInset: CGFloat?
-    @Entry var mimmichNativePrimaryToolbar = false
-    @Entry var mimmichWindowWidth: CGFloat = 780
-    @Entry var mimmichPageTransferOffset: CGFloat = 0
-    @Entry var mimmichPageControlsOpacity = 1.0
-    @Entry var mimmichPagePushInProgress = false
-    @Entry var mimmichPageRoute: AnyHashable?
-    @Entry var mimmichSecondaryHandoff: MimmichSecondaryHandoff?
+    @Entry var mimichTimelineChromeTop: CGFloat?
+    @Entry var mimichWindowToolbarInset: CGFloat?
+    @Entry var mimichNativePrimaryToolbar = false
+    @Entry var mimichWindowWidth: CGFloat = 780
+    @Entry var mimichPageTransferOffset: CGFloat = 0
+    @Entry var mimichPageControlsOpacity = 1.0
+    @Entry var mimichPagePushInProgress = false
+    @Entry var mimichPageRoute: AnyHashable?
+    @Entry var mimichSecondaryHandoff: MimichSecondaryHandoff?
 }
 
-struct MimmichSecondaryOptions: Equatable {
+struct MimichSecondaryOptions: Equatable {
     let width: CGFloat
     let selection: AnyHashable?
 }
 
-struct MimmichPageLayout: Equatable {
+struct MimichPageLayout: Equatable {
     var size: CGSize? = nil
-    var secondary: MimmichSecondaryOptions? = nil
+    var secondary: MimichSecondaryOptions? = nil
 }
 
-struct MimmichPageLayoutKey: PreferenceKey {
-    static var defaultValue: [AnyHashable: MimmichPageLayout] { [:] }
+struct MimichPageLayoutKey: PreferenceKey {
+    static var defaultValue: [AnyHashable: MimichPageLayout] { [:] }
 
-    static func reduce(value: inout [AnyHashable: MimmichPageLayout],
-                       nextValue: () -> [AnyHashable: MimmichPageLayout]) {
+    static func reduce(value: inout [AnyHashable: MimichPageLayout],
+                       nextValue: () -> [AnyHashable: MimichPageLayout]) {
         value.merge(nextValue()) { current, next in
-            MimmichPageLayout(size: next.size ?? current.size, secondary: next.secondary ?? current.secondary)
+            MimichPageLayout(size: next.size ?? current.size, secondary: next.secondary ?? current.secondary)
         }
     }
 }
 
-struct MimmichSecondaryHandoff {
-    let source: MimmichSecondaryOptions?
-    let target: MimmichSecondaryOptions?
+struct MimichSecondaryHandoff {
+    let source: MimichSecondaryOptions?
+    let target: MimichSecondaryOptions?
     var progress: CGFloat
     let incoming: Bool
 
@@ -227,29 +227,29 @@ struct MimmichSecondaryHandoff {
 
 extension View {
     @ViewBuilder
-    func mimmichSecondaryPage<Selection: CaseIterable & Equatable>(_ selection: Selection, enabled: Bool = true) -> some View
+    func mimichSecondaryPage<Selection: CaseIterable & Equatable>(_ selection: Selection, enabled: Bool = true) -> some View
         where Selection.AllCases == [Selection] {
         if enabled, let index = Selection.allCases.firstIndex(of: selection) {
-            mimmichSecondaryPage(index: index)
+            mimichSecondaryPage(index: index)
         } else { self }
     }
 
-    func mimmichSecondaryPage(index: Int) -> some View {
-        MimmichSecondaryPagePush(index: index, content: self)
+    func mimichSecondaryPage(index: Int) -> some View {
+        MimichSecondaryPagePush(index: index, content: self)
     }
 
-    func mimmichSlidingPageContent(_ enabled: Bool = true) -> some View {
-        modifier(MimmichSlidingPageContent(enabled: enabled))
+    func mimichSlidingPageContent(_ enabled: Bool = true) -> some View {
+        modifier(MimichSlidingPageContent(enabled: enabled))
     }
 
-    func mimmichPageControlsHandoff() -> some View { modifier(MimmichPageControlsHandoff()) }
+    func mimichPageControlsHandoff() -> some View { modifier(MimichPageControlsHandoff()) }
 }
 
 private extension EnvironmentValues {
-    @Entry var mimmichSecondaryPushForward = true
+    @Entry var mimichSecondaryPushForward = true
 }
 
-private struct MimmichSecondaryPagePush<Content: View>: View {
+private struct MimichSecondaryPagePush<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var current: Int?
     @State private var push: Push?
@@ -276,14 +276,14 @@ private struct MimmichSecondaryPagePush<Content: View>: View {
             (waiting?.page ?? content)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .id(displayed)
-                .transition(MimmichSecondarySlide())
+                .transition(MimichSecondarySlide())
         }
         .id(interruptedPush)
         .allowsHitTesting(waiting == nil)
-        .transformEnvironment(\.mimmichHoverSuppressed) { $0 = $0 || motion != nil }
-        .environment(\.mimmichSecondaryPushForward, forward)
+        .transformEnvironment(\.mimichHoverSuppressed) { $0 = $0 || motion != nil }
+        .environment(\.mimichSecondaryPushForward, forward)
         .transaction(value: displayed) { transaction in
-            transaction.animation = reduceMotion ? nil : MimmichChromeMetrics.pagePushAnimation
+            transaction.animation = reduceMotion ? nil : MimichChromeMetrics.pagePushAnimation
             guard let id = motion?.id else { return }
             transaction.addAnimationCompletion {
                 if push?.id == id { push = nil }
@@ -305,7 +305,7 @@ private struct MimmichSecondaryPagePush<Content: View>: View {
 
 // SwiftUI retains the departing page's transition. Both phases need the latest direction,
 // including when another selection reverses an unfinished push.
-private struct MimmichSecondarySlide: Transition {
+private struct MimichSecondarySlide: Transition {
     func body(content: Content, phase: TransitionPhase) -> some View {
         content.modifier(SlideOffset(phase: phase))
             .allowsHitTesting(phase.isIdentity)
@@ -313,7 +313,7 @@ private struct MimmichSecondarySlide: Transition {
     }
 
     private struct SlideOffset: ViewModifier {
-        @Environment(\.mimmichSecondaryPushForward) private var forward
+        @Environment(\.mimichSecondaryPushForward) private var forward
         let phase: TransitionPhase
 
         func body(content: Content) -> some View {
@@ -325,21 +325,21 @@ private struct MimmichSecondarySlide: Transition {
     }
 }
 
-private struct MimmichSlidingPageContent: ViewModifier {
-    @Environment(\.mimmichPageTransferOffset) private var offset
+private struct MimichSlidingPageContent: ViewModifier {
+    @Environment(\.mimichPageTransferOffset) private var offset
     let enabled: Bool
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if enabled {
-            content.modifier(MimmichSlidingOffset(animatableData: offset))
+            content.modifier(MimichSlidingOffset(animatableData: offset))
         } else {
             content
         }
     }
 }
 
-private struct MimmichSlidingOffset: ViewModifier, Animatable {
+private struct MimichSlidingOffset: ViewModifier, Animatable {
     var animatableData: CGFloat
 
     func body(content: Content) -> some View {
@@ -347,8 +347,8 @@ private struct MimmichSlidingOffset: ViewModifier, Animatable {
     }
 }
 
-private struct MimmichPageControlsHandoff: ViewModifier {
-    @Environment(\.mimmichPageControlsOpacity) private var opacity
+private struct MimichPageControlsHandoff: ViewModifier {
+    @Environment(\.mimichPageControlsOpacity) private var opacity
 
     func body(content: Content) -> some View {
         content.opacity(opacity)
@@ -357,10 +357,10 @@ private struct MimmichPageControlsHandoff: ViewModifier {
 
 // Both pages contribute items during a push. A different ID replaces the native
 // toolbar when the outgoing page disappears, detaching views still in layout.
-let mimmichWindowToolbarID = "mimmichWindow"
+let mimichWindowToolbarID = "mimichWindow"
 
 @ToolbarContentBuilder
-func mimmichWindowToolbarItem<Content: View>(id: String, placement: ToolbarItemPlacement,
+func mimichWindowToolbarItem<Content: View>(id: String, placement: ToolbarItemPlacement,
                                              @ViewBuilder content: () -> Content) -> some CustomizableToolbarContent {
     let view = content()
     if #available(macOS 26, *) {
@@ -373,7 +373,7 @@ func mimmichWindowToolbarItem<Content: View>(id: String, placement: ToolbarItemP
     }
 }
 
-struct MimmichNavigationInset<Bar: View>: ViewModifier {
+struct MimichNavigationInset<Bar: View>: ViewModifier {
     var overlayTop: CGFloat? = nil
     var slidesContent = false
     var fadesControls = true
@@ -388,15 +388,15 @@ struct MimmichNavigationInset<Bar: View>: ViewModifier {
         } else {
             // Keep the resting margin inside the scroll viewport so content can pass behind the controls.
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .mimmichSlidingPageContent(slidesContent)
+                .mimichSlidingPageContent(slidesContent)
                 .safeAreaInset(edge: .top, spacing: 0) { controls }
         }
     }
 
     @ViewBuilder private var controls: some View {
         // The page supplies the moving layer. Its shared navigation stays anchored during a push.
-        let row = bar().traceMimmichFrame("pageControls")
-        if fadesControls { row.mimmichPageControlsHandoff() }
+        let row = bar().traceMimichFrame("pageControls")
+        if fadesControls { row.mimichPageControlsHandoff() }
         else { row }
     }
 }

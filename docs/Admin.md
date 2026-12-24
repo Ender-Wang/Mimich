@@ -37,7 +37,7 @@ An attempt to create a uniquely named temporary empty library returned HTTP 403.
 Build command:
 
 ```sh
-xcodebuild -project Mimmich.xcodeproj -scheme Mimmich -configuration Debug -derivedDataPath build/DerivedData build
+xcodebuild -project Mimich.xcodeproj -scheme Mimich -configuration Debug -derivedDataPath build/DerivedData build
 ```
 
 The Debug build succeeded with no Swift warnings. Xcode emitted its existing tooling warning that App Intents metadata extraction was skipped because the app does not link AppIntents.

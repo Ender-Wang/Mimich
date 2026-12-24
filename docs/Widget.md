@@ -50,7 +50,7 @@ The group is `$(TeamIdentifierPrefix)dev.igol.ImmichGallery`. It is the `IMMICH_
 
 ## Verification
 
-- `xcodebuild -project Mimmich.xcodeproj -scheme Mimmich -configuration Debug -derivedDataPath build/DerivedData build`. The `.appex` is embedded in `Contents/PlugIns`, and its `Metadata.appintents` lists the four configuration intents, `NextPhotoIntent`, the three entities and `WidgetPhotoSource`.
+- `xcodebuild -project Mimich.xcodeproj -scheme Mimich -configuration Debug -derivedDataPath build/DerivedData build`. The `.appex` is embedded in `Contents/PlugIns`, and its `Metadata.appintents` lists the four configuration intents, `NextPhotoIntent`, the three entities and `WidgetPhotoSource`.
 - `python3 scripts/check-mac-localization.py` checks the widget's strings against the widget's own catalog (`ImmichGalleryWidget/Localizable.xcstrings`), which is all the extension can read at run time.
 - Manual checks:
   - add each widget and set each source, and see photos after opening the app;

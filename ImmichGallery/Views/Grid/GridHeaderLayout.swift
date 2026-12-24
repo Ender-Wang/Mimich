@@ -7,7 +7,7 @@ extension View {
         if Header.self == EmptyView.self || !shown {
             self
         } else {
-            modifier(MimmichNavigationInset { header })
+            modifier(MimichNavigationInset { header })
         }
     }
 }

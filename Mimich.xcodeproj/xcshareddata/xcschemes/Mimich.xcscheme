@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "1A0000000000000000000006"
-               BuildableName = "Mimmich.app"
-               BlueprintName = "Mimmich"
-               ReferencedContainer = "container:Mimmich.xcodeproj">
+               BuildableName = "Mimich.app"
+               BlueprintName = "Mimich"
+               ReferencedContainer = "container:Mimich.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -45,29 +45,29 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "1A0000000000000000000006"
-            BuildableName = "Mimmich.app"
-            BlueprintName = "Mimmich"
-            ReferencedContainer = "container:Mimmich.xcodeproj">
+            BuildableName = "Mimich.app"
+            BlueprintName = "Mimich"
+            ReferencedContainer = "container:Mimich.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <EnvironmentVariables>
          <EnvironmentVariable
-            key = "MIMMICH_TRACE_PERF"
+            key = "MIMICH_TRACE_PERF"
             value = "1"
             isEnabled = "NO">
          </EnvironmentVariable>
          <EnvironmentVariable
-            key = "MIMMICH_TRACE_FOCUS"
+            key = "MIMICH_TRACE_FOCUS"
             value = "1"
             isEnabled = "NO">
          </EnvironmentVariable>
          <EnvironmentVariable
-            key = "MIMMICH_TRACE_LAYOUT"
+            key = "MIMICH_TRACE_LAYOUT"
             value = "1"
             isEnabled = "NO">
          </EnvironmentVariable>
          <EnvironmentVariable
-            key = "MIMMICH_TRACE_UI"
+            key = "MIMICH_TRACE_UI"
             value = "1"
             isEnabled = "NO">
          </EnvironmentVariable>
@@ -84,9 +84,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "1A0000000000000000000006"
-            BuildableName = "Mimmich.app"
-            BlueprintName = "Mimmich"
-            ReferencedContainer = "container:Mimmich.xcodeproj">
+            BuildableName = "Mimich.app"
+            BlueprintName = "Mimich"
+            ReferencedContainer = "container:Mimich.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

@@ -7,7 +7,7 @@ struct PageSwipeNavigation: ViewModifier {
     @Environment(\.layoutDirection) private var layoutDirection
     let navigation: PageNavigation
     let viewerPresented: Bool
-    let chooseTab: (MimmichTab) -> Void
+    let chooseTab: (MimichTab) -> Void
     @State private var preview: PageSwipePreview?
     @State private var settling: UUID?
     @State private var transitioning = false
@@ -18,7 +18,7 @@ struct PageSwipeNavigation: ViewModifier {
         let enabled = !viewerPresented && !transitioning
         content
             .environment(\.pageSwipePreview, preview)
-            .environment(\.mimmichHoverSuppressed, preview != nil || transitioning)
+            .environment(\.mimichHoverSuppressed, preview != nil || transitioning)
             .allowsHitTesting(preview == nil)
             .background(PageSwipeScroll(targets: enabled && settling == nil ? targets : nil, onSwipe: handle))
             .onPreferenceChange(PageTransitionInFlight.self) { transitioning = $0 }

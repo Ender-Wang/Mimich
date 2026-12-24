@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor final class ViewportThumbnailPrefetch {
     #if DEBUG
-    static let enabled = ProcessInfo.processInfo.environment["MIMMICH_VIEWPORT_PREFETCH"] != "0"
+    static let enabled = ProcessInfo.processInfo.environment["MIMICH_VIEWPORT_PREFETCH"] != "0"
     #else
     static let enabled = true
     #endif

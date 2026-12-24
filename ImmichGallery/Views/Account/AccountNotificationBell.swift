@@ -12,7 +12,7 @@ struct AccountNotificationBell: View {
     var body: some View {
         if session.notificationsAvailable {
             Button { showing.toggle() } label: { AccountNotificationBellLabel(session: session) }
-                .buttonStyle(MimmichControlStyle())
+                .buttonStyle(MimichControlStyle())
                 .popover(isPresented: $showing) { AccountNotificationsPopover(session: session, operation: operation) }
         }
     }
@@ -23,10 +23,10 @@ private struct AccountNotificationBellLabel: View {
     var body: some View {
         let unreadCount = session.notifications.filter { $0.readAt == nil }.count
         HStack(spacing: 4) {
-            Image(systemName: unreadCount == 0 ? "bell" : "bell.badge").mimmichIcon(.compact)
+            Image(systemName: unreadCount == 0 ? "bell" : "bell.badge").mimichIcon(.compact)
             if unreadCount > 0 { Text(unreadCount.formatted()).monospacedDigit() }
         }
-        .frame(minWidth: MimmichChromeMetrics.compactControlHeight, minHeight: MimmichChromeMetrics.compactControlHeight)
+        .frame(minWidth: MimichChromeMetrics.compactControlHeight, minHeight: MimichChromeMetrics.compactControlHeight)
         .contentShape(Rectangle())
         .accessibilityLabel("Notifications, \(unreadCount) unread")
         .help("\(unreadCount) unread notifications")
@@ -46,14 +46,14 @@ struct AccountNotificationsPopover: View {
             HStack(spacing: 8) {
                 if let onBack {
                     Button(action: onBack) { Label("Back", systemImage: "chevron.left").labelStyle(.iconOnly) }
-                        .buttonStyle(MimmichControlStyle(padding: .compact))
+                        .buttonStyle(MimichControlStyle(padding: .compact))
                 }
                 Text("Notifications").font(.headline)
                 if operation.busy { ProgressView().controlSize(.small) }
                 Spacer()
                 if !unread.isEmpty {
                     Button("Mark All Read") { markRead(unread.map(\.id)) }.buttonStyle(.link)
-                        .mimmichLabelHover()
+                        .mimichLabelHover()
                 }
             }
             .padding(PopoverMetrics.inset)
@@ -108,14 +108,14 @@ private struct AccountNotificationRow: View {
     let markRead: () -> Void
     let delete: () -> Void
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.mimmichHoverSuppressed) private var suppressed
+    @Environment(\.mimichHoverSuppressed) private var suppressed
     @State private var hovering = false
     private var isUnread: Bool { notification.readAt == nil }
 
     var body: some View {
         let showDelete = hovering && enabled && !suppressed
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(tint).mimmichIcon(.toolbar)
+            Image(systemName: symbol).foregroundStyle(tint).mimichIcon(.toolbar)
             VStack(alignment: .leading, spacing: 2) {
                 Text(notification.title).fontWeight(isUnread ? .semibold : .regular)
                 if let description = notification.description, !description.isEmpty {
@@ -128,7 +128,7 @@ private struct AccountNotificationRow: View {
                 if showDelete {
                     Button(action: delete) { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
-                        .mimmichLabelHover(destructive: true)
+                        .mimichLabelHover(destructive: true)
                         .help("Delete")
                         .transition(.opacity)
                 } else if isUnread {
@@ -137,7 +137,7 @@ private struct AccountNotificationRow: View {
                 }
             }
             .frame(width: 16, height: 16)
-            .animation(.mimmichHover(showDelete), value: showDelete)
+            .animation(.mimichHover(showDelete), value: showDelete)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
@@ -145,7 +145,7 @@ private struct AccountNotificationRow: View {
             RoundedRectangle(cornerRadius: 6)
                 .fill(.primary.opacity(isUnread && showDelete ? 0.07 : 0))
                 .padding(.horizontal, -HoverPadding.sides.horizontal)
-                .animation(.mimmichHover(showDelete), value: showDelete)
+                .animation(.mimichHover(showDelete), value: showDelete)
                 .allowsHitTesting(false)
         }
         .onHover { hovering = $0 }

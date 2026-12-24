@@ -42,12 +42,12 @@ struct TimelineHeading: View {
             .accessibilityAddTraits(.isHeader)
             .timelineTitle()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
+            .padding(.horizontal, MimichChromeMetrics.catalogSideInset)
     }
 }
 
 private struct CatalogPageTitle: ViewModifier {
-    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimichNativePrimaryToolbar) private var nativeToolbar
     let title: String
     let search: CatalogSearchControl?
 
@@ -57,7 +57,7 @@ private struct CatalogPageTitle: ViewModifier {
             .safeAreaInset(edge: .top, spacing: 0) {
                 if !nativeToolbar { TimelineHeading(title: title).padding(.vertical, 12) }
             }
-            .mimmichPageToolbar(showsLeading: search != nil, showsActions: false,
+            .mimichPageToolbar(showsLeading: search != nil, showsActions: false,
                                 catalogTitle: CatalogTitle(name: title, expandedSearchWidth: search?.expandedWidth)) {
                 search
             } actions: { EmptyView() }
@@ -73,13 +73,13 @@ struct CatalogTitle {
 
     var width: CGFloat {
         let font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
-        return ceil((name as NSString).size(withAttributes: [.font: font]).width) + 2 * MimmichChromeMetrics.titlePadding
+        return ceil((name as NSString).size(withAttributes: [.font: font]).width) + 2 * MimichChromeMetrics.titlePadding
     }
 }
 
 /// Stay outside the sliding grid and use the same handoff as its toolbar controls.
 struct CatalogToolbarTitle: View, Animatable {
-    @Environment(\.mimmichNavigationScroll) private var scroll
+    @Environment(\.mimichNavigationScroll) private var scroll
     let current: CatalogTitle?
     let target: CatalogTitle?
     let showsHelp: Bool
@@ -88,8 +88,8 @@ struct CatalogToolbarTitle: View, Animatable {
     var body: some View {
         let arriving = animatableData >= 0.5
         if let title = arriving ? target : current, let scroll {
-            let slot = MimmichChromeMetrics.titleSlot(after: scroll.leadingToolsFrame, before: scroll.primaryTabsLeading)
-            let opacity = MimmichChromeMetrics.catalogTitleOpacity(available: slot.width, titleWidth: title.width,
+            let slot = MimichChromeMetrics.titleSlot(after: scroll.leadingToolsFrame, before: scroll.primaryTabsLeading)
+            let opacity = MimichChromeMetrics.catalogTitleOpacity(available: slot.width, titleWidth: title.width,
                                                                    toolsWidth: scroll.leadingToolsFrame.width,
                                                                    expandedSearchWidth: title.expandedSearchWidth)
             if opacity > 0 {
@@ -97,7 +97,7 @@ struct CatalogToolbarTitle: View, Animatable {
                     let frame = slot.offsetBy(dx: -proxy.frame(in: .global).minX, dy: -proxy.frame(in: .global).minY)
                     TimelineToolbarTitle(title: title.name, showsHelp: showsHelp, source: frame, target: frame, progress: 1)
                 }
-                .opacity(opacity * MimmichToolbarHandoff.scale(progress: animatableData, arriving: arriving))
+                .opacity(opacity * MimichToolbarHandoff.scale(progress: animatableData, arriving: arriving))
                 .allowsHitTesting(false)
                 .accessibilityHidden(!showsHelp)
                 .transition(.identity)
@@ -107,14 +107,14 @@ struct CatalogToolbarTitle: View, Animatable {
 }
 
 private struct TimelineTitleSource: ViewModifier {
-    @Environment(\.mimmichNavigationScroll) private var scroll
-    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimichNavigationScroll) private var scroll
+    @Environment(\.mimichNativePrimaryToolbar) private var nativeToolbar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var docked = false
 
     func body(content: Content) -> some View {
         let tools = scroll?.leadingToolsFrame ?? .zero
-        let target = MimmichChromeMetrics.titleSlot(after: tools, before: scroll?.primaryTabsLeading ?? 0)
+        let target = MimichChromeMetrics.titleSlot(after: tools, before: scroll?.primaryTabsLeading ?? 0)
         let enabled = nativeToolbar && tools.height > 0 && target.width >= tools.height
         let threshold = tools.maxY + TimelineTitleAnchor.clearance
         content
@@ -122,7 +122,7 @@ private struct TimelineTitleSource: ViewModifier {
             .onGeometryChange(for: Bool.self) { proxy in
                 enabled && proxy.frame(in: .global).minY < threshold
             } action: { value in
-                withAnimation(reduceMotion ? nil : MimmichChromeMetrics.dockAnimation) { docked = value }
+                withAnimation(reduceMotion ? nil : MimichChromeMetrics.dockAnimation) { docked = value }
             }
     }
 }
@@ -159,7 +159,7 @@ private struct TimelineTitleTransfer: ViewModifier, Animatable {
 }
 
 private struct TimelineToolbarTitle: View {
-    @Environment(\.mimmichPagePushInProgress) private var pushing
+    @Environment(\.mimichPagePushInProgress) private var pushing
     let title: String
     let showsHelp: Bool
     let source: CGRect
@@ -185,7 +185,7 @@ private struct TimelineToolbarTitle: View {
             .font(t == 0 ? .largeTitle.bold() : .system(size: size, weight: .bold))
             .lineLimit(t == 0 ? nil : 1)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, MimmichChromeMetrics.titlePadding * t)
+            .padding(.horizontal, MimichChromeMetrics.titlePadding * t)
             .frame(height: height, alignment: t == 0 ? .top : .center)
             .clipped()
             .background { Color.clear.adaptiveGlass(in: Capsule()).opacity(t) }

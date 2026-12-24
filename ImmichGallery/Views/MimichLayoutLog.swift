@@ -2,11 +2,11 @@ import AppKit
 import OSLog
 import SwiftUI
 
-enum MimmichLayoutLog {
+enum MimichLayoutLog {
     #if DEBUG
-    private static let logger = Logger(subsystem: "dev.igol.Mimmich", category: "Layout")
+    private static let logger = Logger(subsystem: "dev.igol.Mimich", category: "Layout")
     // Keep geometry observers and per-frame logs out of ordinary scroll and animation runs.
-    static let tracesFrames = ProcessInfo.processInfo.environment["MIMMICH_TRACE_LAYOUT"] == "1"
+    static let tracesFrames = ProcessInfo.processInfo.environment["MIMICH_TRACE_LAYOUT"] == "1"
     #endif
 
     static func event(_ description: String) {
@@ -18,10 +18,10 @@ enum MimmichLayoutLog {
 
 extension View {
     @ViewBuilder
-    func traceMimmichFrame(_ name: String?, immediately: Bool = false, duringPush: Bool = false) -> some View {
+    func traceMimichFrame(_ name: String?, immediately: Bool = false, duringPush: Bool = false) -> some View {
         #if DEBUG
-        if MimmichLayoutLog.tracesFrames, let name {
-            modifier(MimmichFrameTrace(name: name, immediately: immediately, duringPush: duringPush))
+        if MimichLayoutLog.tracesFrames, let name {
+            modifier(MimichFrameTrace(name: name, immediately: immediately, duringPush: duringPush))
         } else {
             self
         }
@@ -32,14 +32,14 @@ extension View {
 }
 
 extension EnvironmentValues {
-    @Entry var mimmichPushLayoutTrace: MimmichPushLayoutTrace?
+    @Entry var mimichPushLayoutTrace: MimichPushLayoutTrace?
 }
 
 @MainActor
-final class MimmichPushLayoutTrace {
-    static func make() -> MimmichPushLayoutTrace? {
+final class MimichPushLayoutTrace {
+    static func make() -> MimichPushLayoutTrace? {
         #if DEBUG
-        if MimmichLayoutLog.tracesFrames { return MimmichPushLayoutTrace() }
+        if MimichLayoutLog.tracesFrames { return MimichPushLayoutTrace() }
         #endif
         return nil
     }
@@ -84,8 +84,8 @@ final class MimmichPushLayoutTrace {
     func frame(_ name: String, route: String, bounds: CGRect) {
         if name == "timelineDate.pinned" {
             // Lazy grids also measure date chips far below the floating toolbar.
-            let headerLimit = MimmichChromeMetrics.titlebarHeight + MimmichChromeMetrics.primaryRowHeight
-                + MimmichChromeMetrics.secondaryRowHeight + MimmichChromeMetrics.dateRowInset
+            let headerLimit = MimichChromeMetrics.titlebarHeight + MimichChromeMetrics.primaryRowHeight
+                + MimichChromeMetrics.secondaryRowHeight + MimichChromeMetrics.dateRowInset
             guard (0...headerLimit).contains(bounds.midY) else { return }
             let now = ContinuousClock.now
             if let last = lastPinnedDateSample[route], now - last < .milliseconds(25) { return }
@@ -102,7 +102,7 @@ final class MimmichPushLayoutTrace {
         guard let started else { return }
         let time = (ContinuousClock.now - started).components
         let ms = time.seconds * 1000 + time.attoseconds / 1_000_000_000_000_000
-        MimmichLayoutLog.event("chromePush window=\(window?.windowNumber ?? 0) id=\(sequence) ms=\(ms) \(message)")
+        MimichLayoutLog.event("chromePush window=\(window?.windowNumber ?? 0) id=\(sequence) ms=\(ms) \(message)")
     }
 
     private func sampleToolbar(ticks: Int, finish: Bool = false) {
@@ -155,9 +155,9 @@ final class MimmichPushLayoutTrace {
 }
 
 #if DEBUG
-private struct MimmichFrameTrace: ViewModifier {
-    @Environment(\.mimmichPushLayoutTrace) private var pushTrace
-    @Environment(\.mimmichBackdropRoute) private var route
+private struct MimichFrameTrace: ViewModifier {
+    @Environment(\.mimichPushLayoutTrace) private var pushTrace
+    @Environment(\.mimichBackdropRoute) private var route
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
     let name: String
     let immediately: Bool
@@ -165,7 +165,7 @@ private struct MimmichFrameTrace: ViewModifier {
     @State private var measured = CGRect.zero
 
     private var tab: String {
-        (route ?? navigation?.item).map { String(describing: MimmichTab(item: $0)) } ?? "window"
+        (route ?? navigation?.item).map { String(describing: MimichTab(item: $0)) } ?? "window"
     }
 
     func body(content: Content) -> some View {
@@ -192,7 +192,7 @@ private struct MimmichFrameTrace: ViewModifier {
 
     private func record(_ frame: CGRect) {
         guard !frame.isEmpty else { return }
-        MimmichLayoutLog.event("frame \(name) x=\(Int(frame.minX)) y=\(Int(frame.minY)) width=\(Int(frame.width)) height=\(Int(frame.height)) route=\(tab)")
+        MimichLayoutLog.event("frame \(name) x=\(Int(frame.minX)) y=\(Int(frame.minY)) width=\(Int(frame.width)) height=\(Int(frame.height)) route=\(tab)")
     }
 }
 #endif

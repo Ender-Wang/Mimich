@@ -19,15 +19,15 @@ private struct WindowChromeProbe: View {
     let sharesNativeTitlebar: Bool
 
     var body: some View {
-        MimmichWindowSurface(sharesNativeTitlebar: sharesNativeTitlebar) { controlsTop in
+        MimichWindowSurface(sharesNativeTitlebar: sharesNativeTitlebar) { controlsTop in
             Color.clear
-                .modifier(MimmichNavigationInset {
-                    Color.gray.frame(height: MimmichChromeMetrics.secondaryRowHeight)
+                .modifier(MimichNavigationInset {
+                    Color.gray.frame(height: MimichChromeMetrics.secondaryRowHeight)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.secondary = $0 }
                 })
-                .padding(.top, controlsTop + MimmichChromeMetrics.primaryRowHeight)
+                .padding(.top, controlsTop + MimichChromeMetrics.primaryRowHeight)
         } controls: {
-            Color.white.frame(height: MimmichChromeMetrics.primaryRowHeight)
+            Color.white.frame(height: MimichChromeMetrics.primaryRowHeight)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.primary = $0 }
         }
     }
@@ -44,10 +44,10 @@ private struct TimelineChromeProbe: View {
     let frames: TimelineFrames
 
     var body: some View {
-        MimmichWindowSurface(sharesNativeTitlebar: true) { chromeTop in
-            NavigationStack { timeline(controlsTop: chromeTop + MimmichChromeMetrics.primaryRowHeight) }
+        MimichWindowSurface(sharesNativeTitlebar: true) { chromeTop in
+            NavigationStack { timeline(controlsTop: chromeTop + MimichChromeMetrics.primaryRowHeight) }
         } controls: {
-            Color.clear.frame(height: MimmichChromeMetrics.primaryRowHeight)
+            Color.clear.frame(height: MimichChromeMetrics.primaryRowHeight)
         }
     }
 
@@ -69,14 +69,14 @@ private struct TimelineChromeProbe: View {
                     }
                 }
             }
-            .contentMargins(.top, controlsTop + MimmichChromeMetrics.secondaryRowHeight, for: .scrollContent)
+            .contentMargins(.top, controlsTop + MimichChromeMetrics.secondaryRowHeight, for: .scrollContent)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.viewport = $0 }
             .onChange(of: frames.jump) { _, jump in
                 if jump { proxy.scrollTo(4, anchor: .top) }
             }
         }
-        .modifier(MimmichNavigationInset(overlayTop: controlsTop) {
-            Color.clear.frame(height: MimmichChromeMetrics.secondaryRowHeight)
+        .modifier(MimichNavigationInset(overlayTop: controlsTop) {
+            Color.clear.frame(height: MimichChromeMetrics.secondaryRowHeight)
         })
     }
 }
@@ -163,8 +163,8 @@ private struct SearchLayoutProbe: View {
                 window.toolbar = showsToolbar ? toolbar : nil
                 settle(host)
                 let titlebarHeight = window.frame.height - window.contentLayoutRect.maxY
-                let expectedY = shared && titlebarHeight <= MimmichChromeMetrics.titlebarHeight
-                    ? 0 : max(MimmichChromeMetrics.titlebarHeight, titlebarHeight)
+                let expectedY = shared && titlebarHeight <= MimichChromeMetrics.titlebarHeight
+                    ? 0 : max(MimichChromeMetrics.titlebarHeight, titlebarHeight)
                 precondition(abs(frames.primary.minY - expectedY) < 1,
                              "The primary row must stay anchored when the window toolbar changes")
                 precondition(abs(frames.secondary.minY - frames.primary.maxY) < 1,
@@ -176,15 +176,15 @@ private struct SearchLayoutProbe: View {
     }
 
     private static func checkTimelineHandoff() {
-        let days = MimmichSecondaryOptions(width: 330, selection: "days")
+        let days = MimichSecondaryOptions(width: 330, selection: "days")
         for progress: CGFloat in [0, 0.25, 0.5, 0.85, 1, 0.65, 0] {
-            let back = MimmichSecondaryHandoff(source: days, target: days, progress: progress, incoming: false)
-            let front = MimmichSecondaryHandoff(source: days, target: days, progress: progress, incoming: true)
+            let back = MimichSecondaryHandoff(source: days, target: days, progress: progress, incoming: false)
+            let front = MimichSecondaryHandoff(source: days, target: days, progress: progress, incoming: true)
             precondition(!back.drawsCapsule && back.controlsOpacity == 0)
             precondition(front.drawsCapsule && front.capsuleOpacity == 1 && front.controlsOpacity == 1,
                          "Photos and Videos must draw one complete grouping bar above both sliding grids")
-            let entering = MimmichSecondaryHandoff(source: nil, target: days, progress: progress, incoming: true)
-            let leaving = MimmichSecondaryHandoff(source: days, target: nil, progress: progress, incoming: false)
+            let entering = MimichSecondaryHandoff(source: nil, target: days, progress: progress, incoming: true)
+            let leaving = MimichSecondaryHandoff(source: days, target: nil, progress: progress, incoming: false)
             precondition(entering.drawsCapsule && entering.capsuleOpacity == progress)
             precondition(leaving.drawsCapsule && leaving.capsuleOpacity == 1 - progress)
         }
@@ -198,14 +198,14 @@ private struct SearchLayoutProbe: View {
         let host = NSHostingView(rootView: TimelineChromeProbe(frames: frames))
         window.contentView = host
         settle(host)
-        let chromeBottom = MimmichChromeMetrics.primaryRowHeight + MimmichChromeMetrics.secondaryRowHeight
+        let chromeBottom = MimichChromeMetrics.primaryRowHeight + MimichChromeMetrics.secondaryRowHeight
         precondition(abs(frames.viewport.minY) < 1 && abs(frames.viewport.height - host.bounds.height) < 1,
                      "The timeline viewport must fill the window")
         precondition(abs(frames.date.minY - chromeBottom) < 1 && frames.tile.minY > chromeBottom,
                      "The initial timeline content must start below the control rows")
         frames.jump = true
         settle(host)
-        precondition(frames.tile.maxY > 0 && frames.tile.minY < MimmichChromeMetrics.titlebarHeight,
+        precondition(frames.tile.maxY > 0 && frames.tile.minY < MimichChromeMetrics.titlebarHeight,
                      "A scrolled tile must reach the window's titlebar region")
         precondition(abs(frames.date.minY - chromeBottom) < 1,
                      "The date chip must stay pinned below the control rows")
@@ -226,24 +226,24 @@ private struct SearchLayoutProbe: View {
         for (full, compact) in labels {
             for (window, prompt) in [(1180.0, full), (780.0, compact)] {
                 field.placeholderString = String(localized: prompt)
-                let width = MimmichChromeMetrics.searchTextWidth(prompt)
-                let pill = MimmichChromeMetrics.primaryPillHeight + MimmichChromeMetrics.catalogSearchInsets + width
+                let width = MimichChromeMetrics.searchTextWidth(prompt)
+                let pill = MimichChromeMetrics.primaryPillHeight + MimichChromeMetrics.catalogSearchInsets + width
                 precondition(width >= field.cell!.cellSize.width, "The complete placeholder must fit in the editor")
-                precondition(pill <= MimmichChromeMetrics.pageLeadingWidth(windowWidth: window), "Search must fit before the tabs")
+                precondition(pill <= MimichChromeMetrics.pageLeadingWidth(windowWidth: window), "Search must fit before the tabs")
             }
         }
     }
 
     private static func checkCatalogTitle() {
-        let height = MimmichChromeMetrics.primaryPillHeight
-        let gap = MimmichChromeMetrics.pillClusterInset
+        let height = MimichChromeMetrics.primaryPillHeight
+        let gap = MimichChromeMetrics.pillClusterInset
         let afterBack: CGFloat = 134
         func slot(_ width: CGFloat, tabs: CGFloat) -> CGRect {
             let tools = CGRect(x: afterBack, y: 7, width: width, height: height)
-            return MimmichChromeMetrics.titleSlot(after: tools, before: tabs)
+            return MimichChromeMetrics.titleSlot(after: tools, before: tabs)
         }
         func opacity(_ width: CGFloat, tabs: CGFloat) -> CGFloat {
-            MimmichChromeMetrics.catalogTitleOpacity(available: slot(width, tabs: tabs).width, titleWidth: 67,
+            MimichChromeMetrics.catalogTitleOpacity(available: slot(width, tabs: tabs).width, titleWidth: 67,
                                                      toolsWidth: width, expandedSearchWidth: 144)
         }
         precondition(slot(0, tabs: 400).minX == afterBack, "Memories must not reserve a search button")
@@ -266,16 +266,16 @@ private struct SearchLayoutProbe: View {
 
     private static func checkPrincipalPlacement() {
         for window: CGFloat in [780, 800, 849, 850, 1024] {
-            let leading = MimmichChromeMetrics.pageLeadingWidth(windowWidth: window) + MimmichChromeMetrics.backControlInset
-            let trailing = MimmichChromeMetrics.pageActionWidth(windowWidth: window) + MimmichChromeMetrics.pillClusterInset
-            let actions = 4 * MimmichChromeMetrics.primaryControlHeight + 3 * MimmichChromeMetrics.viewerToolSpacing(windowWidth: window)
-            precondition(actions + 2 * MimmichChromeMetrics.pillVerticalInset <= trailing + MimmichChromeMetrics.primaryPillHeight,
+            let leading = MimichChromeMetrics.pageLeadingWidth(windowWidth: window) + MimichChromeMetrics.backControlInset
+            let trailing = MimichChromeMetrics.pageActionWidth(windowWidth: window) + MimichChromeMetrics.pillClusterInset
+            let actions = 4 * MimichChromeMetrics.primaryControlHeight + 3 * MimichChromeMetrics.viewerToolSpacing(windowWidth: window)
+            precondition(actions + 2 * MimichChromeMetrics.pillVerticalInset <= trailing + MimichChromeMetrics.primaryPillHeight,
                          "All four viewer controls must fit when the account button disappears")
 
-            let limit = MimmichPrimaryPlacement.nativeTabWidthLimit(windowWidth: window, count: 6, gaps: 23,
+            let limit = MimichPrimaryPlacement.nativeTabWidthLimit(windowWidth: window, count: 6, gaps: 23,
                                                                    minimumSearchWidth: 136, leadingExtra: leading, trailingExtra: trailing)
             let tab = min(64, limit)
-            let expanded = MimmichPrimaryPlacement(nativeWindowWidth: window, collapsed: 6 * tab + 23,
+            let expanded = MimichPrimaryPlacement(nativeWindowWidth: window, collapsed: 6 * tab + 23,
                                                     requestedSearchWidth: 178 - tab, leadingExtra: leading, trailingExtra: trailing)
             precondition(tab + expanded.searchWidth >= 136 - 0.001, "Toolbar actions must leave room for expanded Search")
         }
@@ -284,13 +284,13 @@ private struct SearchLayoutProbe: View {
             for tab: CGFloat in [48, 64] {
                 let collapsed = 6 * tab + 23
                 let requestedSearchWidth = 178 - tab
-                let slot = MimmichPrimaryPlacement.nativeSlotWidth(windowWidth: window, collapsed: collapsed)
-                let compact = MimmichPrimaryPlacement(nativeWindowWidth: window, collapsed: collapsed, requestedSearchWidth: 0)
-                let expanded = MimmichPrimaryPlacement(nativeWindowWidth: window, collapsed: collapsed, requestedSearchWidth: requestedSearchWidth)
+                let slot = MimichPrimaryPlacement.nativeSlotWidth(windowWidth: window, collapsed: collapsed)
+                let compact = MimichPrimaryPlacement(nativeWindowWidth: window, collapsed: collapsed, requestedSearchWidth: 0)
+                let expanded = MimichPrimaryPlacement(nativeWindowWidth: window, collapsed: collapsed, requestedSearchWidth: requestedSearchWidth)
                 precondition(expanded.leading == compact.leading && expanded.searchWidth == requestedSearchWidth)
                 precondition(expanded.leading + expanded.width <= slot)
-                let floating = MimmichPrimaryPlacement(available: window, collapsed: collapsed, requestedSearchWidth: 0)
-                let floatingExpanded = MimmichPrimaryPlacement(available: window, collapsed: collapsed, requestedSearchWidth: requestedSearchWidth)
+                let floating = MimichPrimaryPlacement(available: window, collapsed: collapsed, requestedSearchWidth: 0)
+                let floatingExpanded = MimichPrimaryPlacement(available: window, collapsed: collapsed, requestedSearchWidth: requestedSearchWidth)
                 precondition(floating.leading == floatingExpanded.leading && floatingExpanded.searchWidth > 0)
                 precondition(floatingExpanded.searchWidth <= requestedSearchWidth)
                 if window > 780 { precondition(floatingExpanded.searchWidth == requestedSearchWidth) }

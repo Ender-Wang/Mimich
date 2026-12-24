@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum MimmichUIElement: String, CaseIterable {
+enum MimichUIElement: String, CaseIterable {
     case photosTab, videosTab, albumsTab, mapTab, libraryTab, searchTab
     case historyBack, account, thumbnail, favorite, dateStop
     case photosScope, timelineGrouping, timelineOptions, gridInfo, thumbnailSize, thumbnailCrop
@@ -12,7 +12,7 @@ enum MimmichUIElement: String, CaseIterable {
     case viewer, viewerBack, viewerPrevious, viewerNext, viewerInfo, viewerShare, viewerMore, filmstrip
     case settings, settingsPane, settingsSection, serverProxy, importWindow, importAction
 
-    var traceIdentifier: String { "mimmich.trace.\(rawValue)" }
+    var traceIdentifier: String { "mimich.trace.\(rawValue)" }
 
     #if DEBUG
     static let publicIdentifiers = Dictionary(uniqueKeysWithValues: allCases.map { ($0.traceIdentifier, $0.rawValue) })
@@ -20,9 +20,9 @@ enum MimmichUIElement: String, CaseIterable {
 }
 
 extension View {
-    @ViewBuilder func traceMimmichElement(_ element: MimmichUIElement) -> some View {
+    @ViewBuilder func traceMimichElement(_ element: MimichUIElement) -> some View {
         #if DEBUG
-        if MimmichUITrace.isEnabled { accessibilityIdentifier(element.traceIdentifier) }
+        if MimichUITrace.isEnabled { accessibilityIdentifier(element.traceIdentifier) }
         else { self }
         #else
         self

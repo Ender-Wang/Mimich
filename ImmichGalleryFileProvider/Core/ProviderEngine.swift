@@ -35,8 +35,8 @@ protocol ProviderRemote: Sendable {
 
 /// Messages shown on items Finder couldn't sync. Localized by the extension.
 struct ProviderMessages: Sendable {
-    var changesOff = "Changes from Finder are turned off for this account in Mimmich Settings."
-    var removingOff = "Removing from Finder is turned off for this account in Mimmich Settings."
+    var changesOff = "Changes from Finder are turned off for this account in Mimich Settings."
+    var removingOff = "Removing from Finder is turned off for this account in Mimich Settings."
     var foldersOnlyInAlbums = "New folders can only be made in Albums, where each folder is an album."
     var cannotAddHere = "Items can't be added to this folder."
     var albumReadOnly = "You can't add to this album."
@@ -274,7 +274,7 @@ final class ProviderEngine: Sendable {
             case .root, .albums, .library, .favorites, .year, .month:
                 let name: String = switch node {
                 // FileProvider validates the root like every other item; an empty filename traps the extension.
-                case .root: "Mimmich"
+                case .root: "Mimich"
                 case .albums: names.albums
                 case .library: names.library
                 case .favorites: names.favorites

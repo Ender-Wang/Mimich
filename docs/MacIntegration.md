@@ -60,7 +60,7 @@ After starting Picture in Picture, Back leaves playback with the originating win
 The required Debug command was run without launching the app:
 
 ```
-xcodebuild -project Mimmich.xcodeproj -scheme Mimmich -configuration Debug -derivedDataPath build/DerivedData build
+xcodebuild -project Mimich.xcodeproj -scheme Mimich -configuration Debug -derivedDataPath build/DerivedData build
 ```
 
 Build succeeded with no warnings. Local logs and binaries remain ignored under build/.

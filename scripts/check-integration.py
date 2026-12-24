@@ -14,26 +14,26 @@ api = sorted(str(p.relative_to(repo)) for p in (repo / 'ImmichGallery/API').glob
 models = [f'ImmichGallery/API/{s}.swift' for s in ['Models', 'Models+Albums', 'Models+Assets', 'Models+People']]
 app = lambda s: f'ImmichGallery/App/{s}.swift'
 support = lambda s: f'ImmichGallery/Support/{s}.swift'
-hover = ['ImmichGallery/Views/MimmichControlStyle.swift', 'ImmichGallery/Views/MimmichHoverReveal.swift']
+hover = ['ImmichGallery/Views/MimichControlStyle.swift', 'ImmichGallery/Views/MimichHoverReveal.swift']
 cases = {
     'storage-sizes': ['Shared/ImmichByteCount.swift', 'Tests/ImmichByteCountChecks.swift'],
     'password-banner': api + ['Tests/PasswordBannerChecks.swift'],
     'metadata-state': models + ['ImmichGallery/API/Models+Metadata.swift', app('MetadataState'), 'scripts/verify-metadata-state.swift'],
     'admin-refresh': models + ['ImmichGallery/API/Models+Admin.swift', 'ImmichGallery/API/ImmichClient+Admin.swift', app('AdminModel'), 'scripts/check-admin-refresh.swift'],
     'browse-position': hover + ['ImmichGallery/Views/BrowsePosition.swift', 'ImmichGallery/Views/BrowseList.swift', 'Tests/BrowsePositionChecks.swift'],
-    'collection-crossfade': ['ImmichGallery/Views/MimmichCollectionCrossfade.swift', 'Tests/CollectionCrossfadeChecks.swift'],
+    'collection-crossfade': ['ImmichGallery/Views/MimichCollectionCrossfade.swift', 'Tests/CollectionCrossfadeChecks.swift'],
     'paging-and-services': api + ['ImmichGallery/Views/BrowsePosition.swift'] + [app(s) for s in [
         'WindowBrowsing', 'AlbumsArrangement', 'PeopleArrangement', 'PlacesArrangement', 'SharedLinksArrangement',
-        'DuplicatesArrangement', 'ExploreClustering', 'AppModel', 'AssetGridModel', 'MemoryPlayback', 'GridArrangement', 'TimelineGrouping', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel', 'OfflinePhotoStore', 'OfflineLibrary']] + [support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'ImmichGallery/Views/MimmichPerformanceTrace.swift', 'scripts/check-search-paging.swift'],
+        'DuplicatesArrangement', 'ExploreClustering', 'AppModel', 'AssetGridModel', 'MemoryPlayback', 'GridArrangement', 'TimelineGrouping', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel', 'OfflinePhotoStore', 'OfflineLibrary']] + [support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'ImmichGallery/Views/MimichPerformanceTrace.swift', 'scripts/check-search-paging.swift'],
     'offline-photos': [app('OfflinePhotoStore'), 'Tests/OfflinePhotoStoreChecks.swift'],
     'navigation-scroll': ['ImmichGallery/Views/NavigationScrollState.swift', 'Tests/NavigationScrollChecks.swift'],
     'timeline-rail': [support('Formatters'), app('TimelineGrouping'), 'ImmichGallery/Views/Grid/GridCell.swift',
                       'ImmichGallery/Views/Grid/TimelineRailStops.swift', 'Tests/TimelineRailChecks.swift'],
-    'ui-trace': ['ImmichGallery/Views/MimmichUITrace.swift', 'ImmichGallery/Views/MimmichUITraceElements.swift',
-                 'ImmichGallery/Views/MimmichUIAccessibility.swift', 'Tests/UITraceChecks.swift'],
+    'ui-trace': ['ImmichGallery/Views/MimichUITrace.swift', 'ImmichGallery/Views/MimichUITraceElements.swift',
+                 'ImmichGallery/Views/MimichUIAccessibility.swift', 'Tests/UITraceChecks.swift'],
     'sharing': api + [app('SharingModel'), 'scripts/checks/SharingModelCheck.swift'],
     'upload': api + [app('UploadQueue'), 'scripts/verify-upload.swift'],
-    'map-annotation': api + hover + [support('ImagePipeline'), app('ExploreClustering'), 'ImmichGallery/Views/MimmichPerformanceTrace.swift', 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Explore/ExploreMapAnnotation.swift', 'Tests/MapAnnotationChecks.swift'],
+    'map-annotation': api + hover + [support('ImagePipeline'), app('ExploreClustering'), 'ImmichGallery/Views/MimichPerformanceTrace.swift', 'ImmichGallery/Views/Albums/RemoteThumbnail.swift', 'ImmichGallery/Views/Explore/ExploreMapAnnotation.swift', 'Tests/MapAnnotationChecks.swift'],
     'explore': api + [support('ImagePipeline'), app('ExploreClustering'), app('ExploreFolders'), 'Tests/ExploreChecks.swift'],
     'people-cache': api + [support('ImagePipeline'), 'scripts/checks/people-network.swift'],
     'search': api + ['scripts/check-search.swift'],
@@ -52,11 +52,11 @@ cases = {
     'sidebar-layout': [app('SidebarLayout'), 'Tests/SidebarLayoutChecks.swift'],
     'timeline-grouping': [app('TimelineGrouping'), support('Formatters'), 'Tests/TimelineGroupingChecks.swift'],
     'inspector-editing': models + hover + [app('AssetInspectorState'), 'ImmichGallery/Views/InlineEditableText.swift', 'Tests/InspectorEditingChecks.swift'],
-    'search-layout': hover + ['ImmichGallery/Views/Grid/GridHeaderLayout.swift', 'ImmichGallery/Views/MimmichChromeLayout.swift',
-                      'ImmichGallery/Views/MimmichLayoutLog.swift',
-                      'ImmichGallery/Views/MimmichPrimaryPlacement.swift',
+    'search-layout': hover + ['ImmichGallery/Views/Grid/GridHeaderLayout.swift', 'ImmichGallery/Views/MimichChromeLayout.swift',
+                      'ImmichGallery/Views/MimichLayoutLog.swift',
+                      'ImmichGallery/Views/MimichPrimaryPlacement.swift',
                       'Tests/SearchLayoutChecks.swift'],
-    'media-performance': api + [support('ImagePipeline'), support('ViewportThumbnailPrefetch'), 'ImmichGallery/Views/MimmichPerformanceTrace.swift',
+    'media-performance': api + [support('ImagePipeline'), support('ViewportThumbnailPrefetch'), 'ImmichGallery/Views/MimichPerformanceTrace.swift',
                                 'Tests/MediaPerformanceChecks.swift'],
     'search-landing': api + ['ImmichGallery/Views/BrowsePosition.swift', 'ImmichGallery/Views/Search/SearchLandingView.swift', 'Tests/SearchLandingChecks.swift'],
     'metadata': models + ['ImmichGallery/API/Models+Metadata.swift', 'scripts/verify-metadata.swift'],
@@ -95,7 +95,7 @@ def check(item):
     log = out / (name + '.log')
     with log.open('w') as stream:
         flags = ['-DDEBUG'] if name in {'ui-trace', 'media-performance'} else []
-        env = {**os.environ, 'MIMMICH_TRACE_PERF': '1'} if name == 'media-performance' else None
+        env = {**os.environ, 'MIMICH_TRACE_PERF': '1'} if name == 'media-performance' else None
         build = subprocess.run(['swiftc', '-parse-as-library', *flags, *sources, '-o', str(binary)], cwd=repo, stdout=stream, stderr=subprocess.STDOUT)
         result = build.returncode or subprocess.run([str(binary)], cwd=repo, env=env, stdout=stream, stderr=subprocess.STDOUT).returncode
     return name, result, log

@@ -2,7 +2,7 @@
 import AppKit
 
 @MainActor
-enum MimmichUIAccessibility {
+enum MimichUIAccessibility {
     struct Element: Equatable {
         let role: String
         let name: String?
@@ -12,7 +12,7 @@ enum MimmichUIAccessibility {
         let focused: Bool
 
         var fields: String {
-            "role=\(role) name=\(name ?? "-") \(MimmichUIAccessibility.describe(frame)) enabled=\(enabled) selected=\(selected) focused=\(focused)"
+            "role=\(role) name=\(name ?? "-") \(MimichUIAccessibility.describe(frame)) enabled=\(enabled) selected=\(selected) focused=\(focused)"
         }
     }
 
@@ -86,7 +86,7 @@ enum MimmichUIAccessibility {
     private static func element(_ node: any NSAccessibilityProtocol, frame: CGRect) -> Element {
         let role = node.accessibilityRole()?.rawValue ?? ""
         // Accessibility labels and values can be filenames, credentials, or other user data.
-        let name = node.accessibilityIdentifier().flatMap { MimmichUIElement.publicIdentifiers[$0] }
+        let name = node.accessibilityIdentifier().flatMap { MimichUIElement.publicIdentifiers[$0] }
         return Element(role: publicRoles.contains(role) ? role : "other", name: name, frame: frame,
                        enabled: node.isAccessibilityEnabled(), selected: node.isAccessibilitySelected(),
                        focused: node.isAccessibilityFocused())

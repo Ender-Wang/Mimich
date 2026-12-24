@@ -17,7 +17,7 @@ struct AccountSettingsView: View {
                     Text(session.user?.email ?? "").textSelection(.enabled)
                 }
             }
-            TextField("Name", text: $name).mimmichRowHover()
+            TextField("Name", text: $name).mimichRowHover()
             Button("Save Name") {
                 operation.run {
                     _ = try await session.client.updateAccountName(name.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -25,17 +25,17 @@ struct AccountSettingsView: View {
                     operation.message = String(localized: "Name saved.")
                 }
             }
-            .mimmichLabelHover()
+            .mimichLabelHover()
             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines) == session.user?.name)
             HStack {
-                Button("Choose Profile Picture…") { importing = true }.mimmichLabelHover()
+                Button("Choose Profile Picture…") { importing = true }.mimichLabelHover()
                 Button("Remove Picture", role: .destructive) {
                     operation.run {
                         try await session.client.removeAccountPicture()
                         try await session.refreshAccountUser()
                     }
                 }
-                .mimmichLabelHover(destructive: true)
+                .mimichLabelHover(destructive: true)
                 .disabled(session.user?.profileImagePath?.isEmpty != false)
             }
             AccountOperationStatus(operation: operation)
@@ -127,7 +127,7 @@ struct AccountSettingsTabs: View {
     static let selectionKey = "settingsTab"
     @Environment(AppModel.self) private var app
     @AppStorage(selectionKey) private var tab = SettingsPane.general.rawValue
-    @AppStorage(MimmichAppearance.key) private var appearance = MimmichAppearance.system
+    @AppStorage(MimichAppearance.key) private var appearance = MimichAppearance.system
 
     // Older releases saved the section instead of the primary tab.
     private var pane: SettingsPane {
@@ -136,37 +136,37 @@ struct AccountSettingsTabs: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            MimmichTabStrip(options: SettingsPane.allCases, selection: pane, spacing: 3) { destination in
+            MimichTabStrip(options: SettingsPane.allCases, selection: pane, spacing: 3) { destination in
                 Button {
-                    MimmichUITrace.action(.settingsPane, "select")
+                    MimichUITrace.action(.settingsPane, "select")
                     tab = destination.rawValue
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: destination.symbol).mimmichIcon(.compact)
+                        Image(systemName: destination.symbol).mimichIcon(.compact)
                         Text(destination.title)
                     }
                     .font(.callout)
                     .padding(.horizontal, 9)
-                    .frame(height: MimmichChromeMetrics.primaryControlHeight)
+                    .frame(height: MimichChromeMetrics.primaryControlHeight)
                     .contentShape(Capsule())
                 }
-                .buttonStyle(MimmichControlStyle(selected: destination == pane))
+                .buttonStyle(MimichControlStyle(selected: destination == pane))
                 .accessibilityAddTraits(destination == pane ? .isSelected : [])
-                .traceMimmichElement(.settingsPane)
+                .traceMimichElement(.settingsPane)
             }
-            .mimmichTabCapsule(height: MimmichChromeMetrics.primaryPillHeight)
+            .mimichTabCapsule(height: MimichChromeMetrics.primaryPillHeight)
             .padding(.horizontal, 80) // Reserve room for the window controls on either side.
-            .frame(height: MimmichChromeMetrics.primaryRowHeight)
+            .frame(height: MimichChromeMetrics.primaryRowHeight)
 
             page(for: pane)
-                .mimmichSecondaryPage(index: SettingsPane.allCases.firstIndex(of: pane) ?? 0)
+                .mimichSecondaryPage(index: SettingsPane.allCases.firstIndex(of: pane) ?? 0)
                 .clipped()
         }
         .ignoresSafeArea(.container, edges: .top)
         .frame(width: 650, height: 610)
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .traceMimmichElement(.settings)
+        .traceMimichElement(.settings)
         .preferredColorScheme(appearance.scheme)
     }
 
@@ -267,7 +267,7 @@ enum SettingsHeading: String, View {
             .padding(.vertical, 5)
             .background(.primary.opacity(0.08), in: Capsule())
             .accessibilityAddTraits(.isHeader)
-            .traceMimmichElement(.settingsSection)
+            .traceMimichElement(.settingsSection)
             .padding(.leading, -10) // Align the capsule with the grouped form's card edge.
             .id(self)
             .preference(key: SettingsHeadings.self, value: [self])
@@ -292,20 +292,20 @@ struct AccountSwitcherView: View {
                         Image(systemName: "checkmark").accessibilityLabel("Current account")
                     } else {
                         Button("Switch") { operation.run { try await app.switchAccount(entry) } }
-                            .mimmichLabelHover()
+                            .mimichLabelHover()
                     }
                     Button("Proxy") {
-                        MimmichUITrace.action(.serverProxy, "open")
+                        MimichUITrace.action(.serverProxy, "open")
                         editingProxy = entry
-                    }.traceMimmichElement(.serverProxy)
-                    .mimmichLabelHover()
+                    }.traceMimichElement(.serverProxy)
+                    .mimichLabelHover()
                     Button("Remove", role: .destructive) {
                         operation.run { try app.removeAccount(entry) }
                     }.help("Remove saved credentials from this Mac")
-                    .mimmichLabelHover(destructive: true)
+                    .mimichLabelHover(destructive: true)
                 }
             }
-            Button("Add Account…") { adding = true }.mimmichLabelHover()
+            Button("Add Account…") { adding = true }.mimichLabelHover()
             AccountOperationStatus(operation: operation)
         } header: {
             SettingsHeading.servers

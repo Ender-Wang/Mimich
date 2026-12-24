@@ -45,7 +45,7 @@ struct ExploreMapSurface: View {
             }
         }
         .task {
-            guard !MimmichPerformanceTrace.usesMapPlaceholder else { return }
+            guard !MimichPerformanceTrace.usesMapPlaceholder else { return }
             do {
                 let styles = try await session.services.exploreMapStyles()
                 guard !Task.isCancelled else { return }
@@ -138,7 +138,7 @@ private struct ExploreMapCanvas: NSViewRepresentable {
         }
 
         func traceTeardown() {
-            MimmichPerformanceTrace.mapNativeTeardown(host: self, renderer: map, pinHost: pinOverlay, pinCount: pins.count)
+            MimichPerformanceTrace.mapNativeTeardown(host: self, renderer: map, pinHost: pinOverlay, pinCount: pins.count)
         }
 
         func updatePins(_ value: ExploreMapSurface.Library) {
@@ -205,7 +205,7 @@ private struct ExploreMapCanvas: NSViewRepresentable {
         var body: some View {
             ExploreMapAnnotation(cluster: cluster, pipeline: pipeline) { onOpen(cluster) }
                 .help(label ?? String(localized: "\(cluster.assets.count) assets"))
-                .traceMimmichElement(.mapCluster)
+                .traceMimichElement(.mapCluster)
                 .contextMenu {
                     Button("Look Up Place Name…") { onLookup(cluster) }
                 }
@@ -322,7 +322,7 @@ private struct ExploreMapCanvas: NSViewRepresentable {
                let background = style.layers.first(where: { $0 is MLNBackgroundStyleLayer }) as? MLNBackgroundStyleLayer {
                 backdrop = background
             } else {
-                let tint = MLNBackgroundStyleLayer(identifier: "mimmich-places-tint")
+                let tint = MLNBackgroundStyleLayer(identifier: "mimich-places-tint")
                 tint.backgroundOpacity = NSExpression(forConstantValue: 0.18)
                 if let layer = heatLayer ?? style.layers.first(where: { $0 is MLNSymbolStyleLayer }) {
                     style.insertLayer(tint, below: layer)
@@ -337,8 +337,8 @@ private struct ExploreMapCanvas: NSViewRepresentable {
         }
 
         private func addHeatmap(to style: MLNStyle, visible: Bool) {
-            let source = MLNShapeSource(identifier: "mimmich-places", shape: nil, options: nil)
-            let heat = MLNHeatmapStyleLayer(identifier: "mimmich-density", source: source)
+            let source = MLNShapeSource(identifier: "mimich-places", shape: nil, options: nil)
+            let heat = MLNHeatmapStyleLayer(identifier: "mimich-density", source: source)
             heat.heatmapWeight = NSExpression(forKeyPath: "weight")
             heat.heatmapRadius = NSExpression(forConstantValue: 24)
             heat.heatmapOpacity = NSExpression(forConstantValue: 0.65)

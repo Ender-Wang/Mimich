@@ -105,7 +105,7 @@ and the replica, reported as updates and deletions; a deleted folder takes its c
 
 - **One domain per account**, identified by a hash of the API address and user ID (`account-<32 hex>`). Domains,
   replicas, URL caches and keychain items are per domain; another account's data is never read.
-- **A key of its own.** Turning a location on creates an API key named “Mimmich Finder” followed by the Mac’s
+- **A key of its own.** Turning a location on creates an API key named “Mimich Finder” followed by the Mac’s
   name in parentheses when available. It requests only the permissions it uses, including `asset.read/view/download/upload/
   update/delete`, `album.read/create/update/delete`, `albumAsset.create/delete`, `user.read`. A server that refuses
   that list (400) gets no key at all, never one with every permission: Settings says so, with the server's message,

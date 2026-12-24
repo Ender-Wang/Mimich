@@ -45,7 +45,7 @@ struct ExploreView: View {
                 // A peek at the Library tab must not trigger authentication.
                 if pagePreview?.pageTarget == .explore(.locked) {
                     ContentUnavailableView("Locked Folder", systemImage: "lock.fill")
-                        .mimmichSlidingPageContent()
+                        .mimichSlidingPageContent()
                 } else { ExploreLockedView() }
             }
         }
@@ -69,10 +69,10 @@ struct ExplorePlacesView: View {
     @Environment(\.pageSwipePreview) private var pagePreview
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
-    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
-    @Environment(\.mimmichTimelineChromeTop) private var chromeTop
-    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @Environment(\.mimichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimichTimelineChromeTop) private var chromeTop
+    @Environment(\.mimichWindowWidth) private var windowWidth
     @Binding var search: CatalogSearch
     @State private var cities: [AssetResponse] = []
     @State private var error: String?
@@ -87,7 +87,7 @@ struct ExplorePlacesView: View {
     private var catalogTop: CGFloat { (chromeTop ?? 0) + primaryChromeHeight }
 
     var body: some View {
-        MimmichCardReveal(destination: navigation.card(for: route, preview: pagePreview), cover: cover, onReturn: { focusedCard = $0 }) { _ in
+        MimichCardReveal(destination: navigation.card(for: route, preview: pagePreview), cover: cover, onReturn: { focusedCard = $0 }) { _ in
             let groups = PlacesArrangement(groupBy: groupBy).groups(cities, matching: search.term)
             placesGrid {
                 ForEach(groups) { group in
@@ -103,11 +103,11 @@ struct ExplorePlacesView: View {
                     ContentUnavailableView.search(text: search.term)
                 }
             }
-            .mimmichCollectionCrossfade(groupBy)
+            .mimichCollectionCrossfade(groupBy)
             .catalogPageTitle(search: placesSearch)
-            .mimmichSlidingPageContent()
+            .mimichSlidingPageContent()
             .safeAreaPadding(.top, catalogTop)
-            .mimmichPageToolbar { MimmichToolbarButtonGroup { groupingControl } }
+            .mimichPageToolbar { MimichToolbarButtonGroup { groupingControl } }
             .toolbar {
                 if !nativeToolbar {
                     ToolbarItem(placement: .primaryAction) { groupingControl }
@@ -157,10 +157,10 @@ struct ExplorePlacesView: View {
 
     private func placesGrid<Cards: View>(@ViewBuilder cards: () -> Cards) -> some View {
         ScrollView {
-            LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize), spacing: MimmichCoverGrid.rowSpacing, content: cards)
+            LazyVGrid(columns: MimichCoverGrid.columns(at: thumbnailSize), spacing: MimichCoverGrid.rowSpacing, content: cards)
                 .scrollTargetLayout()
-                .padding([.horizontal, .bottom], MimmichChromeMetrics.catalogSideInset)
-                .padding(.top, MimmichChromeMetrics.catalogTopInset)
+                .padding([.horizontal, .bottom], MimichChromeMetrics.catalogSideInset)
+                .padding(.top, MimichChromeMetrics.catalogTopInset)
         }
         .suppressHoverWhileScrolling()
     }
@@ -184,7 +184,7 @@ struct ExplorePlacesView: View {
             ExploreCountryCard(title: Self.title(country), places: group.places, card: card)
         }
         .buttonStyle(.plain)
-        .mimmichMediaTarget()
+        .mimichMediaTarget()
         .focused($focusedCard, equals: card)
         .browseItem(group.id)
     }
@@ -192,12 +192,12 @@ struct ExplorePlacesView: View {
     private func countryDetail(card: SidebarItem, country: PlacesGroup.Header) -> some View {
         let group = countries.first { $0.header == country }
         let places = group?.places ?? []
-        return MimmichCardReveal(destination: navigation.card(for: route, inside: card), cover: cover, onReturn: { focusedCard = $0 }) { _ in
+        return MimichCardReveal(destination: navigation.card(for: route, inside: card), cover: cover, onReturn: { focusedCard = $0 }) { _ in
             placesGrid { cityCards(places, in: card) }
                 .rememberPosition(session.browsing.places.row("country." + (group?.id ?? "")), ids: places.map(\.id),
                                   thumbnailSize: thumbnailSize)
                 .catalogPageTitle(Self.title(country))
-                .mimmichSlidingPageContent()
+                .mimichSlidingPageContent()
                 .safeAreaPadding(.top, catalogTop)
         } detail: { city in
             if case .placeCard(.city(_, let name)) = city { ExplorePlaceTimeline(city: name) }
@@ -262,8 +262,8 @@ private struct ExploreCountryCard: View {
                 RemoteThumbnail(pipeline: session.pipeline, assetID: places[index].id)
             }
             .aspectRatio(1, contentMode: .fit)
-            .mimmichHoverCover(in: .rect(cornerRadius: 10))
-            .mimmichCardSource(card, cornerRadius: 10)
+            .mimichHoverCover(in: .rect(cornerRadius: 10))
+            .mimichCardSource(card, cornerRadius: 10)
             Text(title).font(.headline).lineLimit(1)
             Text("\(places.count) places").foregroundStyle(.secondary)
         }
@@ -284,14 +284,14 @@ private struct ExplorePlaceCell: View {
             VStack(alignment: .leading) {
                 RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id)
                     .aspectRatio(1, contentMode: .fit)
-                    .mimmichHoverCover(in: .rect(cornerRadius: 10))
-                    .mimmichCardSource(card, cornerRadius: 10)
+                    .mimichHoverCover(in: .rect(cornerRadius: 10))
+                    .mimichCardSource(card, cornerRadius: 10)
                 Text(city).font(.headline)
                 if showsCountry { Text(asset.exifInfo?.country ?? "").foregroundStyle(.secondary) }
             }
         }
         .buttonStyle(.plain)
-        .mimmichMediaTarget()
+        .mimichMediaTarget()
         .contextMenu { CrosslinkMenuItems(item: .place(.init(city: city, country: asset.exifInfo?.country))) } // Crosslink
     }
 }
@@ -299,8 +299,8 @@ private struct ExplorePlaceCell: View {
 struct ExploreFoldersView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
-    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @Environment(\.mimichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimichWindowWidth) private var windowWidth
     @Binding var search: CatalogSearch
     @State private var roots: [ExploreFolderNode]?
     @WindowValue(\.expandedFolders) private var expanded
@@ -336,7 +336,7 @@ struct ExploreFoldersView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(MimmichControlStyle(row: true)).help(node.id)
+        .buttonStyle(MimichControlStyle(row: true)).help(node.id)
     }
 }
 
@@ -355,7 +355,7 @@ struct ExploreFolderView: View {
 }
 
 private struct ExploreFolderHeader: View {
-    @Environment(\.mimmichTimelineColumns) private var timelineColumns
+    @Environment(\.mimichTimelineColumns) private var timelineColumns
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     let node: ExploreFolderNode
 
@@ -368,14 +368,14 @@ private struct ExploreFolderHeader: View {
             Text(verbatim: node.id).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 .textSelection(.enabled)
             if let children = node.children {
-                LazyVGrid(columns: timelineColumns?.items ?? MimmichCoverGrid.columns(at: thumbnailSize), spacing: 8) {
+                LazyVGrid(columns: timelineColumns?.items ?? MimichCoverGrid.columns(at: thumbnailSize), spacing: 8) {
                     ForEach(children) { ExploreSubfolderTile(node: $0) }
                 }
                 .padding(.top, 12)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, MimmichChromeMetrics.catalogSideInset).padding(.top, 16).padding(.bottom, 12)
+        .padding(.horizontal, MimichChromeMetrics.catalogSideInset).padding(.top, 16).padding(.bottom, 12)
     }
 }
 
@@ -399,7 +399,7 @@ private struct ExploreSubfolderTile: View {
             .padding(.vertical, 10).padding(.horizontal, 6)
             .contentShape(.rect(cornerRadius: 8))
         }
-        .buttonStyle(MimmichControlStyle(row: true, padding: .fitted))
+        .buttonStyle(MimichControlStyle(row: true, padding: .fitted))
         .help(node.id)
     }
 }

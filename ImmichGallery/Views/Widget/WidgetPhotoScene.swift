@@ -31,7 +31,7 @@ private struct WidgetPhotoWindow: View {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
             } else if locked {
                 ContentUnavailableView("Photo in the Locked Folder", systemImage: "lock.fill",
-                                       description: Text("Open it from the Locked Folder in Mimmich."))
+                                       description: Text("Open it from the Locked Folder in Mimich."))
             } else if failed {
                 ContentUnavailableView("Photo Unavailable", systemImage: "photo",
                                        description: Text("It may have been deleted, or it belongs to another account."))

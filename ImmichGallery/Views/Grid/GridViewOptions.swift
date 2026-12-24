@@ -18,7 +18,7 @@ struct GridViewOptions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if page.offersLocationFilter {
-                ViewOptionsGroup("Location", symbol: MimmichSymbol.location) {
+                ViewOptionsGroup("Location", symbol: MimichSymbol.location) {
                     Picker("Location", selection: $options.location) {
                         ForEach(GridLocation.allCases) { Text($0.title).tag($0) }
                     }
@@ -26,12 +26,12 @@ struct GridViewOptions: View {
             }
             if page.offersFavoritesFilter, page != .library {
                 Toggle(isOn: Binding(get: { options.show == .favorites }, set: { options.show = $0 ? .favorites : .all })) {
-                    Label("Favorites Only", systemImage: "heart").labelStyle(MimmichIconLabelStyle())
+                    Label("Favorites Only", systemImage: "heart").labelStyle(MimichIconLabelStyle())
                 }
-                .mimmichRowHover()
+                .mimichRowHover()
             }
             if page.offersMediaTypeFilter {
-                ViewOptionsGroup("Media Type", symbol: MimmichSymbol.mediaType) {
+                ViewOptionsGroup("Media Type", symbol: MimichSymbol.mediaType) {
                     Picker("Media Type", selection: $options.mediaType) {
                         ForEach(GridMediaType.allCases) { Text($0.title).tag($0) }
                     }

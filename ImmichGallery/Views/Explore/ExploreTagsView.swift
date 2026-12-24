@@ -3,8 +3,8 @@ import SwiftUI
 struct ExploreTagsView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
-    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @Environment(\.mimichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimichWindowWidth) private var windowWidth
     @Binding var search: CatalogSearch
     @WindowValue(\.expandedTags) private var expanded
     @State private var editing: ExploreTag?
@@ -25,7 +25,7 @@ struct ExploreTagsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(MimmichControlStyle(row: true))
+            .buttonStyle(MimichControlStyle(row: true))
             .help(tag.value)
             .contextMenu {
                 Button("Edit Tag…") { editing = tag; name = tag.name; color = tag.color ?? ""; showingEditor = true }
@@ -36,10 +36,10 @@ struct ExploreTagsView: View {
             if !term.isEmpty && nodes.isEmpty { ContentUnavailableView.search(text: term) }
         }
         .catalogPageTitle(search: tagSearch)
-        .mimmichPageToolbar {
-            MimmichToolbarButtonGroup {
+        .mimichPageToolbar {
+            MimichToolbarButtonGroup {
                 Button { editing = nil; name = ""; color = ""; showingEditor = true } label: {
-                    MimmichToolbarIcon(title: "New Tag", symbol: "plus")
+                    MimichToolbarIcon(title: "New Tag", symbol: "plus")
                 }
             }
         }

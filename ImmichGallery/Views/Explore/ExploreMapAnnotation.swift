@@ -14,13 +14,13 @@ struct ExploreMapAnnotation: View {
         Button(action: select) {
             RemoteThumbnail(pipeline: pipeline, assetID: cluster.assets.first, displayRendition: rendition)
                 .frame(width: Self.edge, height: Self.edge)
-                .mimmichMediaZoom()
+                .mimichMediaZoom()
                 .clipShape(.rect(cornerRadius: 8))
                 .overlay(alignment: .bottomTrailing) {
                     Text("\(cluster.assets.count)").font(.caption.bold()).padding(3).background(.regularMaterial, in: Capsule())
                 }
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 2))
         }.buttonStyle(.plain)
-        .mimmichMediaTarget()
+        .mimichMediaTarget()
     }
 }

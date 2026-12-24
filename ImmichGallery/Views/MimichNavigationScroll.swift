@@ -1,7 +1,7 @@
 import SwiftUI
 
 @MainActor @Observable
-final class MimmichNavigationScroll {
+final class MimichNavigationScroll {
     // The native toolbar and the scrolling pages share window coordinates.
     var leadingToolsFrame = CGRect.zero
     var primaryTabsLeading: CGFloat = 0
@@ -57,11 +57,11 @@ final class MimmichNavigationScroll {
 }
 
 extension EnvironmentValues {
-    @Entry var mimmichNavigationScroll: MimmichNavigationScroll?
-    @Entry var mimmichSearchFieldExpanded = false
+    @Entry var mimichNavigationScroll: MimichNavigationScroll?
+    @Entry var mimichSearchFieldExpanded = false
 }
 
-struct MimmichScrollMetrics: Equatable {
+struct MimichScrollMetrics: Equatable {
     let distance: CGFloat
     let topInset: CGFloat
     let width: CGFloat
@@ -79,7 +79,7 @@ private struct VerticalScrollDistance: PreferenceKey {
 
 extension View {
     /// Measure from the scroll content's padded top, including during elastic scrolling.
-    func reportMimmichScrollDistance() -> some View {
+    func reportMimichScrollDistance() -> some View {
         background {
             GeometryReader { proxy in
                 Color.clear.preference(key: VerticalScrollDistance.self, value: proxy.bounds(of: .scrollView(axis: .vertical))?.minY)
@@ -87,35 +87,35 @@ extension View {
         }
     }
 
-    func trackMimmichNavigationScroll(_ enabled: Bool = true,
-                                      onScroll: ((MimmichScrollMetrics) -> Void)? = nil) -> some View {
-        modifier(MimmichNavigationScrollTracking(enabled: enabled, onScroll: onScroll))
+    func trackMimichNavigationScroll(_ enabled: Bool = true,
+                                      onScroll: ((MimichScrollMetrics) -> Void)? = nil) -> some View {
+        modifier(MimichNavigationScrollTracking(enabled: enabled, onScroll: onScroll))
     }
 
-    func dockMimmichSecondaryBar(_ enabled: Bool = true) -> some View {
-        modifier(MimmichSecondaryDock(enabled: enabled))
+    func dockMimichSecondaryBar(_ enabled: Bool = true) -> some View {
+        modifier(MimichSecondaryDock(enabled: enabled))
     }
 }
 
-private struct MimmichNavigationScrollTracking: ViewModifier {
+private struct MimichNavigationScrollTracking: ViewModifier {
     private struct Viewport: Equatable {
         let width: CGFloat
         let topInset: CGFloat
     }
 
     @Environment(LibrarySession.self) private var session: LibrarySession?
-    @Environment(\.mimmichNavigationScroll) private var scroll
-    @Environment(\.mimmichBackdropRoute) private var route
+    @Environment(\.mimichNavigationScroll) private var scroll
+    @Environment(\.mimichBackdropRoute) private var route
     @State private var phase = ScrollPhase.idle
     @State private var performanceRun: UUID?
     @State private var viewport: Viewport?
     @State private var lastDistance: CGFloat?
     let enabled: Bool
-    let onScroll: ((MimmichScrollMetrics) -> Void)?
+    let onScroll: ((MimichScrollMetrics) -> Void)?
 
     func body(content: Content) -> some View {
         content
-            .transformEnvironment(\.mimmichHoverSuppressed) { $0 = $0 || phase.isScrolling }
+            .transformEnvironment(\.mimichHoverSuppressed) { $0 = $0 || phase.isScrolling }
             .onScrollPhaseChange { _, new in
                 phase = new
                 if new == .idle {
@@ -125,7 +125,7 @@ private struct MimmichNavigationScrollTracking: ViewModifier {
                     let report: (() -> MemoryOwnershipReport?)? = source == nil ? nil : { [weak timelineSession = session] in
                         timelineSession?.timelineMemoryReport()
                     }
-                    performanceRun = MimmichPerformanceTrace.begin(.scroll, in: session?.macWindow, source: source, timelineReport: report)
+                    performanceRun = MimichPerformanceTrace.begin(.scroll, in: session?.macWindow, source: source, timelineReport: report)
                 }
                 if new == .interacting || new == .idle || new == .animating { scroll?.resetGesture(for: route) }
             }
@@ -136,15 +136,15 @@ private struct MimmichNavigationScrollTracking: ViewModifier {
             // must agree on the final distance, even when the grid changes height mid-scroll.
             .backgroundPreferenceValue(VerticalScrollDistance.self) { distance in
                 if let distance, let viewport {
-                    let metrics = MimmichScrollMetrics(distance: distance, topInset: viewport.topInset, width: viewport.width)
+                    let metrics = MimichScrollMetrics(distance: distance, topInset: viewport.topInset, width: viewport.width)
                     GridLayoutSample(value: metrics) { metrics in
                         onScroll?(metrics)
                         let previous = lastDistance
                         lastDistance = metrics.distance
                         guard let previous, previous != metrics.distance, enabled else { return }
-                        let work = route == .library ? MimmichPerformanceTrace.startPhotosWork(in: session?.macWindow) : nil
-                        defer { MimmichPerformanceTrace.photosWorkFinished(work, .geometry) }
-                        if route == .library, MimmichPerformanceTrace.fixesPhotosChrome { return }
+                        let work = route == .library ? MimichPerformanceTrace.startPhotosWork(in: session?.macWindow) : nil
+                        defer { MimichPerformanceTrace.photosWorkFinished(work, .geometry) }
+                        if route == .library, MimichPerformanceTrace.fixesPhotosChrome { return }
                         scroll?.scroll(from: previous, to: metrics.distance, phase: phase, route: route)
                     }
                     .frame(width: 0, height: 0)
@@ -155,16 +155,16 @@ private struct MimmichNavigationScrollTracking: ViewModifier {
     }
 
     private func endPerformanceScroll(outcome: String = "settled") {
-        MimmichPerformanceTrace.end(performanceRun, outcome: outcome)
+        MimichPerformanceTrace.end(performanceRun, outcome: outcome)
         performanceRun = nil
     }
 }
 
-private struct MimmichSecondaryDock: ViewModifier {
-    @Environment(\.mimmichNavigationScroll) private var scroll
-    @Environment(\.mimmichBackdropRoute) private var route
+private struct MimichSecondaryDock: ViewModifier {
+    @Environment(\.mimichNavigationScroll) private var scroll
+    @Environment(\.mimichBackdropRoute) private var route
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
     @State private var offset: CGFloat = 0
     let enabled: Bool
 
@@ -177,7 +177,7 @@ private struct MimmichSecondaryDock: ViewModifier {
             .allowsHitTesting(!docksInTitlebar)
             .accessibilityHidden(docksInTitlebar)
             .onChange(of: docked, initial: true) { _, docked in
-                let target = docked ? -MimmichChromeMetrics.dockTravel : 0
+                let target = docked ? -MimichChromeMetrics.dockTravel : 0
                 let revision = scroll?.dockRevision
                 let finish = {
                     if docked, usesNativeToolbar, let revision { scroll?.finishDocking(revision, for: route) }
@@ -186,7 +186,7 @@ private struct MimmichSecondaryDock: ViewModifier {
                     offset = target
                     finish()
                 } else {
-                    withAnimation(MimmichChromeMetrics.dockAnimation, completionCriteria: .logicallyComplete) {
+                    withAnimation(MimichChromeMetrics.dockAnimation, completionCriteria: .logicallyComplete) {
                         offset = target
                     } completion: {
                         finish()
@@ -196,7 +196,7 @@ private struct MimmichSecondaryDock: ViewModifier {
     }
 }
 
-struct MimmichPageSlideClip: Shape {
+struct MimichPageSlideClip: Shape {
     func path(in rect: CGRect) -> Path {
         // The secondary bar docks above the page. Clip sliding pages on the other three edges.
         Path(CGRect(x: rect.minX, y: rect.minY - 82, width: rect.width, height: rect.height + 82))

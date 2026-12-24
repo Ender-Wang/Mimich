@@ -1,17 +1,17 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry var mimmichHoverSuppressed = false
+    @Entry var mimichHoverSuppressed = false
 }
 
 extension Animation {
-    static func mimmichHover(_ active: Bool) -> Animation {
+    static func mimichHover(_ active: Bool) -> Animation {
         .easeOut(duration: active ? 0.13 : 0.19)
     }
 }
 
 /// For custom controls that would otherwise use the plain button style.
-struct MimmichControlStyle: ButtonStyle {
+struct MimichControlStyle: ButtonStyle {
     var selected = false
     var row = false
     var padding: HoverPadding?
@@ -38,16 +38,16 @@ struct HoverPadding {
 
 extension View {
     /// Preserve the native control's own disabled, focused and selected appearance.
-    func mimmichRowHover(selected: Bool = false) -> some View {
+    func mimichRowHover(selected: Bool = false) -> some View {
         modifier(ControlFeedback(kind: .nativeRow, selected: selected, padding: .row))
     }
 
-    func mimmichLabelHover(destructive: Bool = false) -> some View {
+    func mimichLabelHover(destructive: Bool = false) -> some View {
         modifier(ControlFeedback(kind: .label, padding: .compact, destructive: destructive))
     }
 
     /// Keep the native picker, including its keyboard navigation and selection drawing.
-    func mimmichPickerHover() -> some View {
+    func mimichPickerHover() -> some View {
         modifier(ControlFeedback(kind: .picker, padding: .picker))
     }
 }
@@ -62,7 +62,7 @@ private struct ControlFeedback: ViewModifier {
     var destructive = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.mimmichHoverSuppressed) private var suppressed
+    @Environment(\.mimichHoverSuppressed) private var suppressed
     @State private var hovering = false
 
     func body(content: Content) -> some View {
@@ -71,7 +71,7 @@ private struct ControlFeedback: ViewModifier {
         let tint = destructive ? Color.red : (kind == .label ? Color.accentColor : Color.primary)
         let hoverOpacity = kind == .label ? 0.12 : 0.07
         let customButton = kind == .button || kind == .row
-        let fade = Animation.mimmichHover(highlighted)
+        let fade = Animation.mimichHover(highlighted)
         content
             .scaleEffect(down && kind == .button && !reduceMotion ? 0.97 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.09), value: down)

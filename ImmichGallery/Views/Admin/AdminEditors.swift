@@ -28,16 +28,16 @@ struct AdminUserEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(user == nil ? "New User" : "Edit User").font(.title2)
             Form {
-                TextField("Name", text: $name).mimmichRowHover()
-                TextField("Email", text: $email).mimmichRowHover()
+                TextField("Name", text: $name).mimichRowHover()
+                TextField("Email", text: $email).mimichRowHover()
                 if user?.id != model.session.user?.id {
                     SecureField(user == nil ? "Password" : "New password (leave blank to keep)", text: $password)
-                        .mimmichRowHover()
+                        .mimichRowHover()
                 }
-                TextField("Quota in GiB (blank for unlimited)", text: $quota).mimmichRowHover()
-                Toggle("Administrator", isOn: $isAdmin).mimmichRowHover()
+                TextField("Quota in GiB (blank for unlimited)", text: $quota).mimichRowHover()
+                Toggle("Administrator", isOn: $isAdmin).mimichRowHover()
                 Toggle("Require password change at next login", isOn: $shouldChangePassword)
-                    .mimmichRowHover()
+                    .mimichRowHover()
                 if let error = model.error { Text(error).foregroundStyle(.red) }
             }
             HStack {
@@ -84,12 +84,12 @@ struct AdminLibraryEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(library == nil ? "New External Library" : "Edit External Library").font(.title2)
             Form {
-                TextField("Name", text: $name).mimmichRowHover()
+                TextField("Name", text: $name).mimichRowHover()
                 if library == nil {
                     Picker("Owner", selection: $owner) {
                         ForEach(model.users.filter { !$0.isDeleted }) { user in Text("\(user.name) · \(user.email)").tag(user.id) }
                     }
-                    .mimmichPickerHover()
+                    .mimichPickerHover()
                 }
                 Text("Use paths on the Immich server, one per line. Up to 128 paths and exclusion patterns.")
                     .font(.caption).foregroundStyle(.secondary)

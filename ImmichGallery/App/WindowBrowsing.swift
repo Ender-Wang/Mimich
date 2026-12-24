@@ -50,8 +50,8 @@ final class WindowBrowsing {
     var linkFilter = SharedLinksFilter.all
     var hideExpired = false
     var placesGroup: PlacesGroupBy { didSet { preferences.save("places.groupBy", placesGroup) } }
-    var heatmap: Bool { didSet { preferences.save("mimmich.map.heatmap", heatmap) } }
-    var placeSort: MapPlaceSort { didSet { preferences.save("mimmich.map.placeSort", placeSort) } }
+    var heatmap: Bool { didSet { preferences.save("mimich.map.heatmap", heatmap) } }
+    var placeSort: MapPlaceSort { didSet { preferences.save("mimich.map.placeSort", placeSort) } }
     var duplicateSort: DuplicatesSortBy { didSet { preferences.save("duplicates.sortBy", duplicateSort) } }
     var peopleOptions = PeopleArrangement()
     var albumFilter = AlbumsFilter.all
@@ -71,8 +71,8 @@ final class WindowBrowsing {
         albumSort = preferences.read("albums.sortBy", .mostRecentPhoto)
         albumOrder = preferences.read("albums.sortOrder", .ascending)
         placesGroup = preferences.read("places.groupBy", .none)
-        heatmap = preferences.read("mimmich.map.heatmap")
-        placeSort = preferences.read("mimmich.map.placeSort", .mostRecentItem)
+        heatmap = preferences.read("mimich.map.heatmap")
+        placeSort = preferences.read("mimich.map.placeSort", .mostRecentItem)
         duplicateSort = preferences.read("duplicates.sortBy", .server)
         timelineDefaults = Dictionary(uniqueKeysWithValues: GridPage.allCases.map { page in
             (page, GridArrangement(page: page, sortBy: preferences.read(page.key("sortBy"), .dateTaken),

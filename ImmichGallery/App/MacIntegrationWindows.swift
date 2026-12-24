@@ -18,7 +18,7 @@ struct MacWindowRoot: View {
     let app: AppModel
     let route: MacWindowRoute?
     var widgetOpened: () -> Void = {}
-    @AppStorage(MimmichAppearance.key) private var appearance = MimmichAppearance.system
+    @AppStorage(MimichAppearance.key) private var appearance = MimichAppearance.system
     var body: some View {
         Group {
             if let services = app.services {
@@ -123,7 +123,7 @@ final class MacIntegrationLifecycle: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MimmichUITrace.install()
+        MimichUITrace.install()
         MacSelectAll.install()
         cleanupTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MacTransferCache.prune() }
         // A widget click can launch the app without a library window, whose view would restore the account.
@@ -131,7 +131,7 @@ final class MacIntegrationLifecycle: NSObject, NSApplicationDelegate {
         AppUpdater.shared.checkAtLaunch() // Updates
     }
     func applicationWillTerminate(_ notification: Notification) {
-        MimmichUITrace.uninstall()
+        MimichUITrace.uninstall()
         MacTransferCache.prune()
         LockedFolderMedia.sweep()
     }

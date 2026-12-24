@@ -39,7 +39,7 @@ extension SidebarLink {
         case .partners: ("Partner Sharing", "person.2", .partners)
         case .duplicates: ("Duplicates", "square.on.square", .duplicates)
         case .largeFiles: ("Large Files", "externaldrive", .largeFiles)
-        case .geolocation: ("Assign Location", MimmichSymbol.location, .geolocation)
+        case .geolocation: ("Assign Location", MimichSymbol.location, .geolocation)
         case .archive: ("Archive", "archivebox", .archive)
         case .trash: ("Recently Deleted", "trash", .trash)
         case .locked: ("Locked Folder", "lock", .explore(.locked))

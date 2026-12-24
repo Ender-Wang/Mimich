@@ -14,16 +14,16 @@ struct PhotonSettingsView: View {
     var body: some View {
         Section {
             TextField("Photon Server", text: $draft, prompt: Text("Public Photon for manual lookups"))
-                .mimmichRowHover()
+                .mimichRowHover()
             Button("Save Server") {
                 endpoint = trimmedEndpoint
                 if endpoint.isEmpty { automatic = false }
             }
-            .mimmichLabelHover()
+            .mimichLabelHover()
             .disabled(!valid || endpoint == trimmedEndpoint)
             if !valid { Text("Enter a Photon base URL.").foregroundStyle(.red) }
-            TextField("Language Code", text: $language, prompt: Text("Default")).mimmichRowHover()
-            Toggle("Look Up Visible Places Automatically", isOn: $automatic).mimmichRowHover()
+            TextField("Language Code", text: $language, prompt: Text("Default")).mimichRowHover()
+            Toggle("Look Up Visible Places Automatically", isOn: $automatic).mimichRowHover()
                 .disabled(endpoint.isEmpty || URL(string: endpoint)?.host == "photon.komoot.io")
         } header: {
             SettingsHeading.maps

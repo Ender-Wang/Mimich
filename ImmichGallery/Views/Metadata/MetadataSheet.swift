@@ -62,7 +62,7 @@ struct MetadataDateEditor: View {
             Text("Adjust Date and Time").font(.title2)
             Text("\(ids.count) selected items").foregroundStyle(.secondary)
             Toggle("Shift each item's date by an offset", isOn: $relative.animation(.smooth(duration: 0.25)))
-                .mimmichRowHover()
+                .mimichRowHover()
             if relative {
                 TextField("Offset in minutes", value: $minutes, format: .number)
                 Text("Positive values move dates later; negative values move them earlier.").font(.caption)
@@ -125,7 +125,7 @@ struct MetadataLocationEditor: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Assign Location").font(.title2)
             HStack {
-                TextField("Search for a place", text: $query).mimmichRowHover().onSubmit { search() }
+                TextField("Search for a place", text: $query).mimichRowHover().onSubmit { search() }
                 Button("Search", action: search).disabled(searching || query.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if let error { Text(error).foregroundStyle(.red) }
@@ -137,7 +137,7 @@ struct MetadataLocationEditor: View {
                                 coordinate = results[i].adaptiveCoordinate
                                 if let coordinate { position = .region(.init(center: coordinate, latitudinalMeters: 5000, longitudinalMeters: 5000)) }
                             }.buttonStyle(.link)
-                                .mimmichLabelHover()
+                                .mimichLabelHover()
                         }
                     }
                 }.frame(maxHeight: 95)

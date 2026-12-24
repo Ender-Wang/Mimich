@@ -36,16 +36,16 @@ struct AccountMenu: View {
             showingAccount.toggle()
         } label: {
             if compact {
-                AccountAvatar(services: services, size: MimmichChromeMetrics.primaryControlHeight)
-                    .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+                AccountAvatar(services: services, size: MimichChromeMetrics.primaryControlHeight)
+                    .frame(width: MimichChromeMetrics.primaryPillHeight, height: MimichChromeMetrics.primaryPillHeight)
             } else {
                 AccountMenuLabel(services: services)
             }
         }
-        .buttonStyle(MimmichControlStyle(row: !compact))
+        .buttonStyle(MimichControlStyle(row: !compact))
         .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
         .accessibilityLabel("Account")
-        .traceMimmichElement(.account)
+        .traceMimichElement(.account)
         .help("Account")
         .popover(isPresented: $showingAccount) {
             if showingNotifications {
@@ -126,8 +126,8 @@ struct AccountMenu: View {
         }
         .lineLimit(1)
         .fixedSize()
-        .buttonStyle(MimmichControlStyle(row: true))
-        .labelStyle(MimmichIconLabelStyle())
+        .buttonStyle(MimichControlStyle(row: true))
+        .labelStyle(MimichIconLabelStyle())
     }
 
     @ViewBuilder

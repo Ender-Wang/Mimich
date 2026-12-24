@@ -36,7 +36,7 @@ struct ViewerIntegration: ViewModifier {
         content
             .environment(\.viewerContext, state)
             .focusedSceneValue(\.viewerState, active ? state : nil)
-            .toolbar(id: mimmichWindowToolbarID) {
+            .toolbar(id: mimichWindowToolbarID) {
                 if active, let state {
                     ToolbarItem(id: "slideshow", showsByDefault: false) { // View > Start Slideshow
                         Button { state.present(slideshow: true) } label: { Label("Slideshow", systemImage: "play.rectangle") }
@@ -114,22 +114,22 @@ struct ViewerPresentation: View {
             }
             if state.controlsVisible || state.model.infoAnchor == .fullScreen || state.model.infoSwipeProgress > 0 {
                 HStack(spacing: 8) {
-                    Button { state.close() } label: { MimmichToolbarIcon(title: "Exit Full Screen", symbol: "arrow.down.right.and.arrow.up.left") }
-                    Button { state.step(-1) } label: { MimmichToolbarIcon(title: "Previous", symbol: "chevron.left") }
+                    Button { state.close() } label: { MimichToolbarIcon(title: "Exit Full Screen", symbol: "arrow.down.right.and.arrow.up.left") }
+                    Button { state.step(-1) } label: { MimichToolbarIcon(title: "Previous", symbol: "chevron.left") }
                     if state.slideshow {
                         Button { state.paused.toggle() } label: {
-                            MimmichToolbarIcon(title: state.paused ? "Play" : "Pause", symbol: state.paused ? "play.fill" : "pause.fill")
+                            MimichToolbarIcon(title: state.paused ? "Play" : "Pause", symbol: state.paused ? "play.fill" : "pause.fill")
                         }
                     }
-                    Button { state.step(1) } label: { MimmichToolbarIcon(title: "Next", symbol: "chevron.right") }
+                    Button { state.step(1) } label: { MimichToolbarIcon(title: "Next", symbol: "chevron.right") }
                     AssetInfoButton(model: state.model, anchor: .fullScreen, step: state.step)
                     if state.model.source != .locked {
-                        Button { state.showInLibrary() } label: { MimmichToolbarIcon(title: "Show in All Photos", symbol: "square.grid.2x2") }
+                        Button { state.showInLibrary() } label: { MimichToolbarIcon(title: "Show in All Photos", symbol: "square.grid.2x2") }
                     }
-                    Button { state.settingsPresented.toggle() } label: { MimmichToolbarIcon(title: "Slideshow Settings", symbol: "gearshape") }
+                    Button { state.settingsPresented.toggle() } label: { MimichToolbarIcon(title: "Slideshow Settings", symbol: "gearshape") }
                         .popover(isPresented: $state.settingsPresented) { ViewerSlideshowSettings(state: state) }
                 }
-                .buttonStyle(MimmichControlStyle())
+                .buttonStyle(MimichControlStyle())
                 .padding(16)
                 .adaptiveGlass(in: .capsule)
                 .padding(24)
@@ -187,9 +187,9 @@ struct ViewerSlideshowSettings: View {
                 .pickerStyle(.menu)
             }
             Divider()
-            Toggle("Shuffle", isOn: $state.shuffle).mimmichRowHover()
-            Toggle("Fade Transition", isOn: $state.fade).mimmichRowHover()
-            Toggle("Limit Videos to Slide Interval", isOn: $state.limitVideos).mimmichRowHover()
+            Toggle("Shuffle", isOn: $state.shuffle).mimichRowHover()
+            Toggle("Fade Transition", isOn: $state.fade).mimichRowHover()
+            Toggle("Limit Videos to Slide Interval", isOn: $state.limitVideos).mimichRowHover()
             Text("Videos otherwise play to the end. Space pauses or resumes playback.").font(.caption).foregroundStyle(.secondary)
         }
         .frame(width: 320)

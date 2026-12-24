@@ -6,10 +6,10 @@ import SwiftUI
     private var paths: [SidebarItem: NavigationPath] = [:]
     private var cards: [SidebarItem: [SidebarItem]] = [:]
     let search = SearchFieldModel()
-    private var tabDestinations: [MimmichTab: SidebarItem] = [:]
+    private var tabDestinations: [MimichTab: SidebarItem] = [:]
     private(set) var selection: SidebarItem? {
         willSet {
-            if let selection { tabDestinations[MimmichTab(item: selection)] = selection }
+            if let selection { tabDestinations[MimichTab(item: selection)] = selection }
         }
     }
     private(set) var isGoingBack = false
@@ -46,7 +46,7 @@ import SwiftUI
         return stack.dropFirst(index + 1).first
     }
 
-    private var tabHome: SidebarItem { MimmichTab(item: item).destination }
+    private var tabHome: SidebarItem { MimichTab(item: item).destination }
 
     /// Resolve Back without popping anything. A cancelled preview must leave the stack and pending links intact.
     enum BackStep: Equatable {
@@ -74,8 +74,8 @@ import SwiftUI
     /// Details own Back exclusively. Only a root can expose its neighboring tabs.
     func swipeTargets(in direction: LayoutDirection) -> PageSwipeTargets {
         if let backStep { return PageSwipeTargets(right: .back(backStep), left: nil) }
-        let tabs = MimmichTab.allCases
-        let index = MimmichTab(item: item).order
+        let tabs = MimichTab.allCases
+        let index = MimichTab(item: item).order
         func neighbor(_ offset: Int) -> PageSwipeTarget? {
             guard tabs.indices.contains(index + offset) else { return nil }
             let tab = tabs[index + offset]
@@ -107,7 +107,7 @@ import SwiftUI
     }
 
     func openTimeline(_ route: GridRoute) {
-        openPage(.scopedTimeline(MimmichTab(item: item), route))
+        openPage(.scopedTimeline(MimichTab(item: item), route))
     }
 
     func openPage(_ page: SidebarItem) {
@@ -126,11 +126,11 @@ import SwiftUI
         if item == root { links.invalidate() }
     }
 
-    private func destination(for tab: MimmichTab) -> SidebarItem {
-        tab == MimmichTab(item: item) ? item : tabDestinations[tab] ?? tab.destination
+    private func destination(for tab: MimichTab) -> SidebarItem {
+        tab == MimichTab(item: item) ? item : tabDestinations[tab] ?? tab.destination
     }
 
-    func selectTab(_ tab: MimmichTab) { select(destination(for: tab)) }
+    func selectTab(_ tab: MimichTab) { select(destination(for: tab)) }
 
     func select(_ selection: SidebarItem?) {
         guard self.selection != selection else { return }
@@ -191,7 +191,7 @@ struct GridRoute: Hashable {
 
 enum PageSwipeTarget: Equatable {
     case back(PageNavigation.BackStep)
-    case tab(MimmichTab, page: SidebarItem)
+    case tab(MimichTab, page: SidebarItem)
 }
 
 struct PageSwipeTargets: Equatable {
@@ -208,7 +208,7 @@ struct PageSwipePreview: Equatable {
     var incoming: CGFloat { outgoing + travel }
 
     /// Keep the highlight on the same fractional step as the pages, even through selection handoff.
-    func tabPosition(from active: MimmichTab) -> CGFloat {
+    func tabPosition(from active: MimichTab) -> CGFloat {
         guard case .tab(let target, _) = target else { return CGFloat(active.order) }
         return CGFloat(active.order) + CGFloat(target.order - active.order) * progress
     }

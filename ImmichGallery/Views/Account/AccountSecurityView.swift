@@ -21,10 +21,10 @@ struct AccountSecurityView: View {
         Section {
             if session.features.passwordLogin {
                 Section("Change Password") {
-                    SecureField("Current Password", text: $password).mimmichRowHover()
-                    SecureField("New Password", text: $newPassword).mimmichRowHover()
-                    SecureField("Confirm New Password", text: $confirmPassword).mimmichRowHover()
-                    Toggle("Log out of other devices", isOn: $invalidateSessions).mimmichRowHover()
+                    SecureField("Current Password", text: $password).mimichRowHover()
+                    SecureField("New Password", text: $newPassword).mimichRowHover()
+                    SecureField("Confirm New Password", text: $confirmPassword).mimichRowHover()
+                    Toggle("Log out of other devices", isOn: $invalidateSessions).mimichRowHover()
                     Button("Change Password") {
                         operation.run {
                             try await session.client.changeAccountPassword(current: password, new: newPassword, invalidateSessions: invalidateSessions)
@@ -34,14 +34,14 @@ struct AccountSecurityView: View {
                             operation.message = String(localized: "Password changed.")
                         }
                     }
-                    .mimmichLabelHover()
+                    .mimichLabelHover()
                     .disabled(password.isEmpty || newPassword.count < 8 || newPassword != confirmPassword)
                     Text("Use at least 8 characters.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if session.client.exploreSupportsLockedFolder {
                 Section("Locked Folder") {
-                    Toggle("Unlock with Touch ID", isOn: $touchIDEnabled).mimmichRowHover()
+                    Toggle("Unlock with Touch ID", isOn: $touchIDEnabled).mimichRowHover()
                         .disabled(!LockedFolderTouchID.isAvailable && !touchIDEnabled)
                         .onChange(of: touchIDEnabled) { _, enabled in
                             // Either way, kept PINs are forgotten: turned on again, the PIN is asked once more.
@@ -67,17 +67,17 @@ struct AccountSecurityView: View {
                                 Text(key.permissions.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }
                             Spacer()
-                            Button("Rename") { editingKey = key; showingKey = true }.mimmichLabelHover()
+                            Button("Rename") { editingKey = key; showingKey = true }.mimichLabelHover()
                             Button("Delete", role: .destructive) {
                                 confirm {
                                     try await session.client.deleteAccountKey(key.id)
                                     keys = try await session.client.accountKeys()
                                 }
                             }
-                            .mimmichLabelHover(destructive: true)
+                            .mimichLabelHover(destructive: true)
                         }
                     }
-                    Button("Create API Key…") { editingKey = nil; showingKey = true }.mimmichLabelHover()
+                    Button("Create API Key…") { editingKey = nil; showingKey = true }.mimichLabelHover()
                 }
             }
             if !devicesUnavailable {
@@ -98,7 +98,7 @@ struct AccountSecurityView: View {
                                         devices = try await session.client.accountDevices()
                                     }
                                 }
-                                .mimmichLabelHover(destructive: true)
+                                .mimichLabelHover(destructive: true)
                             }
                         }
                     }
@@ -109,7 +109,7 @@ struct AccountSecurityView: View {
                                 devices = try await session.client.accountDevices()
                             }
                         }
-                        .mimmichLabelHover(destructive: true)
+                        .mimichLabelHover(destructive: true)
                     }
                 }
             }
@@ -166,18 +166,18 @@ private struct AccountKeyEditor: View {
                 Button("Copy Key") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(secret, forType: .string) }
                 Button("Done") { self.secret = nil; dismiss() }.keyboardShortcut(.defaultAction)
             } else {
-                TextField("Name", text: $name).textFieldStyle(.roundedBorder).mimmichRowHover()
+                TextField("Name", text: $name).textFieldStyle(.roundedBorder).mimichRowHover()
                 if key == nil {
                     Text("Choose only the permissions this key needs.").foregroundStyle(.secondary)
                     TextField("Filter permissions", text: $search).textFieldStyle(.roundedBorder)
-                        .mimmichRowHover()
+                        .mimichRowHover()
                     ScrollView {
                         LazyVStack(alignment: .leading) {
                             ForEach(AccountPermissions.all.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }, id: \.self) { permission in
                                 Toggle(permission, isOn: Binding(get: { permissions.contains(permission) }, set: {
                                     if $0 { permissions.insert(permission) } else { permissions.remove(permission) }
                                 }))
-                                .mimmichRowHover()
+                                .mimichRowHover()
                             }
                         }
                     }

@@ -67,7 +67,7 @@
 		};
 		AA0000000000000000000016 = {
 			isa = XCBuildConfiguration;
-			buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = dev.mimmich.tests.fixture; };
+			buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = dev.mimich.tests.fixture; };
 			name = Debug;
 		};
 		AA0000000000000000000020 = {
@@ -93,7 +93,7 @@
 		AA0000000000000000000026 = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				PRODUCT_BUNDLE_IDENTIFIER = dev.mimmich.tests.interactions;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.mimich.tests.interactions;
 				TEST_TARGET_NAME = InteractionFixture;
 			};
 			name = Debug;

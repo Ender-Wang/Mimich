@@ -58,8 +58,8 @@ struct AssetsUtilitiesMenu: View {
         Group {
             if inline {
                 VStack(alignment: .leading, spacing: 4) { actions }
-                    .labelStyle(MimmichIconLabelStyle())
-                    .buttonStyle(MimmichControlStyle(row: true, padding: model.source == .trash ? .row : .sides))
+                    .labelStyle(MimichIconLabelStyle())
+                    .buttonStyle(MimichControlStyle(row: true, padding: model.source == .trash ? .row : .sides))
             } else {
                 Menu { actions } label: { Label("More", systemImage: "ellipsis") }
                     .menuIndicator(.hidden)
@@ -87,7 +87,7 @@ struct AssetsUtilitiesMenu: View {
                     beforeAction()
                     session.metadata.present(.location, ids: model.selection.sorted())
                 } label: {
-                    actionLabel("Assign Location…", symbol: MimmichSymbol.location)
+                    actionLabel("Assign Location…", symbol: MimichSymbol.location)
                 }
                 .disabled(!model.canMutate(model.selection.sorted()))
             }
@@ -96,7 +96,7 @@ struct AssetsUtilitiesMenu: View {
                     beforeAction()
                     utilities.similarPhotos = true
                 } label: {
-                    actionLabel("Find Similar Photos…", symbol: MimmichSymbol.similarPhotos)
+                    actionLabel("Find Similar Photos…", symbol: MimichSymbol.similarPhotos)
                 }
             }
         }

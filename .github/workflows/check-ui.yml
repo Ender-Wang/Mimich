@@ -8,7 +8,7 @@ on:
       - 'scripts/check-ui.py'
       - '.github/workflows/check-ui.yml'
   push:
-    branches: [main, mimmich]
+    branches: [main, mimich]
     paths:
       - 'ImmichGallery/**'
       - 'Tests/UI/**'

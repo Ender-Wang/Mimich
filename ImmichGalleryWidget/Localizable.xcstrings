@@ -31,12 +31,12 @@
         }
       }
     },
-    "Choose photos in Mimmich with Show in Widget.": {
+    "Choose photos in Mimich with Show in Widget.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegli le foto in Mimmich con Mostra nel widget."
+            "value": "Scegli le foto in Mimich con Mostra nel widget."
           }
         }
       }
@@ -161,32 +161,32 @@
         }
       }
     },
-    "Open Mimmich to load these photos.": {
+    "Open Mimich to load these photos.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apri Mimmich per caricare queste foto."
+            "value": "Apri Mimich per caricare queste foto."
           }
         }
       }
     },
-    "Open Mimmich to see your library here.": {
+    "Open Mimich to see your library here.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apri Mimmich per vedere qui la tua libreria."
+            "value": "Apri Mimich per vedere qui la tua libreria."
           }
         }
       }
     },
-    "Open Mimmich to see your photos here.": {
+    "Open Mimich to see your photos here.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apri Mimmich per vedere qui le tue foto."
+            "value": "Apri Mimich per vedere qui le tue foto."
           }
         }
       }
@@ -261,12 +261,12 @@
         }
       }
     },
-    "Photos you add with Show in Widget in Mimmich.": {
+    "Photos you add with Show in Widget in Mimich.": {
       "localizations": {
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le foto che aggiungi con Mostra nel widget in Mimmich."
+            "value": "Le foto che aggiungi con Mostra nel widget in Mimich."
           }
         }
       }

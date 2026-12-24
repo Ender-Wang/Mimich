@@ -10,7 +10,7 @@ from unittest.mock import patch
 repo = Path(__file__).resolve().parent.parent
 module = runpy.run_path(str(repo / 'scripts/dev-app.py'), run_name='development_checks')
 namespace = module['watcher_running'].__globals__
-assert module['DESTINATION'].name == module['PRODUCT'].name == 'Mimmich.app'
+assert module['DESTINATION'].name == module['PRODUCT'].name == 'Mimich.app'
 
 # Check both slices, even on Macs where Homebrew happens to supply the missing libraries.
 maplibre = repo / 'Vendor/MapLibre/MapLibre.xcframework/macos-arm64_x86_64/MapLibre.framework/MapLibre'
@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as directory:
                 assert module['watcher_running']() == expected, command
 
     for directory in ['ImmichGallery', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider', 'FileProviderShared', 'Shared', 'Config',
-                      'Mimmich.xcodeproj', 'build']:
+                      'Mimich.xcodeproj', 'build']:
         (root / directory).mkdir()
     source = root / 'ImmichGallery/Example.swift'
     source.write_text('initial')
@@ -52,11 +52,11 @@ with tempfile.TemporaryDirectory() as directory:
 
     dev = root / 'Dev.app'
     product = root / 'Build.app'
-    for app, executable in [(dev, 'ImmichGallery'), (product, 'Mimmich')]:
+    for app, executable in [(dev, 'ImmichGallery'), (product, 'Mimich')]:
         (app / 'Contents').mkdir(parents=True)
         with (app / 'Contents/Info.plist').open('wb') as stream:
             plistlib.dump({'CFBundleIdentifier': module['BUNDLE_ID'], 'CFBundleExecutable': executable}, stream)
-    output = f'11 {dev}/Contents/MacOS/ImmichGallery\n12 {product}/Contents/MacOS/Mimmich\n13 /Applications/ImmichGallery.app/Contents/MacOS/ImmichGallery\n14 /some/other/app\n'
+    output = f'11 {dev}/Contents/MacOS/ImmichGallery\n12 {product}/Contents/MacOS/Mimich\n13 /Applications/ImmichGallery.app/Contents/MacOS/ImmichGallery\n14 /some/other/app\n'
     with patch.dict(namespace, DESTINATION=dev, PRODUCT=product), patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, stdout=output)):
         assert module['development_pids']() == [11, 12], 'Production and unrelated processes must never be stopped'
 
@@ -67,14 +67,14 @@ import re
 
 @lru_cache(maxsize=None)
 def build_settings(target, configuration):
-    output = subprocess.run(['xcodebuild', '-project', str(repo / 'Mimmich.xcodeproj'), '-target', target,
+    output = subprocess.run(['xcodebuild', '-project', str(repo / 'Mimich.xcodeproj'), '-target', target,
                              '-configuration', configuration, '-showBuildSettings'],
                             cwd=repo, capture_output=True, text=True, check=True).stdout
     return dict(re.findall(r'^\s+(\w+) = (.*)$', output, re.M))
 
 
 def processed_info(configuration):
-    settings = build_settings('Mimmich', configuration)
+    settings = build_settings('Mimich', configuration)
     template = (repo / 'Config/Info.plist').read_text()
     return plistlib.loads(re.sub(r'\$\((\w+)\)', lambda m: settings[m[1]], template).encode())
 
@@ -106,11 +106,11 @@ def processed_provider(configuration):
 
 
 for configuration, app_id in [('Debug', 'dev.igol.ImmichGallery.Dev'), ('Release', 'dev.igol.ImmichGallery')]:
-    assert processed_info(configuration)['CFBundleName'] == 'Mimmich'
-    app_settings = build_settings('Mimmich', configuration)
-    for target in ('Mimmich', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider'):
+    assert processed_info(configuration)['CFBundleName'] == 'Mimich'
+    app_settings = build_settings('Mimich', configuration)
+    for target in ('Mimich', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider'):
         target_settings = build_settings(target, configuration)
-        assert target_settings['INFOPLIST_KEY_CFBundleDisplayName'] == 'Mimmich', (configuration, target)
+        assert target_settings['INFOPLIST_KEY_CFBundleDisplayName'] == 'Mimich', (configuration, target)
         for key in ('CODE_SIGN_IDENTITY', 'DEVELOPMENT_TEAM', 'IMMICH_APP_GROUP'):
             assert target_settings.get(key) == app_settings.get(key), (configuration, target, key)
     settings, info = processed_provider(configuration)

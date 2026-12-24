@@ -3,9 +3,9 @@ import SwiftUI
 struct AlbumDetailView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.mimmichNativePrimaryToolbar) private var nativeToolbar
-    @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
-    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @Environment(\.mimichNativePrimaryToolbar) private var nativeToolbar
+    @Environment(\.mimichWindowToolbarInset) private var windowToolbarInset
+    @Environment(\.mimichWindowWidth) private var windowWidth
     let id: String
     var onClose: (() -> Void)?
     @State private var album: AlbumDetails?
@@ -43,7 +43,7 @@ struct AlbumDetailView: View {
                         }
                     }
                 }
-                .toolbar(id: mimmichWindowToolbarID) {
+                .toolbar(id: mimichWindowToolbarID) {
                     if !nativeToolbar, model.viewerID == nil {
                         ToolbarItem(id: "albumMenu") { albumMenu(album) }
                     }
@@ -53,23 +53,23 @@ struct AlbumDetailView: View {
                 description: { Text(error) } actions: { Button("Try Again") { Task { await load() } } }
             } else { ProgressView() }
         }
-        .mimmichPageToolbar(enabled: nativeToolbar, showsActions: album == nil || removed) {
+        .mimichPageToolbar(enabled: nativeToolbar, showsActions: album == nil || removed) {
             if let album, !removed {
                 albumMenu(album, compact: true)
-                    .buttonStyle(MimmichControlStyle())
+                    .buttonStyle(MimichControlStyle())
             } else {
-                Image(systemName: "rectangle.stack").mimmichIcon(.toolbar)
-                    .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+                Image(systemName: "rectangle.stack").mimichIcon(.toolbar)
+                    .frame(width: MimichChromeMetrics.primaryPillHeight, height: MimichChromeMetrics.primaryPillHeight)
                     .opacity(0.35)
                     .accessibilityHidden(true)
             }
         } actions: {
             // Keep both slot endpoints available while the album information loads.
-            let controlWidth = MimmichChromeMetrics.albumControlWidth(windowWidth: windowWidth)
-            MimmichToolbarButtonGroup {
-                Image(systemName: "rotate.left").mimmichIcon(.toolbar).frame(width: controlWidth)
-                Image(systemName: "arrow.down.to.line").mimmichIcon(.toolbar).frame(width: controlWidth)
-                Image(systemName: MimmichSymbol.viewOptions).mimmichIcon(.toolbar).frame(width: controlWidth)
+            let controlWidth = MimichChromeMetrics.albumControlWidth(windowWidth: windowWidth)
+            MimichToolbarButtonGroup {
+                Image(systemName: "rotate.left").mimichIcon(.toolbar).frame(width: controlWidth)
+                Image(systemName: "arrow.down.to.line").mimichIcon(.toolbar).frame(width: controlWidth)
+                Image(systemName: MimichSymbol.viewOptions).mimichIcon(.toolbar).frame(width: controlWidth)
             }
             .opacity(0.35)
             .accessibilityHidden(true)
@@ -108,8 +108,8 @@ struct AlbumDetailView: View {
     private func albumMenu(_ album: AlbumDetails, compact: Bool = false) -> some View {
         Button { showingAlbumOptions.toggle() } label: {
             if compact {
-                Image(systemName: "rectangle.stack").mimmichIcon(.toolbar)
-                    .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+                Image(systemName: "rectangle.stack").mimichIcon(.toolbar)
+                    .frame(width: MimichChromeMetrics.primaryPillHeight, height: MimichChromeMetrics.primaryPillHeight)
             } else {
                 Label("Album", systemImage: "rectangle.stack")
             }
@@ -158,7 +158,7 @@ struct AlbumDetailView: View {
             }
             if album.shared && album.isActivityEnabled == true {
                 Toggle("Show Activity", isOn: $showActivity.animation(.smooth(duration: 0.3)))
-                    .mimmichRowHover()
+                    .mimichRowHover()
             }
             if isOwner || isMember {
                 Divider()
@@ -178,12 +178,12 @@ struct AlbumDetailView: View {
             action()
         } label: {
             Label(title, systemImage: symbol)
-                .labelStyle(MimmichIconLabelStyle())
+                .labelStyle(MimichIconLabelStyle())
                 .foregroundStyle(role == .destructive ? Color.red : Color.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(MimmichControlStyle(row: true))
+        .buttonStyle(MimichControlStyle(row: true))
     }
 
     /// Immich's album header: the name and description, edited in place by the owner, the dates and count, and who
@@ -226,11 +226,11 @@ struct AlbumDetailView: View {
             }
             if isOwner {
                 Button { sharing = true } label: {
-                    Image(systemName: "person.badge.plus").mimmichIcon(.compact)
+                    Image(systemName: "person.badge.plus").mimichIcon(.compact)
                         .frame(width: 26, height: 26)
                         .background(.quaternary, in: Circle())
                 }
-                .buttonStyle(MimmichControlStyle())
+                .buttonStyle(MimichControlStyle())
                 .help("Manage Sharing…")
                 .accessibilityLabel("Manage Sharing…")
             }

@@ -2,9 +2,9 @@ import Foundation
 
 /// Reverse geocoding uses its own ephemeral client and only receives map coordinates.
 actor PhotonPlaceLookup {
-    static let endpointKey = "mimmich.photon.endpoint"
-    static let automaticKey = "mimmich.photon.automatic"
-    static let languageKey = "mimmich.photon.language"
+    static let endpointKey = "mimich.photon.endpoint"
+    static let automaticKey = "mimich.photon.automatic"
+    static let languageKey = "mimich.photon.language"
     private static let publicEndpoint = "https://photon.komoot.io"
 
     private struct Result: Decodable {

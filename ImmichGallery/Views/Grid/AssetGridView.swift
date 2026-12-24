@@ -1,15 +1,15 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry var mimmichTimelineLeadingControl: AnyView?
-    @Entry var mimmichTimelineColumns: GridColumns?
+    @Entry var mimichTimelineLeadingControl: AnyView?
+    @Entry var mimichTimelineColumns: GridColumns?
 }
 
 enum GridMetrics {
     static let defaultSize = 150.0
     static let minimumSize = 56.0
     static let maximumSize = 420.0
-    static let tileInset = MimmichChromeMetrics.catalogSideInset
+    static let tileInset = MimichChromeMetrics.catalogSideInset
     static let tileSpacing: CGFloat = 6
     static let thumbnailSizeKey = "gridThumbnailSize"
     /// Square photos (false) or the Aspect Ratio grid (true), as Photos' toggle.
@@ -92,17 +92,17 @@ extension AssetGridContainer where Header == EmptyView {
 
 struct AssetGridHost<Header: View>: View {
     @Environment(\.browsePreview) private var browsePreview
-    @Environment(\.mimmichCardDetailInteractive) private var cardInteractive
+    @Environment(\.mimichCardDetailInteractive) private var cardInteractive
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.mimmichBackdropRoute) private var backdropRoute
-    @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
-    @Environment(\.mimmichTimelineChromeTop) private var timelineChromeTop
-    @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
-    @Environment(\.mimmichTimelineLeadingControl) private var timelineLeadingControl
-    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
-    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @Environment(\.mimichBackdropRoute) private var backdropRoute
+    @Environment(\.mimichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimichTimelineChromeTop) private var timelineChromeTop
+    @Environment(\.mimichWindowToolbarInset) private var windowToolbarInset
+    @Environment(\.mimichTimelineLeadingControl) private var timelineLeadingControl
+    @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimichWindowWidth) private var windowWidth
     @Environment(\.toolbarCompact) private var toolbarCompact
     @Bindable var model: AssetGridModel
     let title: String
@@ -136,7 +136,7 @@ struct AssetGridHost<Header: View>: View {
     @State private var flightFitted = false
     @State private var flightAnimation = UUID()
     @State private var preparingReturn: Task<Void, Never>?
-    @State private var timelineRail = MimmichTimelineRailLayout()
+    @State private var timelineRail = MimichTimelineRailLayout()
     @State private var contentOpacity = 1.0
     @State private var viewportWidth: CGFloat = 0
 
@@ -187,15 +187,15 @@ struct AssetGridHost<Header: View>: View {
     private var viewerTopInset: CGFloat { timelineChromeTop ?? ((windowToolbarInset ?? 0) - primaryChromeHeight) }
 
     private var timelineContentMargin: CGFloat {
-        timelineControlsTop.map { $0 + MimmichChromeMetrics.secondaryRowHeight } ?? 0
+        timelineControlsTop.map { $0 + MimichChromeMetrics.secondaryRowHeight } ?? 0
     }
 
     private var timelineDateMargin: CGFloat {
         guard usesTitlebarTimelineControls, let timelineControlsTop else { return timelineContentMargin }
         if fixedToolbarTitle != nil, !model.showsSectionHeaders {
-            return timelineControlsTop + MimmichChromeMetrics.catalogTopInset
+            return timelineControlsTop + MimichChromeMetrics.catalogTopInset
         }
-        return timelineControlsTop + MimmichChromeMetrics.secondaryPillTopInset - MimmichChromeMetrics.dateRowInset
+        return timelineControlsTop + MimichChromeMetrics.secondaryPillTopInset - MimichChromeMetrics.dateRowInset
     }
 
     private var backdropAssetID: String? {
@@ -225,14 +225,14 @@ struct AssetGridHost<Header: View>: View {
                             .timelineTitleOverlay(title, showsHelp: model.viewerID == nil && cardInteractive != false)
                     }
                 }
-                .mimmichSecondaryPage(model.timelineMode, enabled: model.source.supportsDateGrouping)
+                .mimichSecondaryPage(model.timelineMode, enabled: model.source.supportsDateGrouping)
             }
             .opacity(pull.wrappedValue.sourceOpacity(covered: model.viewerID != nil, resting: contentOpacity))
             .allowsHitTesting(model.viewerID == nil && previewID == nil)
             .accessibilityHidden(model.viewerID != nil || previewID != nil)
             .environment(\.gridAssetPreview, $previewID)
             .environment(\.movingViewerAsset, movingAssetID)
-            .transformEnvironment(\.mimmichHoverSuppressed) { $0 = $0 || movingAssetID != nil }
+            .transformEnvironment(\.mimichHoverSuppressed) { $0 = $0 || movingAssetID != nil }
             if let item = viewerItem ?? returningItem {
                 AssetViewer(model: model, item: item, playLive: $playLive, onDelete: requestDelete, onTags: requestTagChange,
                             onRemove: requestRemoval, zoomRequest: photoZoom, onZoom: zoomPhoto,
@@ -243,7 +243,7 @@ struct AssetGridHost<Header: View>: View {
                             showsControls: flight == nil ? presentedAssetID != nil : flightFitted)
                     .padding(.top, viewerTopInset)
                     .ignoresSafeArea(.container, edges: windowToolbarInset == nil ? [] : .top)
-                    .traceMimmichFrame("viewer")
+                    .traceMimichFrame("viewer")
                     .transition(.identity)
             }
         }
@@ -266,18 +266,18 @@ struct AssetGridHost<Header: View>: View {
                 .onChange(of: frames, initial: true) { _, frames in updateViewerFrames(frames) }
             }
         }
-        .mimmichSlidingPageContent(timelineChromeTop != nil || hasSearchHeader)
+        .mimichSlidingPageContent(timelineChromeTop != nil || hasSearchHeader)
         .overlay(alignment: .trailing) {
             if model.viewerID == nil, hasRail {
-                MimmichDateRail(sections: model.sections.map { ($0.id, model.shownCount($0)) },
+                MimichDateRail(sections: model.sections.map { ($0.id, model.shownCount($0)) },
                                 current: model.visibleSectionID,
                                 layout: timelineRail, dateControlMargin: timelineDateMargin) { stop in
                     model.timelineJump = .init(section: stop.section, atStart: stop.isStart)
                 }
-                .mimmichPageControlsHandoff()
+                .mimichPageControlsHandoff()
             }
         }
-        .modifier(MimmichNavigationInset(overlayTop: timelineControlsTop, fadesControls: !usesTitlebarTimelineControls) {
+        .modifier(MimichNavigationInset(overlayTop: timelineControlsTop, fadesControls: !usesTitlebarTimelineControls) {
             if model.viewerID == nil, model.source != .locked, !hasSearchHeader, externalTileFrames == nil,
                !usesToolbarViewOptions || model.source.supportsDateGrouping {
                 timelineControls
@@ -313,28 +313,28 @@ struct AssetGridHost<Header: View>: View {
     private var timelineControls: some View {
         ZStack {
             if model.source.supportsDateGrouping {
-                MimmichTimelineGrouping(current: model.timelineMode, usesPageCapsule: usesTitlebarTimelineControls,
+                MimichTimelineGrouping(current: model.timelineMode, usesPageCapsule: usesTitlebarTimelineControls,
                                          select: { changeMode($0) })
-                    .dockMimmichSecondaryBar()
-                    .traceMimmichFrame("timelineGrouping", duringPush: true)
+                    .dockMimichSecondaryBar()
+                    .traceMimichFrame("timelineGrouping", duringPush: true)
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: MimmichChromeMetrics.compactPillHeight)
+        .frame(height: MimichChromeMetrics.compactPillHeight)
         .overlay(alignment: .leading) {
             if model.source == .library && !usesTitlebarTimelineControls {
-                MimmichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimmichChromeMetrics.compactPillHeight)
+                MimichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimichChromeMetrics.compactPillHeight)
             }
         }
         .overlay(alignment: .trailing) {
-            if !usesToolbarViewOptions { timelineOptions(height: MimmichChromeMetrics.compactPillHeight) }
+            if !usesToolbarViewOptions { timelineOptions(height: MimichChromeMetrics.compactPillHeight) }
         }
-        .padding(.horizontal, MimmichChromeMetrics.windowSideInset)
-        .frame(height: MimmichChromeMetrics.secondaryRowHeight)
+        .padding(.horizontal, MimichChromeMetrics.windowSideInset)
+        .frame(height: MimichChromeMetrics.secondaryRowHeight)
     }
 
     private func timelineOptions(height: CGFloat, width: CGFloat? = nil) -> some View {
-        MimmichTimelineViewOptions(model: model, scope: .timeline(model, in: session), supportsDateAdded: supportsDateAdded,
+        MimichTimelineViewOptions(model: model, scope: .timeline(model, in: session), supportsDateAdded: supportsDateAdded,
                                    showsUtilities: usesTitlebarTimelineControls, utilities: utilities,
                                    onDelete: requestDelete, onTags: requestTagChange,
                                    height: height, width: width, columnZoom: columnZoom)
@@ -350,43 +350,43 @@ struct AssetGridHost<Header: View>: View {
         if usesInlineToolbar || usesTitlebarTimelineControls {
             let showsSelectionActions = model.source.supportsDateGrouping && !model.selection.isEmpty
             stage
-                .mimmichPageToolbar(enabled: usesTitlebarTimelineControls && externalTileFrames == nil,
+                .mimichPageToolbar(enabled: usesTitlebarTimelineControls && externalTileFrames == nil,
                                     showsLeading: model.source != .videos,
                                     actionAppearance: showsSelectionActions || model.currentAssetID != nil ? nil : .timelineOptions,
                                     catalogTitle: fixedToolbarTitle) {
                     if model.source == .library {
-                        MimmichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimmichChromeMetrics.primaryPillHeight,
-                                           labelWidth: MimmichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
+                        MimichPhotosScope(supportsDateAdded: supportsDateAdded, height: MimichChromeMetrics.primaryPillHeight,
+                                           labelWidth: MimichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
                     } else {
                         timelineSelectionTools
-                            .traceMimmichFrame("timelineSelection", duringPush: true)
+                            .traceMimichFrame("timelineSelection", duringPush: true)
                     }
                 } actions: {
-                    timelineOptions(height: MimmichChromeMetrics.primaryPillHeight)
+                    timelineOptions(height: MimichChromeMetrics.primaryPillHeight)
                         .id(model.source)
                 }
         } else if usesAlbumToolbar {
-            stage.mimmichPageToolbar {
+            stage.mimichPageToolbar {
                 timelineSelectionTools
             }
         } else {
             stage
                 .navigationTitle(viewerItem?.date.map { Text(ImmichDate.day($0)) } ?? Text(verbatim: headerNamesPage ? "" : title))
                 .navigationSubtitle(headerNamesPage && viewerItem == nil ? "" : subtitle)
-                .toolbar(id: mimmichWindowToolbarID) { toolbar }
+                .toolbar(id: mimichWindowToolbarID) { toolbar }
         }
     }
 
     private var selectionControlWidth: CGFloat {
         if usesAlbumToolbar || (toolbarCompact && fixedToolbarTitle != nil) {
-            return MimmichChromeMetrics.albumControlWidth(windowWidth: windowWidth)
+            return MimichChromeMetrics.albumControlWidth(windowWidth: windowWidth)
         }
-        return MimmichChromeMetrics.primaryControlHeight
+        return MimichChromeMetrics.primaryControlHeight
     }
 
     private var timelineSelectionTools: some View {
         let ids = Array(model.selection)
-        return MimmichToolbarButtonGroup {
+        return MimichToolbarButtonGroup {
             if let timelineLeadingControl { timelineLeadingControl }
             if model.source == .trash {
                 restoreButton(ids, compact: true)
@@ -396,14 +396,14 @@ struct AssetGridHost<Header: View>: View {
             if model.source == .geolocation { assignLocationButton(ids, compact: true) }
             downloadButton(ids, compact: true)
             if model.source == .trash { deleteButton(ids, compact: true) }
-            if usesAlbumToolbar { timelineOptions(height: MimmichChromeMetrics.primaryControlHeight, width: selectionControlWidth) }
+            if usesAlbumToolbar { timelineOptions(height: MimichChromeMetrics.primaryControlHeight, width: selectionControlWidth) }
         }
     }
 
     private var configuredStage: some View {
         stageWithWindowToolbar
-        .mimmichBackdropSelection(backdropAssetID, in: backdropRoute)
-        .preference(key: MimmichViewerRoutes.self, value: Set([viewerItem == nil ? nil : backdropRoute].compactMap { $0 }))
+        .mimichBackdropSelection(backdropAssetID, in: backdropRoute)
+        .preference(key: MimichViewerRoutes.self, value: Set([viewerItem == nil ? nil : backdropRoute].compactMap { $0 }))
         .modifier(MetadataHost(model: model, presentsSheets: !coveredByPreview)) // Metadata
         // An open photo has its own Back, to the photos; the page's Back returns with them.
         .navigationBarBackButtonHidden(model.viewerID != nil)
@@ -478,8 +478,8 @@ struct AssetGridHost<Header: View>: View {
             Text(model.lastError ?? "")
         }
         .onChange(of: model.viewerID) { _, id in
-            MimmichLayoutLog.event("viewer presented=\(id != nil)")
-            MimmichUITrace.state(.viewer, "presented", id != nil)
+            MimichLayoutLog.event("viewer presented=\(id != nil)")
+            MimichUITrace.state(.viewer, "presented", id != nil)
             playLive = false
             if id != nil || flight == nil { pull.wrappedValue = ViewerPull() }
             if let flight, id != flight.assetID, !(id == nil && flight.returning) {
@@ -502,7 +502,7 @@ struct AssetGridHost<Header: View>: View {
         if model.source == .library, model.arrangement?.show != .favorites,
            model.arrangement?.sortBy != .dateAdded {
             // The date chip shares the controls row. Only a populated Memories strip needs to clear it.
-            return AnyView(MimmichMemoriesRow(timeline: model, topInset: timelineContentMargin - timelineDateMargin))
+            return AnyView(MimichMemoriesRow(timeline: model, topInset: timelineContentMargin - timelineDateMargin))
         }
         if headerScrolls { return AnyView(header) }
         guard usesTitlebarTimelineControls, !usesInlineToolbar, fixedToolbarTitle == nil else { return nil }
@@ -511,7 +511,7 @@ struct AssetGridHost<Header: View>: View {
 
     private func changeMode(_ mode: LibraryMode) {
         guard mode != model.timelineMode else { return }
-        MimmichUITrace.action(.timelineGrouping, "change")
+        MimichUITrace.action(.timelineGrouping, "change")
         model.changeTimelineMode(mode)
     }
 
@@ -729,7 +729,7 @@ struct AssetGridHost<Header: View>: View {
     /// Assign Location… for the selection, as in the Image menu and the More menu.
     private func assignLocationButton(_ ids: [String], compact: Bool = false) -> some View {
         Button { session.metadata.present(.location, ids: ids.sorted()) } label: {
-            toolbarActionLabel("Assign Location…", symbol: MimmichSymbol.location, compact: compact)
+            toolbarActionLabel("Assign Location…", symbol: MimichSymbol.location, compact: compact)
         }
         .disabled(ids.isEmpty || !model.canMutate(ids))
         .help("Assign Location…")
@@ -777,8 +777,8 @@ struct AssetGridHost<Header: View>: View {
 
     @ViewBuilder private func toolbarActionLabel(_ title: LocalizedStringKey, symbol: String, compact: Bool) -> some View {
         if compact {
-            Label(title, systemImage: symbol).labelStyle(.iconOnly).mimmichIcon(.toolbar)
-                .frame(width: selectionControlWidth, height: MimmichChromeMetrics.primaryControlHeight)
+            Label(title, systemImage: symbol).labelStyle(.iconOnly).mimichIcon(.toolbar)
+                .frame(width: selectionControlWidth, height: MimichChromeMetrics.primaryControlHeight)
                 .contentShape(Circle())
         } else {
             Label(title, systemImage: symbol)
@@ -788,15 +788,15 @@ struct AssetGridHost<Header: View>: View {
 
 struct AssetGridView: View {
     @Environment(\.gridAssetPreview) private var gridPreview
-    @Environment(\.mimmichCardDetailInteractive) private var cardInteractive
+    @Environment(\.mimichCardDetailInteractive) private var cardInteractive
     @Environment(LibrarySession.self) private var session
     @Environment(\.displayScale) private var displayScale
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.mimmichBackdropRoute) private var backdropRoute
-    @Environment(\.mimmichSearchFieldExpanded) private var searchFieldExpanded
-    @Environment(\.mimmichPagePushInProgress) private var pagePushInProgress
+    @Environment(\.mimichBackdropRoute) private var backdropRoute
+    @Environment(\.mimichSearchFieldExpanded) private var searchFieldExpanded
+    @Environment(\.mimichPagePushInProgress) private var pagePushInProgress
     @Bindable var model: AssetGridModel
     let onDelete: ([String]) -> Void
     let onTags: ([String], Bool) -> Void
@@ -806,7 +806,7 @@ struct AssetGridView: View {
     var scrollHeader: AnyView?
     let viewport: CGSize
     var topContentMargin: CGFloat = 0
-    var timelineRail: MimmichTimelineRailLayout?
+    var timelineRail: MimichTimelineRailLayout?
     let timelineViewportWidth: CGFloat?
     // During a push the outgoing grid retains its original grouping.
     let mode: LibraryMode
@@ -834,7 +834,7 @@ struct AssetGridView: View {
 
     init(model: AssetGridModel, onDelete: @escaping ([String]) -> Void, onTags: @escaping ([String], Bool) -> Void,
          onRemove: @escaping ([String]) -> Void, scrollHeader: AnyView?,
-         viewport: CGSize, topContentMargin: CGFloat, timelineRail: MimmichTimelineRailLayout?, timelineViewportWidth: CGFloat?) {
+         viewport: CGSize, topContentMargin: CGFloat, timelineRail: MimichTimelineRailLayout?, timelineViewportWidth: CGFloat?) {
         self.model = model
         self.onDelete = onDelete
         self.onTags = onTags
@@ -999,7 +999,7 @@ struct AssetGridView: View {
         return VStack {
             if let scrollHeader {
                 scrollHeader
-                    .environment(\.mimmichTimelineColumns, gridColumns)
+                    .environment(\.mimichTimelineColumns, gridColumns)
                     .onScrollVisibilityChange(threshold: 0.25) { model.headerInView = $0 }
                     .id(GridTop.id)
             }
@@ -1016,14 +1016,14 @@ struct AssetGridView: View {
             // Changing the number of grid columns from many cells to one HStack per row
             // invalidates SwiftUI's cached scroll positions, even at the same viewport width.
             .id(shownFit)
-            .backgroundPreferenceValue(MimmichGridWashAnchors.self) { anchors in
+            .backgroundPreferenceValue(MimichGridWashAnchors.self) { anchors in
                 GeometryReader { proxy in
                     ForEach(Array(anchors.keys), id: \.self) { key in
                         if let wash = anchors[key] {
                             let tile = proxy[wash.bounds]
                             let width = proxy.size.width - tile.maxX - GridMetrics.tileSpacing
                             if width >= tile.width * 0.5 {
-                                MimmichGridWash(hash: wash.hash, opacity: shownFit ? 0.28 : 0.22)
+                                MimichGridWash(hash: wash.hash, opacity: shownFit ? 0.28 : 0.22)
                                     .frame(width: width, height: tile.height)
                                     .offset(x: tile.maxX + GridMetrics.tileSpacing, y: tile.minY)
                             }
@@ -1060,16 +1060,16 @@ struct AssetGridView: View {
 
     private var grid: some View {
         ScrollViewReader { proxy in
-        ScrollView { gridContent.reportMimmichScrollDistance() }
+        ScrollView { gridContent.reportMimichScrollDistance() }
         .contentMargins(.top, topContentMargin, for: .scrollContent)
         .insetTimelineScrollbar(below: topContentMargin, rail: timelineRail)
         .scrollPosition($scrollPosition)
-        .traceMimmichFrame("timelineViewport")
-        .trackMimmichNavigationScroll(canDockNavigation, onScroll: updateTimelineViewport)
+        .traceMimichFrame("timelineViewport")
+        .trackMimichNavigationScroll(canDockNavigation, onScroll: updateTimelineViewport)
         .onVisibleGridCells { keys in
             guard isCurrentMode else { return }
-            let work = model.source == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
-            defer { MimmichPerformanceTrace.photosWorkFinished(work, .visibility, items: keys.count) }
+            let work = model.source == .library ? MimichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
+            defer { MimichPerformanceTrace.photosWorkFinished(work, .visibility, items: keys.count) }
             visibleCells.keys = keys
             model.showing(sections: keys.map(\.section))
             if model.viewerID == nil, let key = visibleCells.first(in: model.sections) {
@@ -1302,11 +1302,11 @@ struct AssetGridView: View {
         }
         let targets = ids.map { ViewportThumbnailPrefetch.Target(id: $0, rendition: thumbnailRendition(for: model.item($0))) }
         viewportPrefetch.update(targets, pipeline: session.pipeline) { [weak session = self.session] in
-            MimmichPerformanceTrace.prefetchDelivered(in: session?.macWindow)
+            MimichPerformanceTrace.prefetchDelivered(in: session?.macWindow)
         }
     }
 
-    private func updateTimelineViewport(_ metrics: MimmichScrollMetrics) {
+    private func updateTimelineViewport(_ metrics: MimichScrollMetrics) {
         visibleCells.topInset = metrics.topInset
         // The first album layout can precede the toolbar's safe-area padding.
         guard let width = timelineViewportWidth, metrics.width >= width - 1,
@@ -1483,7 +1483,7 @@ struct AssetGridView: View {
         }
         .opacity(activeReflow != nil && !reduceMotion && asset != nil ? 0 : 1)
         .modifier(GridCellVisibility(key: key))
-        .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
+        .anchorPreference(key: MimichGridWashAnchors.self, value: .bounds) { anchor in
             guard showsGridWash, s == group.slices.last?.section, i == group.slices.last?.indices.last,
                   let asset, !session.services.hiddenAssetIDs.contains(asset.id), let hash = asset.thumbhash else { return [:] }
             return [group.id: .init(hash: hash, bounds: anchor)]
@@ -1652,11 +1652,11 @@ struct TimelineDateChip: View {
 
     var body: some View {
         TimelineDatePill(title: title, isCurrent: true)
-            .traceMimmichFrame("timelineDate")
+            .traceMimichFrame("timelineDate")
             .scaleEffect(reduceMotion ? 1 : TimelineDatePill.highlightedScale, anchor: .leading)
-            .frame(height: MimmichChromeMetrics.compactPillHeight)
-            .padding(.vertical, MimmichChromeMetrics.dateRowInset)
-            .traceMimmichFrame("timelineDate.pinned", duringPush: true)
+            .frame(height: MimichChromeMetrics.compactPillHeight)
+            .padding(.vertical, MimichChromeMetrics.dateRowInset)
+            .traceMimichFrame("timelineDate.pinned", duringPush: true)
             .anchorPreference(key: GridReflowAnchors.self, value: .bounds) { bounds in
                 guard let id else { return .init() }
                 return .init(dates: [id: .init(title: title, bounds: bounds)])
@@ -1740,7 +1740,7 @@ struct AssetGridTile: View {
         guard let asset, model.canMutate([asset.id]) else { return nil }
         return {
             guard !forceClicked else { return }
-            MimmichUITrace.action(.favorite, "toggle")
+            MimichUITrace.action(.favorite, "toggle")
             Task { await model.toggleFavorite([asset.id]) }
         }
     }
@@ -1762,7 +1762,7 @@ extension View {
             TimelineSelectionRing(corner: fit ? corner + 2 : corner)
                 .padding(fit ? -2 : 0)
                 .opacity(selected ? 1 : 0)
-                .animation(.mimmichHover(selected), value: selected)
+                .animation(.mimichHover(selected), value: selected)
                 .allowsHitTesting(false)
         }
     }
@@ -1797,14 +1797,14 @@ private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
         if let asset {
             dragSource(content, for: asset)
                 .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
-                .traceMimmichElement(.thumbnail)
+                .traceMimichElement(.thumbnail)
                 .timelineClicks {
                     guard !forceClicked, preview?.wrappedValue == nil else { return }
-                    MimmichUITrace.action(.thumbnail, "select")
+                    MimichUITrace.action(.thumbnail, "select")
                     model.click(asset.id)
                 } open: {
                     guard !forceClicked, preview?.wrappedValue == nil else { return }
-                    MimmichUITrace.action(.thumbnail, "open")
+                    MimichUITrace.action(.thumbnail, "open")
                     model.open(asset.id)
                 }
                 .assetPressGestures(forceClicked: $forceClicked) {
@@ -1842,7 +1842,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.movingViewerAsset) private var movingAsset
-    @Environment(\.mimmichBackdropRoute) private var backdropRoute
+    @Environment(\.mimichBackdropRoute) private var backdropRoute
     let asset: AssetItem?
     let isSelected: Bool
     let size: ImmichClient.ThumbnailSize
@@ -1871,7 +1871,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
             .overlay {
                 picture(corner: corner)
                     .contentShape(.rect(cornerRadius: corner))
-                    .mimmichMediaTarget(enabled: asset != nil)
+                    .mimichMediaTarget(enabled: asset != nil)
                     .modifier(interaction)
                     .anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
                         asset.map { [$0.id: anchor] } ?? [:]
@@ -1888,7 +1888,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
                 await load(rendition)
             }
             .onDisappear { image = nil; placeholder = nil }
-            .traceMimmichHeldImage(image, as: .grid)
+            .traceMimichHeldImage(image, as: .grid)
     }
 
     private func picture(corner: CGFloat) -> some View {
@@ -1912,12 +1912,12 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
         }
         guard isVisible, !Task.isCancelled, let id = asset?.id, let rendition else { return }
         let pipeline = session.pipeline
-        let work = MimmichPerformanceTrace.startThumbnail(in: session.macWindow)
+        let work = MimichPerformanceTrace.startThumbnail(in: session.macWindow)
         if let cached = pipeline.cachedDisplayThumbnail(id, rendition: rendition) {
-            let photos = backdropRoute == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
+            let photos = backdropRoute == .library ? MimichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
             image = cached
-            MimmichPerformanceTrace.photosWorkFinished(photos, .imagePublish)
-            MimmichPerformanceTrace.thumbnailDelivered(work, fromMemory: true)
+            MimichPerformanceTrace.photosWorkFinished(photos, .imagePublish)
+            MimichPerformanceTrace.thumbnailDelivered(work, fromMemory: true)
             return
         }
         image = image ?? pipeline.cachedDisplayThumbnailForTransition(id) ?? pipeline.cachedThumbnail(id, size: .thumbnail)
@@ -1932,13 +1932,13 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
         let loaded = await pipeline.displayThumbnail(id, rendition: rendition)
         guard !Task.isCancelled else { return }
         if let loaded {
-            let photos = backdropRoute == .library ? MimmichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
+            let photos = backdropRoute == .library ? MimichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
             // Crossfading a new resolution freezes the outgoing image mid-zoom. Fade only the first image.
-            let skipFade = backdropRoute == .library && MimmichPerformanceTrace.skipsPhotosImageFade
+            let skipFade = backdropRoute == .library && MimichPerformanceTrace.skipsPhotosImageFade
             let fadeIn = image == nil && !reduceMotion && !skipFade
             withAnimation(fadeIn ? .easeOut(duration: 0.2) : nil) { image = loaded; placeholder = nil }
-            MimmichPerformanceTrace.photosWorkFinished(photos, .imagePublish)
-            MimmichPerformanceTrace.thumbnailDelivered(work, fromMemory: false)
+            MimichPerformanceTrace.photosWorkFinished(photos, .imagePublish)
+            MimichPerformanceTrace.thumbnailDelivered(work, fromMemory: false)
         } else if image == nil {
             failed = true
         }
@@ -1970,7 +1970,7 @@ private struct ThumbnailPicture: View {
                         .foregroundStyle(.tertiary)
                 }
             }
-            .mimmichMediaZoom(selected: isSelected)
+            .mimichMediaZoom(selected: isSelected)
             .overlay(alignment: .topLeading) { favoriteBadge }
             .overlay(alignment: .topTrailing) { stackBadge }
             .overlay(alignment: .bottomLeading) { liveBadge }
@@ -1983,7 +1983,7 @@ private struct ThumbnailPicture: View {
     private var favoriteBadge: some View {
         if let asset {
             if let toggleFavorite {
-                MimmichHoverReveal(alwaysVisible: asset.isFavorite) {
+                MimichHoverReveal(alwaysVisible: asset.isFavorite) {
                     Button(action: toggleFavorite) {
                         badgeIcon(asset.isFavorite ? "heart.fill" : "heart")
                             .symbolEffect(.bounce, options: .speed(1.6), value: reduceMotion ? false : asset.isFavorite)
@@ -2039,7 +2039,7 @@ private struct ThumbnailPicture: View {
 
     private func badgeIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .mimmichIcon(.tab)
+            .mimichIcon(.tab)
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.8), radius: 2)
     }

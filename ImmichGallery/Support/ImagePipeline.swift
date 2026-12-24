@@ -40,7 +40,7 @@ final class ImagePipeline: Sendable {
         static let selected: Self = {
             #if canImport(Nuke)
             #if DEBUG
-            if ProcessInfo.processInfo.environment["MIMMICH_DISPLAY_IMAGE_PIPELINE"]?.lowercased() == "imageio" {
+            if ProcessInfo.processInfo.environment["MIMICH_DISPLAY_IMAGE_PIPELINE"]?.lowercased() == "imageio" {
                 return .imageIO
             }
             #endif
@@ -509,7 +509,7 @@ private final class ImageIOCacheTrace: NSObject, NSCacheDelegate, Sendable {
 #endif
 
 /// Process-wide counters contain sizes and counts only. A bitmap held by two views counts twice here.
-enum MimmichHeldImageRole { case grid, albumCover, mapThumbnail }
+enum MimichHeldImageRole { case grid, albumCover, mapThumbnail }
 
 enum DisplayImageMemoryTrace {
     enum Stage { case queue, transport, decode }
@@ -546,8 +546,8 @@ enum DisplayImageMemoryTrace {
     }
 
     #if DEBUG
-    static let isEnabled = ProcessInfo.processInfo.environment["MIMMICH_TRACE_PERF"] == "1"
-    private static let focusEnabled = isEnabled && ProcessInfo.processInfo.environment["MIMMICH_TRACE_FOCUS"] == "1"
+    static let isEnabled = ProcessInfo.processInfo.environment["MIMICH_TRACE_PERF"] == "1"
+    private static let focusEnabled = isEnabled && ProcessInfo.processInfo.environment["MIMICH_TRACE_FOCUS"] == "1"
     private static let counters = Mutex(Snapshot())
     #else
     static let isEnabled = false
@@ -598,7 +598,7 @@ enum DisplayImageMemoryTrace {
         #endif
     }
 
-    static func heldBytesChanged(_ delta: Int, owner: MimmichHeldImageRole) {
+    static func heldBytesChanged(_ delta: Int, owner: MimichHeldImageRole) {
         #if DEBUG
         guard isEnabled, delta != 0 else { return }
         counters.withLock {
@@ -624,7 +624,7 @@ enum DisplayImageMemoryTrace {
 private final class DisplayNukePipeline: Sendable {
     private let cache: Nuke.ImageCache
     private let pipeline: Nuke.ImagePipeline
-    private static let bitmapKey: Nuke.ImageContainer.UserInfoKey = "mimmichDisplayBitmap"
+    private static let bitmapKey: Nuke.ImageContainer.UserInfoKey = "mimichDisplayBitmap"
     #if DEBUG
     private let stats = Mutex(DisplayCacheStats())
     #endif
@@ -632,7 +632,7 @@ private final class DisplayNukePipeline: Sendable {
     init(cacheCost: Int) {
         cache = Nuke.ImageCache(costLimit: cacheCost, countLimit: 1200)
         var configuration = Nuke.ImagePipeline.Configuration()
-        configuration.imageCache = nil // Mimmich publishes only after checking its eviction revision.
+        configuration.imageCache = nil // Mimich publishes only after checking its eviction revision.
         configuration.dataCache = nil // Compressed responses stay in the existing Immich transport cache.
         pipeline = Nuke.ImagePipeline(configuration: configuration)
     }

@@ -3,7 +3,7 @@ import SwiftUI
 extension View {
     /// Pass the filter or grouping of the displayed results. Keep the toolbar
     /// outside this modifier so only the collection changes during the fade.
-    func mimmichCollectionCrossfade<Scope: Hashable>(_ scope: Scope) -> some View {
+    func mimichCollectionCrossfade<Scope: Hashable>(_ scope: Scope) -> some View {
         CollectionCrossfade(scope: scope, content: self)
     }
 }

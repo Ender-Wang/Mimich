@@ -18,9 +18,9 @@ enum SearchFilterCategory: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .people: "person.2"
-        case .location: MimmichSymbol.location
+        case .location: MimichSymbol.location
         case .dates: "calendar"
-        case .media: MimmichSymbol.mediaType
+        case .media: MimichSymbol.mediaType
         case .camera: "camera"
         case .display: "slider.horizontal.3"
         }
@@ -133,7 +133,7 @@ struct SearchFiltersView: View {
     @ViewBuilder private var fields: some View {
         if includes(.people), session.features.facialRecognition {
             filterSection("People") {
-                TextField("Find People", text: $peopleName).mimmichRowHover()
+                TextField("Find People", text: $peopleName).mimichRowHover()
                 LazyVStack(spacing: 3) {
                     ForEach(personQuery.isEmpty ? people : namedPeople) { person in
                         SearchPersonButton(person: person, selected: query.personIDs.contains(person.id)) {
@@ -185,24 +185,24 @@ struct SearchFiltersView: View {
         }
         if includes(.media) {
             Picker("Media Type", selection: $query.mediaType) {
-                Label("All Media", systemImage: MimmichSymbol.mediaType).tag("")
+                Label("All Media", systemImage: MimichSymbol.mediaType).tag("")
                 Label("Photos", systemImage: "photo").tag("IMAGE")
                 Label("Videos", systemImage: "play.rectangle").tag("VIDEO")
             }
             .pickerStyle(.radioGroup).labelsHidden()
-            .mimmichPickerHover()
+            .mimichPickerHover()
         }
         if includes(.display) {
             filterSection("Display Options") {
-                Toggle("Not in Album", isOn: $query.notInAlbum).mimmichRowHover()
-                Toggle("Favorites", isOn: $query.favorites).mimmichRowHover()
-                Toggle("Archive", isOn: $query.archived).mimmichRowHover()
+                Toggle("Not in Album", isOn: $query.notInAlbum).mimichRowHover()
+                Toggle("Favorites", isOn: $query.favorites).mimichRowHover()
+                Toggle("Archive", isOn: $query.archived).mimichRowHover()
                 if ratingsEnabled {
                     Picker("Rating", selection: $query.rating) {
                         Text("Any").tag(nil as Int?)
                         ForEach(1...5, id: \.self) { Text("\($0) stars").tag(Optional($0)) }
                     }
-                    .mimmichPickerHover()
+                    .mimichPickerHover()
                 }
             }
         }
@@ -212,7 +212,7 @@ struct SearchFiltersView: View {
         ForEach(options) { option in
             Button { suggestion = option } label: {
                 HStack {
-                    Label { Text(option.title) } icon: { Image(systemName: option.symbol).mimmichIcon(.inline) }
+                    Label { Text(option.title) } icon: { Image(systemName: option.symbol).mimichIcon(.inline) }
                     Spacer()
                     let value = query[keyPath: option.keyPath]
                     if !value.isEmpty { Text(value).lineLimit(1).foregroundStyle(.secondary) }
@@ -220,7 +220,7 @@ struct SearchFiltersView: View {
                 }
                 .frame(minHeight: 28).contentShape(Rectangle())
             }
-            .buttonStyle(MimmichControlStyle(row: true, padding: .sides))
+            .buttonStyle(MimichControlStyle(row: true, padding: .sides))
         }
     }
 
@@ -325,7 +325,7 @@ private struct SearchSuggestionPicker: View {
     var body: some View {
         VStack(spacing: 8) {
             TextField("Find or enter a value", text: $text).textFieldStyle(.roundedBorder).focused($focused)
-                .mimmichRowHover()
+                .mimichRowHover()
                 .onSubmit { if !term.isEmpty { select(term) } }
             ScrollView {
                 LazyVStack(spacing: 2) {
@@ -362,7 +362,7 @@ private struct SearchSuggestionPicker: View {
             }
             .padding(.horizontal, 7).frame(minHeight: 28).contentShape(Rectangle())
         }
-        .buttonStyle(MimmichControlStyle(selected: self.value == value, row: true, padding: .fitted))
+        .buttonStyle(MimichControlStyle(selected: self.value == value, row: true, padding: .fitted))
         .accessibilityAddTraits(self.value == value ? .isSelected : [])
     }
 
@@ -375,10 +375,10 @@ private struct SearchDateFilter: View {
     var body: some View {
         HStack {
             Toggle(title, isOn: Binding(get: { date != nil }, set: { date = $0 ? Date() : nil }))
-                .mimmichRowHover()
+                .mimichRowHover()
             if date != nil {
                 DatePicker(title, selection: Binding(get: { date ?? Date() }, set: { date = $0 }), displayedComponents: .date).labelsHidden()
-                    .mimmichPickerHover()
+                    .mimichPickerHover()
             }
         }
     }
@@ -403,7 +403,7 @@ private struct SearchPersonButton: View {
             }
             .padding(4).contentShape(Rectangle())
         }
-        .buttonStyle(MimmichControlStyle(selected: selected, row: true, padding: .fitted))
+        .buttonStyle(MimichControlStyle(selected: selected, row: true, padding: .fitted))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .task(id: person.id) { image = await session.pipeline.personThumbnail(person.id) }
     }

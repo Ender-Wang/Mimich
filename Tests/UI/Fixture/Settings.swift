@@ -4,7 +4,7 @@ import SwiftUI
 enum WheelScroll { static let multiplierKey = "wheel"; static let defaultMultiplier = 1.0 }
 enum HDRPhotos { static let enabledKey = "hdr" }
 enum OfflinePhotoQuality: String { case thumbnail }
-enum MimmichUITrace { static func action(_ item: MimmichUIElement, _ name: String) {} }
+enum MimichUITrace { static func action(_ item: MimichUIElement, _ name: String) {} }
 enum ImmichError: Error { case http(Int, String) }
 enum PhotonPlaceLookup {
     static let endpointKey = "endpoint", languageKey = "language", automaticKey = "automatic"
@@ -12,17 +12,17 @@ enum PhotonPlaceLookup {
 }
 
 extension View {
-    func mimmichTabCapsule(height: CGFloat) -> some View {
+    func mimichTabCapsule(height: CGFloat) -> some View {
         padding(.horizontal, 4).frame(height: height).background(.thinMaterial, in: .capsule)
     }
 }
 
 @MainActor @Observable final class AppModel {
     var services: AccountServices? = AccountServices()
-    let store = UserDefaults(suiteName: "dev.mimmich.tests.fixture.settings")!
+    let store = UserDefaults(suiteName: "dev.mimich.tests.fixture.settings")!
 
     init() {
-        store.removePersistentDomain(forName: "dev.mimmich.tests.fixture.settings")
+        store.removePersistentDomain(forName: "dev.mimich.tests.fixture.settings")
     }
 }
 

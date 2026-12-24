@@ -41,7 +41,7 @@ Apple references checked: SwiftUI TabView and fileImporter, Security Keychain se
 ## Verification
 
 Build:
-xcodebuild -project Mimmich.xcodeproj -scheme Mimmich -configuration Debug -derivedDataPath build/DerivedData build
+xcodebuild -project Mimich.xcodeproj -scheme Mimich -configuration Debug -derivedDataPath build/DerivedData build
 
 Build succeeded. Only the standard AppIntents metadata extraction warning appears; no source warnings.
 

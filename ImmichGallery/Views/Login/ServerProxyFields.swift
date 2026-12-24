@@ -33,23 +33,23 @@ struct ServerProxyFields: View {
                 Text(verbatim: "HTTP CONNECT").tag(ServerProxy.Transport.httpConnect as ServerProxy.Transport?)
                 Text(verbatim: "SOCKS5").tag(ServerProxy.Transport.socks5 as ServerProxy.Transport?)
             }
-            .mimmichPickerHover()
+            .mimichPickerHover()
             if draft.enabled {
                 HStack {
                     TextField("Proxy Host", text: $draft.host, prompt: Text(verbatim: "127.0.0.1"))
                         .accessibilityLabel("Proxy Host")
-                        .mimmichRowHover()
+                        .mimichRowHover()
                     TextField("Port", text: $draft.port, prompt: Text("Port"))
                         .accessibilityLabel("Proxy Port")
-                        .mimmichRowHover()
+                        .mimichRowHover()
                         .frame(width: 80)
                 }
                 TextField("Proxy Username (Optional)", text: $draft.username)
                     .textContentType(.username)
-                    .mimmichRowHover()
+                    .mimichRowHover()
                 SecureField("Proxy Password (Optional)", text: $draft.password)
                     .textContentType(.password)
-                    .mimmichRowHover()
+                    .mimichRowHover()
             }
         }
         .textFieldStyle(.roundedBorder)

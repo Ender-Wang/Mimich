@@ -1,8 +1,8 @@
 import SwiftUI
 
-enum MimmichAppearance: String, CaseIterable, Identifiable {
+enum MimichAppearance: String, CaseIterable, Identifiable {
     case system, light, dark
-    static let key = "mimmich.appearance"
+    static let key = "mimich.appearance"
     var id: Self { self }
     var title: LocalizedStringResource {
         switch self {
@@ -25,30 +25,30 @@ struct SettingsView: View {
     @State private var cacheSize: Int64 = 0
     @AppStorage(WheelScroll.multiplierKey) private var wheelMultiplier = WheelScroll.defaultMultiplier
     @AppStorage(HDRPhotos.enabledKey) private var showHDR = true
-    @AppStorage(MimmichTabStyle.key) private var tabStyle = MimmichTabStyle.iconAndText
-    @AppStorage(MimmichAppearance.key) private var appearance = MimmichAppearance.system
+    @AppStorage(MimichTabStyle.key) private var tabStyle = MimichTabStyle.iconAndText
+    @AppStorage(MimichAppearance.key) private var appearance = MimichAppearance.system
     @AppStorage("viewer.videoLoop") private var loopVideos = false
-    @AppStorage("mimmich.autoplayVideo") private var autoplay = true
-    @AppStorage("mimmich.livePhotoSound") private var livePhotoSound = false
-    @AppStorage("mimmich.offline.photoQuality") private var offlineQuality = OfflinePhotoQuality.thumbnail
-    @AppStorage("mimmich.offline.playback") private var offlineVideos = false
+    @AppStorage("mimich.autoplayVideo") private var autoplay = true
+    @AppStorage("mimich.livePhotoSound") private var livePhotoSound = false
+    @AppStorage("mimich.offline.photoQuality") private var offlineQuality = OfflinePhotoQuality.thumbnail
+    @AppStorage("mimich.offline.playback") private var offlineVideos = false
 
     var body: some View {
         Section {
             Picker("Appearance", selection: $appearance) {
-                ForEach(MimmichAppearance.allCases) { mode in Text(mode.title).tag(mode) }
+                ForEach(MimichAppearance.allCases) { mode in Text(mode.title).tag(mode) }
             }
-            .mimmichPickerHover()
+            .mimichPickerHover()
             Picker("Tab Style", selection: $tabStyle) {
-                ForEach(MimmichTabStyle.allCases) { style in
+                ForEach(MimichTabStyle.allCases) { style in
                     Text(style.title).tag(style)
                 }
             }
-            .mimmichPickerHover()
+            .mimichPickerHover()
             HStack(spacing: 3) {
-                ForEach(MimmichTab.allCases) { tab in
+                ForEach(MimichTab.allCases) { tab in
                     tab.label(for: tabStyle)
-                        .frame(width: tabStyle.tabWidth, height: MimmichChromeMetrics.primaryControlHeight)
+                        .frame(width: tabStyle.tabWidth, height: MimichChromeMetrics.primaryControlHeight)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -60,10 +60,10 @@ struct SettingsView: View {
         }
 
         Section {
-            Toggle("Show Photos in High Dynamic Range", isOn: $showHDR).mimmichRowHover()
-            Toggle("Play Live Photos with Sound", isOn: $livePhotoSound).mimmichRowHover()
-            Toggle("Play Videos Automatically", isOn: $autoplay).mimmichRowHover()
-            Toggle("Loop Videos", isOn: $loopVideos).mimmichRowHover()
+            Toggle("Show Photos in High Dynamic Range", isOn: $showHDR).mimichRowHover()
+            Toggle("Play Live Photos with Sound", isOn: $livePhotoSound).mimichRowHover()
+            Toggle("Play Videos Automatically", isOn: $autoplay).mimichRowHover()
+            Toggle("Loop Videos", isOn: $loopVideos).mimichRowHover()
         } header: {
             SettingsHeading.playback
         } footer: {
@@ -76,11 +76,11 @@ struct SettingsView: View {
             Slider(value: $wheelMultiplier, in: 1...8, step: 0.5) {
                 Text("Mouse Wheel Speed")
             } minimumValueLabel: {
-                Image(systemName: "tortoise").mimmichIcon(.compact)
+                Image(systemName: "tortoise").mimichIcon(.compact)
             } maximumValueLabel: {
-                Image(systemName: "hare").mimmichIcon(.compact)
+                Image(systemName: "hare").mimichIcon(.compact)
             }
-            .mimmichRowHover()
+            .mimichRowHover()
         } header: {
             SettingsHeading.input
         } footer: {
@@ -98,7 +98,7 @@ struct SettingsView: View {
                     session.invalidateGrids()
                     cacheSize = 0
                 }
-                .mimmichLabelHover()
+                .mimichLabelHover()
             } header: {
                 SettingsHeading.storage
             }
@@ -110,8 +110,8 @@ struct SettingsView: View {
                     Picker("Photo Quality", selection: $offlineQuality) {
                         ForEach(OfflinePhotoQuality.allCases) { Text($0.title).tag($0) }
                     }
-                    .mimmichPickerHover()
-                    Toggle("Save Video Playback", isOn: $offlineVideos).mimmichRowHover()
+                    .mimichPickerHover()
+                    Toggle("Save Video Playback", isOn: $offlineVideos).mimichRowHover()
                     if let snapshot = offline.snapshot {
                         LabeledContent("Thumbnails", value: snapshot.count.formatted())
                         if snapshot.previewCount > 0 { LabeledContent("Photo Previews", value: snapshot.previewCount.formatted()) }
@@ -122,17 +122,17 @@ struct SettingsView: View {
                         HStack {
                             ProgressView().controlSize(.small)
                             Text("Saving assets… \(progress)")
-                            Button("Cancel") { offline.cancel() }.mimmichLabelHover()
+                            Button("Cancel") { offline.cancel() }.mimichLabelHover()
                         }
                     } else {
                         Button("Refresh Offline Photos") {
                             offline.refresh(client: session.client, owner: user.id, quality: offlineQuality,
                                             videos: offlineVideos, handle: session.handle)
                         }
-                        .mimmichLabelHover()
+                        .mimichLabelHover()
                         if offline.snapshot != nil {
                             Button("Remove Offline Photos", role: .destructive) { Task { await offline.clear() } }
-                                .mimmichLabelHover(destructive: true)
+                                .mimichLabelHover(destructive: true)
                         }
                     }
                     if let error = offline.error { Text(error).foregroundStyle(.red) }

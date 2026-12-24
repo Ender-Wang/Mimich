@@ -8,7 +8,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Mimmich"
+            "value" : "Mimich"
           }
         }
       }
@@ -20,12 +20,12 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Mimmich"
+            "value" : "Mimich"
           }
         }
       }
     },
-    "Mimmich Asset Selection" : {
+    "Mimich Asset Selection" : {
 
     },
     "NSHumanReadableCopyright" : {
@@ -46,13 +46,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mimmich connects to your Immich server, which may be on your local network."
+            "value" : "Mimich connects to your Immich server, which may be on your local network."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mimmich si connette al tuo server Immich, che potrebbe trovarsi nella rete locale."
+            "value" : "Mimich si connette al tuo server Immich, che potrebbe trovarsi nella rete locale."
           }
         }
       }

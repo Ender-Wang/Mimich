@@ -82,7 +82,7 @@ private struct AddToSharedLinkView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(MimmichControlStyle(row: true))
+                .buttonStyle(MimichControlStyle(row: true))
                 .disabled(session.sharing.busy)
             }
             .suppressHoverWhileScrolling()

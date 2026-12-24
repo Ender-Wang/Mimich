@@ -14,8 +14,8 @@ struct ViewerVideoOptions: View {
     @AppStorage("viewer.videoSpeed") private var speed = 1.0
     var body: some View {
         Button { showing.toggle() } label: {
-            Label("Video Options", systemImage: MimmichSymbol.viewOptions)
-                .labelStyle(MimmichIconLabelStyle())
+            Label("Video Options", systemImage: MimichSymbol.viewOptions)
+                .labelStyle(MimichIconLabelStyle())
         }
         .popover(isPresented: $showing, arrowEdge: .top) {
             ViewOptionsPanel(title: "Video Options") {
@@ -26,7 +26,7 @@ struct ViewerVideoOptions: View {
                     .pickerStyle(.menu)
                 }
                 Divider()
-                Toggle("Loop Video", isOn: $loop).mimmichRowHover()
+                Toggle("Loop Video", isOn: $loop).mimichRowHover()
             }
         }
         .fixedSize()

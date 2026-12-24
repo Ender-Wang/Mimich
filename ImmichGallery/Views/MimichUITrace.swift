@@ -1,40 +1,40 @@
 import AppKit
 
 @MainActor
-enum MimmichUITrace {
+enum MimichUITrace {
     #if DEBUG
-    static let isEnabled = ProcessInfo.processInfo.environment["MIMMICH_TRACE_UI"] == "1"
+    static let isEnabled = ProcessInfo.processInfo.environment["MIMICH_TRACE_UI"] == "1"
     #else
     static let isEnabled = false
     #endif
 
     static func install() {
         #if DEBUG
-        if isEnabled { MimmichUITraceMonitor.shared.install() }
+        if isEnabled { MimichUITraceMonitor.shared.install() }
         #endif
     }
 
     static func uninstall() {
         #if DEBUG
-        if isEnabled { MimmichUITraceMonitor.shared.uninstall() }
+        if isEnabled { MimichUITraceMonitor.shared.uninstall() }
         #endif
     }
 
-    static func action(_ element: MimmichUIElement, _ action: StaticString = "activate") {
+    static func action(_ element: MimichUIElement, _ action: StaticString = "activate") {
         #if DEBUG
-        if isEnabled { MimmichUITraceMonitor.shared.semantic("action element=\(element.rawValue) action=\(action)") }
+        if isEnabled { MimichUITraceMonitor.shared.semantic("action element=\(element.rawValue) action=\(action)") }
         #endif
     }
 
-    static func state(_ element: MimmichUIElement, _ state: StaticString, _ value: Bool) {
+    static func state(_ element: MimichUIElement, _ state: StaticString, _ value: Bool) {
         #if DEBUG
-        if isEnabled { MimmichUITraceMonitor.shared.semantic("state element=\(element.rawValue) \(state)=\(value)") }
+        if isEnabled { MimichUITraceMonitor.shared.semantic("state element=\(element.rawValue) \(state)=\(value)") }
         #endif
     }
 
     static func changed(_ reason: StaticString) {
         #if DEBUG
-        if isEnabled { MimmichUITraceMonitor.shared.semantic("changed reason=\(reason)") }
+        if isEnabled { MimichUITraceMonitor.shared.semantic("changed reason=\(reason)") }
         #endif
     }
 }
@@ -43,9 +43,9 @@ enum MimmichUITrace {
 import OSLog
 
 @MainActor
-private final class MimmichUITraceMonitor: NSObject {
-    static let shared = MimmichUITraceMonitor()
-    private let logger = Logger(subsystem: "dev.igol.Mimmich", category: "UITrace")
+private final class MimichUITraceMonitor: NSObject {
+    static let shared = MimichUITraceMonitor()
+    private let logger = Logger(subsystem: "dev.igol.Mimich", category: "UITrace")
     private let clock = ContinuousClock()
     // Wait past a typical 360 ms page push before reading the accessibility tree.
     private let quietPeriod: Duration = .milliseconds(420)
@@ -53,11 +53,11 @@ private final class MimmichUITraceMonitor: NSObject {
     private var quietTask: Task<Void, Never>?
     private var lastActivity: ContinuousClock.Instant?
     private weak var pendingWindow: NSWindow?
-    private var snapshots: [Int: [String: MimmichUIAccessibility.Element]] = [:]
+    private var snapshots: [Int: [String: MimichUIAccessibility.Element]] = [:]
     private var scroll: ScrollBurst?
     private var dragging = false
     private var pointer: (window: Int, point: CGPoint)?
-    private var hover: (window: Int, target: MimmichUIAccessibility.Element?)?
+    private var hover: (window: Int, target: MimichUIAccessibility.Element?)?
     private var menuTracking = false
 
     private struct ScrollBurst {
@@ -166,15 +166,15 @@ private final class MimmichUITraceMonitor: NSObject {
     }
 
     private func target(at point: CGPoint, in window: NSWindow) -> String {
-        let x = MimmichUIAccessibility.number(point.x)
-        let y = MimmichUIAccessibility.number(window.frame.height - point.y)
-        let element = MimmichUIAccessibility.target(at: point, in: window)
+        let x = MimichUIAccessibility.number(point.x)
+        let y = MimichUIAccessibility.number(window.frame.height - point.y)
+        let element = MimichUIAccessibility.target(at: point, in: window)
         return "pointerX=\(x) pointerY=\(y) \(element?.fields ?? "role=unidentified")"
     }
 
     private func finishScroll() {
         guard let scroll else { return }
-        record("scroll.ended window=\(scroll.window) events=\(scroll.count) dx=\(MimmichUIAccessibility.number(scroll.dx)) dy=\(MimmichUIAccessibility.number(scroll.dy)) momentum=\(scroll.momentum)")
+        record("scroll.ended window=\(scroll.window) events=\(scroll.count) dx=\(MimichUIAccessibility.number(scroll.dx)) dy=\(MimichUIAccessibility.number(scroll.dy)) momentum=\(scroll.momentum)")
         self.scroll = nil
     }
 
@@ -197,14 +197,14 @@ private final class MimmichUITraceMonitor: NSObject {
         finishScroll()
         let number = window.windowNumber
         if let pointer, pointer.window == number {
-            let target = MimmichUIAccessibility.target(at: pointer.point, in: window)
+            let target = MimichUIAccessibility.target(at: pointer.point, in: window)
             if hover?.window != number || hover?.target != target {
                 record("hover.settled window=\(number) \(target?.fields ?? "role=unidentified")")
                 hover = (number, target)
             }
         }
         pointer = nil
-        let snapshot = MimmichUIAccessibility.snapshot(in: window)
+        let snapshot = MimichUIAccessibility.snapshot(in: window)
         let previous = snapshots[number] ?? [:]
         let removed = previous.keys.filter { snapshot.elements[$0] == nil }
         let changed = snapshot.elements.keys.filter { snapshot.elements[$0] != previous[$0] }

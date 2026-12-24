@@ -10,7 +10,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>dev.igol.ImmichGallery.asset-ids</string>
 			<key>UTTypeDescription</key>
-			<string>Mimmich Asset Selection</string>
+			<string>Mimich Asset Selection</string>
 			<key>UTTypeConformsTo</key>
 			<array><string>public.data</string></array>
 		</dict>
@@ -65,6 +65,6 @@
 	<key>SUEnableInstallerLauncherService</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Mimmich connects to your Immich server, which may be on your local network.</string>
+	<string>Mimich connects to your Immich server, which may be on your local network.</string>
 </dict>
 </plist>

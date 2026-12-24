@@ -730,7 +730,7 @@ final class AssetGridModel {
                 try Task.checkCancellation()
                 guard generation == loadGeneration,
                       let i = sections.firstIndex(where: { $0.id == id }) else { return }
-                let commit = MimmichPerformanceTrace.startWork(in: session.macWindow)
+                let commit = MimichPerformanceTrace.startWork(in: session.macWindow)
                 var assets = items.filter { self.source != .geolocation || (session.user?.id != nil && $0.ownerId == session.user?.id) }
                 if !includingLocked { assets.removeAll { session.services.hiddenAssetIDs.contains($0.id) } }
                 // Another window may have assigned a location after this request began.
@@ -746,7 +746,7 @@ final class AssetGridModel {
                 sections[i].assets = assets
                 sections[i].count = assets.count
                 rebuildIndex()
-                MimmichPerformanceTrace.sectionCommitted(commit, items: assets.count)
+                MimichPerformanceTrace.sectionCommitted(commit, items: assets.count)
             } catch {
                 guard generation == loadGeneration else { return }
                 sectionTasks[id] = nil // allow retry on next appearance or location check
@@ -848,7 +848,7 @@ final class AssetGridModel {
         }
         try Task.checkCancellation()
         guard generation == loadGeneration else { throw CancellationError() }
-        let commit = MimmichPerformanceTrace.startWork(in: session.macWindow)
+        let commit = MimichPerformanceTrace.startWork(in: session.macWindow)
         nextPage = result.followingPage
         // Search without a visibility also finds Live Photos' hidden video parts.
         let keepsLocked = source == .locked
@@ -862,7 +862,7 @@ final class AssetGridModel {
             sortedSmartResults = visibleItems
         }
         append(visibleItems.map(AssetItem.init))
-        MimmichPerformanceTrace.sectionCommitted(commit, items: visibleItems.count)
+        MimichPerformanceTrace.sectionCommitted(commit, items: visibleItems.count)
         // Any fully filtered page must advance, since it has no cells to trigger pagination.
         if visibleItems.isEmpty, nextPage != nil {
             try await fetchNextPage()
@@ -895,13 +895,13 @@ final class AssetGridModel {
             // Keep edits made during prep, and never republish a newly locked asset.
             guard revision == sectionsRevision, hidden == session.services.hiddenAssetIDs else { continue }
 
-            let commit = MimmichPerformanceTrace.startWork(in: session.macWindow)
+            let commit = MimichPerformanceTrace.startWork(in: session.macWindow)
             nextPage = result.followingPage
             if !prepared.positions.isEmpty {
                 index.merge(prepared.positions) { _, new in new }
                 sections = prepared.sections
             }
-            MimmichPerformanceTrace.sectionCommitted(commit, items: prepared.count)
+            MimichPerformanceTrace.sectionCommitted(commit, items: prepared.count)
             return prepared.count
         }
         throw CancellationError()

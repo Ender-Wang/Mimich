@@ -74,7 +74,7 @@ struct MetadataInspectorControls: View {
                     return .handled
                 }
             if draft.text != (asset.exifInfo?.description ?? "") {
-                Button("Save Description", action: saveDescription).mimmichLabelHover()
+                Button("Save Description", action: saveDescription).mimichLabelHover()
             }
             if ratingsEnabled {
                 HStack(spacing: 5) {
@@ -85,13 +85,13 @@ struct MetadataInspectorControls: View {
                             Image(systemName: rating <= (asset.exifInfo?.rating ?? 0) ? "star.fill" : "star")
                         }
                         .buttonStyle(.borderless)
-                        .mimmichLabelHover()
+                        .mimichLabelHover()
                         .accessibilityLabel("\(rating) stars")
                     }
                     Button("Clear") {
                         Task { _ = await session.metadata.update(.init(ids: [asset.id], clearRating: true), session: session) }
                     }
-                    .mimmichLabelHover()
+                    .mimichLabelHover()
                 }
             }
             MetadataActions(ids: [asset.id], canEditImage: asset.type == .image && asset.livePhotoVideoId == nil,

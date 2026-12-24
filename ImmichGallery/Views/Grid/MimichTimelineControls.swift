@@ -19,14 +19,14 @@ private enum PhotosScope: String, CaseIterable, Identifiable {
         switch self {
         case .all: "square.grid.2x2"
         case .favorites: "heart"
-        case .recentlyAdded: MimmichSymbol.recentlyAdded
-        case .recentlyTaken: MimmichSymbol.recentlyTaken
+        case .recentlyAdded: MimichSymbol.recentlyAdded
+        case .recentlyTaken: MimichSymbol.recentlyTaken
         }
     }
 }
 
-struct MimmichPhotosScope: View {
-    @Environment(\.mimmichNavigationScroll) private var navigationScroll
+struct MimichPhotosScope: View {
+    @Environment(\.mimichNavigationScroll) private var navigationScroll
     let supportsDateAdded: Bool
     let height: CGFloat
     var labelWidth: CGFloat?
@@ -45,17 +45,17 @@ struct MimmichPhotosScope: View {
                 scopeLabel(withTitle: true)
             }
         }
-        .buttonStyle(MimmichControlStyle())
+        .buttonStyle(MimichControlStyle())
         .fixedSize()
         .frame(height: height)
-        .mimmichPageToolGlass(interactive: true)
+        .mimichPageToolGlass(interactive: true)
         .accessibilityLabel(Text(activeScope.title))
-        .traceMimmichFrame("photosScope", duringPush: true)
-        .traceMimmichElement(.photosScope)
+        .traceMimichFrame("photosScope", duringPush: true)
+        .traceMimichElement(.photosScope)
         .popover(isPresented: $showingScopes, arrowEdge: .top) { scopeOptions }
         .onChange(of: showingScopes) { _, showing in
             navigationScroll?.hold(showing, for: .library)
-            MimmichUITrace.state(.photosScope, "presented", showing)
+            MimichUITrace.state(.photosScope, "presented", showing)
         }
         .onDisappear { if showingScopes { navigationScroll?.hold(false, for: .library) } }
     }
@@ -67,7 +67,7 @@ struct MimmichPhotosScope: View {
                     let selected = activeScope == choice
                     Button { selectScope(choice) } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: choice.symbol).mimmichIcon(.inline)
+                            Image(systemName: choice.symbol).mimichIcon(.inline)
                             Text(choice.title)
                             Spacer(minLength: 12)
                             Image(systemName: "checkmark")
@@ -80,7 +80,7 @@ struct MimmichPhotosScope: View {
                         .background(.primary.opacity(selected ? 0.10 : 0), in: .rect(cornerRadius: 6))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(MimmichControlStyle(selected: selected, row: true, padding: .fitted))
+                    .buttonStyle(MimichControlStyle(selected: selected, row: true, padding: .fitted))
                     .accessibilityLabel(Text(choice.title))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .disabled(choice == .recentlyAdded && !dateAddedAvailable)
@@ -93,7 +93,7 @@ struct MimmichPhotosScope: View {
     private func selectScope(_ choice: PhotosScope) {
         showingScopes = false
         guard activeScope != choice else { return }
-        MimmichUITrace.action(.photosScope, "change")
+        MimichUITrace.action(.photosScope, "change")
         options.cameraMetadataOnly = choice == .recentlyTaken
         options.show = choice == .favorites ? .favorites : .all
         options.sortBy = choice == .recentlyAdded ? .dateAdded : .dateTaken
@@ -102,12 +102,12 @@ struct MimmichPhotosScope: View {
 
     private func scopeLabel(withTitle: Bool) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: activeScope.symbol).mimmichIcon(.compact)
+            Image(systemName: activeScope.symbol).mimichIcon(.compact)
             if withTitle { Text(activeScope.title) }
             Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
         }
         .font(.callout)
-        .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
+        .padding(.horizontal, MimichChromeMetrics.pillLabelInset)
         .frame(height: height)
         .contentShape(Capsule())
     }
@@ -121,10 +121,10 @@ struct MimmichPhotosScope: View {
     }
 }
 
-struct MimmichTimelineViewOptions: View {
+struct MimichTimelineViewOptions: View {
     @Environment(LibrarySession.self) private var session
-    @Environment(\.mimmichNavigationScroll) private var navigationScroll
-    @Environment(\.mimmichBackdropRoute) private var route
+    @Environment(\.mimichNavigationScroll) private var navigationScroll
+    @Environment(\.mimichBackdropRoute) private var route
     let model: AssetGridModel
     let scope: ViewOptionsScope
     let supportsDateAdded: Bool
@@ -141,14 +141,14 @@ struct MimmichTimelineViewOptions: View {
 
     var body: some View {
         trailingControl
-            .traceMimmichFrame("timelineOptions", duringPush: true)
+            .traceMimichFrame("timelineOptions", duringPush: true)
             .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
             .onChange(of: showingOptions) { _, showing in
                 navigationScroll?.hold(showing, for: route)
-                MimmichUITrace.state(.timelineOptions, "presented", showing)
+                MimichUITrace.state(.timelineOptions, "presented", showing)
             }
-            .onChange(of: thumbnailSize) { MimmichUITrace.action(.thumbnailSize, "change") }
-            .onChange(of: aspect) { _, fit in MimmichUITrace.state(.thumbnailCrop, "fit", fit) }
+            .onChange(of: thumbnailSize) { MimichUITrace.action(.thumbnailSize, "change") }
+            .onChange(of: aspect) { _, fit in MimichUITrace.state(.thumbnailCrop, "fit", fit) }
             .onDisappear { if showingOptions { navigationScroll?.hold(false, for: route) } }
     }
 
@@ -163,19 +163,19 @@ struct MimmichTimelineViewOptions: View {
                 ViewOptionsIcon(scope: scope, fixedSymbol: "ellipsis", width: width ?? height, height: height)
                     .contentShape(Circle())
             }
-            .menuStyle(.button).buttonStyle(MimmichControlStyle()).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(MimichControlStyle()).menuIndicator(.hidden).fixedSize()
             .frame(width: width ?? height, height: height)
-            .mimmichPageToolGlass(interactive: true)
+            .mimichPageToolGlass(interactive: true)
             .viewOptionsHelp(scope, title: "More Actions")
-            .traceMimmichElement(.timelineOptions)
+            .traceMimichElement(.timelineOptions)
         } else {
             Button { showingOptions.toggle() } label: {
                 ViewOptionsIcon(scope: scope, width: width ?? height, height: height)
             }
-            .buttonStyle(MimmichControlStyle())
-            .mimmichPageToolGlass(interactive: true)
+            .buttonStyle(MimichControlStyle())
+            .mimichPageToolGlass(interactive: true)
             .viewOptionsHelp(scope)
-            .traceMimmichElement(.timelineOptions)
+            .traceMimichElement(.timelineOptions)
         }
     }
 
@@ -191,8 +191,8 @@ struct MimmichTimelineViewOptions: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .mimmichPickerHover()
-            .traceMimmichElement(.thumbnailCrop)
+            .mimichPickerHover()
+            .traceMimichElement(.thumbnailCrop)
             if let page = model.source.gridPage {
                 @Bindable var browsing = session.browsing
                 GridViewOptions(page: page, dateAddedAvailable: supportsDateAdded, options: $browsing[model.source])
@@ -255,7 +255,7 @@ private struct TimelineThumbnailSizeControl: View {
                     @unknown default: break
                     }
                 }
-                .traceMimmichElement(.thumbnailSize)
+                .traceMimichElement(.thumbnailSize)
                 stepButton(.zoomIn, title: "Zoom In", symbol: "plus.magnifyingglass")
             }
         }
@@ -265,17 +265,17 @@ private struct TimelineThumbnailSizeControl: View {
         Button { thumbnailSize = columnZoom.steppedSize(step, from: thumbnailSize) } label: {
             Label(title, systemImage: symbol)
                 .labelStyle(.iconOnly)
-                .mimmichIcon(.compact)
+                .mimichIcon(.compact)
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(MimmichControlStyle())
+        .buttonStyle(MimichControlStyle())
         .help(Text(title))
         .disabled(columnZoom.steppedSize(step, from: thumbnailSize) == thumbnailSize)
     }
 }
 
-struct MimmichTimelineGrouping: View {
+struct MimichTimelineGrouping: View {
     let current: LibraryMode
     var showsContent = true
     var usesPageCapsule = false
@@ -283,35 +283,35 @@ struct MimmichTimelineGrouping: View {
 
     @ViewBuilder
     var body: some View {
-        if showsContent { buttons.mimmichSecondaryCapsule(inPageToolbar: usesPageCapsule, selection: current) }
+        if showsContent { buttons.mimichSecondaryCapsule(inPageToolbar: usesPageCapsule, selection: current) }
         else { buttons }
     }
 
     private var buttons: some View {
-        MimmichTabStrip(options: LibraryMode.allCases, selection: showsContent ? current : nil) { mode in
+        MimichTabStrip(options: LibraryMode.allCases, selection: showsContent ? current : nil) { mode in
             Button { select(mode) } label: {
                 Label { Text(mode.title) } icon: { Image(systemName: mode.symbol) }
-                    .labelStyle(MimmichIconLabelStyle(size: .compact))
+                    .labelStyle(MimichIconLabelStyle(size: .compact))
                     .font(.callout)
-                    .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
-                    .frame(height: MimmichChromeMetrics.compactControlHeight)
+                    .padding(.horizontal, MimichChromeMetrics.pillLabelInset)
+                    .frame(height: MimichChromeMetrics.compactControlHeight)
                     .opacity(showsContent ? 1 : 0)
                     .contentShape(Capsule())
             }
-            .buttonStyle(MimmichControlStyle(selected: current == mode))
+            .buttonStyle(MimichControlStyle(selected: current == mode))
             .accessibilityLabel(Text(mode.title))
-            .traceMimmichElement(.timelineGrouping)
+            .traceMimichElement(.timelineGrouping)
             .accessibilityAddTraits(current == mode ? .isSelected : [])
         }
-        .padding(.horizontal, MimmichChromeMetrics.pillClusterInset)
-        .frame(height: MimmichChromeMetrics.compactPillHeight)
+        .padding(.horizontal, MimichChromeMetrics.pillClusterInset)
+        .frame(height: MimichChromeMetrics.compactPillHeight)
         .fixedSize(horizontal: true, vertical: false)
     }
 }
 
 extension View {
-    @MainActor func insetTimelineScrollbar(below top: CGFloat, rail: MimmichTimelineRailLayout?) -> some View {
-        let inset = MimmichChromeMetrics.dateRowInset
+    @MainActor func insetTimelineScrollbar(below top: CGFloat, rail: MimichTimelineRailLayout?) -> some View {
+        let inset = MimichChromeMetrics.dateRowInset
         let bottomInset: CGFloat
         if #available(macOS 27, *), rail?.scrollerStyle == .overlay {
             // The overlay already clears the rounded window corner.
@@ -323,7 +323,7 @@ extension View {
             .contentMargins(.bottom, rail.map { _ in bottomInset }, for: .scrollIndicators)
     }
 
-    func readTimelineScroller(_ layout: MimmichTimelineRailLayout?) -> some View {
+    func readTimelineScroller(_ layout: MimichTimelineRailLayout?) -> some View {
         background(alignment: .topLeading) {
             if let layout {
                 TimelineRailProbe(layout: layout, region: .scrollContent)
@@ -336,7 +336,7 @@ extension View {
 }
 
 /// Measures the system scrollbar slot in the same coordinates used to place the date pills.
-@MainActor @Observable final class MimmichTimelineRailLayout: NSObject {
+@MainActor @Observable final class MimichTimelineRailLayout: NSObject {
     private(set) var slot: ClosedRange<CGFloat>?
     private(set) var scrollerStyle = NSScroller.preferredScrollerStyle
     @ObservationIgnored private weak var scrollContent: NSView?
@@ -402,7 +402,7 @@ extension View {
         guard slot != measured else { return }
         slot = measured
         if let measured {
-            MimmichLayoutLog.event("timelineScrollSlot top=\(measured.lowerBound) bottom=\(measured.upperBound)")
+            MimichLayoutLog.event("timelineScrollSlot top=\(measured.lowerBound) bottom=\(measured.upperBound)")
         }
     }
 
@@ -419,7 +419,7 @@ extension View {
 private struct TimelineRailProbe: NSViewRepresentable {
     enum Region { case scrollContent, rail }
 
-    let layout: MimmichTimelineRailLayout
+    let layout: MimichTimelineRailLayout
     let region: Region
     var pointerMoved: ((CGPoint?, Bool) -> Void)?
 
@@ -437,12 +437,12 @@ private struct TimelineRailProbe: NSViewRepresentable {
     }
 
     final class Probe: NSView {
-        let layoutModel: MimmichTimelineRailLayout
+        let layoutModel: MimichTimelineRailLayout
         let region: Region
         var pointerMoved: ((CGPoint?, Bool) -> Void)?
         override var isFlipped: Bool { true }
 
-        init(layout: MimmichTimelineRailLayout, region: Region) {
+        init(layout: MimichTimelineRailLayout, region: Region) {
             layoutModel = layout
             self.region = region
             super.init(frame: .zero)
@@ -503,23 +503,23 @@ struct TimelineDatePill: View {
     }
 }
 
-struct MimmichDateRail: View {
+struct MimichDateRail: View {
     let sections: [(id: String, count: Int)]
     let current: String?
-    let layout: MimmichTimelineRailLayout
+    let layout: MimichTimelineRailLayout
     let dateControlMargin: CGFloat
     let jump: (TimelineRailStops.Stop) -> Void
 
     var body: some View {
         GeometryReader { geometry in
-            let inset = MimmichChromeMetrics.dateRowInset
+            let inset = MimichChromeMetrics.dateRowInset
             let top = layout.slot?.lowerBound ?? dateControlMargin + inset
             let bottom = layout.slot?.upperBound ?? geometry.size.height - inset
             let rail = TimelineRailStops(sections: sections, current: current, bounds: top...max(top, bottom))
             RailPills(rail: rail, height: geometry.size.height, current: current, layout: layout, jump: jump)
         }
         .frame(width: TimelineRailStops.width)
-        .traceMimmichFrame("dateRail", duringPush: true)
+        .traceMimichFrame("dateRail", duringPush: true)
     }
 }
 
@@ -538,7 +538,7 @@ private struct RailPills: View {
     let rail: TimelineRailStops
     let height: CGFloat
     let current: String?
-    let layout: MimmichTimelineRailLayout
+    let layout: MimichTimelineRailLayout
     let jump: (Stop) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var request: (year: Stop, stops: [Stop])?
@@ -644,7 +644,7 @@ private struct RailPills: View {
                 let scale = reduceMotion ? 1 : magnification(at: stop.y, center: center, selected: isSelected)
                 Button {
                     keyboardFocus = false
-                    MimmichUITrace.action(.dateStop, "jump")
+                    MimichUITrace.action(.dateStop, "jump")
                     jump(stop)
                 } label: {
                     ViewThatFits(in: .horizontal) {
@@ -666,13 +666,13 @@ private struct RailPills: View {
                         content.scaleEffect(TimelineRailStops.boundedScale(scale, pillWidth: geometry.size.width),
                                             anchor: first ? .top : last ? .bottom : .center)
                     }
-                    .traceMimmichFrame(first ? "dateRail.start" : last ? "dateRail.end" : nil, duringPush: true)
+                    .traceMimichFrame(first ? "dateRail.start" : last ? "dateRail.end" : nil, duringPush: true)
                     .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: scale)
                     .frame(height: min(displayed?.pitch ?? TimelineRailStops.hitHeight, TimelineRailStops.hitHeight))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .traceMimmichElement(.dateStop)
+                .traceMimichElement(.dateStop)
                 .focusable(false)
                 .simultaneousGesture(scrub(stops))
                 .frame(width: TimelineRailStops.labelWidth)
@@ -801,7 +801,7 @@ private struct RailPills: View {
                 keyboardFocus = false
                 track(value.location, in: stops)
                 if let stop = target(at: value.location, in: stops) {
-                    MimmichUITrace.action(.dateStop, "scrub")
+                    MimichUITrace.action(.dateStop, "scrub")
                     jump(stop)
                 }
             }
@@ -834,7 +834,7 @@ private struct RailPills: View {
         if let expansion = rail.expansion(at: date) {
             focus(expansion.anchor.id)
         } else {
-            MimmichUITrace.action(.dateStop, "jump")
+            MimichUITrace.action(.dateStop, "jump")
             jump(date)
         }
     }

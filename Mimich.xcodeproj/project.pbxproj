@@ -59,7 +59,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		1A0000000000000000000001 /* Mimmich.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mimmich.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A0000000000000000000001 /* Mimich.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mimich.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A0000000000000000000011 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		1A0000000000000000000012 /* ImmichGallery.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ImmichGallery.entitlements; sourceTree = "<group>"; };
 		1A0000000000000000000020 /* ImmichGalleryWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ImmichGalleryWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -164,7 +164,7 @@
 		1A0000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				1A0000000000000000000001 /* Mimmich.app */,
+				1A0000000000000000000001 /* Mimich.app */,
 				1A0000000000000000000020 /* ImmichGalleryWidget.appex */,
 				1A0000000000000000000040 /* ImmichGalleryFileProvider.appex */,
 			);
@@ -196,9 +196,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		1A0000000000000000000006 /* Mimmich */ = {
+		1A0000000000000000000006 /* Mimich */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 1A0000000000000000000007 /* Build configuration list for PBXNativeTarget "Mimmich" */;
+			buildConfigurationList = 1A0000000000000000000007 /* Build configuration list for PBXNativeTarget "Mimich" */;
 			buildPhases = (
 				1A0000000000000000000008 /* Sources */,
 				1A0000000000000000000003 /* Frameworks */,
@@ -217,13 +217,13 @@
 				1A0000000000000000000022 /* Shared */,
 				1A0000000000000000000042 /* FileProviderShared */,
 			);
-			name = Mimmich;
+			name = Mimich;
 			packageProductDependencies = (
 				1A0000000000000000000031 /* Sparkle */,
 				E7771CB0467B413AA5050002 /* Nuke */,
 			);
-			productName = Mimmich;
-			productReference = 1A0000000000000000000001 /* Mimmich.app */;
+			productName = Mimich;
+			productReference = 1A0000000000000000000001 /* Mimich.app */;
 			productType = "com.apple.product-type.application";
 		};
 		1A0000000000000000000023 /* ImmichGalleryWidget */ = {
@@ -293,7 +293,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 1A000000000000000000000B /* Build configuration list for PBXProject "Mimmich" */;
+			buildConfigurationList = 1A000000000000000000000B /* Build configuration list for PBXProject "Mimich" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -312,7 +312,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				1A0000000000000000000006 /* Mimmich */,
+				1A0000000000000000000006 /* Mimich */,
 				1A0000000000000000000023 /* ImmichGalleryWidget */,
 				1A0000000000000000000043 /* ImmichGalleryFileProvider */,
 			);
@@ -405,7 +405,7 @@
 				);
 				IMMICH_APP_BUNDLE_ID = dev.igol.ImmichGallery.Dev;
 				IMMICH_APP_GROUP = "$(TeamIdentifierPrefix)dev.igol.ImmichGallery.Dev";
-				IMMICH_APP_NAME = Mimmich;
+				IMMICH_APP_NAME = Mimich;
 				IMMICH_CROSSLINK_SCHEME = "immich-crosslink-dev";
 				IMMICH_CROSSLINK_VERSION = "0.2-dev";
 				IMMICH_URL_SCHEME = "immichgallery-dev";
@@ -439,7 +439,7 @@
 				GCC_NO_COMMON_BLOCKS = YES;
 				IMMICH_APP_BUNDLE_ID = dev.igol.ImmichGallery;
 				IMMICH_APP_GROUP = "$(TeamIdentifierPrefix)dev.igol.ImmichGallery";
-				IMMICH_APP_NAME = Mimmich;
+				IMMICH_APP_NAME = Mimich;
 				IMMICH_CROSSLINK_SCHEME = "immich-crosslink";
 				IMMICH_CROSSLINK_VERSION = 0.2;
 				IMMICH_URL_SCHEME = immichgallery;
@@ -457,7 +457,7 @@
 		1A000000000000000000000E /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = MimmichAppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = MimichAppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/ImmichGallery.entitlements;
 				CODE_SIGN_STYLE = Manual;
@@ -482,7 +482,7 @@
 		1A000000000000000000000F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = MimmichAppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = MimichAppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Config/ImmichGallery.entitlements;
 				CODE_SIGN_IDENTITY = "-";
@@ -603,7 +603,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		1A0000000000000000000007 /* Build configuration list for PBXNativeTarget "Mimmich" */ = {
+		1A0000000000000000000007 /* Build configuration list for PBXNativeTarget "Mimich" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				1A000000000000000000000E /* Debug */,
@@ -612,7 +612,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		1A000000000000000000000B /* Build configuration list for PBXProject "Mimmich" */ = {
+		1A000000000000000000000B /* Build configuration list for PBXProject "Mimich" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				1A000000000000000000000C /* Debug */,

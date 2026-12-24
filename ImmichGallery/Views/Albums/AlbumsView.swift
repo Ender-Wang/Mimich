@@ -5,11 +5,11 @@ struct AlbumsView: View {
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.pageSwipePreview) private var pagePreview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
-    @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
-    @Environment(\.mimmichWindowWidth) private var windowWidth
+    @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimichWindowToolbarInset) private var windowToolbarInset
+    @Environment(\.mimichWindowWidth) private var windowWidth
     #if DEBUG
-    @Environment(\.mimmichPagePushInProgress) private var pushing
+    @Environment(\.mimichPagePushInProgress) private var pushing
     #endif
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @WindowValue(\.albumFilter) private var filter
@@ -28,24 +28,24 @@ struct AlbumsView: View {
     }
 
     var body: some View {
-        MimmichCardReveal(destination: navigation.card(for: .albums, preview: pagePreview), cover: cover, onReturn: { route in
+        MimichCardReveal(destination: navigation.card(for: .albums, preview: pagePreview), cover: cover, onReturn: { route in
             if case .album(let id) = route { focusedAlbum = id }
         }) { phase in
             catalog(active: phase == .interactive)
-                .mimmichCollectionCrossfade(filter)
-                .modifier(MimmichNavigationInset(slidesContent: true) {
+                .mimichCollectionCrossfade(filter)
+                .modifier(MimichNavigationInset(slidesContent: true) {
                     if !usesNativeToolbar {
                         HStack {
                             albumSearch
                             Spacer(minLength: 0)
                             albumActions
                         }
-                        .padding(.horizontal, MimmichChromeMetrics.windowSideInset)
+                        .padding(.horizontal, MimichChromeMetrics.windowSideInset)
                         .padding(.vertical, 4)
                     }
                 })
                 .safeAreaPadding(.top, windowToolbarInset ?? 0)
-                .mimmichPageToolbar { albumSearch } actions: { albumActions }
+                .mimichPageToolbar { albumSearch } actions: { albumActions }
                 #if DEBUG
                 .onChange(of: pushing, initial: true) { _, active in
                     traceToolbar(active ? "transition" : "settled")
@@ -54,7 +54,7 @@ struct AlbumsView: View {
         } detail: { route in
             if case .album(let id) = route {
                 AlbumDetailView(id: id, onClose: { navigation.removeCard(route, from: .albums) })
-                    .mimmichSlidingPageContent()
+                    .mimichSlidingPageContent()
             }
         }
         .task(id: retry) {
@@ -110,8 +110,8 @@ struct AlbumsView: View {
         let scope = BrowseScope(query: search.term, filter: filter == .all ? "" : filter.rawValue,
                                 order: sortBy.rawValue + sortOrder.rawValue)
         return ScrollView {
-            LazyVGrid(columns: MimmichCoverGrid.columns(at: thumbnailSize),
-                      spacing: MimmichCoverGrid.rowSpacing, pinnedViews: [.sectionHeaders]) {
+            LazyVGrid(columns: MimichCoverGrid.columns(at: thumbnailSize),
+                      spacing: MimichCoverGrid.rowSpacing, pinnedViews: [.sectionHeaders]) {
                 ForEach(groups) { group in
                     let isCollapsed = collapsed.isCollapsed(group.id, in: groupBy.collapsingKey)
                     Section {
@@ -121,9 +121,9 @@ struct AlbumsView: View {
                                     AlbumCell(album: album, pipeline: session.pipeline, sortBy: sortBy)
                                 }
                                     .buttonStyle(.plain)
-                                    .mimmichMediaTarget(enabled: active)
+                                    .mimichMediaTarget(enabled: active)
                                     .focused($focusedAlbum, equals: album.id)
-                                    .traceMimmichElement(.albumCover)
+                                    .traceMimichElement(.albumCover)
                                     .browseItem(album.id)
                                     .contextMenu {
                                         MacAlbumWindowMenu(albumID: album.id) // MacIntegration
@@ -143,15 +143,15 @@ struct AlbumsView: View {
                                 SectionHeader(title: title(header), disclosure: isCollapsed ? .collapsed : .expanded, count: group.albums.count)
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(MimmichControlStyle(row: true, padding: .fitted))
+                            .buttonStyle(MimichControlStyle(row: true, padding: .fitted))
                             .accessibilityHint(isCollapsed ? Text("Shows the albums in this group") : Text("Hides the albums in this group"))
                         }
                     }
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, MimmichChromeMetrics.catalogSideInset)
-            .padding(.top, MimmichChromeMetrics.catalogTopInset)
+            .padding(.horizontal, MimichChromeMetrics.catalogSideInset)
+            .padding(.top, MimichChromeMetrics.catalogTopInset)
             .padding(.bottom, 20)
             .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: groups.flatMap { $0.albums.map(\.id) })
         }
@@ -161,22 +161,22 @@ struct AlbumsView: View {
     }
 
     private var albumSearch: some View {
-        CatalogSearchControl(search: $search, title: MimmichChromeMetrics.albumSearchTitle, compactTitle: "Albums",
+        CatalogSearchControl(search: $search, title: MimichChromeMetrics.albumSearchTitle, compactTitle: "Albums",
                              closeTitle: "Close Album Search", element: .albumSearch, windowWidth: usesNativeToolbar ? windowWidth : nil)
     }
 
     private var albumActions: some View {
-        MimmichToolbarButtonGroup {
+        MimichToolbarButtonGroup {
             viewOptions
-                .traceMimmichElement(.albumOptions)
-                .traceMimmichFrame("albumOptions", duringPush: true)
+                .traceMimichElement(.albumOptions)
+                .traceMimichFrame("albumOptions", duringPush: true)
             Button { session.albumActions.newAlbum() } label: {
-                MimmichToolbarIcon(title: "New Album", symbol: "plus")
+                MimichToolbarIcon(title: "New Album", symbol: "plus")
             }
-            .traceMimmichElement(.newAlbum)
-            .traceMimmichFrame("albumNew", duringPush: true)
+            .traceMimichElement(.newAlbum)
+            .traceMimichFrame("albumNew", duringPush: true)
         }
-        .mimmichPageToolGlass()
+        .mimichPageToolGlass()
         #if DEBUG
         .onAppear { traceToolbar("actions appeared") }
         .onDisappear { traceToolbar("actions removed") }
@@ -186,7 +186,7 @@ struct AlbumsView: View {
     #if DEBUG
     private func traceToolbar(_ phase: String) {
         guard let window = session.macWindow, let toolbar = window.toolbar else {
-            MimmichLayoutLog.event("albums toolbar \(phase) unavailable")
+            MimichLayoutLog.event("albums toolbar \(phase) unavailable")
             return
         }
         let items = toolbar.items.compactMap { item -> String? in
@@ -195,7 +195,7 @@ struct AlbumsView: View {
             guard let view = item.view else { return "\(id)=missing" }
             return "\(id)=\(view.window === window ? "attached" : "detached")"
         }
-        MimmichLayoutLog.event("albums toolbar \(phase) window=\(window.windowNumber) \(items.joined(separator: " "))")
+        MimichLayoutLog.event("albums toolbar \(phase) window=\(window.windowNumber) \(items.joined(separator: " "))")
     }
     #endif
 
@@ -210,8 +210,8 @@ struct AlbumsView: View {
                     Text("Mine").tag(AlbumsFilter.owned)
                     Text("Shared").tag(AlbumsFilter.shared)
                 }
-                .traceMimmichElement(.albumScope)
-                .onChange(of: filter) { MimmichUITrace.action(.albumScope, "change") }
+                .traceMimichElement(.albumScope)
+                .onChange(of: filter) { MimichUITrace.action(.albumScope, "change") }
             }
             #if DEBUG
             .onAppear { traceToolbar("options appeared") }
@@ -291,7 +291,7 @@ private struct AlbumCell: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            MimmichCatalogCover(route: .album(album.id)) {
+            MimichCatalogCover(route: .album(album.id)) {
                 RemoteThumbnail(pipeline: pipeline, assetID: album.albumThumbnailAssetId,
                                 size: .preview, traceAlbumCover: true)
             }

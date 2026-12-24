@@ -73,7 +73,7 @@ struct PartnersView: View {
             }
             .frame(maxWidth: 920, alignment: .leading)
             .padding(.horizontal, 24)
-            .padding(.top, MimmichChromeMetrics.catalogTopInset)
+            .padding(.top, MimichChromeMetrics.catalogTopInset)
             .padding(.bottom, 28)
             .frame(maxWidth: .infinity)
         }
@@ -82,10 +82,10 @@ struct PartnersView: View {
                           + sharing.outgoingPartners.map { "out." + $0.id })
         .catalogPageTitle(String(localized: "Partner Sharing"))
         .navigationTitle("Partner Sharing")
-        .mimmichPageToolbar {
-            MimmichToolbarButtonGroup {
+        .mimichPageToolbar {
+            MimichToolbarButtonGroup {
                 Button(action: choosePartner) {
-                    MimmichToolbarIcon(title: "Add Partner…", symbol: "person.badge.plus")
+                    MimichToolbarIcon(title: "Add Partner…", symbol: "person.badge.plus")
                 }
                 .disabled(!canAddPartner)
             }
@@ -138,7 +138,7 @@ struct PartnersView: View {
                         .frame(minHeight: 30)
                         .contentShape(Capsule())
                 }
-                .buttonStyle(MimmichControlStyle())
+                .buttonStyle(MimichControlStyle())
                 .adaptiveGlass(in: Capsule(), interactive: true)
                 .disabled(!canAddPartner)
             } else {
@@ -160,7 +160,7 @@ struct PartnersView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(MimmichControlStyle(row: true))
+            .buttonStyle(MimichControlStyle(row: true))
             .help("Open Partner Library")
             Divider()
             HStack {
@@ -178,7 +178,7 @@ struct PartnersView: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .mimmichRowHover()
+                .mimichRowHover()
                 .disabled(sharing.busy)
             }
         }
@@ -192,7 +192,7 @@ struct PartnersView: View {
             Spacer(minLength: 6)
             Button("Remove…", role: .destructive) { removing = partner }
                 .buttonStyle(.borderless)
-                .mimmichLabelHover(destructive: true)
+                .mimichLabelHover(destructive: true)
                 .disabled(sharing.busy)
         }
         .padding(10)
@@ -218,7 +218,7 @@ struct PartnersView: View {
                         PartnerIdentity(name: user.name, email: user.email, avatarColor: user.avatarColor)
                             .padding(.vertical, 4)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .mimmichRowHover(selected: selectedUserID == user.id)
+                            .mimichRowHover(selected: selectedUserID == user.id)
                             .tag(user.id)
                     }
                 }
@@ -284,7 +284,7 @@ private struct PartnerSharingPanel<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: 20)
         VStack(alignment: .leading, spacing: 15) {
             Label(title, systemImage: symbol)
-                .labelStyle(MimmichIconLabelStyle(size: .compact))
+                .labelStyle(MimichIconLabelStyle(size: .compact))
                 .font(.headline)
                 .frame(minHeight: 22, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)

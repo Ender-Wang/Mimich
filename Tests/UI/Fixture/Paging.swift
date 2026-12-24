@@ -3,7 +3,7 @@ import SwiftUI
 enum ExplorePage: Hashable { case map, places }
 enum SidebarItem: Hashable {
     case library, videos, albums, album(String), explore(ExplorePage), placeCard(String), search, discovery
-    case scopedTimeline(MimmichTab, GridRoute)
+    case scopedTimeline(MimichTab, GridRoute)
     var isWindowPageDetail: Bool { if case .scopedTimeline = self { true } else { false } }
 }
 enum GridSource: Hashable { case library }
@@ -30,12 +30,12 @@ struct TabPreview: View {
     let navigation: PageNavigation
     let tabWidth: CGFloat = 60
     let tabSpacing: CGFloat = 2
-    var activeTab: MimmichTab { MimmichTab(item: navigation.item) }
-    func tabButton(_ tab: MimmichTab) -> some View {
+    var activeTab: MimichTab { MimichTab(item: navigation.item) }
+    func tabButton(_ tab: MimichTab) -> some View {
         Button { navigation.selectTab(tab) } label: {
             Image(systemName: tab.symbol).frame(width: tabWidth, height: 32)
         }
-        .buttonStyle(MimmichControlStyle(selected: tab == activeTab))
+        .buttonStyle(MimichControlStyle(selected: tab == activeTab))
         .accessibilityLabel(Text(tab.title))
     }
     func searchSlot(width: CGFloat) -> some View { tabButton(.search) }

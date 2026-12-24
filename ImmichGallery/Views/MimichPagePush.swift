@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// Keep both routes mounted until the push finishes. The window toolbar sits outside these layers.
-struct MimmichPagePush<Page: View>: View {
+struct MimichPagePush<Page: View>: View {
     typealias Route = SidebarItem
     @Environment(\.pageSwipePreview) private var preview
     @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.mimmichPushLayoutTrace) private var layoutTrace
+    @Environment(\.mimichPushLayoutTrace) private var layoutTrace
     let destination: Route
     let isBackward: (Route, Route) -> Bool
     let width: CGFloat
@@ -35,7 +35,7 @@ struct MimmichPagePush<Page: View>: View {
     @State private var motion: Motion?
     @State private var pending: (route: Route, backward: Bool)?
     @State private var performanceRun: UUID?
-    @State private var secondaryOptions: [AnyHashable: MimmichSecondaryOptions] = [:]
+    @State private var secondaryOptions: [AnyHashable: MimichSecondaryOptions] = [:]
 
     init(destination: Route, isBackward: @escaping (Route, Route) -> Bool, width: CGFloat, reduceMotion: Bool, showsPageToolbar: Bool,
          history: AnyView, principal: @escaping (AnyView?, CGFloat) -> AnyView,
@@ -69,50 +69,50 @@ struct MimmichPagePush<Page: View>: View {
                 let incoming = route == slide?.target
                 let interactive = slide == nil && route == destination
                 page(route)
-                    .environment(\.mimmichPagePerformanceRun, incoming ? performanceRun : nil)
-                    .environment(\.mimmichPagePushInProgress, slide != nil)
-                    .environment(\.mimmichPageRoute, AnyHashable(route))
-                    .environment(\.mimmichSecondaryHandoff, slide.map {
-                        MimmichSecondaryHandoff(source: secondaryOptions[AnyHashable($0.source)],
+                    .environment(\.mimichPagePerformanceRun, incoming ? performanceRun : nil)
+                    .environment(\.mimichPagePushInProgress, slide != nil)
+                    .environment(\.mimichPageRoute, AnyHashable(route))
+                    .environment(\.mimichSecondaryHandoff, slide.map {
+                        MimichSecondaryHandoff(source: secondaryOptions[AnyHashable($0.source)],
                                                target: secondaryOptions[AnyHashable($0.target)],
                                                progress: fraction, incoming: incoming)
                     })
-                    .environment(\.mimmichPageTransferOffset, (slide?.travel ?? 0) * ((incoming ? 1 : 0) - fraction))
-                    .environment(\.mimmichPageControlsOpacity, incoming ? fraction : 1 - fraction)
+                    .environment(\.mimichPageTransferOffset, (slide?.travel ?? 0) * ((incoming ? 1 : 0) - fraction))
+                    .environment(\.mimichPageControlsOpacity, incoming ? fraction : 1 - fraction)
                     .allowsHitTesting(interactive)
                     .accessibilityHidden(!interactive)
                     .background {
                         if incoming, motion == nil {
                             GeometryReader { proxy in
-                                Color.clear.preference(key: MimmichPageLayoutKey.self,
-                                                       value: [AnyHashable(route): MimmichPageLayout(size: proxy.size)])
+                                Color.clear.preference(key: MimichPageLayoutKey.self,
+                                                       value: [AnyHashable(route): MimichPageLayout(size: proxy.size)])
                             }
                         }
                     }
                     .onAppear {
-                        if incoming { MimmichPerformanceTrace.destinationMounted(performanceRun) }
+                        if incoming { MimichPerformanceTrace.destinationMounted(performanceRun) }
                     }
             }
         }
-        .overlayPreferenceValue(MimmichPageToolbarKey.self) { toolbar in
+        .overlayPreferenceValue(MimichPageToolbarKey.self) { toolbar in
             let current = AnyHashable(current)
-            let handoff: MimmichToolbarHandoff = if let slide {
-                MimmichToolbarHandoff(current: toolbar.handoff(for: current).visibleRoute,
+            let handoff: MimichToolbarHandoff = if let slide {
+                MimichToolbarHandoff(current: toolbar.handoff(for: current).visibleRoute,
                                       target: toolbar.handoff(for: AnyHashable(slide.target)).visibleRoute,
                                       progress: fraction)
             } else {
                 toolbar.handoff(for: current)
             }
-            MimmichPageToolbarHost(showsTools: showsPageToolbar, windowWidth: width, controls: toolbar.tools,
+            MimichPageToolbarHost(showsTools: showsPageToolbar, windowWidth: width, controls: toolbar.tools,
                                    pageHandoff: handoff, viewer: toolbar.viewers[handoff.visibleRoute],
                                    history: history, principal: principal, pagePreview: preview)
         }
-        .onPreferenceChange(MimmichPageLayoutKey.self) { layout in
+        .onPreferenceChange(MimichPageLayoutKey.self) { layout in
             secondaryOptions = layout.compactMapValues(\.secondary)
             // The page and its capsule report layout together, before motion fixes the target width.
             if let push, motion == nil, let size = layout[AnyHashable(push.target)]?.size,
                size.width >= width - 1, size.height > 0 {
-                MimmichPerformanceTrace.destinationLaidOut(performanceRun)
+                MimichPerformanceTrace.destinationLaidOut(performanceRun)
                 animate(to: 1)
             }
         }
@@ -131,7 +131,7 @@ struct MimmichPagePush<Page: View>: View {
             complete(motion, trigger: "deadline")
         }
         .onDisappear {
-            MimmichPerformanceTrace.end(performanceRun, outcome: "hidden")
+            MimichPerformanceTrace.end(performanceRun, outcome: "hidden")
             performanceRun = nil
             layoutTrace?.settle(route: performanceDestination(current) ?? "page", outcome: "hidden")
         }
@@ -163,7 +163,7 @@ struct MimmichPagePush<Page: View>: View {
     private func tracePush(to route: Route) {
         layoutTrace?.begin(from: performanceDestination(current) ?? "page", to: performanceDestination(route) ?? "page",
                            width: width, window: performanceWindow())
-        performanceRun = MimmichPerformanceTrace.begin(.pagePush, in: performanceWindow(),
+        performanceRun = MimichPerformanceTrace.begin(.pagePush, in: performanceWindow(),
                                                        destination: performanceDestination(route), source: performanceDestination(current),
                                                        timelineReport: memoryReport)
     }
@@ -172,10 +172,10 @@ struct MimmichPagePush<Page: View>: View {
         guard let push else { return }
         let motion = Motion(endpoint: endpoint)
         self.motion = motion
-        MimmichPerformanceTrace.motionStarted(performanceRun)
+        MimichPerformanceTrace.motionStarted(performanceRun)
         layoutTrace?.motion(travel: push.travel, endpoint: endpoint)
-        MimmichLayoutLog.event("pagePush started travel=\(Int(push.travel)) endpoint=\(Int(endpoint))")
-        withAnimation(MimmichChromeMetrics.pagePushAnimation, completionCriteria: .logicallyComplete) {
+        MimichLayoutLog.event("pagePush started travel=\(Int(push.travel)) endpoint=\(Int(endpoint))")
+        withAnimation(MimichChromeMetrics.pagePushAnimation, completionCriteria: .logicallyComplete) {
             progress = endpoint
         } completion: {
             complete(motion, trigger: "animation")
@@ -187,12 +187,12 @@ struct MimmichPagePush<Page: View>: View {
         let next = pending
         let forward = motion.endpoint == 1
         settle(on: forward ? push.target : push.source, outcome: forward ? "settled" : "reversed")
-        MimmichLayoutLog.event("pagePush settled endpoint=\(Int(motion.endpoint)) completion=\(trigger)")
+        MimichLayoutLog.event("pagePush settled endpoint=\(Int(motion.endpoint)) completion=\(trigger)")
         if let next { select(next.route, backward: next.backward) }
     }
 
     private func settle(on route: Route, outcome: String = "interrupted") {
-        MimmichPerformanceTrace.end(performanceRun, outcome: outcome)
+        MimichPerformanceTrace.end(performanceRun, outcome: outcome)
         layoutTrace?.settle(route: performanceDestination(route) ?? "page", outcome: outcome)
         performanceRun = nil
         current = route

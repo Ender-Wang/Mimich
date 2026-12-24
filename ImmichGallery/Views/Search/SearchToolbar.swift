@@ -222,7 +222,7 @@ struct NativeSearchField: NSViewRepresentable {
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             guard control is InlineField, commandSelector == #selector(NSResponder.cancelOperation(_:)),
                   !textView.hasMarkedText() else { return false }
-            MimmichUITrace.action(.searchCollapse)
+            MimichUITrace.action(.searchCollapse)
             model.collapse()
             return true
         }

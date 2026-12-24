@@ -72,14 +72,14 @@ struct AuditedBitmapValue {
 }
 
 extension EnvironmentValues {
-    @Entry var mimmichPagePerformanceRun: UUID?
+    @Entry var mimichPagePerformanceRun: UUID?
 }
 
 extension View {
-    @ViewBuilder func traceMimmichHeldImage(_ image: CGImage?, as owner: MimmichHeldImageRole?) -> some View {
+    @ViewBuilder func traceMimichHeldImage(_ image: CGImage?, as owner: MimichHeldImageRole?) -> some View {
         #if DEBUG
         if DisplayImageMemoryTrace.isEnabled, let owner {
-            modifier(MimmichHeldImageTrace(bytes: image.map { $0.bytesPerRow * $0.height } ?? 0, owner: owner))
+            modifier(MimichHeldImageTrace(bytes: image.map { $0.bytesPerRow * $0.height } ?? 0, owner: owner))
         } else { self }
         #else
         self
@@ -88,9 +88,9 @@ extension View {
 }
 
 #if DEBUG
-private struct MimmichHeldImageTrace: ViewModifier {
+private struct MimichHeldImageTrace: ViewModifier {
     let bytes: Int
-    let owner: MimmichHeldImageRole
+    let owner: MimichHeldImageRole
     @State private var held = 0
 
     func body(content: Content) -> some View {
@@ -108,19 +108,19 @@ private struct MimmichHeldImageTrace: ViewModifier {
 #endif
 
 /// A low-volume Debug probe, independent of the accessibility trace.
-@MainActor enum MimmichPerformanceTrace {
+@MainActor enum MimichPerformanceTrace {
     enum Activity: String { case scroll, pagePush }
     enum CoverResult: Equatable { case memory, pipeline, incomplete }
     enum PhotosWork { case visibility, geometry, imagePublish }
 
     #if DEBUG
-    static let isEnabled = ProcessInfo.processInfo.environment["MIMMICH_TRACE_PERF"] == "1"
-    static let focusEnabled = isEnabled && ProcessInfo.processInfo.environment["MIMMICH_TRACE_FOCUS"] == "1"
-    static let usesMapPlaceholder = focusEnabled && ProcessInfo.processInfo.environment["MIMMICH_TRACE_MAP_PLACEHOLDER"] == "1"
-    static let showsMapBaseOnly = focusEnabled && ProcessInfo.processInfo.environment["MIMMICH_TRACE_MAP_BASE_ONLY"] == "1"
-    static let skipsPhotosImageFade = focusEnabled && ProcessInfo.processInfo.environment["MIMMICH_TRACE_PHOTOS_NO_FADE"] == "1"
-    static let fixesPhotosChrome = focusEnabled && ProcessInfo.processInfo.environment["MIMMICH_TRACE_PHOTOS_FIXED_CHROME"] == "1"
-    private static let logger = Logger(subsystem: "dev.igol.Mimmich", category: "Performance")
+    static let isEnabled = ProcessInfo.processInfo.environment["MIMICH_TRACE_PERF"] == "1"
+    static let focusEnabled = isEnabled && ProcessInfo.processInfo.environment["MIMICH_TRACE_FOCUS"] == "1"
+    static let usesMapPlaceholder = focusEnabled && ProcessInfo.processInfo.environment["MIMICH_TRACE_MAP_PLACEHOLDER"] == "1"
+    static let showsMapBaseOnly = focusEnabled && ProcessInfo.processInfo.environment["MIMICH_TRACE_MAP_BASE_ONLY"] == "1"
+    static let skipsPhotosImageFade = focusEnabled && ProcessInfo.processInfo.environment["MIMICH_TRACE_PHOTOS_NO_FADE"] == "1"
+    static let fixesPhotosChrome = focusEnabled && ProcessInfo.processInfo.environment["MIMICH_TRACE_PHOTOS_FIXED_CHROME"] == "1"
+    private static let logger = Logger(subsystem: "dev.igol.Mimich", category: "Performance")
     private static var runs: [UUID: Run] = [:]
     private static var idleSamples: [Int: Task<Void, Never>] = [:]
     private static var mapTailSample: Task<Void, Never>?
@@ -570,13 +570,13 @@ private struct MimmichHeldImageTrace: ViewModifier {
         }
 
         func logOwnership(_ phase: String) {
-            MimmichPerformanceTrace.logOwnership(activity == .scroll ? "timelineMemory" : "routeMemory", id: id,
+            MimichPerformanceTrace.logOwnership(activity == .scroll ? "timelineMemory" : "routeMemory", id: id,
                                                  window: windowNumber, source: source, destination: destination,
                                                  phase: phase, report: timelineReport)
         }
 
         func logMapMemory(_ phase: String, outcome: String = "-") {
-            MimmichPerformanceTrace.logMapMemory(id: id, source: source, destination: destination, window: windowNumber,
+            MimichPerformanceTrace.logMapMemory(id: id, source: source, destination: destination, window: windowNumber,
                                                 phase: phase, elapsed: CACurrentMediaTime() - start, outcome: outcome)
         }
 
@@ -593,7 +593,7 @@ private struct MimmichHeldImageTrace: ViewModifier {
         }
 
         @objc private func windowClosed(_ notification: Notification) {
-            MimmichPerformanceTrace.end(id, outcome: "windowClosed")
+            MimichPerformanceTrace.end(id, outcome: "windowClosed")
         }
 
         @objc private func tick(_ link: CADisplayLink) {

@@ -15,7 +15,7 @@ struct ImmichGalleryApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Mimmich", id: "main", for: MacWindowRoute.self) { route in
+        WindowGroup("Mimich", id: "main", for: MacWindowRoute.self) { route in
             MacWindowRoot(app: app, route: route.wrappedValue, widgetOpened: {
                 route.wrappedValue?.photoID = nil
                 route.wrappedValue?.memoryID = nil
@@ -241,7 +241,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut(.leftArrow, modifiers: .command)
                 .disabled(pageNavigation?.canGoBack != true || grid?.viewerID != nil)
             Divider()
-            ForEach(MimmichTab.allCases) { tab in
+            ForEach(MimichTab.allCases) { tab in
                 Button { pageNavigation?.select(tab.destination) } label: {
                     Label { Text(tab.title) } icon: { Image(systemName: tab.symbol) }
                 }

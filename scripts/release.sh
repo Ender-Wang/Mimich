@@ -23,7 +23,7 @@ if [[ -f .release.env ]]; then
 fi
 
 APP=ImmichGallery
-PROJECT=Mimmich
+PROJECT=Mimich
 OUT=build/release
 ARCHIVE=build/$PROJECT.xcarchive
 PACKAGES=build/SourcePackages

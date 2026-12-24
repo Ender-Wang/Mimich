@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Square, cropped thumbnail for an asset id (album covers etc.).
 struct RemoteThumbnail: View {
-    @Environment(\.mimmichPagePerformanceRun) private var performanceRun
+    @Environment(\.mimichPagePerformanceRun) private var performanceRun
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pipeline: ImagePipeline
@@ -27,7 +27,7 @@ struct RemoteThumbnail: View {
         let sourceSize = size
         let rendition = displayRendition ?? measuredRendition
         let needsMeasurement = displayRendition == nil
-        let imageRole: MimmichHeldImageRole? = switch rendition?.surface {
+        let imageRole: MimichHeldImageRole? = switch rendition?.surface {
         case .mapPin, .mapPlace: .mapThumbnail
         case .timeline: .grid
         default: traceAlbumCover ? .albumCover : nil
@@ -54,9 +54,9 @@ struct RemoteThumbnail: View {
             .task(id: LoadKey(id: assetID, rendition: rendition)) {
                 if loadedID != assetID { image = nil; loadedID = assetID }
                 guard let assetID, let rendition, !Task.isCancelled else { return }
-                let work = traceAlbumCover ? MimmichPerformanceTrace.startAlbumCover(in: performanceRun) : nil
-                var result = MimmichPerformanceTrace.CoverResult.incomplete
-                defer { MimmichPerformanceTrace.albumCoverFinished(work, result: result) }
+                let work = traceAlbumCover ? MimichPerformanceTrace.startAlbumCover(in: performanceRun) : nil
+                var result = MimichPerformanceTrace.CoverResult.incomplete
+                defer { MimichPerformanceTrace.albumCoverFinished(work, result: result) }
                 if let cached = pipeline.cachedDisplayThumbnail(assetID, rendition: rendition) {
                     image = cached
                     result = .memory
@@ -69,6 +69,6 @@ struct RemoteThumbnail: View {
                 }
             }
             .onDisappear { image = nil }
-            .traceMimmichHeldImage(image, as: imageRole)
+            .traceMimichHeldImage(image, as: imageRole)
     }
 }

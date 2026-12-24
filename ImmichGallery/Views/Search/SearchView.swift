@@ -4,10 +4,10 @@ struct SearchView: View {
     @Environment(\.pageSwipePreview) private var pagePreview
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @Environment(\.mimmichNavigationScroll) private var navigationScroll
-    @Environment(\.mimmichBackdropRoute) private var route
-    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
-    @Environment(\.mimmichWindowToolbarInset) private var windowToolbarInset
+    @Environment(\.mimichNavigationScroll) private var navigationScroll
+    @Environment(\.mimichBackdropRoute) private var route
+    @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimichWindowToolbarInset) private var windowToolbarInset
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(SearchFieldModel.self) private var searchField
     @Binding var query: SearchQuery
@@ -15,7 +15,7 @@ struct SearchView: View {
     @Binding var showFilters: Bool
     @State private var history = SearchHistory()
     @State private var explore: [SearchExploreGroup] = []
-    @State private var preview: MimmichBrowsePreview?
+    @State private var preview: MimichBrowsePreview?
     @State private var displayedResults: AssetGridModel?
     @State private var loadingQuery = false
     @State private var showingOptions = false
@@ -39,7 +39,7 @@ struct SearchView: View {
                         AssetGridHost(model: displayedResults, title: String(localized: "Search"), header: EmptyView(), hasSearchHeader: true)
                             .id(displayedResults.source)
                     } else {
-                        ProgressView().accessibilityLabel("Searching").mimmichSlidingPageContent()
+                        ProgressView().accessibilityLabel("Searching").mimichSlidingPageContent()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -62,21 +62,21 @@ struct SearchView: View {
             }
         }
         // The preview becomes the landing page in place, preserving its scroll position.
-        .animation(reduceMotion || pagePreview != nil ? nil : MimmichChromeMetrics.pagePushAnimation,
+        .animation(reduceMotion || pagePreview != nil ? nil : MimichChromeMetrics.pagePushAnimation,
                    value: searchField.hasResultsRequest)
         .gridHeader(searchControls)
         .safeAreaPadding(.top, windowToolbarInset ?? 0)
         .ignoresSafeArea(.container, edges: windowToolbarInset == nil ? [] : .top)
-        .modifier(MimmichBrowsePresentation(preview: $preview))
-        .mimmichPageToolbar {
+        .modifier(MimichBrowsePresentation(preview: $preview))
+        .mimichPageToolbar {
             searchModeControl.modifier(GridInfoTool(model: displayedResults))
         }
         .onChange(of: showFilters) { _, showing in if showing { draft = query } }
         .onChange(of: filterPopover.category != nil || showFilters || showingOptions || showingSort || showingHistory) { _, showing in
             navigationScroll?.hold(showing, for: route)
-            MimmichUITrace.state(.searchPicker, "presented", showing)
+            MimichUITrace.state(.searchPicker, "presented", showing)
         }
-        .onChange(of: loadingQuery) { _, loading in MimmichUITrace.state(.searchResults, "loading", loading) }
+        .onChange(of: loadingQuery) { _, loading in MimichUITrace.state(.searchResults, "loading", loading) }
         .onDisappear {
             if let category = filterPopover.category { filterPopover.dismiss(category, applyingTo: $query) }
             navigationScroll?.hold(false, for: route)
@@ -128,16 +128,16 @@ struct SearchView: View {
 
     private var searchModeControl: some View {
         Button { showingOptions.toggle() } label: {
-            Image(systemName: MimmichSymbol.viewOptions).mimmichIcon(.toolbar)
-                .frame(width: MimmichChromeMetrics.primaryPillHeight, height: MimmichChromeMetrics.primaryPillHeight)
+            Image(systemName: MimichSymbol.viewOptions).mimichIcon(.toolbar)
+                .frame(width: MimichChromeMetrics.primaryPillHeight, height: MimichChromeMetrics.primaryPillHeight)
                 .contentShape(Circle())
         }
-        .buttonStyle(MimmichControlStyle())
-        .mimmichPageToolGlass(interactive: true)
+        .buttonStyle(MimichControlStyle())
+        .mimichPageToolGlass(interactive: true)
         .accessibilityLabel("Search Mode")
         .accessibilityValue(Text(query.mode.title))
-        .traceMimmichElement(.searchMode)
-        .traceMimmichFrame("searchMode", duringPush: true)
+        .traceMimichElement(.searchMode)
+        .traceMimichFrame("searchMode", duringPush: true)
         .help(String(localized: query.mode.title))
         .popover(isPresented: $showingOptions, arrowEdge: .top) {
             ViewOptionsPanel {
@@ -161,9 +161,9 @@ struct SearchView: View {
         let docksInTitlebar = canDock && usesNativeToolbar && navigationScroll?.docked(for: route) == true
         return ZStack {
             SearchFilterControls(query: $query, popover: filterPopover, canPresentPopover: !docksInTitlebar)
-                .alignMimmichSecondaryBar()
-                .dockMimmichSecondaryBar(canDock)
-                .traceMimmichFrame("searchFilters", duringPush: true)
+                .alignMimichSecondaryBar()
+                .dockMimichSecondaryBar(canDock)
+                .traceMimichFrame("searchFilters", duringPush: true)
             HStack {
                 if !usesNativeToolbar { searchModeControl }
                 Spacer()
@@ -171,15 +171,15 @@ struct SearchView: View {
                     resultOptions.transition(.scale(scale: 0.9, anchor: .trailing).combined(with: .opacity))
                 }
             }
-            .animation(reduceMotion ? nil : MimmichChromeMetrics.backAnimation, value: searchField.hasResultsRequest)
+            .animation(reduceMotion ? nil : MimichChromeMetrics.backAnimation, value: searchField.hasResultsRequest)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
-        .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
+        .frame(minHeight: MimichChromeMetrics.secondaryRowHeight)
     }
 
     private var peopleRow: some View {
-        MimmichPeopleBrowseRow { person in
+        MimichPeopleBrowseRow { person in
             var next = query
             next.personIDs.insert(person.id)
             next.personNames[person.id] = person.name
@@ -189,12 +189,12 @@ struct SearchView: View {
 
     private var recentAssets: some View {
         VStack(alignment: .leading, spacing: 18) {
-            MimmichAssetBrowseRow(source: .recentlyTaken, title: "Recently Taken", symbol: MimmichSymbol.recentlyTaken, open: {
+            MimichAssetBrowseRow(source: .recentlyTaken, title: "Recently Taken", symbol: MimichSymbol.recentlyTaken, open: {
                 navigation.openTimeline(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
             }, showPreview: { preview = $0 })
             .environment(\.browseRowPosition, session.browsing.search.row("taken"))
             if GridArrangement.supportsDateAdded(session.version) {
-                MimmichAssetBrowseRow(source: .recentlyAdded, title: "Recently Added", symbol: MimmichSymbol.recentlyAdded, open: {
+                MimichAssetBrowseRow(source: .recentlyAdded, title: "Recently Added", symbol: MimichSymbol.recentlyAdded, open: {
                     navigation.openTimeline(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
                 }, showPreview: { preview = $0 })
                 .environment(\.browseRowPosition, session.browsing.search.row("added"))
@@ -207,12 +207,12 @@ struct SearchView: View {
             if loadingQuery, displayedResults != nil { ProgressView().controlSize(.mini).accessibilityLabel("Searching") }
             Button { showingSort.toggle() } label: {
                 Label(String(localized: query.sort.title), systemImage: "arrow.up.arrow.down")
-                    .labelStyle(MimmichIconLabelStyle())
-                    .padding(.horizontal, MimmichChromeMetrics.pillLabelInset)
-                    .frame(height: MimmichChromeMetrics.primaryControlHeight)
+                    .labelStyle(MimichIconLabelStyle())
+                    .padding(.horizontal, MimichChromeMetrics.pillLabelInset)
+                    .frame(height: MimichChromeMetrics.primaryControlHeight)
                     .contentShape(Capsule())
             }
-            .buttonStyle(MimmichControlStyle())
+            .buttonStyle(MimichControlStyle())
             .adaptiveGlass(in: Capsule(), interactive: true)
             .fixedSize()
             .accessibilityLabel("Sort Results")
@@ -222,17 +222,17 @@ struct SearchView: View {
                         ForEach(SearchSort.allCases) { sort in Text(sort.title).tag(sort) }
                     }
                     .pickerStyle(.radioGroup).labelsHidden()
-                    .mimmichPickerHover()
+                    .mimichPickerHover()
                 }
             }
             .help("Default order uses relevance for smart search and newest first for other searches. Date sorting uses up to the 500 most relevant smart search results.")
             Button { showingHistory.toggle() } label: {
                 Label("Recent Searches", systemImage: "clock.arrow.circlepath")
-                    .labelStyle(.iconOnly).mimmichIcon(.toolbar)
-                    .frame(width: MimmichChromeMetrics.primaryControlHeight, height: MimmichChromeMetrics.primaryControlHeight)
+                    .labelStyle(.iconOnly).mimichIcon(.toolbar)
+                    .frame(width: MimichChromeMetrics.primaryControlHeight, height: MimichChromeMetrics.primaryControlHeight)
                     .contentShape(Circle())
             }
-            .buttonStyle(MimmichControlStyle())
+            .buttonStyle(MimichControlStyle())
             .adaptiveGlass(in: Circle(), interactive: true)
             .disabled(history.entries.isEmpty)
             .help("Recent Searches")
@@ -247,12 +247,12 @@ struct SearchView: View {
                                 } label: {
                                     Label(([entry.text] + entry.chips).filter { !$0.isEmpty }.joined(separator: ", "),
                                           systemImage: "clock.arrow.circlepath")
-                                        .labelStyle(MimmichIconLabelStyle())
+                                        .labelStyle(MimichIconLabelStyle())
                                         .lineLimit(2)
                                         .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                                         .contentShape(Rectangle())
                                 }
-                                .buttonStyle(MimmichControlStyle(row: true, padding: .sides))
+                                .buttonStyle(MimichControlStyle(row: true, padding: .sides))
                             }
                         }
                         .padding(.horizontal, HoverPadding.sides.horizontal)
@@ -269,8 +269,8 @@ struct SearchView: View {
             }
         }
         .modifier(GridInfoTool(model: usesNativeToolbar ? nil : displayedResults,
-                               width: MimmichChromeMetrics.primaryControlHeight,
-                               height: MimmichChromeMetrics.primaryControlHeight, spacing: 8))
+                               width: MimichChromeMetrics.primaryControlHeight,
+                               height: MimichChromeMetrics.primaryControlHeight, spacing: 8))
     }
 
     @ViewBuilder private var searchControls: some View {
@@ -291,7 +291,7 @@ struct SearchView: View {
                                 Button { query.remove(chip.id) } label: { Image(systemName: "xmark.circle.fill") }
                                     .accessibilityLabel("Remove \(chip.title) filter")
                             }
-                            .buttonStyle(MimmichControlStyle(padding: .compact)).padding(6).background(.quaternary, in: Capsule())
+                            .buttonStyle(MimichControlStyle(padding: .compact)).padding(6).background(.quaternary, in: Capsule())
                         }
                         Button("Clear Filters") {
                             for filter in SearchFilterCategory.allCases { filter.clear(&query) }

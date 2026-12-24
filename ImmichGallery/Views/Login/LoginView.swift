@@ -41,7 +41,7 @@ struct LoginView: View {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
                     .frame(width: 96, height: 96)
-                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Mimmich")
+                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Mimich")
                     .font(.largeTitle.weight(.semibold))
                 Text(subtitle)
                     .foregroundStyle(.secondary)
@@ -121,7 +121,7 @@ struct LoginView: View {
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.large)
                 .focused($focused, equals: .server)
-                .mimmichRowHover()
+                .mimichRowHover()
                 .onSubmit(connect)
             ServerProxyFields(draft: editableProxyDraft)
             primaryButton("Continue", action: connect)
@@ -156,24 +156,24 @@ struct LoginView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .mimmichPickerHover()
+                .mimichPickerHover()
             }
 
             if method == .password && features.passwordLogin {
                 TextField("Email", text: $email)
                     .textContentType(.username)
                     .focused($focused, equals: .email)
-                    .mimmichRowHover()
+                    .mimichRowHover()
                     .onSubmit { focused = .password }
                 SecureField("Password", text: $password)
                     .textContentType(.password)
                     .focused($focused, equals: .password)
-                    .mimmichRowHover()
+                    .mimichRowHover()
                     .onSubmit { signIn(client) }
             } else {
                 SecureField("API Key", text: $apiKey)
                     .focused($focused, equals: .apiKey)
-                    .mimmichRowHover()
+                    .mimichRowHover()
                     .onSubmit { signIn(client) }
                 Text("Create an API key in Immich under Account Settings → API Keys.")
                     .font(.caption)
@@ -189,7 +189,7 @@ struct LoginView: View {
                     step = .server
                 }
                 .buttonStyle(.link)
-                .mimmichLabelHover()
+                .mimichLabelHover()
                 Spacer()
                 if let version {
                     Text("Immich \(version.description)")

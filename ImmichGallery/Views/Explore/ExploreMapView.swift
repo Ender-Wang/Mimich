@@ -48,8 +48,8 @@ struct ExploreMapView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.mimmichPrimaryChromeHeight) private var primaryChromeHeight
-    @Environment(\.mimmichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimichPrimaryChromeHeight) private var primaryChromeHeight
+    @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
     @WindowValue(\.heatmap) private var heatmap
     @WindowValue(\.placeSort) private var placeSort
     @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
@@ -68,7 +68,7 @@ struct ExploreMapView: View {
     // Give white streets contrast against the same neutral surface used behind the cards.
     private var placesBackground: Color { ExploreMapSurface.background(for: colorScheme) }
     private var railTopInset: CGFloat {
-        primaryChromeHeight + (usesNativeToolbar ? MimmichChromeMetrics.secondaryPillTopInset : MimmichChromeMetrics.secondaryRowHeight)
+        primaryChromeHeight + (usesNativeToolbar ? MimichChromeMetrics.secondaryPillTopInset : MimichChromeMetrics.secondaryRowHeight)
     }
     private var histogramKey: String { "\(filters.favorites)-\(filters.archived)-\(filters.partners)-\(session.macGridRevision)" }
     private var filterKey: String { "\(histogramKey)-\(String(describing: filters.afterDay))-\(String(describing: filters.beforeDay))" }
@@ -79,9 +79,9 @@ struct ExploreMapView: View {
     }
 
     var body: some View {
-        MimmichCardReveal(destination: placeCard, cover: placeCover, onReturn: { focusedPlace = $0 }) { phase in
+        MimichCardReveal(destination: placeCard, cover: placeCover, onReturn: { focusedPlace = $0 }) { phase in
             catalog(phase)
-                .mimmichPageToolbar { mapZoomControls } actions: { mapFiltersControl }
+                .mimichPageToolbar { mapZoomControls } actions: { mapFiltersControl }
         } detail: { card in
             if case .placeCard(.city(_, let city)) = card { ExplorePlaceTimeline(city: city) }
         }
@@ -104,7 +104,7 @@ struct ExploreMapView: View {
         } message: { Text(placeError ?? "") }
     }
 
-    private func catalog(_ phase: MimmichCardCatalogPhase) -> some View {
+    private func catalog(_ phase: MimichCardCatalogPhase) -> some View {
         GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -127,7 +127,7 @@ struct ExploreMapView: View {
                 if !usesNativeToolbar { scrollOffset = offset }
             }
             // Move the scroll host so a native map mounted mid-push shares its position.
-            .mimmichSlidingPageContent()
+            .mimichSlidingPageContent()
             .overlay(alignment: .top) {
                 if !usesNativeToolbar {
                     HStack {
@@ -136,12 +136,12 @@ struct ExploreMapView: View {
                         mapFiltersControl
                     }
                     .padding(.horizontal, 16)
-                    .frame(minHeight: MimmichChromeMetrics.secondaryRowHeight)
+                    .frame(minHeight: MimichChromeMetrics.secondaryRowHeight)
                     .padding(.top, primaryChromeHeight)
                     .offset(y: -scrollOffset)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .clipped()
-                    .mimmichPageControlsHandoff()
+                    .mimichPageControlsHandoff()
                 }
             }
         }
@@ -155,7 +155,7 @@ struct ExploreMapView: View {
     private var mapCanvas: some View {
         let library = ExploreMapSurface.Library(
             region: state.region, zoomLevel: state.zoomLevel, cameraRevision: state.cameraRevision,
-            clusters: MimmichPerformanceTrace.showsMapBaseOnly ? [] : state.clusters, labels: state.labels,
+            clusters: MimichPerformanceTrace.showsMapBaseOnly ? [] : state.clusters, labels: state.labels,
             heatmap: heatmap, pipeline: session.pipeline,
             onOpen: { open(bbox: $0.bbox) },
             onLookup: { cluster in Task { await resolve(cluster, userInitiated: true) } },
@@ -164,7 +164,7 @@ struct ExploreMapView: View {
                 state.zoomLevel = zoomLevel
                 state.cameraMovedByUser = state.cameraMovedByUser || movedByUser
                 recluster()
-                MimmichUITrace.changed("map.camera")
+                MimichUITrace.changed("map.camera")
             })
         return ExploreMapSurface(content: .library(library), styleError: $styleError, onRenderer: traceMapCanvas)
     }
@@ -175,7 +175,7 @@ struct ExploreMapView: View {
         .onDisappear { traceMapCanvas("disappeared") }
         .overlay(alignment: .trailing) {
             ExploreMapTimeline(timeline: state.histogram, after: filters.afterDay, before: filters.beforeDay) { first, last in
-                MimmichUITrace.action(.mapTimeMachine, "changeRange")
+                MimichUITrace.action(.mapTimeMachine, "changeRange")
                 if let first, let last {
                     filters.after = first
                     filters.before = last
@@ -184,10 +184,10 @@ struct ExploreMapView: View {
                     filters.select(.all)
                 }
             }
-            .traceMimmichElement(.mapTimeMachine)
-            .padding(.trailing, MimmichChromeMetrics.windowSideInset)
+            .traceMimichElement(.mapTimeMachine)
+            .padding(.trailing, MimichChromeMetrics.windowSideInset)
             .padding(.top, railTopInset)
-            .padding(.bottom, MimmichChromeMetrics.primaryPillHeight + MimmichChromeMetrics.dateRowInset)
+            .padding(.bottom, MimichChromeMetrics.primaryPillHeight + MimichChromeMetrics.dateRowInset)
         }
         .overlay {
             if let error {
@@ -218,30 +218,30 @@ struct ExploreMapView: View {
     }
 
     private func traceMapCanvas(_ phase: String) {
-        MimmichPerformanceTrace.mapCanvas(phase, in: session.macWindow, markers: state.markers.count,
+        MimichPerformanceTrace.mapCanvas(phase, in: session.macWindow, markers: state.markers.count,
                                            clusters: state.clusters.count, places: state.places.count)
     }
 
     private var mapZoomControls: some View {
-        MimmichToolbarButtonGroup {
+        MimichToolbarButtonGroup {
             mapButton("minus", title: "Zoom Out", element: .mapZoomOut) { zoom(by: 1.65) }
-                .traceMimmichFrame("mapZoomOut", duringPush: true)
+                .traceMimichFrame("mapZoomOut", duringPush: true)
             mapButton("mappin.and.ellipse", title: "Photos in This Area", element: .mapArea) { open(bbox: visibleBounds) }
-                .traceMimmichFrame("mapArea", duringPush: true)
+                .traceMimichFrame("mapArea", duringPush: true)
             mapButton("plus", title: "Zoom In", element: .mapZoomIn) { zoom(by: 0.61) }
-                .traceMimmichFrame("mapZoomIn", duringPush: true)
+                .traceMimichFrame("mapZoomIn", duringPush: true)
         }
-        .mimmichPageToolGlass()
+        .mimichPageToolGlass()
     }
 
     private var mapFiltersControl: some View {
         ExploreMapFiltersButton(filters: filters)
-            .mimmichPageToolGlass(interactive: true)
-            .traceMimmichFrame("mapFilters", duringPush: true)
+            .mimichPageToolGlass(interactive: true)
+            .traceMimichFrame("mapFilters", duringPush: true)
     }
 
     private var placesList: some View {
-        MimmichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: { navigation.select(.explore(.places)) }, showsCoverGrid: true) {
+        MimichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: { navigation.select(.explore(.places)) }, showsCoverGrid: true) {
             ForEach(state.places.filter { !session.services.hiddenAssetIDs.contains($0.id) }) { place in
                 placeCard(id: place.id, city: place.city)
             }
@@ -254,9 +254,9 @@ struct ExploreMapView: View {
             navigation.openCard(card)
         } label: {
             VStack(spacing: 6) {
-                MimmichCatalogCover(route: card) {
+                MimichCatalogCover(route: card) {
                     RemoteThumbnail(pipeline: session.pipeline, assetID: id, size: .preview,
-                                    placeholderSystemImage: MimmichSymbol.location, sizedSurface: .mapPlace)
+                                    placeholderSystemImage: MimichSymbol.location, sizedSurface: .mapPlace)
                 }
                 .accessibilityHidden(true)
                 Text(verbatim: city)
@@ -267,21 +267,21 @@ struct ExploreMapView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .mimmichMediaTarget()
-        .traceMimmichElement(.libraryCard)
+        .mimichMediaTarget()
+        .traceMimichElement(.libraryCard)
         .focused($focusedPlace, equals: card)
         .browseItem("city." + city)
     }
 
-    private func mapButton(_ symbol: String, title: LocalizedStringKey, element: MimmichUIElement,
+    private func mapButton(_ symbol: String, title: LocalizedStringKey, element: MimichUIElement,
                            action: @escaping () -> Void) -> some View {
         Button {
-            MimmichUITrace.action(element)
+            MimichUITrace.action(element)
             action()
         } label: {
-            MimmichToolbarIcon(title: title, symbol: symbol)
+            MimichToolbarIcon(title: title, symbol: symbol)
         }
-        .traceMimmichElement(element)
+        .traceMimichElement(element)
     }
 
     private var visibleBounds: String {
@@ -488,17 +488,17 @@ private struct ExploreMapFiltersButton: View {
     let filters: ExploreMapFilters
     @State private var showing = false
     var body: some View {
-        let size = MimmichChromeMetrics.primaryPillHeight
+        let size = MimichChromeMetrics.primaryPillHeight
         let scope = filters.scope
         Button { showing.toggle() } label: {
             ViewOptionsIcon(scope: scope, width: size, height: size)
                 .contentShape(Circle())
         }
-        .buttonStyle(MimmichControlStyle())
+        .buttonStyle(MimichControlStyle())
         .viewOptionsHelp(scope, title: "Map Filters")
-        .traceMimmichElement(.mapFilters)
+        .traceMimichElement(.mapFilters)
         .popover(isPresented: $showing, arrowEdge: .top) { ExploreMapFiltersForm(filters: filters) }
-        .onChange(of: showing) { _, presented in MimmichUITrace.state(.mapFilters, "presented", presented) }
+        .onChange(of: showing) { _, presented in MimichUITrace.state(.mapFilters, "presented", presented) }
     }
 }
 
@@ -525,9 +525,9 @@ private struct ExploreMapFiltersForm: View {
                 }
             }
             Divider()
-            Toggle("Favorites Only", isOn: $filters.favorites).mimmichRowHover()
-            Toggle("Include Archived", isOn: $filters.archived).mimmichRowHover()
-            Toggle("Include Partners", isOn: $filters.partners).mimmichRowHover()
+            Toggle("Favorites Only", isOn: $filters.favorites).mimichRowHover()
+            Toggle("Include Archived", isOn: $filters.archived).mimichRowHover()
+            Toggle("Include Partners", isOn: $filters.partners).mimichRowHover()
             Divider()
             ViewOptionsGroup("Date Range", symbol: "calendar") {
                 Picker("Date Range", selection: Binding(get: { filters.dateRange }, set: { filters.select($0) })) {
@@ -537,9 +537,9 @@ private struct ExploreMapFiltersForm: View {
             }
             if filters.dateRange == .custom {
                 DatePicker("From", selection: $filters.after, in: ...filters.before, displayedComponents: .date)
-                    .mimmichPickerHover()
+                    .mimichPickerHover()
                 DatePicker("Through", selection: $filters.before, in: filters.after..., displayedComponents: .date)
-                    .mimmichPickerHover()
+                    .mimichPickerHover()
             }
             Divider()
             ViewOptionsGroup("Sort Places By", symbol: "arrow.up.arrow.down") {
