@@ -496,13 +496,24 @@ struct MimmichMemoriesRow: View {
     @Environment(\.mimmichTimelineColumns) private var timelineColumns
     var timeline: AssetGridModel?
     var topInset: CGFloat = 0
-    @State private var memories: [ExploreMemory] = []
+    @State private var libraryMemories: [ExploreMemory] = []
     @State private var day = MemoryScope.calendarDay()
     @State private var nextPage: Int?
     @State private var loading = true
     @State private var duration = 5
     @State private var anchors = MimmichBrowseAnchors()
     @FocusState private var focusedID: String?
+
+    private var memories: [ExploreMemory] {
+        guard let timeline else { return libraryMemories }
+        guard let row = timeline.timelineMemories, row.day == day else { return [] }
+        return row.cards
+    }
+
+    private struct Request: Equatable {
+        let day: String
+        let enabled: Bool?
+    }
 
     private var selectedCoverID: String? {
         guard let timeline, let id = timeline.selectedMemoryID,
@@ -529,15 +540,24 @@ struct MimmichMemoriesRow: View {
                     .mimmichBackdropSelection(selectedCoverID, in: backdropRoute)
                     .padding(.vertical, MimmichChromeMetrics.dateRowInset)
                     .padding(.top, topInset)
+                    .transition(.opacity)
             }
         }
         .reserveBrowseHeight(loading: loading)
-        .task(id: day) { await load(page: 1) }
+        .task(id: Request(day: day, enabled: timeline == nil ? nil : session.preferences?.memories?.enabled)) {
+            if let timeline {
+                if let cached = timeline.timelineMemories, cached.day != day { timeline.timelineMemories = nil }
+                if session.preferences?.memories?.enabled == false {
+                    timeline.timelineMemories = nil
+                    return
+                }
+            }
+            await load(page: 1)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             let today = MemoryScope.calendarDay()
             guard let timeline, day != today else { return }
-            if timeline.selectedMemoryID != nil { timeline.endSelection() }
-            memories = []
+            timeline.timelineMemories = nil
             day = today
         }
         .onChange(of: anchors.focusID) { _, id in if let id { focusedID = id } }
@@ -545,21 +565,28 @@ struct MimmichMemoriesRow: View {
 
     private func load(page: Int) async {
         guard page == 1 || (page == nextPage && !loading) else { return }
+        let requestedDay = day
         loading = true
         defer { if !Task.isCancelled { loading = false } }
         if page == 1 {
+            // A failed refresh leaves today's row intact. A confirmed opt-out removes it.
             guard let preferences = try? await session.client.explorePreferences(),
-                  preferences.memories?.enabled == true, !Task.isCancelled else { return }
+                  !Task.isCancelled, day == requestedDay else { return }
+            guard preferences.memories?.enabled == true else {
+                timeline?.timelineMemories = nil
+                return
+            }
             duration = preferences.memories?.duration ?? 5
         }
         let scope: MemoryScope = timeline == nil ? .all : .onThisDay(day)
-        guard let batch = try? await session.client.exploreMemories(page: page, scope: scope), !Task.isCancelled else { return }
+        guard let batch = try? await session.client.exploreMemories(page: page, scope: scope),
+              !Task.isCancelled, day == requestedDay else { return }
         let visible = batch.compactMap { $0.visible(excluding: session.services.hiddenAssetIDs) }
         if let timeline {
-            memories = visible.filter { $0.isAnniversary(on: day) }.sorted { $0.data.year > $1.data.year }
-            if let id = timeline.selectedMemoryID, !memories.contains(where: { $0.id == id }) { timeline.endSelection() }
+            let cards = visible.filter { $0.isAnniversary(on: day) }.sorted { $0.data.year > $1.data.year }
+            timeline.timelineMemories = .init(day: day, duration: duration, cards: cards)
         } else {
-            if page == 1 { memories = visible } else { memories += visible }
+            if page == 1 { libraryMemories = visible } else { libraryMemories += visible }
             nextPage = batch.count == MemoryScope.pageSize ? page + 1 : nil
         }
     }
@@ -608,7 +635,11 @@ struct MimmichMemoriesRow: View {
     }
 
     private func play(_ memory: ExploreMemory) {
-        if let preview = MimmichBrowsePreview.memory(memory, duration: duration, session: session, anchors: anchors, cards: $memories) {
+        let binding = timeline.map { grid in
+            Binding(get: { grid.timelineMemories?.cards ?? [] }, set: { grid.timelineMemories?.cards = $0 })
+        } ?? $libraryMemories
+        let seconds = timeline?.timelineMemories?.duration ?? duration
+        if let preview = MimmichBrowsePreview.memory(memory, duration: seconds, session: session, anchors: anchors, cards: binding) {
             // Tab and accessibility actions can activate a card without a preceding click.
             if let timeline, timeline.selectedMemoryID != memory.id { timeline.selectMemory(memory.id) }
             browsePreview?.wrappedValue = preview

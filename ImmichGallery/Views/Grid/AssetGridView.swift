@@ -827,7 +827,7 @@ struct AssetGridView: View {
     @State private var viewportPrefetch = ViewportThumbnailPrefetch()
     @State private var scrollPosition: ScrollPosition
     @State private var restoresAnchorByPosition: Bool
-    @State private var pendingAlbumOffset: CGFloat?
+    @State private var pendingHeaderOffset: CGFloat?
     @State private var preparedJump: AssetGridModel.TimelineJump?
     @State private var emptyHeaderHeight: CGFloat = 0
     @FocusState private var gridFocused: Bool
@@ -848,22 +848,25 @@ struct AssetGridView: View {
 
         var position = ScrollPosition()
         var restoresPosition = false
-        var albumOffset: CGFloat?
+        var headerOffset: CGFloat?
         if let width = timelineViewportWidth, let saved = model.timelineViewport {
             let size = UserDefaults.standard.object(forKey: GridMetrics.thumbnailSizeKey) as? Double ?? GridMetrics.defaultSize
             let fit = UserDefaults.standard.bool(forKey: GridMetrics.aspectRatioKey)
             if saved.offset == nil || (abs(saved.width - width) < 1 && saved.thumbnailSize == size && saved.naturalAspect == fit) {
                 restoresPosition = true
                 if let offset = saved.offset, model.viewerScrollTarget == nil, model.timelineJump == nil {
-                    // Before the album header is laid out, SwiftUI adds its height to the initial point.
-                    if model.source.albumID != nil { albumOffset = offset }
-                    else { position.scrollTo(point: CGPoint(x: 0, y: offset)) }
+                    // Before a populated header is laid out, SwiftUI adds its height to the initial point.
+                    if model.source.albumID != nil || (scrollHeader != nil && model.hasTimelineMemories) {
+                        headerOffset = offset
+                    } else {
+                        position.scrollTo(point: CGPoint(x: 0, y: offset))
+                    }
                 }
             }
         }
         _scrollPosition = State(initialValue: position)
         _restoresAnchorByPosition = State(initialValue: restoresPosition)
-        _pendingAlbumOffset = State(initialValue: albumOffset)
+        _pendingHeaderOffset = State(initialValue: headerOffset)
     }
 
     var body: some View {
@@ -991,6 +994,8 @@ struct AssetGridView: View {
 
     private var gridRows: some View {
         let layout = gallery
+        let hasMemories = scrollHeader != nil && model.hasTimelineMemories
+        let pastHeader = visibleCells.timelineViewport?.offsetBelowHeader(visibleCells.headerHeight) != nil
         return VStack {
             if let scrollHeader {
                 scrollHeader
@@ -1034,7 +1039,18 @@ struct AssetGridView: View {
             .scrollTargetLayout()
             .animation(.smooth(duration: 0.3), value: model.removals)
             .animation(reduceMotion || activeReflow != nil ? nil : .smooth(duration: 0.24), value: gridColumns.count)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(GridTop.id)).minY } action: { old, new in
+                guard model.source == .library else { return }
+                visibleCells.headerHeight = new
+                // Preserve the visible photo when Memories changes entirely above the viewport.
+                // Measure the grid origin so the stack's spacing is included in both directions.
+                guard (old == 0) != (new == 0), pendingHeaderOffset == nil, activeReflow == nil, isCurrentMode,
+                      let offset = visibleCells.timelineViewport?.offsetBelowHeader(old) else { return }
+                withAnimation(nil) { scrollPosition.scrollTo(y: offset + new) }
+            }
         }
+        .coordinateSpace(name: GridTop.id)
+        .animation(reduceMotion || pastHeader ? nil : .easeInOut(duration: 0.3), value: hasMemories)
         .padding(.trailing, gridColumns.reservedWidth)
     }
 
@@ -1301,9 +1317,9 @@ struct AssetGridView: View {
         let viewport = TimelineViewport(offset: metrics.offset, topInset: metrics.topInset,
                                         width: width, thumbnailSize: shownSize, source: model.source, naturalAspect: shownFit)
         visibleCells.timelineViewport = viewport
-        if let pendingAlbumOffset {
-            self.pendingAlbumOffset = nil
-            withAnimation(nil) { scrollPosition.scrollTo(point: CGPoint(x: 0, y: pendingAlbumOffset)) }
+        if let pendingHeaderOffset {
+            self.pendingHeaderOffset = nil
+            withAnimation(nil) { scrollPosition.scrollTo(point: CGPoint(x: 0, y: pendingHeaderOffset)) }
             return
         }
         // The restored position is a one-time request. Let the native scroll view own subsequent input.
@@ -1550,6 +1566,7 @@ private enum GridTop { static let id = "grid-top" }
 
 /// The cells in view, kept without redrawing the grid as it scrolls.
 private final class VisibleCells {
+    var headerHeight: CGFloat = 0
     var keys: [GridCellKey] = []
     var referenceCell: GridCellKey?
     var topInset: CGFloat?

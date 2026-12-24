@@ -157,6 +157,12 @@ struct TimelineViewport: Equatable {
         self.thumbnailSize = thumbnailSize
         self.naturalAspect = naturalAspect
     }
+
+    /// Only compensate for header changes once the entire header has scrolled away.
+    func offsetBelowHeader(_ height: CGFloat) -> CGFloat? {
+        guard let offset, offset > height else { return nil }
+        return offset - height
+    }
 }
 
 @MainActor @Observable
@@ -180,6 +186,22 @@ final class AssetGridModel {
     private(set) var state: LoadState = .idle
     private(set) var searchResultsLoaded = 0
     @ObservationIgnored private var sortedSmartResults: [AssetResponse]?
+
+    // Memories for the Photos timeline belong to the grid across tab and grouping changes.
+    struct TimelineMemories {
+        let day: String
+        let duration: Int
+        var cards: [ExploreMemory]
+    }
+    var timelineMemories: TimelineMemories? {
+        didSet {
+            if let id = selectedMemoryID, timelineMemories?.cards.contains(where: { $0.id == id }) != true {
+                endSelection()
+            }
+        }
+    }
+    var hasTimelineMemories: Bool { timelineMemories?.cards.isEmpty == false }
+
     // A memory is a playback target. Its cover must never become the target of an asset command.
     private(set) var selectedMemoryID: String?
     var selection: Set<String> = [] {
@@ -576,6 +598,9 @@ final class AssetGridModel {
     // Explore: remove sensitive items immediately from every cached grid and viewer.
     func exploreRemove(_ ids: Set<String>) {
         keyboardMoveGeneration = UUID()
+        if let cards = timelineMemories?.cards {
+            timelineMemories?.cards = cards.compactMap { $0.visible(excluding: ids) }
+        }
         if let viewerID, ids.contains(viewerID) { self.viewerID = nil }
         selection.subtract(ids)
         for i in sections.indices {

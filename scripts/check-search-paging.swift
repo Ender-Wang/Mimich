@@ -682,6 +682,25 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         session.services.hiddenAssetIDs.insert("hidden")
         defer { session.services.hiddenAssetIDs.remove("hidden") }
         assert(memory.visible(excluding: ["a", "b", "hidden"]) == nil)
+        let timeline = AssetGridModel(source: .library, session: session)
+        timeline.timelineMemories = .init(day: "2026-01-01", duration: 8, cards: [memory.visible(excluding: ["hidden"])!])
+        timeline.selectMemory(memory.id)
+        timeline.changeTimelineMode(.weeks)
+        assert(timeline.hasTimelineMemories && timeline.timelineMemories?.duration == 8)
+        timeline.exploreRemove(["a"])
+        assert(timeline.timelineMemories?.cards.first?.assets.map(\.id) == ["b"])
+        timeline.exploreRemove(["b"])
+        assert(!timeline.hasTimelineMemories && timeline.selectedMemoryID == nil)
+
+        // Inserting or removing the row above the viewport keeps the same photo at the same Y.
+        func viewport(_ offset: CGFloat) -> TimelineViewport {
+            TimelineViewport(offset: offset, topInset: 54, width: 800, thumbnailSize: 120, source: .library)
+        }
+        assert(viewport(-54).offsetBelowHeader(0) == nil)
+        assert(viewport(100).offsetBelowHeader(218) == nil)
+        assert(viewport(450).offsetBelowHeader(0) == 450)
+        assert(viewport(668).offsetBelowHeader(218) == 450)
+
         var card = memory
         guard let model = AssetGridModel(memory: memory, duration: 0, session: session, changed: { card = $0 }),
               let playback = model.memoryPlayback else { fatalError("Missing memory viewer") }
