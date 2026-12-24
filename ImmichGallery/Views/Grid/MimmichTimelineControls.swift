@@ -206,6 +206,7 @@ struct MimmichTimelineViewOptions: View {
 }
 
 private struct TimelineThumbnailSizeControl: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var thumbnailSize: Double
     let columnZoom: GridMetrics.ColumnZoom
     let naturalAspect: Bool
@@ -223,12 +224,21 @@ private struct TimelineThumbnailSizeControl: View {
 
     var body: some View {
         let columns = columnZoom.columnRange
-        let rowCount = (naturalAspect ? Text(verbatim: "≈ ") : Text(verbatim: "")) + Text("\(count) per row")
+        let rowCount = Text("\(count) per row")
+        let approximate = Text(verbatim: "≈ ")
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text("Thumbnail Size").font(.callout.weight(.medium))
                 Spacer()
-                rowCount.font(.caption.monospacedDigit()).foregroundStyle(.secondary).accessibilityHidden(true)
+                HStack(spacing: 0) {
+                    approximate
+                        .opacity(naturalAspect ? 1 : 0)
+                        .animation(.easeInOut(duration: reduceMotion ? 0.12 : 0.2), value: naturalAspect)
+                    rowCount
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             }
             HStack(spacing: 4) {
                 stepButton(.zoomOut, title: "Zoom Out", symbol: "minus.magnifyingglass")
@@ -237,7 +247,7 @@ private struct TimelineThumbnailSizeControl: View {
                 }
                 .labelsHidden()
                 .disabled(columns.lowerBound == columns.upperBound)
-                .accessibilityValue(rowCount)
+                .accessibilityValue(naturalAspect ? approximate + rowCount : rowCount)
                 .accessibilityAdjustableAction { direction in
                     switch direction {
                     case .increment: thumbnailSize = columnZoom.steppedSize(.zoomIn, from: thumbnailSize)

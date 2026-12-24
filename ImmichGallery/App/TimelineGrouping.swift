@@ -37,10 +37,11 @@ struct TimelineGrouping {
     }
 
     struct Day: Identifiable {
+        // Keep the original header identity when a day joins or leaves a shared row.
+        let id: String
         let date: Date
         let title: String
         let columns: Range<Int>
-        var id: Int { columns.lowerBound }
         static let extraSpacing: CGFloat = 6
         var trailing: CGFloat = 0
     }
@@ -62,8 +63,8 @@ struct TimelineGrouping {
             let combined = first.indices.lowerBound..<second.indices.upperBound
             if gallery == nil, combined.count > columns { return false }
             var candidate = days
-            if candidate.isEmpty { candidate.append(Day(date: date, title: title, columns: 0..<first.indices.count)) }
-            candidate.append(Day(date: nextDate, title: nextTitle, columns: first.indices.count..<combined.count))
+            if candidate.isEmpty { candidate.append(Day(id: id, date: date, title: title, columns: 0..<first.indices.count)) }
+            candidate.append(Day(id: next.id, date: nextDate, title: nextTitle, columns: first.indices.count..<combined.count))
             if let gallery {
                 guard let row = gallery.sharedRow(section: first.section, indices: combined, days: &candidate, ratio: ratio) else { return false }
                 rows = [row]

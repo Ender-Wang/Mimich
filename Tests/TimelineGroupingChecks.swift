@@ -59,6 +59,9 @@ import Foundation
         grouping.append(section: 0, id: "dec", runs: grouping.runs(count: assets.count) { assets[$0] })
         let groups = grouping.layout(columns: 4, gallery: gallery, ratio: ratio)
         precondition(groups.count == 2 && groups[0].days.map(\.columns) == [0..<1, 1..<2, 2..<6])
+        let square = grouping.layout(columns: 4)
+        precondition(groups[0].days.map(\.id) == square[0].days.map(\.id) + [square[1].id],
+                     "Date pills must keep their identities as a separate day joins a shared row")
         precondition(groups[0].rows.count == 1 && groups[1].rows.first?.indices == 6..<8)
         let shared = gallery.tiles(in: groups[0].rows[0], days: groups[0].days, ratio: ratio)
         precondition(shared[1].frame.minX >= 34 + 12)

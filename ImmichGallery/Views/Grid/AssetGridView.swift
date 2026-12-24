@@ -822,7 +822,7 @@ struct AssetGridView: View {
     @State private var shownFit = UserDefaults.standard.bool(forKey: GridMetrics.aspectRatioKey)
     @State private var reflowAnchor: GridCellKey?
     @State private var activeReflow: GridReflow?
-    @State private var movingTiles: [String: CGRect] = [:]
+    @State private var movingFrames = GridFrames<CGRect>()
     @State private var visibleCells = VisibleCells()
     @State private var viewportPrefetch = ViewportThumbnailPrefetch()
     @State private var scrollPosition: ScrollPosition
@@ -1063,24 +1063,27 @@ struct AssetGridView: View {
                 viewportPrefetch.cancel()
             }
         }
-        .backgroundPreferenceValue(ViewerFrameAnchors.self) { anchors in
+        .backgroundPreferenceValue(ViewerFrameAnchors.self) { tiles in
+            Color.clear.preference(key: GridReflowAnchors.self, value: .init(tiles: tiles))
+        }
+        .backgroundPreferenceValue(GridReflowAnchors.self) { anchors in
             GeometryReader { geometry in
                 let updateLayout = {
                     guard shownSize != thumbnailSize || shownFit != aspectRatio else { return }
                     let top = visibleCells.topInset ?? topContentMargin
                     let viewport = CGRect(x: 0, y: top, width: geometry.size.width, height: max(0, geometry.size.height - top))
-                    reflow(GridReflow(origins: anchors.mapValues { geometry[$0] }, viewport: viewport))
+                    reflow(from: anchors.resolve(in: geometry), viewport: viewport)
                 }
                 Color.clear
                     .onChange(of: thumbnailSize, updateLayout)
                     .onChange(of: aspectRatio, updateLayout)
                 if let change = activeReflow, reflowAnchor == nil {
-                    let frames = anchors.mapValues { geometry[$0] }
+                    let frames = anchors.resolve(in: geometry)
                     // Sample again after each scroll, even if the offset was clamped.
                     GridLayoutSample(value: change.pass) { _ in
                         guard activeReflow === change else { return }
                         if !scrollPosition.isPositionedByUser, let key = visibleCells.referenceCell, let id = key.asset,
-                           let point = change.correction(for: key, frame: frames[id], scale: displayScale,
+                           let point = change.correction(for: key, frame: frames.tiles[id], scale: displayScale,
                                                          estimatedHeight: galleryRow(for: key)?.height ?? gridColumns.tileSide) {
                             withAnimation(nil) { proxy.scrollTo(scrollTarget(key), anchor: point) }
                         } else {
@@ -1093,10 +1096,24 @@ struct AssetGridView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            if let change = activeReflow {
-                change.layer(frames: movingTiles) { id in
+            if let change = activeReflow, !reduceMotion {
+                change.layer(frames: movingFrames.tiles) { id in
                     movingThumbnail(id)
                 }
+                .overlay(alignment: .topLeading) {
+                    ForEach(movingFrames.dates.keys.sorted(), id: \.self) { id in
+                        if let pill = movingFrames.dates[id] {
+                            TimelineDateChip(title: pill.title)
+                                .contentTransition(.opacity)
+                                .frame(width: pill.bounds.width, alignment: .leading)
+                                .position(x: pill.bounds.midX, y: pill.bounds.midY)
+                                .transition(.opacity)
+                        }
+                    }
+                }
+                .clipped()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         .onChange(of: scrollPosition.isPositionedByUser) { _, scrolling in
@@ -1237,8 +1254,10 @@ struct AssetGridView: View {
             if model.showsSectionHeaders, row.isShared {
                 let tiles = group.rows.first.flatMap { gallery?.tiles(in: $0, days: group.days, ratio: model.aspectRatio) }
                 row.header(columns: gridColumns, tiles: tiles)
+                    .opacity(activeReflow != nil && !reduceMotion ? 0 : 1)
             } else if model.showsSectionHeaders, let title = group.title {
-                TimelineDateChip(title: title)
+                TimelineDateChip(title: title, id: group.id)
+                    .opacity(activeReflow != nil && !reduceMotion ? 0 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -1315,7 +1334,7 @@ struct AssetGridView: View {
         return JustifiedGallery(width: columns.width, target: columns.tileSide, spacing: columns.spacing)
     }
 
-    private func reflow(_ change: GridReflow) {
+    private func reflow(from frames: GridFrames<CGRect>, viewport: CGRect) {
         viewportPrefetch.cancel()
         var anchor = visibleCells.first(in: model.sections)
         // A row break can put earlier photos before the reference photo. Switching
@@ -1330,21 +1349,21 @@ struct AssetGridView: View {
         // A size or shape change can put the same asset in two lazy rows during
         // a transition. Only the viewport layer animates, once per asset ID.
         withAnimation(nil) {
-            if activeReflow == nil, !reduceMotion { movingTiles = change.origins }
-            activeReflow = change
+            if activeReflow == nil, !reduceMotion { movingFrames = frames }
+            activeReflow = GridReflow(origins: frames.tiles, viewport: viewport)
             shownSize = thumbnailSize
             shownFit = aspectRatio
             reflowAnchor = anchor
         }
     }
 
-    private func animateReflow(_ change: GridReflow, to frames: [String: CGRect]) {
-        guard !reduceMotion, !frames.isEmpty else {
+    private func animateReflow(_ change: GridReflow, to frames: GridFrames<CGRect>) {
+        guard !reduceMotion, !frames.tiles.isEmpty || !frames.dates.isEmpty else {
             finishReflow()
             return
         }
         withAnimation(.easeInOut(duration: 0.35), completionCriteria: .removed) {
-            movingTiles = frames
+            movingFrames = frames
         } completion: {
             if activeReflow === change { finishReflow() }
         }
@@ -1352,7 +1371,7 @@ struct AssetGridView: View {
 
     private func finishReflow() {
         activeReflow = nil
-        movingTiles = [:]
+        movingFrames = GridFrames()
     }
 
     @ViewBuilder private func movingThumbnail(_ id: String) -> some View {
@@ -1545,6 +1564,31 @@ private final class VisibleCells {
     }
 }
 
+/// Resolve both kinds of bounds in the same viewport, including pinned headers.
+private struct GridFrames<Bounds> {
+    struct Pill {
+        let title: String
+        let bounds: Bounds
+    }
+    var tiles: [String: Bounds] = [:]
+    var dates: [String: Pill] = [:]
+
+    func resolve(in geometry: GeometryProxy) -> GridFrames<CGRect> where Bounds == Anchor<CGRect> {
+        GridFrames<CGRect>(tiles: tiles.mapValues { geometry[$0] },
+                           dates: dates.mapValues { .init(title: $0.title, bounds: geometry[$0.bounds]) })
+    }
+}
+
+private enum GridReflowAnchors: PreferenceKey {
+    static var defaultValue: GridFrames<Anchor<CGRect>> { .init() }
+
+    static func reduce(value: inout GridFrames<Anchor<CGRect>>, nextValue: () -> GridFrames<Anchor<CGRect>>) {
+        let next = nextValue()
+        if !next.tiles.isEmpty { value.tiles = next.tiles }
+        value.dates.merge(next.dates) { _, new in new }
+    }
+}
+
 /// Keep the grid's column count and lazy scroll targets. Share the cost of the
 /// extra gaps equally across all tiles so every thumbnail in a row stays square.
 private struct TimelineDayRow {
@@ -1569,10 +1613,10 @@ private struct TimelineDayRow {
                 let width = tiles.map { $0[day.columns.upperBound - 1].frame.maxX - $0[day.columns.lowerBound].frame.minX + day.trailing }
                     ?? max(0, pitch * CGFloat(day.columns.count) - columns.spacing)
                 ViewThatFits(in: .horizontal) {
-                    TimelineDateChip(title: day.title)
-                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.abbreviated).month(.abbreviated).day()))
-                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).month(.abbreviated).day()))
-                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).day()))
+                    TimelineDateChip(title: day.title, id: day.id)
+                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.abbreviated).month(.abbreviated).day()), id: day.id)
+                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).month(.abbreviated).day()), id: day.id)
+                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).day()), id: day.id)
                 }
                 .frame(width: width / TimelineDatePill.highlightedScale, alignment: .leading)
                 .frame(width: width, alignment: .leading)
@@ -1587,6 +1631,7 @@ private struct TimelineDayRow {
 struct TimelineDateChip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
+    var id: String?
 
     var body: some View {
         TimelineDatePill(title: title, isCurrent: true)
@@ -1595,6 +1640,10 @@ struct TimelineDateChip: View {
             .frame(height: MimmichChromeMetrics.compactPillHeight)
             .padding(.vertical, MimmichChromeMetrics.dateRowInset)
             .traceMimmichFrame("timelineDate.pinned", duringPush: true)
+            .anchorPreference(key: GridReflowAnchors.self, value: .bounds) { bounds in
+                guard let id else { return .init() }
+                return .init(dates: [id: .init(title: title, bounds: bounds)])
+            }
     }
 }
 
