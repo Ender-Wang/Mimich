@@ -1,5 +1,5 @@
 // Offline hidden-window check. Does not launch or interact with the installed app.
-// swiftc -parse-as-library ImmichGallery/Views/Grid/GridCell.swift Tests/GridScrollAnchorChecks.swift -o build/check-grid-scroll-anchor && build/check-grid-scroll-anchor
+// swiftc -parse-as-library ImmichGallery/Support/Formatters.swift ImmichGallery/App/TimelineGrouping.swift ImmichGallery/Views/Grid/GridCell.swift Tests/GridScrollAnchorChecks.swift -o build/check-grid-scroll-anchor && build/check-grid-scroll-anchor
 import AppKit
 import SwiftUI
 
@@ -106,7 +106,10 @@ private extension View {
             }
             .onVisibleGridCells { probe.visible = $0 }
             .onChange(of: probe.destination) { _, month in
-                if let month { proxy.jumpToGridAsset("\(month)-0", visible: probe.visible, animated: true) }
+                if let month {
+                    let id = "\(month)-0"
+                    proxy.jumpToGridAsset(id, target: .asset(id), visible: probe.visible, animated: true)
+                }
             }
         }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
@@ -169,8 +172,71 @@ private extension View {
         return result
     }
 
+    /// A date header can put the first tile below the viewport inset. A partial
+    /// scroll can put it above. Neither position should snap to the inset.
+    static func shapeChangePreservesRowPosition() {
+        let viewport = CGRect(x: 0, y: 50, width: 920, height: 550)
+        let key = GridCellKey(section: "a", index: 185, asset: "photo")
+        let columns = GridColumns(width: viewport.width, size: 150, spacing: 6)
+        let gallery = JustifiedGallery(width: columns.width, target: columns.tileSide, spacing: columns.spacing)
+        var grouping = TimelineGrouping(mode: .days)
+        grouping.appendBucket(section: 0, id: "a", title: "Date", count: 500)
+        let group = grouping.layout(columns: columns.count, gallery: gallery) { _, i in i % 5 == 2 ? 1.333 : 0.75 }[0]
+        let row = group.rows.first { $0.indices.contains(key.index) }!
+        precondition(row.indices.lowerBound != key.index, "The same photo must land in a different column")
+        for y: CGFloat in [-41, 24, 50, 106, 314] {
+            var frame = CGRect(x: 0, y: y, width: columns.tileSide, height: columns.tileSide)
+            for height in [row.height, columns.tileSide] {
+                let change = GridReflow(origins: ["photo": frame], viewport: viewport)
+                let point = change.alignment(for: key, rowHeight: height)
+                let top = viewport.minY + point.y * viewport.height - point.y * height
+                precondition(abs(top - y) < 0.01, "Switching thumbnail shape moved the reference photo")
+                frame.origin.y = top
+                frame.size.height = height
+            }
+        }
+
+        // Deep in a timeline of shared date rows, the third switch revised the
+        // estimated position by 59 pt after the first scroll request.
+        let original = CGRect(x: 20, y: 97.5, width: 177.5, height: 177.5)
+        let measured = CGRect(x: 20, y: 38.5, width: 129.5, height: 172.5)
+        let change = GridReflow(origins: ["photo": original], viewport: viewport)
+        precondition(change.correction(for: key, frame: original.offsetBy(dx: 0, dy: 0.5), scale: 2) == nil)
+        let point = change.correction(for: key, frame: measured, scale: 2)!
+        let restored = viewport.minY + point.y * (viewport.height - measured.height)
+        precondition(abs(restored - original.minY) < 0.01)
+        precondition(change.correction(for: key, frame: measured, scale: 2) == nil, "Never loop at a scroll boundary")
+    }
+
+    /// Sample the overlap halfway through a wrap. A tile moving to the previous
+    /// row's end must stay visible even when the following row draws after it.
+    @MainActor static func wrappingTileStaysAboveAdjacentRows() {
+        let viewport = CGRect(x: 0, y: 0, width: 400, height: 200)
+        let neighbor = CGRect(x: 150, y: 100, width: 100, height: 100)
+        let midpoint = CGRect(x: 150, y: 50, width: 100, height: 100)
+        for origin in [CGRect(x: 0, y: 100, width: 100, height: 100),
+                       CGRect(x: 300, y: 0, width: 100, height: 100)] {
+            let change = GridReflow(origins: ["A": origin, "B": neighbor], viewport: viewport)
+            let tiles = change.layer(frames: ["A": midpoint, "B": neighbor]) { id in
+                id == "A" ? Color.red : Color.blue
+            }
+            let host = NSHostingView(rootView: tiles.frame(width: viewport.width, height: viewport.height))
+            let window = NSWindow(contentRect: viewport, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            defer { window.orderOut(nil) }
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let sample = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh * 5 / 8)!.usingColorSpace(.sRGB)!
+            precondition(sample.redComponent > sample.blueComponent, "The adjacent row covered the wrapping thumbnail")
+        }
+    }
+
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        shapeChangePreservesRowPosition()
+        wrappingTileStaysAboveAdjacentRows()
         visibleCellsFollowLoadedPhotos()
         dateJumpsSkipInterveningMonths()
         let deep = Key(section: sections - 1, index: items - 10), total = sections * items

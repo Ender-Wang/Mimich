@@ -822,6 +822,8 @@ struct AssetGridView: View {
     @State private var shownFit = UserDefaults.standard.bool(forKey: GridMetrics.aspectRatioKey)
     @Namespace private var thumbnailFrames
     @State private var reflowAnchor: GridCellKey?
+    @State private var shapeChange: GridReflow?
+    @State private var movingTiles: [String: CGRect] = [:]
     @State private var visibleCells = VisibleCells()
     @State private var viewportPrefetch = ViewportThumbnailPrefetch()
     @State private var scrollPosition: ScrollPosition
@@ -1063,12 +1065,59 @@ struct AssetGridView: View {
             }
         }
         .onChange(of: thumbnailSize) { reflow() }
-        .onChange(of: aspectRatio) { reflow() }
+        .backgroundPreferenceValue(ViewerFrameAnchors.self) { anchors in
+            GeometryReader { geometry in
+                Color.clear.onChange(of: aspectRatio) {
+                    let top = visibleCells.topInset ?? topContentMargin
+                    let viewport = CGRect(x: 0, y: top, width: geometry.size.width, height: max(0, geometry.size.height - top))
+                    reflow(shape: GridReflow(origins: anchors.mapValues { geometry[$0] }, viewport: viewport))
+                }
+                if let change = shapeChange {
+                    Color.clear.onChange(of: anchors.mapValues { geometry[$0] }, initial: true) { _, frames in
+                        guard shapeChange === change else { return }
+                        change.destinations = frames
+                        guard reflowAnchor == nil, !scrollPosition.isPositionedByUser,
+                              let key = visibleCells.shapeAnchor, let id = key.asset, let frame = frames[id],
+                              let point = change.correction(for: key, frame: frame, scale: displayScale) else { return }
+                        withAnimation(nil) { proxy.scrollTo(scrollTarget(key), anchor: point) }
+                    }
+                    .id(ObjectIdentifier(change))
+                }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let change = shapeChange {
+                change.layer(frames: movingTiles) { id in
+                    movingThumbnail(id)
+                }
+                .background {
+                    GridLayoutSample(value: ObjectIdentifier(change)) { _ in
+                        guard shapeChange === change else { return }
+                        // A deep lazy grid can initially build a different month. There
+                        // is no measured frame to correct until we request the row again.
+                        if !scrollPosition.isPositionedByUser, let key = visibleCells.shapeAnchor,
+                           let id = key.asset, change.origins[id] != nil, change.destinations[id] == nil {
+                            let height = galleryRow(for: key)?.height ?? gridColumns.tileSide
+                            let alignment = change.alignment(for: key, rowHeight: height)
+                            withAnimation(nil) { proxy.scrollTo(scrollTarget(key), anchor: alignment) }
+                        }
+                        // Let the lazy grid correct its estimated offset before moving the tiles.
+                        DispatchQueue.main.async { animateReflow(change) }
+                    }
+                    .frame(width: 0, height: 0)
+                }
+            }
+        }
+        .onChange(of: scrollPosition.isPositionedByUser) { _, scrolling in
+            if scrolling, shapeChange != nil { finishReflow() }
+        }
         .onChange(of: reflowAnchor) { _, anchor in
             // The new lazy grid must register its row targets before we restore the visible asset.
             guard let anchor else { return }
             reflowAnchor = nil
-            withAnimation(nil) { scrollPosition.scrollTo(id: scrollTarget(anchor), anchor: .topLeading) }
+            let row = galleryRow(for: anchor)
+            let alignment = shapeChange?.alignment(for: anchor, rowHeight: row?.height ?? gridColumns.tileSide)
+            withAnimation(nil) { scrollPosition.scrollTo(id: row?.scrollID ?? anchor.id, anchor: alignment ?? .topLeading) }
         }
         .onChange(of: gallery, initial: true) { _, layout in model.gallery = layout }
         .onChange(of: gridColumns.count, initial: true) { _, count in
@@ -1232,6 +1281,7 @@ struct AssetGridView: View {
     }
 
     private func updateTimelineViewport(_ metrics: MimmichScrollMetrics) {
+        visibleCells.topInset = metrics.topInset
         // The first album layout can precede the toolbar's safe-area padding.
         guard let width = timelineViewportWidth, metrics.width >= width - 1,
               model.source.albumID == nil || metrics.topInset > 0 else {
@@ -1274,21 +1324,67 @@ struct AssetGridView: View {
         return JustifiedGallery(width: columns.width, target: columns.tileSide, spacing: columns.spacing)
     }
 
-    private func reflow() {
+    private func reflow(shape: GridReflow? = nil) {
         viewportPrefetch.cancel()
-        let anchor = visibleCells.first(in: model.sections)
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) {
+        var anchor = visibleCells.first(in: model.sections)
+        // A row break can put earlier photos before the reference photo. Switching
+        // back without scrolling should keep the original photo, not walk backwards.
+        if shape != nil, !scrollPosition.isPositionedByUser, let previous = visibleCells.shapeAnchor,
+           visibleCells.keys.contains(previous) {
+            anchor = previous
+        }
+        visibleCells.shapeAnchor = shape == nil ? nil : anchor
+        // The scroll correction must never animate through intervening dates.
+        // For shape changes only the thumbnails animate, once their targets exist.
+        withAnimation(reduceMotion || shape != nil ? nil : .smooth(duration: 0.35)) {
+            if let shape, !reduceMotion {
+                // A reversal retargets the same views from their current positions.
+                if shapeChange == nil { movingTiles = shape.origins }
+            } else {
+                movingTiles = [:]
+            }
+            shapeChange = shape
             shownSize = thumbnailSize
             shownFit = aspectRatio
-            if scrollHeader == nil || !model.headerInView { reflowAnchor = anchor }
+            if shape != nil || scrollHeader == nil || !model.headerInView { reflowAnchor = anchor }
+        }
+    }
+
+    private func animateReflow(_ change: GridReflow) {
+        guard shapeChange === change else { return }
+        guard !reduceMotion, !change.destinations.isEmpty else {
+            finishReflow()
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.35), completionCriteria: .removed) {
+            movingTiles = change.destinations
+        } completion: {
+            if shapeChange === change { finishReflow() }
+        }
+    }
+
+    private func finishReflow() {
+        shapeChange = nil
+        movingTiles = [:]
+    }
+
+    @ViewBuilder private func movingThumbnail(_ id: String) -> some View {
+        if let asset = model.item(id) {
+            let image = session.pipeline.cachedDisplayThumbnailForTransition(id)
+            let placeholder = image == nil ? asset.thumbhash.flatMap { ThumbHash.cachedImage(base64: $0) } : nil
+            ThumbnailPicture(asset: asset, isSelected: model.selection.contains(id), corner: shownFit ? 6 : 0,
+                             toggleFavorite: nil, image: image, placeholder: placeholder, failed: false)
         }
     }
 
     // A lazy grid can find an offscreen row directly, even before its HStack has built the individual thumbnails.
+    private func galleryRow(for key: GridCellKey) -> JustifiedGallery.Row? {
+        guard let gallery, let section = model.sections.firstIndex(where: { $0.id == key.section }) else { return nil }
+        return model.galleryRow(section: section, item: key.index, gallery: gallery)?.row
+    }
+
     private func scrollTarget(_ key: GridCellKey) -> GridCellKey.ID {
-        guard let gallery, let section = model.sections.firstIndex(where: { $0.id == key.section }),
-              let line = model.galleryRow(section: section, item: key.index, gallery: gallery) else { return key.id }
-        return line.row.scrollID
+        galleryRow(for: key)?.scrollID ?? key.id
     }
 
     private func scrollTarget(for id: String) -> GridCellKey.ID {
@@ -1364,6 +1460,7 @@ struct AssetGridView: View {
                           onDelete: onDelete, onTags: onTags)
         }
         .matchedGeometryEffect(id: key.id, in: thumbnailFrames)
+        .opacity(shapeChange != nil && !reduceMotion && asset != nil ? 0 : 1)
         .modifier(GridCellVisibility(key: key))
         .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
             guard showsGridWash, s == group.slices.last?.section, i == group.slices.last?.indices.last,
@@ -1449,6 +1546,8 @@ private enum GridTop { static let id = "grid-top" }
 /// The cells in view, kept without redrawing the grid as it scrolls.
 private final class VisibleCells {
     var keys: [GridCellKey] = []
+    var shapeAnchor: GridCellKey?
+    var topInset: CGFloat?
     var prefetchBackwards = false
     var timelineViewport: TimelineViewport?
 
@@ -1740,28 +1839,9 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
             .traceMimmichHeldImage(image, as: .grid)
     }
 
-    /// The photo with its badges and selection, cropped to the shape it is given.
     private func picture(corner: CGFloat) -> some View {
-        Rectangle()
-            .fill(.quaternary.opacity(0.5))
-            .overlay {
-                if let image {
-                    Image(decorative: image, scale: 1).resizable().scaledToFill()
-                } else if let placeholder {
-                    Image(decorative: placeholder, scale: 1).resizable().scaledToFill()
-                } else if failed {
-                    Image(systemName: asset?.isVideo == true ? "video.slash" : "photo")
-                        .font(.title2)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .mimmichMediaZoom(selected: isSelected)
-            .overlay(alignment: .topLeading) { favoriteBadge }
-            .overlay(alignment: .topTrailing) { stackBadge }
-            .overlay(alignment: .bottomLeading) { liveBadge }
-            .overlay(alignment: .bottomTrailing) { videoBadge }
-            .clipShape(.rect(cornerRadius: corner))
-            .timelineSelection(isSelected, corner: corner, fit: fit)
+        ThumbnailPicture(asset: asset, isSelected: isSelected, corner: corner, toggleFavorite: toggleFavorite,
+                         image: image, placeholder: placeholder, failed: failed)
     }
 
     private struct TaskKey: Equatable {
@@ -1810,6 +1890,41 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
         } else if image == nil {
             failed = true
         }
+    }
+}
+
+/// Share the same crop, selection and badges during reflow without starting a second image request.
+private struct ThumbnailPicture: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let asset: AssetItem?
+    let isSelected: Bool
+    let corner: CGFloat
+    let toggleFavorite: (() -> Void)?
+    let image: CGImage?
+    let placeholder: CGImage?
+    let failed: Bool
+
+    var body: some View {
+        Rectangle()
+            .fill(.quaternary.opacity(0.5))
+            .overlay {
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                } else if let placeholder {
+                    Image(decorative: placeholder, scale: 1).resizable().scaledToFill()
+                } else if failed {
+                    Image(systemName: asset?.isVideo == true ? "video.slash" : "photo")
+                        .font(.title2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .mimmichMediaZoom(selected: isSelected)
+            .overlay(alignment: .topLeading) { favoriteBadge }
+            .overlay(alignment: .topTrailing) { stackBadge }
+            .overlay(alignment: .bottomLeading) { liveBadge }
+            .overlay(alignment: .bottomTrailing) { videoBadge }
+            .clipShape(.rect(cornerRadius: corner))
+            .timelineSelection(isSelected, corner: corner, fit: corner > 0)
     }
 
     @ViewBuilder

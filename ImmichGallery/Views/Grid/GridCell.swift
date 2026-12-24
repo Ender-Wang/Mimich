@@ -52,6 +52,58 @@ extension JustifiedGallery.Row {
     var scrollID: GridCellKey.ID { .row(id) }
 }
 
+/// Keep the reference photo in viewport coordinates while SwiftUI replaces the lazy grid.
+final class GridReflow {
+    let origins: [String: CGRect]
+    let viewport: CGRect
+    var destinations: [String: CGRect] = [:]
+    private var corrected = false
+
+    init(origins: [String: CGRect], viewport: CGRect) {
+        self.origins = origins
+        self.viewport = viewport
+    }
+
+    /// After replacing estimated rows with measured ones, the lazy grid can move
+    /// the destination. Correct it once, even when a scroll boundary limits travel.
+    func correction(for key: GridCellKey, frame: CGRect, scale: CGFloat) -> UnitPoint? {
+        guard !corrected, let id = key.asset, let origin = origins[id],
+              abs(frame.minY - origin.minY) * scale > 1 else { return nil }
+        corrected = true
+        return alignment(for: key, rowHeight: frame.height)
+    }
+
+    func alignment(for key: GridCellKey, rowHeight: CGFloat) -> UnitPoint {
+        guard let id = key.asset, let frame = origins[id] else { return .topLeading }
+        // ScrollPosition aligns the same fraction of the row and the viewport.
+        // A partially scrolled row can legitimately have a negative fraction.
+        let travel = viewport.height - rowHeight
+        guard abs(travel) > 1 else { return .topLeading }
+        return UnitPoint(x: 0, y: (frame.minY - viewport.minY) / travel)
+    }
+
+    /// A row's HStack would cover a photo crossing it. Draw the moving tiles as
+    /// siblings so the longest horizontal paths can pass above their neighbors.
+    @MainActor func layer<Tile: View>(frames: [String: CGRect], @ViewBuilder tile: @escaping (String) -> Tile) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(frames.keys.sorted(), id: \.self) { id in
+                if let frame = frames[id] {
+                    let travel = self.origins[id].map { abs(frame.midX - $0.midX) } ?? 0
+                    let edge = frame.midY < self.viewport.midY ? -frame.maxY : self.viewport.maxY - frame.minY
+                    tile(id)
+                        .frame(width: frame.width, height: frame.height)
+                        .position(x: frame.midX, y: frame.midY)
+                        .zIndex(travel)
+                        .transition(.offset(y: edge))
+                }
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 extension ScrollViewProxy {
     /// Animating through offscreen months makes the lazy grid load them along the way.
     /// Their new headers and row breaks invalidate the animation's estimated endpoint.
