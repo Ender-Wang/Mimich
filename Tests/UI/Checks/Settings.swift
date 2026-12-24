@@ -30,7 +30,8 @@ func checkSettings() {
     defer { scene.window.orderOut(nil) }
     let general = scene.capture("general")
     // Both the card and pill backgrounds begin 20 pt from the window edge.
-    for y: CGFloat in [87, 137, 281, 326, 495, 537] {
+    // Sample the Appearance, Photos and Video, and Input sections in pairs.
+    for y: CGFloat in [87, 137, 281, 326, 532, 575] {
         let background = general.pixel(10, y).redComponent
         let edge = (15...35).first { abs(general.pixel(CGFloat($0), y).redComponent - background) > 0.012 }
         precondition((19...21).contains(edge ?? 0), "Misaligned General pill or card at y=\(y): \(String(describing: edge))")
