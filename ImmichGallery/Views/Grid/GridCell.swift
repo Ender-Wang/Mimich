@@ -53,23 +53,29 @@ extension JustifiedGallery.Row {
 }
 
 /// Keep the reference photo in viewport coordinates while SwiftUI replaces the lazy grid.
-final class GridReflow {
+@Observable final class GridReflow {
+    enum Pass { case initial, requested, corrected }
+
     let origins: [String: CGRect]
     let viewport: CGRect
-    var destinations: [String: CGRect] = [:]
-    private var corrected = false
+    private(set) var pass = Pass.initial
 
     init(origins: [String: CGRect], viewport: CGRect) {
         self.origins = origins
         self.viewport = viewport
     }
 
-    /// After replacing estimated rows with measured ones, the lazy grid can move
-    /// the destination. Correct it once, even when a scroll boundary limits travel.
-    func correction(for key: GridCellKey, frame: CGRect, scale: CGFloat) -> UnitPoint? {
-        guard !corrected, let id = key.asset, let origin = origins[id],
-              abs(frame.minY - origin.minY) * scale > 1 else { return nil }
-        corrected = true
+    /// A deep grid can initially build a different month. Request the missing
+    /// row once, then allow one correction using its measured height.
+    func correction(for key: GridCellKey, frame: CGRect?, scale: CGFloat, estimatedHeight: @autoclosure () -> CGFloat) -> UnitPoint? {
+        guard pass != .corrected, let id = key.asset, let origin = origins[id] else { return nil }
+        guard let frame else {
+            guard pass == .initial else { return nil }
+            pass = .requested
+            return alignment(for: key, rowHeight: estimatedHeight())
+        }
+        guard abs(frame.minY - origin.minY) * scale > 1 else { return nil }
+        pass = .corrected
         return alignment(for: key, rowHeight: frame.height)
     }
 

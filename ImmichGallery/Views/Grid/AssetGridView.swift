@@ -820,9 +820,8 @@ struct AssetGridView: View {
     /// The size and shape the grid shows, which follow the saved ones with Photos' transition.
     @State private var shownSize = UserDefaults.standard.object(forKey: GridMetrics.thumbnailSizeKey) as? Double ?? GridMetrics.defaultSize
     @State private var shownFit = UserDefaults.standard.bool(forKey: GridMetrics.aspectRatioKey)
-    @Namespace private var thumbnailFrames
     @State private var reflowAnchor: GridCellKey?
-    @State private var shapeChange: GridReflow?
+    @State private var activeReflow: GridReflow?
     @State private var movingTiles: [String: CGRect] = [:]
     @State private var visibleCells = VisibleCells()
     @State private var viewportPrefetch = ViewportThumbnailPrefetch()
@@ -1034,7 +1033,7 @@ struct AssetGridView: View {
             .readTimelineScroller(timelineRail)
             .scrollTargetLayout()
             .animation(.smooth(duration: 0.3), value: model.removals)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: gridColumns.count)
+            .animation(reduceMotion || activeReflow != nil ? nil : .smooth(duration: 0.24), value: gridColumns.count)
         }
         .padding(.trailing, gridColumns.reservedWidth)
     }
@@ -1064,59 +1063,51 @@ struct AssetGridView: View {
                 viewportPrefetch.cancel()
             }
         }
-        .onChange(of: thumbnailSize) { reflow() }
         .backgroundPreferenceValue(ViewerFrameAnchors.self) { anchors in
             GeometryReader { geometry in
-                Color.clear.onChange(of: aspectRatio) {
+                let updateLayout = {
+                    guard shownSize != thumbnailSize || shownFit != aspectRatio else { return }
                     let top = visibleCells.topInset ?? topContentMargin
                     let viewport = CGRect(x: 0, y: top, width: geometry.size.width, height: max(0, geometry.size.height - top))
-                    reflow(shape: GridReflow(origins: anchors.mapValues { geometry[$0] }, viewport: viewport))
+                    reflow(GridReflow(origins: anchors.mapValues { geometry[$0] }, viewport: viewport))
                 }
-                if let change = shapeChange {
-                    Color.clear.onChange(of: anchors.mapValues { geometry[$0] }, initial: true) { _, frames in
-                        guard shapeChange === change else { return }
-                        change.destinations = frames
-                        guard reflowAnchor == nil, !scrollPosition.isPositionedByUser,
-                              let key = visibleCells.shapeAnchor, let id = key.asset, let frame = frames[id],
-                              let point = change.correction(for: key, frame: frame, scale: displayScale) else { return }
-                        withAnimation(nil) { proxy.scrollTo(scrollTarget(key), anchor: point) }
+                Color.clear
+                    .onChange(of: thumbnailSize, updateLayout)
+                    .onChange(of: aspectRatio, updateLayout)
+                if let change = activeReflow, reflowAnchor == nil {
+                    let frames = anchors.mapValues { geometry[$0] }
+                    // Sample again after each scroll, even if the offset was clamped.
+                    GridLayoutSample(value: change.pass) { _ in
+                        guard activeReflow === change else { return }
+                        if !scrollPosition.isPositionedByUser, let key = visibleCells.referenceCell, let id = key.asset,
+                           let point = change.correction(for: key, frame: frames[id], scale: displayScale,
+                                                         estimatedHeight: galleryRow(for: key)?.height ?? gridColumns.tileSide) {
+                            withAnimation(nil) { proxy.scrollTo(scrollTarget(key), anchor: point) }
+                        } else {
+                            animateReflow(change, to: frames)
+                        }
                     }
+                    .frame(width: 0, height: 0)
                     .id(ObjectIdentifier(change))
                 }
             }
         }
         .overlay(alignment: .topLeading) {
-            if let change = shapeChange {
+            if let change = activeReflow {
                 change.layer(frames: movingTiles) { id in
                     movingThumbnail(id)
-                }
-                .background {
-                    GridLayoutSample(value: ObjectIdentifier(change)) { _ in
-                        guard shapeChange === change else { return }
-                        // A deep lazy grid can initially build a different month. There
-                        // is no measured frame to correct until we request the row again.
-                        if !scrollPosition.isPositionedByUser, let key = visibleCells.shapeAnchor,
-                           let id = key.asset, change.origins[id] != nil, change.destinations[id] == nil {
-                            let height = galleryRow(for: key)?.height ?? gridColumns.tileSide
-                            let alignment = change.alignment(for: key, rowHeight: height)
-                            withAnimation(nil) { proxy.scrollTo(scrollTarget(key), anchor: alignment) }
-                        }
-                        // Let the lazy grid correct its estimated offset before moving the tiles.
-                        DispatchQueue.main.async { animateReflow(change) }
-                    }
-                    .frame(width: 0, height: 0)
                 }
             }
         }
         .onChange(of: scrollPosition.isPositionedByUser) { _, scrolling in
-            if scrolling, shapeChange != nil { finishReflow() }
+            if scrolling, activeReflow != nil { finishReflow() }
         }
         .onChange(of: reflowAnchor) { _, anchor in
             // The new lazy grid must register its row targets before we restore the visible asset.
             guard let anchor else { return }
             reflowAnchor = nil
             let row = galleryRow(for: anchor)
-            let alignment = shapeChange?.alignment(for: anchor, rowHeight: row?.height ?? gridColumns.tileSide)
+            let alignment = activeReflow?.alignment(for: anchor, rowHeight: row?.height ?? gridColumns.tileSide)
             withAnimation(nil) { scrollPosition.scrollTo(id: row?.scrollID ?? anchor.id, anchor: alignment ?? .topLeading) }
         }
         .onChange(of: gallery, initial: true) { _, layout in model.gallery = layout }
@@ -1324,47 +1315,43 @@ struct AssetGridView: View {
         return JustifiedGallery(width: columns.width, target: columns.tileSide, spacing: columns.spacing)
     }
 
-    private func reflow(shape: GridReflow? = nil) {
+    private func reflow(_ change: GridReflow) {
         viewportPrefetch.cancel()
         var anchor = visibleCells.first(in: model.sections)
         // A row break can put earlier photos before the reference photo. Switching
         // back without scrolling should keep the original photo, not walk backwards.
-        if shape != nil, !scrollPosition.isPositionedByUser, let previous = visibleCells.shapeAnchor,
+        if !scrollPosition.isPositionedByUser, let previous = visibleCells.referenceCell,
            visibleCells.keys.contains(previous) {
             anchor = previous
         }
-        visibleCells.shapeAnchor = shape == nil ? nil : anchor
-        // The scroll correction must never animate through intervening dates.
-        // For shape changes only the thumbnails animate, once their targets exist.
-        withAnimation(reduceMotion || shape != nil ? nil : .smooth(duration: 0.35)) {
-            if let shape, !reduceMotion {
-                // A reversal retargets the same views from their current positions.
-                if shapeChange == nil { movingTiles = shape.origins }
-            } else {
-                movingTiles = [:]
-            }
-            shapeChange = shape
+        // When resizing at the top, keep the scrolling header in view.
+        if shownFit == aspectRatio, scrollHeader != nil, model.headerInView { anchor = nil }
+        visibleCells.referenceCell = anchor
+        // A size or shape change can put the same asset in two lazy rows during
+        // a transition. Only the viewport layer animates, once per asset ID.
+        withAnimation(nil) {
+            if activeReflow == nil, !reduceMotion { movingTiles = change.origins }
+            activeReflow = change
             shownSize = thumbnailSize
             shownFit = aspectRatio
-            if shape != nil || scrollHeader == nil || !model.headerInView { reflowAnchor = anchor }
+            reflowAnchor = anchor
         }
     }
 
-    private func animateReflow(_ change: GridReflow) {
-        guard shapeChange === change else { return }
-        guard !reduceMotion, !change.destinations.isEmpty else {
+    private func animateReflow(_ change: GridReflow, to frames: [String: CGRect]) {
+        guard !reduceMotion, !frames.isEmpty else {
             finishReflow()
             return
         }
         withAnimation(.easeInOut(duration: 0.35), completionCriteria: .removed) {
-            movingTiles = change.destinations
+            movingTiles = frames
         } completion: {
-            if shapeChange === change { finishReflow() }
+            if activeReflow === change { finishReflow() }
         }
     }
 
     private func finishReflow() {
-        shapeChange = nil
+        activeReflow = nil
         movingTiles = [:]
     }
 
@@ -1459,8 +1446,7 @@ struct AssetGridView: View {
             AssetGridTile(model: model, asset: asset, rendition: thumbnailRendition(for: asset, frame: frame), fit: shownFit,
                           onDelete: onDelete, onTags: onTags)
         }
-        .matchedGeometryEffect(id: key.id, in: thumbnailFrames)
-        .opacity(shapeChange != nil && !reduceMotion && asset != nil ? 0 : 1)
+        .opacity(activeReflow != nil && !reduceMotion && asset != nil ? 0 : 1)
         .modifier(GridCellVisibility(key: key))
         .anchorPreference(key: MimmichGridWashAnchors.self, value: .bounds) { anchor in
             guard showsGridWash, s == group.slices.last?.section, i == group.slices.last?.indices.last,
@@ -1546,7 +1532,7 @@ private enum GridTop { static let id = "grid-top" }
 /// The cells in view, kept without redrawing the grid as it scrolls.
 private final class VisibleCells {
     var keys: [GridCellKey] = []
-    var shapeAnchor: GridCellKey?
+    var referenceCell: GridCellKey?
     var topInset: CGFloat?
     var prefetchBackwards = false
     var timelineViewport: TimelineViewport?

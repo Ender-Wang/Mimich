@@ -174,7 +174,7 @@ private extension View {
 
     /// A date header can put the first tile below the viewport inset. A partial
     /// scroll can put it above. Neither position should snap to the inset.
-    static func shapeChangePreservesRowPosition() {
+    static func reflowPreservesRowPosition() {
         let viewport = CGRect(x: 0, y: 50, width: 920, height: 550)
         let key = GridCellKey(section: "a", index: 185, asset: "photo")
         let columns = GridColumns(width: viewport.width, size: 150, spacing: 6)
@@ -186,11 +186,12 @@ private extension View {
         precondition(row.indices.lowerBound != key.index, "The same photo must land in a different column")
         for y: CGFloat in [-41, 24, 50, 106, 314] {
             var frame = CGRect(x: 0, y: y, width: columns.tileSide, height: columns.tileSide)
-            for height in [row.height, columns.tileSide] {
+            let smaller = GridColumns(width: viewport.width, size: 119, spacing: columns.spacing)
+            for height in [row.height, smaller.tileSide, columns.tileSide] {
                 let change = GridReflow(origins: ["photo": frame], viewport: viewport)
                 let point = change.alignment(for: key, rowHeight: height)
                 let top = viewport.minY + point.y * viewport.height - point.y * height
-                precondition(abs(top - y) < 0.01, "Switching thumbnail shape moved the reference photo")
+                precondition(abs(top - y) < 0.01, "Changing thumbnail size or shape moved the reference photo")
                 frame.origin.y = top
                 frame.size.height = height
             }
@@ -201,11 +202,20 @@ private extension View {
         let original = CGRect(x: 20, y: 97.5, width: 177.5, height: 177.5)
         let measured = CGRect(x: 20, y: 38.5, width: 129.5, height: 172.5)
         let change = GridReflow(origins: ["photo": original], viewport: viewport)
-        precondition(change.correction(for: key, frame: original.offsetBy(dx: 0, dy: 0.5), scale: 2) == nil)
-        let point = change.correction(for: key, frame: measured, scale: 2)!
+        func correction(_ frame: CGRect?) -> UnitPoint? {
+            change.correction(for: key, frame: frame, scale: 2, estimatedHeight: row.height)
+        }
+        precondition(correction(original.offsetBy(dx: 0, dy: 0.5)) == nil)
+        precondition(change.pass == .initial)
+        precondition(correction(nil) == change.alignment(for: key, rowHeight: row.height))
+        precondition(change.pass == .requested)
+        precondition(correction(nil) == nil, "Never keep scrolling for a missing asset")
+        let point = correction(measured)!
         let restored = viewport.minY + point.y * (viewport.height - measured.height)
         precondition(abs(restored - original.minY) < 0.01)
-        precondition(change.correction(for: key, frame: measured, scale: 2) == nil, "Never loop at a scroll boundary")
+        precondition(change.pass == .corrected)
+        precondition(correction(measured) == nil, "Never loop at a scroll boundary")
+        precondition(correction(nil) == nil)
     }
 
     /// Sample the overlap halfway through a wrap. A tile moving to the previous
@@ -235,7 +245,7 @@ private extension View {
 
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        shapeChangePreservesRowPosition()
+        reflowPreservesRowPosition()
         wrappingTileStaysAboveAdjacentRows()
         visibleCellsFollowLoadedPhotos()
         dateJumpsSkipInterveningMonths()
