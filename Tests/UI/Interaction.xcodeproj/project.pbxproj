@@ -67,7 +67,11 @@
 		};
 		AA0000000000000000000016 = {
 			isa = XCBuildConfiguration;
-			buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = dev.mimich.tests.fixture; };
+			buildSettings = {
+				/* Avoid the Intel runner's stalled Dock icon lookup during AX queries. */
+				INFOPLIST_KEY_LSUIElement = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.mimich.tests.fixture;
+			};
 			name = Debug;
 		};
 		AA0000000000000000000020 = {

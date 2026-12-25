@@ -42,6 +42,7 @@ struct Fixture: View {
     var body: some Scene {
         Window("Mimich UI Fixture", id: "fixture") {
             Fixture()
+                .onAppear { NSApp.activate() }
         }
         .windowResizability(.contentSize)
     }
