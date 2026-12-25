@@ -87,7 +87,11 @@ extension NSBitmapImageRep {
     func pixel(_ x: CGFloat, _ y: CGFloat) -> NSColor {
         let color = colorAt(x: Int(x * CGFloat(pixelsWide) / size.width),
                             y: Int(y * CGFloat(pixelsHigh) / size.height))!
-        // colorAt can tag Display P3 samples as Generic RGB. Use the capture's profile.
+        // Only correct mistagged wide-gamut samples. Reinterpreting the Intel runner's
+        // virtual display profile would mask a partially faded hover tint.
+        guard colorSpace.cgColorSpace?.isWideGamutRGB == true, color.colorSpace == .genericRGB else {
+            return color.usingColorSpace(.sRGB)!
+        }
         let rgba = [color.redComponent, color.greenComponent, color.blueComponent, color.alphaComponent]
         return NSColor(colorSpace: colorSpace, components: rgba, count: 4).usingColorSpace(.sRGB)!
     }
