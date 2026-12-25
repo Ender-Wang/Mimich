@@ -104,6 +104,7 @@ struct GridAssetPreview: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let asset: AssetItem
     let tile: CGRect
+    let thumbnail: ThumbnailPicture
     let topInset: CGFloat
     let open: (CGRect) -> Void
     let dismiss: () -> Void
@@ -126,7 +127,8 @@ struct GridAssetPreview: View {
                 poster
                     .frame(width: frame.width, height: frame.height)
                     .overlay { motion }
-                    .clipShape(.rect(cornerRadius: expanded ? 16 : 0))
+                    .clipShape(.rect(cornerRadius: expanded ? 16 : thumbnail.corner))
+                    .gridThumbnailHandoff(reduceMotion ? nil : thumbnail, expanded: expanded)
                     .shadow(color: .black.opacity(expanded ? 0.3 : 0), radius: 20, y: 8)
                     .contentShape(Rectangle())
                     .onTapGesture { if phase.ready { open(target) } }
@@ -149,7 +151,7 @@ struct GridAssetPreview: View {
         .onAppear {
             guard phase == .source else { return }
             focused = true
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) {
+            withAnimation(reduceMotion ? nil : .thumbnailFlight(duration: 0.26)) {
                 phase = .opening
             } completion: {
                 phase.finishOpening(for: asset)
@@ -184,7 +186,7 @@ struct GridAssetPreview: View {
 
     private func close() {
         guard phase != .closing else { return }
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+        withAnimation(reduceMotion ? nil : .thumbnailFlight(duration: 0.22), completionCriteria: .removed) {
             phase = .closing
         } completion: {
             dismiss()

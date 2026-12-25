@@ -263,7 +263,11 @@ struct AssetGridHost<Header: View>: View {
                                           stage: anchors[ViewerFrameAnchors.stageKey].map { proxy[$0] })
                 ZStack {
                     Color.clear
-                    if let flight { ViewerFlightImage(flight: flight, fitted: flightFitted) }
+                    if let flight {
+                        let thumbnail = flight.fromPreview || externalTileFrames != nil ? nil :
+                            model.item(flight.assetID).map { transitionThumbnail($0, fallback: flight.image) }
+                        ViewerFlightImage(flight: flight, fitted: flightFitted, thumbnail: thumbnail)
+                    }
                 }
                 .allowsHitTesting(false)
                 .onChange(of: frames, initial: true) { _, frames in updateViewerFrames(frames) }
@@ -289,7 +293,7 @@ struct AssetGridHost<Header: View>: View {
         .overlayPreferenceValue(ViewerFrameAnchors.self) { anchors in
             if let id = previewID, let asset = model.item(id), let anchor = anchors[id] {
                 GeometryReader { proxy in
-                    GridAssetPreview(asset: asset, tile: proxy[anchor],
+                    GridAssetPreview(asset: asset, tile: proxy[anchor], thumbnail: transitionThumbnail(asset),
                                      topInset: max(0, timelineControlsTop ?? windowToolbarInset ?? 0)) { frame in
                         previewOrigin = frame
                         model.open(id)
@@ -311,6 +315,10 @@ struct AssetGridHost<Header: View>: View {
     private func clearPreview() {
         previewID = nil
         previewOrigin = nil
+    }
+
+    private func transitionThumbnail(_ asset: AssetItem, fallback: CGImage? = nil) -> ThumbnailPicture {
+        ThumbnailPicture.transition(asset, model: model, pipeline: session.pipeline, fit: aspectRatio, fallback: fallback)
     }
 
     private var timelineControls: some View {
@@ -549,8 +557,7 @@ struct AssetGridHost<Header: View>: View {
         let opening = presentedAssetID == nil
         presentedAssetID = id
         if opening {
-            let source = ViewerFrames(assetID: id, tile: previewID == id ? previewOrigin ?? frames.tile : frames.tile, stage: stage)
-            if let flight = makeFlight(id: id, frames: source, returning: false) { beginFlight(flight) }
+            if let flight = makeFlight(id: id, frames: frames, returning: false) { beginFlight(flight) }
             clearPreview()
         }
     }
@@ -590,7 +597,8 @@ struct AssetGridHost<Header: View>: View {
             ? session.pipeline.cachedDisplayThumbnailForTransition(id, surface: .globe) : nil
         guard let image = globe ?? session.pipeline.viewerPreview(id) else { return nil }
         return ViewerFlight(assetID: id, image: image, tile: tile, stage: source, returning: returning,
-                            sphereStageOrigin: sphere ? stage.origin : nil)
+                            sphereStageOrigin: sphere ? stage.origin : nil,
+                            previewOrigin: previewID == id ? previewOrigin : nil)
     }
 
     private func beginFlight(_ next: ViewerFlight) {
@@ -606,7 +614,7 @@ struct AssetGridHost<Header: View>: View {
     private func animateFlight(fitted: Bool) {
         let animationID = UUID()
         flightAnimation = animationID
-        withAnimation(.smooth(duration: fitted ? 0.30 : 0.24)) {
+        withAnimation(.thumbnailFlight(duration: fitted ? 0.30 : 0.24), completionCriteria: .removed) {
             if !fitted { pull.wrappedValue = ViewerPull() }
             flightFitted = fitted
         } completion: {
@@ -1959,8 +1967,8 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
     }
 }
 
-/// Share the same crop, selection and badges during reflow without starting a second image request.
-private struct ThumbnailPicture: View {
+/// Keep the grid crop, selection and badges through reflow, previews and viewer transitions.
+struct ThumbnailPicture: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let asset: AssetItem?
     let isSelected: Bool
@@ -1970,8 +1978,9 @@ private struct ThumbnailPicture: View {
     let placeholder: CGImage?
     let failed: Bool
 
-    static func transition(_ asset: AssetItem, model: AssetGridModel, pipeline: ImagePipeline, fit: Bool) -> Self {
-        let image = pipeline.cachedDisplayThumbnailForTransition(asset.id, surface: asset.showsGlobe ? .globe : nil)
+    static func transition(_ asset: AssetItem, model: AssetGridModel, pipeline: ImagePipeline, fit: Bool,
+                           fallback: CGImage? = nil) -> Self {
+        let image = pipeline.cachedDisplayThumbnailForTransition(asset.id, surface: asset.showsGlobe ? .globe : nil) ?? fallback
         let placeholder = image == nil ? asset.thumbhash.flatMap { ThumbHash.cachedImage(base64: $0) } : nil
         return Self(asset: asset, isSelected: model.selection.contains(asset.id), corner: fit ? 6 : 0,
                     toggleFavorite: nil, image: image, placeholder: placeholder, failed: false)

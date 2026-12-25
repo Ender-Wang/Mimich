@@ -26,6 +26,11 @@ struct TestWindow { var firstResponder: NSObject? }
 @MainActor enum NSApp { static var keyWindow: TestWindow? }
 enum NSCursor { static func setHiddenUntilMouseMoves(_ hidden: Bool) {} }
 struct AssetItem { let id: String; var isVideo = false; var livePhotoVideoID: String? = nil }
+struct AuditedBitmapValue {
+    enum Owner { case viewerTransition }
+    let image: CGImage
+    init(_ image: CGImage, owner: Owner) { self.image = image }
+}
 enum PressKey {
     case leftArrow, rightArrow, upArrow, downArrow, home, end, pageUp, pageDown
     case space, escape, `return`, delete, deleteForward, character
@@ -141,6 +146,8 @@ harness += method('handleKey', (repo / 'Mimich/Views/Grid/AssetGridView.swift').
 harness += '\n}\n'
 preview_source = (repo / 'Mimich/Views/Grid/GridAssetPreview.swift').read_text()
 harness += preview_source[preview_source.index('enum GridPreviewPhase'):preview_source.index('struct GridAssetPreview:')]
+flight_source = (repo / 'Mimich/Views/Viewer/MimichViewerFlight.swift').read_text()
+harness += flight_source[flight_source.index('struct ViewerFlight {'):flight_source.index('struct ViewerFlightImage:')]
 harness += r'''
 @main struct Check {
     @MainActor static func main() async {
@@ -158,6 +165,18 @@ harness += r'''
         assert(narrow.contains(constrained) && constrained.width == 180 && constrained.height == 240)
         let bottom = GridPreviewLayout.frame(for: tile.offsetBy(dx: 820, dy: 380), ratio: 1, in: viewport)
         assert(bottom.maxX == viewport.maxX && bottom.maxY == viewport.maxY)
+
+        let popup = GridPreviewLayout.frame(for: edge, ratio: 2, in: viewport)
+        assert(popup.size == CGSize(width: 280, height: 140) && viewport.contains(popup))
+        let image = CGContext(data: nil, width: 4, height: 2, bitsPerComponent: 8, bytesPerRow: 16,
+                              space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.makeImage()!
+        var flight = ViewerFlight(assetID: "sphere", image: image, tile: edge, stage: viewport, returning: false,
+                                  sphereStageOrigin: viewport.origin, previewOrigin: popup)
+        assert(flight.fromPreview && flight.tile == popup && flight.fitted == viewport)
+        flight.returning = true
+        assert(!flight.fromPreview && flight.tile == edge, "Reversing a popup open must land on the original grid tile")
+        assert(flight.sphereTile == edge.offsetBy(dx: -viewport.minX, dy: -viewport.minY))
 
         for asset in [AssetItem(id: "video", isVideo: true), AssetItem(id: "photo", livePhotoVideoID: "live")] {
             var phase = GridPreviewPhase.opening
