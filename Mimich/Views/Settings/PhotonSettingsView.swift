@@ -2,16 +2,14 @@ import SwiftUI
 
 struct PhotonSettingsView: View {
     let photon: PhotonPlaceLookup
-    let account: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft: String
     @State private var testing = false
     @State private var message: LocalizedStringResource?
     @State private var chooser: PhotonChooser?
 
-    init(photon: PhotonPlaceLookup, account: String) {
+    init(photon: PhotonPlaceLookup) {
         self.photon = photon
-        self.account = account
         _draft = State(initialValue: photon.preferences.endpoint)
     }
 
@@ -19,8 +17,20 @@ struct PhotonSettingsView: View {
     private var countries: [String] { photon.preferences.localCountries.sorted() }
 
     var body: some View {
+        Group {
+            serverSettings
+            if photon.preferences.enabled {
+                languageSettings.transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: photon.preferences.enabled)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: countries)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: valid)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: testing)
+    }
+
+    private var serverSettings: some View {
         Section {
-            LabeledContent("Account", value: account)
             Toggle("Use Photon for Place Names", isOn: Binding(
                 get: { photon.preferences.enabled },
                 set: { enabled in
@@ -32,38 +42,42 @@ struct PhotonSettingsView: View {
             .accessibilityIdentifier("photon-enabled")
             .mimichRowHover()
             if photon.preferences.enabled {
-                controls.transition(.opacity)
+                serverEditor.transition(.opacity)
+                Toggle("Look Up Visible Places Automatically", isOn: Binding(
+                    get: { photon.preferences.automatic },
+                    set: { enabled in photon.update { $0.automatic = enabled } }
+                ))
+                .accessibilityIdentifier("photon-automatic")
+                .mimichRowHover()
+                .disabled(testing || !photon.preferences.supportsAutomaticMap)
+                .transition(.opacity)
             }
         } header: {
             SettingsHeading.maps
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if photon.preferences.enabled {
-                    Text("Opening a geotagged photo or video and looking up a place on the map sends coordinates to Photon. Public Photon receives four decimal places. Custom servers receive exact coordinates and can look up visible map places automatically.")
+                    Text("Opening geotagged media or looking up a place sends coordinates to Photon. Public lookups use four decimal places. Custom servers receive exact coordinates and support automatic map lookups.")
                     Text("Place names by [Photon](https://photon.komoot.io) · © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)")
                 } else {
                     Text("Place names come from Immich. Mimich sends no coordinates to Photon.")
                 }
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: photon.preferences.enabled)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: countries)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: valid)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: testing)
     }
 
-    private var controls: some View {
-        Group {
+    private var serverEditor: some View {
+        VStack(alignment: .trailing, spacing: 8) {
             TextField("Photon Server", text: $draft, prompt: Text(verbatim: PhotonEndpoint.standard))
                 .accessibilityIdentifier("photon-url")
                 .mimichRowHover()
                 .disabled(testing)
                 .onChange(of: draft) { message = nil }
-            if !valid { Text("Enter a Photon base URL.").foregroundStyle(.red) }
+            if !valid {
+                Text("Enter a Photon base URL.").font(.callout).foregroundStyle(.red)
+            }
             HStack {
-                Button("Test & Save") { testing = true }
-                    .accessibilityIdentifier("photon-save")
-                    .disabled(!valid || testing)
+                if testing { ProgressView("Testing…").controlSize(.small) }
                 Button("Reset to Default") {
                     draft = PhotonEndpoint.standard
                     photon.update {
@@ -74,10 +88,9 @@ struct PhotonSettingsView: View {
                 }
                 .accessibilityIdentifier("photon-reset")
                 .disabled(testing)
-                if testing { ProgressView("Testing…").controlSize(.small) }
-                if let message {
-                    Text(message).font(.callout).accessibilityIdentifier("photon-status")
-                }
+                Button("Test & Save") { testing = true }
+                    .accessibilityIdentifier("photon-save")
+                    .disabled(!valid || testing)
             }
             .task(id: testing) {
                 guard testing else { return }
@@ -94,20 +107,15 @@ struct PhotonSettingsView: View {
                 }
                 testing = false
             }
-            languageSettings
-            Toggle("Look Up Visible Places Automatically", isOn: Binding(
-                get: { photon.preferences.automatic },
-                set: { enabled in photon.update { $0.automatic = enabled } }
-            ))
-            .accessibilityIdentifier("photon-automatic")
-            .mimichRowHover()
-            .disabled(testing || !photon.preferences.supportsAutomaticMap)
+            if let message {
+                Text(message).font(.callout).accessibilityIdentifier("photon-status")
+            }
         }
     }
 
     private var languageSettings: some View {
         let language = PhotonChooser.language.name(photon.preferences.preferredLanguage)
-        return Group {
+        return Section {
             LabeledContent("Place-name Language") {
                 Button(language) { chooser = .language }
                     .accessibilityIdentifier("photon-language")
@@ -130,8 +138,8 @@ struct PhotonSettingsView: View {
             Button("Add Country", systemImage: "plus") { chooser = .country }
                 .accessibilityIdentifier("photon-add-country")
                 .sheet(item: $chooser) { PhotonChoices(kind: $0, photon: photon) }
-            Text("Add a country to use local names for the entire address. Choose Default to remove the override.")
-                .font(.callout).foregroundStyle(.secondary)
+        } footer: {
+            Text("Add a country to use local names. Choose Default to use your preferred language again.")
         }
         .disabled(testing)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: language)

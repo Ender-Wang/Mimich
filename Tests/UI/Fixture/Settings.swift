@@ -23,7 +23,6 @@ extension View {
 }
 
 @MainActor @Observable final class AccountServices {
-    let photonAccountName = "test@example.invalid"
     let photon = PhotonPlaceLookup { url in
         let status = url.host() == "failed.invalid" ? 503 : 200
         return (Data(#"{"features":[]}"#.utf8), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)

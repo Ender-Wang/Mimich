@@ -420,9 +420,6 @@ final class AccountServices {
     let transportCacheID: String
     let offline: OfflineLibrary?
     private(set) var photon: PhotonPlaceLookup
-    var photonAccountName: String {
-        [user?.email, client.serverURL.host()].compactMap { $0 }.joined(separator: " · ")
-    }
     @ObservationIgnored var onUserLoaded: (User) -> Void = { _ in }
     @ObservationIgnored var onUnauthorized: () -> Void = {}
     @ObservationIgnored let windows = NSHashTable<LibrarySession>.weakObjects()
