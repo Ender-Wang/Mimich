@@ -48,9 +48,19 @@ final class RenderWindow<Content: View> {
         settle()
     }
 
-    func hover(_ x: CGFloat, _ y: CGFloat) {
-        NotificationCenter.default.post(name: pointerMoved, object: CGPoint(x: x, y: y))
-        settle()
+    func hover(_ x: CGFloat, _ y: CGFloat, update: () -> Void = {}) {
+        // Include state changes even when the pointer stays on the same target.
+        // The workflow guards against hangs. Only SwiftUI decides when to sample.
+        var completed = false
+        var transaction = Transaction()
+        transaction.addAnimationCompletion(criteria: .removed) { completed = true }
+        withTransaction(transaction) {
+            update()
+            NotificationCenter.default.post(name: pointerMoved, object: CGPoint(x: x, y: y))
+        }
+        while !completed {
+            settle(0.01)
+        }
     }
 
     func click(_ x: CGFloat, _ y: CGFloat) {
