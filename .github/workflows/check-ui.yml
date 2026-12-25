@@ -21,27 +21,45 @@ permissions:
 
 jobs:
   interactions:
+    # Keep Intel pinned. ARM jobs repeatedly expired before acquiring a runner.
     runs-on: macos-26-intel
-    timeout-minutes: 15
+    # XCTest can spend 60s checking for interruptions before each native event.
+    # The 15 hover events and the remaining gestures need separate time budgets.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [hover, remaining]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Render offline regressions and prepare the native fixture
+        if: matrix.suite == 'remaining'
         timeout-minutes: 6
         run: python3 scripts/check-ui.py
+      - name: Prepare the native hover fixture
+        if: matrix.suite == 'hover'
+        run: python3 scripts/check-ui.py --prepare
       - name: Exercise native pointer, keyboard and accessibility behavior
         # The fixture is staged before rendering. Report both suites on the same run.
         if: "!cancelled() && hashFiles('build/ui/Fixture.swift') != ''"
         run: |
+          # Complementary filters keep new test cases in the remaining suite.
+          hover=InteractionTests/InteractionTests/testNativeHoverAndExit
+          filter="-skip-testing:$hover"
+          if [[ "${{ matrix.suite }}" == hover ]]; then
+            filter="-only-testing:$hover"
+          fi
           xcodebuild test -project Tests/UI/Interaction.xcodeproj -scheme Interaction \
+            "$filter" \
             -destination 'platform=macOS' -resultBundlePath build/ui/Interaction.xcresult \
             -quiet -jobs 2 -parallel-testing-enabled NO COMPILER_INDEX_STORE_ENABLE=NO
       - name: Keep fixture snapshots and native test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: macos-ui
+          name: macos-ui-${{ matrix.suite }}
           path: |
             build/ui/*.png
             build/ui/Interaction.xcresult

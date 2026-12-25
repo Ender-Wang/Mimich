@@ -55,6 +55,16 @@ func checkHover() {
                      "Missing shadow under \(name)")
         precondition(!heart(card))
     }
-    let exit = sample("exit", 12, 12)
-    precondition(!heart(exit) && exit.pixel(400, 145).redComponent < 0.01)
+    // A busy host can still be drawing the Person fade after the initial settle.
+    // Move once and observe the same exit. A stuck tint must still fail.
+    var exit = sample("exit", 12, 12)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while exit.pixel(400, 145).redComponent >= 0.01 && ContinuousClock.now < deadline {
+        precondition(!heart(exit), "Favorite reappeared during hover exit")
+        settle(0.05)
+        exit = scene.capture("exit")
+    }
+    precondition(scene.host.fittingSize == initial && model.taps == 0 && model.order == 0)
+    precondition(!heart(exit) && exit.pixel(400, 145).redComponent < 0.01,
+                 "Hover exit did not settle: heart=\(heart(exit)), red=\(exit.pixel(400, 145).redComponent)")
 }

@@ -85,7 +85,10 @@ final class RenderWindow<Content: View> {
 extension NSBitmapImageRep {
     /// Coordinates are points from the top left, including on Retina screens.
     func pixel(_ x: CGFloat, _ y: CGFloat) -> NSColor {
-        colorAt(x: Int(x * CGFloat(pixelsWide) / size.width),
-                y: Int(y * CGFloat(pixelsHigh) / size.height))!.usingColorSpace(.sRGB)!
+        let color = colorAt(x: Int(x * CGFloat(pixelsWide) / size.width),
+                            y: Int(y * CGFloat(pixelsHigh) / size.height))!
+        // colorAt can tag Display P3 samples as Generic RGB. Use the capture's profile.
+        let rgba = [color.redComponent, color.greenComponent, color.blueComponent, color.alphaComponent]
+        return NSColor(colorSpace: colorSpace, components: rgba, count: 4).usingColorSpace(.sRGB)!
     }
 }
