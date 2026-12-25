@@ -47,9 +47,6 @@ struct AssetViewer: View {
     @AppStorage("mimich.autoplayVideo") private var autoplay = true
     @AppStorage("mimich.livePhotoSound") private var livePhotoSound = false
     @AppStorage(PhotoFaces.shownKey) private var faceNamesShown = false
-    @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
-    @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
-    @AppStorage(PhotonPlaceLookup.languageKey) private var photonLanguage = ""
     var isPresentation = false
     var showsMedia = true
     var showsControls = true
@@ -65,7 +62,6 @@ struct AssetViewer: View {
     private var pageFraction: CGFloat { pagePosition.fraction }
     @State private var turnID: UUID?
     @State private var landing: (id: String, outgoing: AssetItem, distance: Int, spring: ViewerPageSpring)?
-    @State private var resolvedPlace: (assetID: String, name: String)?
     @State private var stackID: String?
 
     private var playback: MemoryPlayback? { isPresentation ? nil : model.memoryPlayback }
@@ -84,6 +80,7 @@ struct AssetViewer: View {
     private var controlsOpacity: Double { showsControls ? 1 - pull.wrappedValue.progress : 0 }
 
     var body: some View {
+        let placeRequest = !isPresentation && viewer?.window == nil && model.viewerID == item.id ? model.placeRequest : nil
         media.anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
             isPresentation ? [:] : [ViewerFrameAnchors.stageKey: anchor]
         }
@@ -174,8 +171,8 @@ struct AssetViewer: View {
                 playback.advance(from: id, in: model)
             } catch {}
         }
-        .task(id: PlaceRequest(assetID: item.id, endpoint: photonEndpoint, language: photonLanguage, automatic: photonAutomatic)) {
-            if playback == nil { await resolvePlace() }
+        .task(id: placeRequest) {
+            if let placeRequest { await model.resolveViewerPlace(placeRequest) }
         }
     }
 
@@ -433,7 +430,7 @@ struct AssetViewer: View {
         MimichViewerTools(item: item, place: playback?.memory.title ?? placeTitle, isPrivate: model.source == .locked,
                           back: AnyView(viewerBack),
                           leading: hasLeadingTools ? AnyView(viewerLeading) : nil,
-                          title: item.date == nil && playback == nil ? nil : AnyView(viewerTitle),
+                          title: item.date == nil && playback == nil && placeTitle == nil ? nil : AnyView(viewerTitle),
                           actions: AnyView(viewerActions.environment(session)))
     }
 
@@ -456,17 +453,21 @@ struct AssetViewer: View {
     }
 
     @ViewBuilder private var viewerTitle: some View {
-        if item.date != nil || playback != nil {
+        if item.date != nil || playback != nil || placeTitle != nil {
             let place = model.isTrashPreview ? nil : placeTitle
+            let dateOnly = place == nil && playback == nil
             VStack(spacing: 1) {
                 if let playback {
                     Label(playback.memory.title, systemImage: "sparkles.rectangle.stack").labelStyle(MimichIconLabelStyle()).font(.headline)
                 } else if let place {
-                    Label(place, systemImage: MimichSymbol.location).labelStyle(MimichIconLabelStyle()).font(.headline)
+                    viewerPlaceRow(place)
                 }
                 if let date = item.date {
                     Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
-                        .font(place == nil && playback == nil ? .headline : .caption)
+                        .font(dateOnly ? .headline : .caption)
+                        .contentTransition(.interpolate)
+                        .id(dateOnly)
+                        .transition(.opacity)
                 }
             }
             .lineLimit(1)
@@ -474,8 +475,30 @@ struct AssetViewer: View {
             .padding(.horizontal, 12)
             .frame(height: MimichChromeMetrics.primaryPillHeight)
             .adaptiveGlass(in: Capsule())
+            .animation(.easeInOut(duration: 0.2), value: dateOnly)
             .traceMimichFrame("viewerTitle", duringPush: true)
         }
+    }
+
+    private func viewerPlaceRow(_ place: String) -> some View {
+        let settled = !isPresentation && viewer?.window == nil && model.placeRequest != nil
+            && !model.isResolvingPlace(for: item.id)
+        // Only the text moves. Give the pin and date fixed positions even for long names.
+        return ZStack {
+            Text(verbatim: place)
+                .id(place)
+                .transition(reduceMotion ? .opacity : .push(from: .bottom))
+        }
+        .font(.headline)
+        .frame(maxWidth: .infinity)
+        .clipped()
+        .animation(settled ? .easeInOut(duration: 0.25) : nil, value: place)
+        .id(item.id)
+        .padding(.horizontal, 23)
+        .overlay(alignment: .leading) {
+            Image(systemName: MimichSymbol.location).mimichIcon(.inline).accessibilityHidden(true)
+        }
+        .transition(.opacity)
     }
 
     @ViewBuilder private var viewerActions: some View {
@@ -559,43 +582,9 @@ struct AssetViewer: View {
         }
     }
 
-    private struct PlaceRequest: Equatable {
-        let assetID: String
-        let endpoint: String
-        let language: String
-        let automatic: Bool
-    }
-
     private var placeTitle: String? {
-        let name = resolvedPlace?.assetID == item.id ? resolvedPlace?.name : item.city
-        return name.flatMap { $0.isEmpty ? nil : $0 }
-    }
-
-    private func resolvePlace() async {
-        let id = item.id
-        guard !isPresentation, model.source != .locked, model.source != .trash, !session.services.hiddenAssetIDs.contains(id) else { return }
-        var name = item.city
-        var latitude = item.latitude
-        var longitude = item.longitude
-        if name == nil || (photonAutomatic && (latitude == nil || longitude == nil)) {
-            if let asset = try? await session.client.asset(id), !Task.isCancelled, asset.visibility != "locked" {
-                name = asset.exifInfo?.city ?? name
-                latitude = asset.exifInfo?.latitude ?? latitude
-                longitude = asset.exifInfo?.longitude ?? longitude
-            }
-        }
-        if let latitude, let longitude, !Task.isCancelled {
-            let photon = session.services.photon
-            if let cached = try? await photon.cached(latitude: latitude, longitude: longitude, endpoint: photonEndpoint, language: photonLanguage) {
-                name = cached
-            } else if photonAutomatic, !photonEndpoint.isEmpty, !Task.isCancelled, !session.services.hiddenAssetIDs.contains(id),
-                      let replacement = try? await photon.lookup(latitude: latitude, longitude: longitude, endpoint: photonEndpoint,
-                                                                 language: photonLanguage, allowPublic: false) {
-                name = replacement
-            }
-        }
-        guard !Task.isCancelled, model.viewerID == id, !session.services.hiddenAssetIDs.contains(id) else { return }
-        resolvedPlace = name.map { (id, $0) }
+        let title = isPresentation || viewer?.window != nil ? item.city : model.viewerPlaceTitle(for: item)
+        return title.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private func zoomButton(_ title: LocalizedStringKey, symbol: String, zoom: PhotoZoomRequest.Zoom) -> some View {

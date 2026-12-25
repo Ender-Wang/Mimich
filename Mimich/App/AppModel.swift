@@ -78,6 +78,7 @@ final class AppModel {
     private func restoreAccount() async {
         do {
             try refreshEntries()
+            PhotonPlaceLookup.adoptLegacyPreferences(accounts: entries.map(\.id))
             let selected = try AccountVault.selectedEntry()
             guard let account = selected?.account ?? AccountVault.legacyAccountForMigration else {
                 phase = .signedOut
@@ -197,7 +198,6 @@ final class AppModel {
         offlineLaunch = nil
         guard replacing, currentAccountID == id, let services else { return }
         endSession(services)
-        Task { await services.photon.retire() }
         phase = .signedOut
     }
 
@@ -250,7 +250,6 @@ final class AppModel {
         endSession(services)
         phase = .signedOut
         currentAccountID = nil
-        await services.photon.retire()
         if let retiringEntry { await retireOffline(for: retiringEntry) }
         // Finder access: remove the account's location and its server key while the login still works.
         if let userID = services.user?.id ?? userIDForFinder {
@@ -294,7 +293,6 @@ final class AppModel {
             if let old { endSession(old) }
             phase = .signedOut
             currentAccountID = nil
-            if let old { Task { await old.photon.retire() } }
             if let old { try clearCache(old) }
         }
         Task { await retireOffline(for: entry) }
@@ -302,6 +300,7 @@ final class AppModel {
     }
 
     private func endSession(_ services: AccountServices, clearingCache: Bool = true) {
+        services.photon.retire()
         services.bootstrapTask?.cancel()
         services.notificationTask?.cancel()
         services.upload.cancelAll()
@@ -420,16 +419,20 @@ final class AccountServices {
     let cacheUserID: String
     let transportCacheID: String
     let offline: OfflineLibrary?
-    let photon: PhotonPlaceLookup
+    private(set) var photon: PhotonPlaceLookup
+    var photonAccountName: String {
+        [user?.email, client.serverURL.host()].compactMap { $0 }.joined(separator: " · ")
+    }
     @ObservationIgnored var onUserLoaded: (User) -> Void = { _ in }
     @ObservationIgnored var onUnauthorized: () -> Void = {}
     @ObservationIgnored let windows = NSHashTable<LibrarySession>.weakObjects()
 
-    init(client: ImmichClient, user: User?, cacheUserID: String, transportCacheID: String? = nil, offline: OfflineLibrary? = nil) {
+    init(client: ImmichClient, user: User?, cacheUserID: String, transportCacheID: String? = nil,
+         offline: OfflineLibrary? = nil, photon: PhotonPlaceLookup? = nil) {
         self.cacheUserID = cacheUserID
         self.transportCacheID = transportCacheID ?? cacheUserID
         self.offline = offline
-        self.photon = PhotonPlaceLookup(cacheFile: offline?.store.placeCacheFile)
+        self.photon = photon ?? PhotonPlaceLookup(client: client, identity: user?.id ?? cacheUserID)
         self.client = client
         self.sharing = SharingModel(client: client)
         self.pipeline = ImagePipeline(client: client)
@@ -484,7 +487,14 @@ final class AccountServices {
         self.features = await features ?? ServerFeatures()
         guard !Task.isCancelled else { return }
         self.version = await version
-        if self.user == nil, let user = try? await client.currentUser(), !Task.isCancelled { self.user = user; onUserLoaded(user) }
+        if self.user == nil, let user = try? await client.currentUser(), !Task.isCancelled {
+            if cacheUserID != user.id {
+                photon.retire()
+                photon = PhotonPlaceLookup(client: client, identity: user.id)
+            }
+            self.user = user
+            onUserLoaded(user)
+        }
         guard !Task.isCancelled else { return }
         Task { [weak self] in await self?.loadProfilePicture() }
         preferences = try? await client.accountPreferences()

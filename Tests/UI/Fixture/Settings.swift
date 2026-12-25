@@ -6,10 +6,6 @@ enum HDRPhotos { static let enabledKey = "hdr" }
 enum OfflinePhotoQuality: String { case thumbnail }
 enum MimichUITrace { static func action(_ item: MimichUIElement, _ name: String) {} }
 enum ImmichError: Error { case http(Int, String) }
-enum PhotonPlaceLookup {
-    static let endpointKey = "endpoint", languageKey = "language", automaticKey = "automatic"
-    static func url(latitude: Double, longitude: Double, endpoint: String, language: String) throws -> URL? { nil }
-}
 
 extension View {
     func mimichTabCapsule(height: CGFloat) -> some View {
@@ -27,6 +23,11 @@ extension View {
 }
 
 @MainActor @Observable final class AccountServices {
+    let photonAccountName = "test@example.invalid"
+    let photon = PhotonPlaceLookup { url in
+        let status = url.host() == "failed.invalid" ? 503 : 200
+        return (Data(#"{"features":[]}"#.utf8), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
     var preferencesSaveError: String?
     var loads = 0
     var loadDelay: Duration = .milliseconds(60)

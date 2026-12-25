@@ -96,31 +96,101 @@ final class InteractionTests: XCTestCase {
         connections.click()
         let form = window.scrollViews.firstMatch
         let fields = form.textFields
-        let first = fields.element(boundBy: 0)
-        let second = fields.element(boundBy: 1)
-        XCTAssertTrue(second.waitForExistence(timeout: 3))
+        let server = fields["photon-url"]
+        let language = form.buttons["photon-language"]
+        let enabled = form.descendants(matching: .any)["photon-enabled"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 3))
+        XCTAssertFalse(server.exists)
+        XCTAssertFalse(language.exists)
+        try auditConnections()
+        enabled.click()
+        XCTAssertTrue(server.waitForExistence(timeout: 3))
+        XCTAssertTrue(language.waitForExistence(timeout: 3))
 
         try auditConnections()
 
-        first.click()
-        first.typeText("example")
-        first.typeKey(.tab, modifierFlags: [])
-        second.typeText("en")
-        // Both fields must stay in the accessible form while the second is
-        // being edited and after the shared field editor resigns.
-        func assertEdits() {
-            XCTAssertEqual(fields.count, 2)
-            XCTAssertEqual(first.value as? String, "example")
-            XCTAssertEqual(second.value as? String, "en")
+        server.click()
+        server.typeKey("a", modifierFlags: .command)
+        server.typeText("example")
+        // The server draft and selection must survive focus changes and sheet dismissal.
+        func assertEdits(_ expectedLanguage: String) {
+            XCTAssertEqual(fields.count, 1)
+            XCTAssertEqual(server.value as? String, "example")
+            XCTAssertTrue([language.label, language.title].contains(expectedLanguage))
             let message = "Enter a Photon base URL."
             let validation = NSPredicate(format: "label == %@ OR value == %@", message, message)
             XCTAssertTrue(form.staticTexts.matching(validation).firstMatch.exists)
+            XCTAssertFalse(form.buttons["photon-save"].isEnabled)
         }
-        assertEdits()
+        assertEdits("English")
+        server.typeKey(.tab, modifierFlags: [])
+        assertEdits("English")
+        language.click()
+        let search = app.textFields["photon-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 3))
+        search.click()
+        search.typeText("French")
+        XCTAssertTrue(app.buttons["photon-language-fr"].waitForExistence(timeout: 3))
+        search.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonExistence(timeout: 3))
+        assertEdits("English")
+        language.click()
+        XCTAssertTrue(search.waitForExistence(timeout: 3))
+        search.click()
+        search.typeText("French")
+        app.buttons["photon-language-fr"].click()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 3))
+        assertEdits("French")
         capture("connections-keyboard")
-        second.typeKey(.return, modifierFlags: [])
-        assertEdits()
         try auditConnections()
+    }
+
+    func testPhotonServerAndCountry() {
+        launch("settings")
+        window.buttons["Connections"].firstMatch.click()
+        let field = window.textFields["photon-url"]
+        let enabled = window.descendants(matching: .any)["photon-enabled"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: 3))
+        XCTAssertFalse(field.exists)
+        enabled.click()
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        func save(_ endpoint: String, expecting message: String) {
+            field.click()
+            field.typeKey("a", modifierFlags: .command)
+            field.typeText(endpoint)
+            window.buttons["photon-save"].click()
+            let matches = NSPredicate(format: "label == %@ OR value == %@", message, message)
+            XCTAssertTrue(window.staticTexts.matching(matches).firstMatch.waitForExistence(timeout: 3))
+        }
+        save("https://regional.invalid/base", expecting: "Connected. Settings saved.")
+        save("https://failed.invalid", expecting: "Test failed. Saved settings are unchanged.")
+        window.buttons["General"].firstMatch.click()
+        window.buttons["Connections"].firstMatch.click()
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, "https://regional.invalid/base")
+        window.buttons["photon-add-country"].click()
+        let search = app.textFields["photon-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 3))
+        search.click()
+        search.typeText("China")
+        app.buttons["photon-country-CN"].click()
+        let country = window.popUpButtons["photon-override-CN"]
+        XCTAssertTrue(country.waitForExistence(timeout: 3))
+        XCTAssertEqual(country.value as? String, "Local")
+        enabled.click()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(window.buttons["photon-save"].exists)
+        enabled.click()
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        XCTAssertEqual(field.value as? String, "https://regional.invalid/base")
+        XCTAssertTrue(country.waitForExistence(timeout: 3))
+        XCTAssertEqual(country.value as? String, "Local")
+        window.buttons["photon-reset"].click()
+        XCTAssertEqual(field.value as? String, "https://photon.komoot.io")
+        XCTAssertEqual(country.value as? String, "Local")
+        country.click()
+        app.menuItems["Default (English)"].click()
+        XCTAssertTrue(country.waitForNonExistence(timeout: 3))
     }
 
     private func auditConnections() throws {

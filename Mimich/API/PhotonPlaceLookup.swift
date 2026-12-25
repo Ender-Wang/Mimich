@@ -1,115 +1,295 @@
 import Foundation
+import Observation
+#if DEBUG
+import OSLog
+#endif
 
-/// Reverse geocoding uses its own ephemeral client and only receives map coordinates.
-actor PhotonPlaceLookup {
-    static let endpointKey = "mimich.photon.endpoint"
-    static let automaticKey = "mimich.photon.automatic"
-    static let languageKey = "mimich.photon.language"
-    private static let publicEndpoint = "https://photon.komoot.io"
+enum PhotonLog {
+    #if DEBUG
+    static let enabled = ProcessInfo.processInfo.environment["MIMICH_TRACE_PHOTON"] == "1"
+    private static let logger = Logger(subsystem: "io.github.ender-wang.Mimich", category: "Photon")
+    #endif
 
-    private struct Result: Decodable {
-        struct Feature: Decodable {
-            struct Properties: Decodable {
-                var name: String?
-                var city: String?
-                var state: String?
-                var country: String?
-            }
-            let properties: Properties
+    // Only emit fixed labels and counters. URLs and error descriptions can contain GPS data.
+    static func event(_ message: @autoclosure () -> String) {
+        #if DEBUG
+        guard enabled else { return }
+        let text = message()
+        logger.notice("photon \(text, privacy: .public)")
+        #endif
+    }
+
+    static func language(_ value: String) -> String {
+        switch value {
+        case "default": "local"
+        case "en", "": "english"
+        default: "preferred"
         }
-        let features: [Feature]
     }
 
-    private let session: URLSession
-    private let cacheFile: URL?
-    private var labels: [String: String]?
-    private var mayWriteCache = true
+    static func reason(_ error: Error) -> String {
+        if error is CancellationError { return "cancelled" }
+        if error is PhotonProxyOriginError { return "proxyOriginBlocked" }
+        if error is DecodingError { return "invalidPayload" }
+        let failure = error as NSError
+        guard failure.domain == NSURLErrorDomain else { return "unknown" }
+        switch failure.code {
+        case NSURLErrorCancelled: return "cancelled"
+        case NSURLErrorBadURL: return "invalidEndpoint"
+        case NSURLErrorBadServerResponse: return "badResponse"
+        case NSURLErrorResourceUnavailable: return "backoff"
+        default: return "networkError code=\(failure.code)"
+        }
+    }
+}
 
-    init(session: URLSession? = nil, cacheFile: URL? = nil) {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpShouldSetCookies = false
-        configuration.httpCookieStorage = nil
-        configuration.urlCredentialStorage = nil
-        configuration.timeoutIntervalForRequest = 8
-        self.session = session ?? URLSession(configuration: configuration)
-        self.cacheFile = cacheFile
+struct PhotonPreferences: Codable, Equatable, Sendable {
+    var enabled = false
+    var endpoint = PhotonEndpoint.standard
+    var language = ""
+    var localCountries: Set<String> = []
+    var automatic = false
+
+    var preferredLanguage: String { language.isEmpty ? "en" : language }
+    var supportsAutomaticMap: Bool { (try? PhotonEndpoint(endpoint).isPublic) == false }
+
+    static let countries = Locale.Region.isoRegions.map(\.identifier).filter { $0.count == 2 }
+    static func countryCode(_ country: String?) -> String? {
+        guard let name = country?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        if countries.contains(name.uppercased()) { return name.uppercased() }
+        // Immich says "China" while macOS can label CN "China mainland".
+        if name.caseInsensitiveCompare("China") == .orderedSame { return "CN" }
+        let english = Locale(identifier: "en")
+        return countries.first { code in
+            [english, .current].contains { $0.localizedString(forRegionCode: code)?.caseInsensitiveCompare(name) == .orderedSame }
+        }
+    }
+}
+
+extension PhotonPreferences {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        // An older saved endpoint alone does not opt the account into Photon.
+        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        endpoint = try values.decode(String.self, forKey: .endpoint)
+        language = try values.decode(String.self, forKey: .language)
+        localCountries = try values.decode(Set<String>.self, forKey: .localCountries)
+        automatic = try values.decode(Bool.self, forKey: .automatic)
+    }
+}
+
+/// One service per signed-in account. Only preferences survive a session.
+@MainActor @Observable
+final class PhotonPlaceLookup {
+    typealias Transport = @Sendable (URL) async throws -> (Data, HTTPURLResponse)
+    private let transport: Transport
+    private let defaults: UserDefaults
+    private let key: String?
+    private(set) var preferences: PhotonPreferences
+    private(set) var revision = UUID()
+    private(set) var retired = false
+    @ObservationIgnored private var retryAfter: [String: Date] = [:]
+
+    init(account: String? = nil, defaults: UserDefaults = .standard, transport: @escaping Transport) {
+        self.transport = transport
+        self.defaults = defaults
+        key = account.map(Self.preferenceKey)
+        if let key, let data = defaults.data(forKey: key) {
+            // A damaged custom configuration must not silently route GPS to public Photon.
+            preferences = (try? JSONDecoder().decode(PhotonPreferences.self, from: data)) ?? PhotonPreferences(endpoint: "")
+        } else {
+            preferences = PhotonPreferences()
+        }
     }
 
-    func cached(latitude: Double, longitude: Double, endpoint: String, language: String) throws -> String? {
-        let configured = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let url = try Self.url(latitude: latitude, longitude: longitude,
-                               endpoint: configured.isEmpty ? Self.publicEndpoint : configured, language: language)
-        return cache()[url.absoluteString].flatMap { $0.isEmpty ? nil : $0 }
+    private nonisolated static func preferenceKey(_ account: String) -> String {
+        "mimich.photon.account." + Data(account.utf8).base64EncodedString()
+    }
+
+    /// Preserve the old private route only for accounts present at upgrade.
+    static func adoptLegacyPreferences(accounts: [String], defaults: UserDefaults = .standard) {
+        let keys = ["mimich.photon.endpoint", "mimich.photon.language", "mimich.photon.automatic"]
+        guard keys.contains(where: { defaults.object(forKey: $0) != nil }) else { return }
+        var initial = PhotonPreferences()
+        if let old = defaults.string(forKey: keys[0]), !old.isEmpty { initial.endpoint = old }
+        initial.language = defaults.string(forKey: keys[1]) ?? ""
+        initial.automatic = initial.supportsAutomaticMap && defaults.bool(forKey: keys[2])
+        guard let data = try? JSONEncoder().encode(initial) else { return }
+        for key in accounts.map(preferenceKey) where defaults.object(forKey: key) == nil {
+            defaults.set(data, forKey: key)
+        }
+        for key in keys { defaults.removeObject(forKey: key) }
+    }
+
+    func update(_ edit: (inout PhotonPreferences) -> Void) {
+        guard !retired else { return }
+        var next = preferences
+        edit(&next)
+        if !next.supportsAutomaticMap { next.automatic = false }
+        guard preferences != next else { return }
+        preferences = next
+        if let key { defaults.set(try? JSONEncoder().encode(next), forKey: key) }
+        invalidateRequests()
     }
 
     func retire() {
-        mayWriteCache = false
-        labels = [:]
-        if let cacheFile { try? FileManager.default.removeItem(at: cacheFile) }
+        retired = true
+        invalidateRequests()
     }
 
-    func lookup(latitude: Double, longitude: Double, endpoint: String, language: String = "",
-                allowPublic: Bool) async throws -> String? {
-        let configured = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard allowPublic || !configured.isEmpty else { return nil }
-        let url = try Self.url(latitude: latitude, longitude: longitude,
-                               endpoint: configured.isEmpty ? Self.publicEndpoint : configured, language: language)
-        guard allowPublic || url.host != "photon.komoot.io" else { return nil }
-        let key = url.absoluteString
-        if let cached = cache()[key] { return cached.isEmpty ? nil : cached }
-        let (data, response) = try await session.data(from: url)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
+    func testAndSave(endpoint text: String) async throws {
+        guard preferences.enabled else { throw CancellationError() }
+        PhotonLog.event("lookup source=settings")
+        let endpoint = try PhotonEndpoint(text)
+        let token = revision
+        let sample = PlaceCoordinate(latitude: 48.8583, longitude: 2.2945)!
+        do {
+            _ = try await response(endpoint, point: sample, language: preferences.preferredLanguage, revision: token)
+        } catch {
+            PhotonLog.event("test failed reason=\(PhotonLog.reason(error))")
+            throw error
         }
-        let properties = try JSONDecoder().decode(Result.self, from: data).features.first?.properties
-        let candidates = [properties?.name, properties?.city, properties?.state, properties?.country]
-        var seen: Set<String> = []
-        let label = candidates.compactMap { $0 }.filter { !$0.isEmpty && seen.insert($0).inserted }
-            .prefix(2).joined(separator: ", ")
-        if !Task.isCancelled, mayWriteCache {
-            var current = cache()
-            if current.count >= 256 { current.removeAll(keepingCapacity: true) }
-            current[key] = label
-            labels = current
-            if let cacheFile, let encoded = try? JSONEncoder().encode(current) {
-                let directory = cacheFile.deletingLastPathComponent()
-                if (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                            attributes: [.posixPermissions: 0o700])) != nil {
-                    try? encoded.write(to: cacheFile, options: .atomic)
+        update { $0.endpoint = endpoint.base.absoluteString }
+        PhotonLog.event("test passed")
+    }
+
+    nonisolated static func url(latitude: Double, longitude: Double, endpoint: String, language: String) throws -> URL {
+        guard let point = PlaceCoordinate(latitude: latitude, longitude: longitude) else { throw URLError(.badURL) }
+        return try PhotonEndpoint(endpoint).url(point, language: language)
+    }
+
+    private struct Request: Hashable {
+        let point: PlaceCoordinate
+        let country: String?
+    }
+
+    private final class Flight {
+        var task: Task<Void, Never>?
+        var consumers: [UUID: CheckedContinuation<PlaceLocation?, Error>] = [:]
+    }
+
+    @ObservationIgnored private var flights: [Request: Flight] = [:]
+
+    private func invalidateRequests() {
+        revision = UUID()
+        for flight in flights.values {
+            flight.task?.cancel()
+            for consumer in flight.consumers.values { consumer.resume(throwing: CancellationError()) }
+        }
+        flights.removeAll()
+    }
+
+    func lookup(_ point: PlaceCoordinate, country: String? = nil, allowPublic: Bool) async throws -> PlaceLocation? {
+        try Task.checkCancellation()
+        guard !retired else { throw CancellationError() }
+        guard preferences.enabled else { return nil }
+        let endpoint = try PhotonEndpoint(preferences.endpoint)
+        guard allowPublic || (!endpoint.isPublic && preferences.automatic) else { return nil }
+        let code = preferences.localCountries.isEmpty ? nil : PhotonPreferences.countryCode(country)
+        let request = Request(point: point, country: code)
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            let value: PlaceLocation? = try await withCheckedThrowingContinuation { continuation in
+                if let current = flights[request] {
+                    PhotonLog.event("lookup joined in-flight request")
+                    current.consumers[id] = continuation
+                    return
+                }
+                let flight = Flight()
+                flight.consumers[id] = continuation
+                flights[request] = flight
+                flight.task = Task { [preferences, revision] in
+                    let result: Result<PlaceLocation?, Error>
+                    do {
+                        result = .success(try await self.resolve(request, endpoint, preferences, revision))
+                    } catch { result = .failure(error) }
+                    guard self.flights[request] === flight else { return }
+                    self.flights[request] = nil
+                    for consumer in flight.consumers.values { consumer.resume(with: result) }
+                }
+            }
+            try Task.checkCancellation()
+            return value
+        } onCancel: {
+            Task { @MainActor in
+                guard let flight = self.flights[request], let consumer = flight.consumers.removeValue(forKey: id) else { return }
+                consumer.resume(throwing: CancellationError())
+                if flight.consumers.isEmpty {
+                    self.flights[request] = nil
+                    flight.task?.cancel()
                 }
             }
         }
-        return label.isEmpty ? nil : label
     }
 
-    private func cache() -> [String: String] {
-        if let labels { return labels }
-        var loaded: [String: String] = [:]
-        if let cacheFile, let size = try? cacheFile.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 512_000,
-           let data = try? Data(contentsOf: cacheFile), let disk = try? JSONDecoder().decode([String: String].self, from: data), disk.count <= 256 {
-            loaded = disk
+    private func resolve(_ request: Request, _ endpoint: PhotonEndpoint, _ settings: PhotonPreferences,
+                         _ revision: UUID) async throws -> PlaceLocation? {
+        let point = request.point
+        let preferred = settings.preferredLanguage
+        let discover = request.country == nil && !settings.localCountries.isEmpty
+        var language = discover ? "en" : (settings.localCountries.contains(request.country ?? "") ? "default" : preferred)
+        var matches = try await response(endpoint, point: point, language: language, revision: revision)
+        if discover, let code = matches.features.first?.properties.countrycode?.uppercased() {
+            let selected = settings.localCountries.contains(code) ? "default" : preferred
+            if selected != language {
+                let localized = try await response(endpoint, point: point, language: selected, revision: revision)
+                if localized.features.first?.properties.countrycode?.uppercased() == code {
+                    matches = localized
+                    language = selected
+                }
+            }
         }
-        labels = loaded
-        return loaded
+        let base = matches.location(language: language)
+        guard matches.needsParkContext else { return base }
+        if let parent = matches.enclosingPark(in: matches, coordinate: point, language: language) { return parent }
+        do {
+            let parks = try await response(endpoint, point: point, language: language, revision: revision, parks: true)
+            return matches.enclosingPark(in: parks, coordinate: point, language: language) ?? base
+        } catch {
+            try Task.checkCancellation()
+            PhotonLog.event("park context unavailable reason=\(PhotonLog.reason(error))")
+            return base
+        }
     }
 
-    static func url(latitude: Double, longitude: Double, endpoint: String, language: String) throws -> URL {
-        guard latitude.isFinite, longitude.isFinite, abs(latitude) <= 90, abs(longitude) <= 180,
-              var components = URLComponents(string: endpoint),
-              let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              let host = components.host, !host.isEmpty, components.user == nil, components.password == nil,
-              components.query == nil, components.fragment == nil else { throw URLError(.badURL) }
-        if components.path.split(separator: "/").last != "reverse" {
-            components.path = "/" + (components.path.split(separator: "/") + ["reverse"]).joined(separator: "/")
+    private func response(_ endpoint: PhotonEndpoint, point: PlaceCoordinate, language: String,
+                          revision token: UUID, parks: Bool = false) async throws -> PhotonResponse {
+        try Task.checkCancellation()
+        guard preferences.enabled, !retired, revision == token else { throw CancellationError() }
+        let host = endpoint.isPublic ? "photon.komoot.io" : endpoint.base.host()!
+        if let deadline = retryAfter[host], deadline > Date() { throw URLError(.resourceUnavailable) }
+        let url = try endpoint.url(point, language: language, parks: parks)
+        #if DEBUG
+        let started = PhotonLog.enabled ? ContinuousClock.now : nil
+        PhotonLog.event("request provider=\(endpoint.isPublic ? "public" : "custom") kind=\(parks ? "park" : "reverse") language=\(PhotonLog.language(language))")
+        #endif
+        let (data, http) = try await transport(url)
+        #if DEBUG
+        var matches: Int?
+        defer {
+            if let started {
+                let elapsed = started.duration(to: .now).components
+                let milliseconds = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
+                PhotonLog.event("response status=\(http.statusCode) matches=\(matches.map(String.init) ?? "unknown") duration=\(milliseconds)ms")
+            }
         }
-        let locale = Locale(identifier: "en_US_POSIX")
-        components.queryItems = [
-            .init(name: "lat", value: String(format: "%.4f", locale: locale, latitude)),
-            .init(name: "lon", value: String(format: "%.4f", locale: locale, longitude)),
-            .init(name: "limit", value: "1")
-        ]
-        if !language.isEmpty { components.queryItems?.append(.init(name: "lang", value: language)) }
-        guard let url = components.url else { throw URLError(.badURL) }
-        return url
+        #endif
+        try Task.checkCancellation()
+        guard !retired, revision == token else { throw CancellationError() }
+        guard let final = http.url, PhotonRedirectPolicy.allows(from: url, to: final) else { throw URLError(.badServerResponse) }
+        if let header = http.value(forHTTPHeaderField: "Retry-After") {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+            let until = TimeInterval(header).flatMap { $0.isFinite ? Date().addingTimeInterval($0) : nil } ?? formatter.date(from: header)
+            if let until { retryAfter[host] = max(until, retryAfter[host] ?? .distantPast) }
+        }
+        guard http.statusCode == 200, data.count <= 1_048_576 else { throw URLError(.badServerResponse) }
+        let decoded = try JSONDecoder().decode(PhotonResponse.self, from: data)
+        #if DEBUG
+        matches = decoded.features.count
+        #endif
+        return decoded
     }
 }

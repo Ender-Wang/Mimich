@@ -16,6 +16,7 @@ app = lambda s: f'Mimich/App/{s}.swift'
 support = lambda s: f'Mimich/Support/{s}.swift'
 hover = ['Mimich/Views/MimichControlStyle.swift', 'Mimich/Views/MimichHoverReveal.swift']
 cases = {
+    'photon': [f'Mimich/API/Photon{name}.swift' for name in ('Endpoint', 'PlaceLookup', 'Response')] + ['Tests/PhotonChecks.swift'],
     'storage-sizes': ['Shared/ImmichByteCount.swift', 'Tests/ImmichByteCountChecks.swift'],
     'password-banner': api + ['Tests/PasswordBannerChecks.swift'],
     'metadata-state': models + ['Mimich/API/Models+Metadata.swift', app('MetadataState'), 'scripts/verify-metadata-state.swift'],

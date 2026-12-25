@@ -54,6 +54,8 @@ On the server setup screen, choose **HTTP CONNECT** or **SOCKS5** under **Proxy*
 
 With a proxy enabled, videos and Live Photos stream through it using the server’s byte-range playback endpoint. Finder uses the same proxy for that server and keeps the credentials in the extension’s Keychain. If Finder is waiting for proxy settings, use **Reconnect Proxy** in **Settings › Finder**. Browser sign-in uses the system network settings, so use an API key or password if the browser cannot reach Immich.
 
+Photon lookups and **Test & Save** use the same proxy and never retry directly. With a proxy enabled, use an HTTPS hostname for a custom Photon server. Mimich blocks HTTP, IP addresses and localhost to prevent proxy bypass.
+
 If you also use ProxyBridge, check its connection log and make sure the connection to your configured proxy is direct. Redirecting that first hop back to the same proxy creates a loop.
 
 ## Try it with the demo
@@ -223,7 +225,9 @@ app or for one.
 
 ## Privacy
 
-Mimich talks only to the servers you sign in to. There is no analytics, no tracking and no third-party service. Credentials are stored in the macOS Keychain, and thumbnails are cached on disk separately for each account. Showing an account in Finder (Settings ▸ Finder, off by default) creates an API key on your server used only by Finder, which can't open the Locked Folder; turning it off deletes it. See [docs/FileProvider.md](docs/FileProvider.md).
+Mimich uses Immich’s location metadata by default. To enable [Photon](https://photon.komoot.io) for an account, turn on **Use Photon for Place Names** in **Settings → Connections → Maps & Places**. Opening a geotagged asset or requesting a place name on the map then sends coordinates to the selected server. The public service receives coordinates rounded to four decimal places. A custom server receives exact coordinates and can optionally look up visible map clusters. [How place lookups work](docs/Explore.md#photon-place-names)
+
+Mimich has no analytics or tracking. Credentials are stored in the macOS Keychain, and thumbnails are cached on disk separately for each account. Showing an account in Finder creates an API key on your server used only by Finder, which can't open the Locked Folder. Turning it off deletes the key. See [docs/FileProvider.md](docs/FileProvider.md).
 
 ## Build from source
 

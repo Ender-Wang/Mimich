@@ -16,6 +16,8 @@ def section(source, start, end):
 
 
 def fixture():
+    for file in sorted((views.parent / "API").glob("Photon*.swift")):
+        yield file.read_text()
     for name in ["MimichControlStyle", "MimichHoverReveal", "MimichChromeLayout",
                  "MimichLayoutLog", "MimichPrimaryPlacement", "MimichUITraceElements",
                  "Settings/PhotonSettingsView", "Account/AccountPreferencesView"]:

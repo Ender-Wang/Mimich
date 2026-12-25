@@ -17,7 +17,7 @@ struct ExploreMapSurface: View {
         let heatmap: Bool
         let pipeline: ImagePipeline
         let onOpen: (ExploreMapCluster) -> Void
-        let onLookup: (ExploreMapCluster) -> Void
+        let onLookup: ((ExploreMapCluster) -> Void)?
         let onCamera: (MKCoordinateRegion, Double, Bool) -> Void
     }
 
@@ -200,14 +200,14 @@ private struct ExploreMapCanvas: NSViewRepresentable {
         let pipeline: ImagePipeline
         let label: String?
         let onOpen: (ExploreMapCluster) -> Void
-        let onLookup: (ExploreMapCluster) -> Void
+        let onLookup: ((ExploreMapCluster) -> Void)?
 
         var body: some View {
             ExploreMapAnnotation(cluster: cluster, pipeline: pipeline) { onOpen(cluster) }
                 .help(label ?? String(localized: "\(cluster.assets.count) assets"))
                 .traceMimichElement(.mapCluster)
                 .contextMenu {
-                    Button("Look Up Place Name…") { onLookup(cluster) }
+                    if let onLookup { Button("Look Up Place Name…") { onLookup(cluster) } }
                 }
         }
     }
@@ -246,7 +246,8 @@ private struct ExploreMapCanvas: NSViewRepresentable {
             guard let library = value.library else { return }
             let changedClusters = previous?.clusters != library.clusters
             let changedMode = previous?.heatmap != library.heatmap
-            if changedMode || (!library.heatmap && (changedClusters || previous?.labels != library.labels)) {
+            let changedLookup = (previous?.onLookup == nil) != (library.onLookup == nil)
+            if changedMode || (!library.heatmap && (changedClusters || changedLookup || previous?.labels != library.labels)) {
                 host.updatePins(library)
             }
             if library.heatmap && (changedMode || changedClusters) { updateHeatmap() }

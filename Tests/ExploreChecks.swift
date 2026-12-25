@@ -13,7 +13,9 @@ import MapKit
         precondition(photon.queryItems?.contains(URLQueryItem(name: "lang", value: "fr")) == true)
         let rejected = try? PhotonPlaceLookup.url(latitude: 100, longitude: 0, endpoint: "https://places.example.test", language: "")
         precondition(rejected == nil)
-        let skipped = try await PhotonPlaceLookup().lookup(latitude: 48.8583, longitude: 2.2945, endpoint: "", allowPublic: false)
+        let lookup = PhotonPlaceLookup { _ in preconditionFailure("Unexpected public map lookup") }
+        lookup.update { $0.enabled = true }
+        let skipped = try await lookup.lookup(PlaceCoordinate(latitude: 48.8583, longitude: 2.2945)!, allowPublic: false)
         precondition(skipped == nil)
         let decoder = JSONDecoder()
         let prefs = try decoder.decode(ExplorePreferences.self, from: Data(#"{"memories":{"enabled":false},"tags":{"enabled":true}}"#.utf8))

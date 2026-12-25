@@ -46,9 +46,16 @@ import Network
         let direct = ImmichClient(serverURL: server, apiURL: api, credential: nil).accountIsolated(userID: user)
         let proxied = ImmichClient(serverURL: server, apiURL: api, credential: nil, proxy: proxy)
         let signedIn = proxied.with(credential: .apiKey("test"))
+        let directLookup = PhotonPlaceLookup(client: direct, identity: "offline-test")
+        directLookup.update { $0.enabled = true }
+        try await checkPhotonRoutes(direct: direct, signedIn: signedIn, socks: socks)
         precondition(signedIn.session === proxied.session)
         precondition(signedIn.proxy == proxy)
         let account = signedIn.accountIsolated(userID: user)
+        do {
+            try await directLookup.testAndSave(endpoint: "https://places.example.test")
+            preconditionFailure("Photon reused the old direct route")
+        } catch is CancellationError {}
         precondition(direct.session !== account.session)
         precondition(account.session === signedIn.accountIsolated(userID: user).session)
         precondition(account.session.configuration.proxyConfigurations.first?.allowFailover == false)
@@ -90,7 +97,32 @@ import Network
         guard case ImmichError.proxyAuthentication = ImmichClient.proxyError(denied) else {
             preconditionFailure("A rejected CONNECT login must stay separate from Immich's 401")
         }
-        print("Proxy profile recovery, byte ranges, Finder routing, and session isolation passed.")
+        print("Proxy profile recovery, byte ranges, Finder and Photon routing, and session isolation passed.")
+    }
+
+    @MainActor private static func checkPhotonRoutes(direct: ImmichClient, signedIn: ImmichClient,
+                                                     socks: ServerProxy) async throws {
+        let directSession = direct.photonSession()
+        precondition(directSession.configuration.proxyConfigurations.isEmpty)
+        let socksClient = ImmichClient(serverURL: signedIn.serverURL, apiURL: signedIn.apiURL,
+                                       credential: signedIn.credential, proxy: socks)
+        for client in [signedIn, socksClient] {
+            let session = client.photonSession()
+            let config = session.configuration
+            precondition(session !== client.session)
+            precondition(config.proxyConfigurations.count == 1 && config.proxyConfigurations[0].allowFailover == false)
+            precondition(!config.httpShouldSetCookies && config.httpCookieStorage == nil)
+            precondition(config.urlCredentialStorage == nil && config.urlCache == nil)
+            let lookup = PhotonPlaceLookup(client: client, identity: "offline-test")
+            lookup.update { $0.enabled = true }
+            for endpoint in ["http://places.example.test", "https://localhost", "https://127.0.0.1", "https://[::1]"] {
+                do {
+                    try await lookup.testAndSave(endpoint: endpoint)
+                    preconditionFailure("Photon accepted an origin that could bypass the proxy")
+                } catch is PhotonProxyOriginError {}
+                precondition(lookup.preferences == PhotonPreferences(enabled: true))
+            }
+        }
     }
 
     private static func checkProfileRecovery() throws {

@@ -62,7 +62,6 @@ actor OfflinePhotoStore {
     private var mutations = Set<UUID>()
     private var retired = false
     private var draft: Draft?
-    nonisolated var placeCacheFile: URL { root.appending(path: "places-v1.json") }
 
     init(authorization: UUID, base: URL = URL.applicationSupportDirectory) {
         root = base.appending(path: "Mimich/Offline/\(authorization.uuidString)", directoryHint: .isDirectory)

@@ -193,7 +193,10 @@ struct AccountSettingsTabs: View {
                         }
                     case .connections:
                         AccountSwitcherView()
-                        PhotonSettingsView()
+                        if let session = app.services {
+                            PhotonSettingsView(photon: session.photon, account: session.photonAccountName)
+                                .id(ObjectIdentifier(session.photon))
+                        }
                         FinderAccessSettingsView()
                         CrosslinkSettingsView()
                     case .updates:

@@ -313,6 +313,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let client = ImmichClient(serverURL: url, apiURL: url, credential: nil, session: URLSession(configuration: config))
         defer { client.session.invalidateAndCancel() }
         let user = User(id: "owner", email: "", name: "")
+        await checkViewerPlace(client, user)
         try await checkOfflineFirstPaint(client: client)
         let services = AccountServices(client: client, user: user, cacheUserID: "test")
         let passwordUser = User(id: "password-test", email: "", name: "", shouldChangePassword: true, isAdmin: false)
@@ -727,6 +728,114 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         model.removeMemoryItems(["b"])
         playback.advance(from: "b", in: model)
         assert(card.assets.isEmpty && model.viewerID == nil && model.selection.isEmpty)
+    }
+
+    @MainActor static func checkViewerPlace(_ client: ImmichClient, _ user: User) async {
+        let (requests, arrival) = AsyncStream<URL>.makeStream()
+        let (responses, release) = AsyncStream<String>.makeStream()
+        var next = requests.makeAsyncIterator()
+        let photon = PhotonPlaceLookup { url in
+            arrival.yield(url)
+            for await body in responses {
+                if body == "timeout" { throw URLError(.timedOut) }
+                return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+            throw CancellationError()
+        }
+        let services = AccountServices(client: client, user: user, cacheUserID: "example", photon: photon)
+        let session = LibrarySession(services: services)
+        let grid = AssetGridModel(source: .library, session: session)
+        var asset = AssetResponse(id: "one", type: .image, originalFileName: "one.jpg", fileCreatedAt: "2026-01-01",
+                                  localDateTime: "2026-01-01", isFavorite: false, isTrashed: false,
+                                  exifInfo: Exif(latitude: 0, longitude: 12.345678, city: "City"))
+        session.metadata.viewerSnapshot = AssetItem(asset)
+        grid.selection = ["one"]
+        grid.toggleInfo(at: .grid)
+        assert(grid.placeRequest == nil)
+        grid.open("one")
+        assert(!photon.preferences.enabled && grid.placeRequest == nil)
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == "City")
+        photon.update { $0.enabled = true }
+        let request = grid.placeRequest!
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == "City" && grid.isResolvingPlace(for: asset.id))
+        let slow = Task { await grid.resolveViewerPlace(request) }
+        let url = await next.next()!
+        assert(url.host() == "photon.komoot.io" && url.absoluteString.contains("lon=12.3457"))
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == "City" && grid.isResolvingPlace(for: asset.id))
+        grid.open("two")
+        let reply = #"{"features":[{"properties":{"osm_key":"leisure","name":"Park","city":"City"}}]}"#
+        release.yield(reply)
+        await slow.value
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == nil && grid.viewerAddress(for: asset) == nil)
+        grid.open("one")
+        let current = Task { await grid.resolveViewerPlace(grid.placeRequest!) }
+        _ = await next.next()
+        release.yield(reply)
+        await current.value
+        grid.toggleInfo(at: .viewer)
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == "Park" && grid.viewerAddress(for: asset) == "Park · City")
+        assert(!grid.isResolvingPlace(for: asset.id))
+        photon.update { $0.enabled = false }
+        assert(grid.placeRequest == nil && grid.viewerPlaceTitle(for: AssetItem(asset)) == "City")
+        assert(!grid.isResolvingPlace(for: asset.id) && grid.viewerAddress(for: asset) == nil)
+        photon.update { $0.enabled = true }
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == "City" && grid.isResolvingPlace(for: asset.id))
+        let resumed = Task { await grid.resolveViewerPlace(grid.placeRequest!) }
+        _ = await next.next()
+        release.yield(reply)
+        await resumed.value
+        assert(grid.viewerAddress(for: asset) == "Park · City")
+        asset.exifInfo?.longitude = 12.345679
+        assert(grid.viewerAddress(for: asset) == nil)
+        session.metadata.viewerSnapshot = AssetItem(asset)
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == "City" && grid.isResolvingPlace(for: asset.id))
+        for body in [#"{"features":[]}"#, "timeout"] {
+            let fallback = Task { await grid.resolveViewerPlace(grid.placeRequest!) }
+            _ = await next.next()
+            release.yield(body)
+            await fallback.value
+            assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == "City" && grid.viewerAddress(for: asset) == nil)
+            assert(!grid.isResolvingPlace(for: asset.id))
+        }
+        asset.exifInfo?.city = "Park"
+        session.metadata.viewerSnapshot = AssetItem(asset)
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == "Park")
+        let identical = Task { await grid.resolveViewerPlace(grid.placeRequest!) }
+        _ = await next.next()
+        release.yield(reply)
+        await identical.value
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == "Park" && !grid.isResolvingPlace(for: asset.id))
+
+        asset.exifInfo?.city = nil
+        session.metadata.viewerSnapshot = AssetItem(asset)
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == String(localized: "Locating…"))
+        let unnamed = Task { await grid.resolveViewerPlace(grid.placeRequest!) }
+        _ = await next.next()
+        release.yield("timeout")
+        await unnamed.value
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == String(localized: "Location unavailable"))
+        assert(!grid.isResolvingPlace(for: asset.id))
+
+        asset.exifInfo = nil
+        session.metadata.viewerSnapshot = AssetItem(asset)
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == nil)
+        await grid.resolveViewerPlace(grid.placeRequest!)
+        assert(grid.viewerPlaceTitle(for: AssetItem(asset)) == nil && !grid.isResolvingPlace(for: asset.id))
+        services.hiddenAssetIDs.insert("one")
+        assert(grid.placeRequest == nil)
+        services.hiddenAssetIDs.remove("one")
+        for visibility in ["locked", "hidden"] {
+            asset.visibility = visibility
+            session.metadata.viewerSnapshot = AssetItem(asset)
+            assert(grid.placeRequest == nil)
+        }
+        asset.visibility = "timeline"
+        asset.isTrashed = true
+        session.metadata.viewerSnapshot = AssetItem(asset)
+        assert(grid.placeRequest == nil)
+        arrival.finish()
+        let extra = await next.next()
+        assert(extra == nil)
     }
 
     @MainActor static func checkAssetInfo(_ session: LibrarySession) {

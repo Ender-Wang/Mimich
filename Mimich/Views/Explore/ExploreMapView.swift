@@ -52,9 +52,7 @@ struct ExploreMapView: View {
     @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
     @WindowValue(\.heatmap) private var heatmap
     @WindowValue(\.placeSort) private var placeSort
-    @AppStorage(PhotonPlaceLookup.endpointKey) private var photonEndpoint = ""
-    @AppStorage(PhotonPlaceLookup.automaticKey) private var photonAutomatic = false
-    @AppStorage(PhotonPlaceLookup.languageKey) private var photonLanguage = ""
+    private var photon: PhotonPlaceLookup { session.services.photon }
     @State private var error: String?
     @State private var retry = 0
     @State private var styleError: String?
@@ -97,8 +95,11 @@ struct ExploreMapView: View {
             state.clusters.removeAll { $0.assets.contains(where: hidden.contains) }
             recluster()
         }
-        .onChange(of: photonEndpoint) { state.labels.removeAll() }
-        .onChange(of: photonLanguage) { state.labels.removeAll() }
+        .onChange(of: photon.revision) {
+            state.labels.removeAll()
+            placeError = nil
+            recluster()
+        }
         .alert("Couldn’t Look Up Place", isPresented: Binding(get: { placeError != nil }, set: { if !$0 { placeError = nil } })) {
             Button("OK") { placeError = nil }
         } message: { Text(placeError ?? "") }
@@ -155,10 +156,11 @@ struct ExploreMapView: View {
     private var mapCanvas: some View {
         let library = ExploreMapSurface.Library(
             region: state.region, zoomLevel: state.zoomLevel, cameraRevision: state.cameraRevision,
-            clusters: MimichPerformanceTrace.showsMapBaseOnly ? [] : state.clusters, labels: state.labels,
+            clusters: MimichPerformanceTrace.showsMapBaseOnly ? [] : state.clusters,
+            labels: photon.preferences.enabled ? state.labels : [:],
             heatmap: heatmap, pipeline: session.pipeline,
             onOpen: { open(bbox: $0.bbox) },
-            onLookup: { cluster in Task { await resolve(cluster, userInitiated: true) } },
+            onLookup: photon.preferences.enabled ? { cluster in Task { await resolve(cluster, userInitiated: true) } } : nil,
             onCamera: { region, zoomLevel, movedByUser in
                 state.region = region
                 state.zoomLevel = zoomLevel
@@ -373,7 +375,7 @@ struct ExploreMapView: View {
                 state.clusters = result
                 traceMapCanvas("clustersPublished")
             }
-            if photonAutomatic, !photonEndpoint.isEmpty {
+            if photon.preferences.enabled && photon.preferences.automatic {
                 for cluster in result.prefix(3) {
                     guard !Task.isCancelled else { return }
                     await resolve(cluster, userInitiated: false)
@@ -390,17 +392,25 @@ struct ExploreMapView: View {
     }
 
     private func resolve(_ cluster: ExploreMapCluster, userInitiated: Bool) async {
-        if !userInitiated, state.labels[cluster.id] != nil { return }
+        guard photon.preferences.enabled, userInitiated || state.labels[cluster.id] == nil,
+              !cluster.assets.contains(where: session.services.hiddenAssetIDs.contains),
+              let point = PlaceCoordinate(latitude: cluster.lat, longitude: cluster.lon) else { return }
+        let token = photon.revision
+        PhotonLog.event("lookup source=map automatic=\(!userInitiated)")
         do {
-            let endpoint = photonEndpoint, language = photonLanguage
-            let label = try await session.services.photon.lookup(latitude: cluster.lat, longitude: cluster.lon,
-                                                      endpoint: endpoint, language: language, allowPublic: userInitiated)
-            if !Task.isCancelled, endpoint == photonEndpoint, language == photonLanguage,
-               !cluster.assets.contains(where: session.services.hiddenAssetIDs.contains), let label {
-                state.labels[cluster.id] = label
+            let location = try await photon.lookup(point, allowPublic: userInitiated)
+            guard !Task.isCancelled, token == photon.revision,
+                  !cluster.assets.contains(where: session.services.hiddenAssetIDs.contains) else { return }
+            if let location {
+                state.labels[cluster.id] = location.title
+                PhotonLog.event("resolved source=map language=\(PhotonLog.language(location.language))")
+            } else {
+                PhotonLog.event("noMatch source=map")
             }
         } catch {
-            if userInitiated, !Task.isCancelled { placeError = error.localizedDescription }
+            guard !Task.isCancelled, token == photon.revision else { return }
+            PhotonLog.event("failed source=map reason=\(PhotonLog.reason(error))")
+            if userInitiated { placeError = error.localizedDescription }
         }
     }
 }

@@ -39,6 +39,22 @@ The grid's Tags menu offers Add Tag… and Remove Tag… commands. Each opens a 
 
 `Tests/ExploreTagPickerChecks.swift` covers search by full path, case and accents, whitespace, empty results, and a source guard against rebuilding the tag catalog in the context menu. The integration runner includes this check and the deferred-menu regression. The maintainer confirmed responsive context menus in the updated Dev app. Tag mutations remain unverified interactively; no demo-server writes are used by these checks.
 
+## Photon place names
+
+Mimich uses Immich’s location metadata by default. To enable Photon for the current account, turn on **Use Photon for Place Names** in **Settings → Connections → Maps & Places**. Turning it off stops viewer and map lookups and hides the Photon controls. Turning it back on restores the account’s saved server, language and map preferences.
+
+To use a custom server, enter its base URL. **Test & Save** checks a fixed sample near the Eiffel Tower. An empty set of matches is valid for a regional server. On failure the previous settings remain active. **Reset to Default** restores public Photon and turns off automatic map lookups. It keeps your saved language choices.
+
+When the active account uses an HTTP CONNECT or SOCKS5 proxy, all Photon requests use it, including **Test & Save** and follow-up lookups for local names and parks. If the proxy fails, Mimich never retries directly. Use an HTTPS hostname for a custom server in this mode. HTTP, IP addresses and localhost are blocked because macOS can bypass the proxy.
+
+The viewer shows Immich’s city above the date while Photon looks up a place. If the asset has GPS coordinates but no city, the viewer shows “Locating…” instead. A different place name rolls into the same line, keeping the date still. With Reduce Motion, the name fades in. Info uses the same result for its full address. If the lookup fails or finds no match, the viewer keeps the city or shows “Location unavailable”. Assets without a city or coordinates show the date alone.
+
+**Place-name Language** defaults to English. Click the language to search by name. Choose **Add Country** to use local names for the entire address in that country. Choose **Default** in a country’s menu to remove the override. Language changes save immediately for the active account. When a country is unknown, Photon can identify it before a second request for local names.
+
+Public Photon receives coordinates rounded to four decimal places when you open an eligible asset or explicitly request a Map lookup. Custom instances receive exact coordinates. Automatic Map lookups require a custom server and a separate opt-in. These settings leave Immich’s map tiles unchanged.
+
+Requests omit photos, asset identifiers and Immich credentials. Mimich rejects cross-origin redirects and keeps using Immich labels on failure. It does not save Photon results to disk. Scrolling the timeline, browsing Places, searching and refreshing offline photos do not trigger lookups. Hidden, locked and trashed assets and slideshow playback skip viewer lookups.
+
 ## Privacy and limits
 
 Ordinary media uses the existing 4 GB HTTP disk cache and 512 MB decoded-image cache. Locked media uses only the view's ephemeral session and SwiftUI image state. Per-ID eviction removes ordinary cached media when moving it into Locked Folder, including stale in-flight completions. Other cached assets are retained.

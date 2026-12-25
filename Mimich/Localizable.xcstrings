@@ -1966,6 +1966,16 @@
         }
       }
     },
+    "Add a country to use local names for the entire address. Choose Default to remove the override." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiungi un paese per usare i nomi locali per l’intero indirizzo. Scegli Predefinita per rimuovere l’eccezione."
+          }
+        }
+      }
+    },
     "Add a Description" : {
       "localizations" : {
         "it" : {
@@ -2003,6 +2013,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aggiungi compleanno"
+          }
+        }
+      }
+    },
+    "Add Country" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiungi paese"
           }
         }
       }
@@ -3505,6 +3525,16 @@
         }
       }
     },
+    "Connected. Settings saved." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connessione riuscita. Impostazioni salvate."
+          }
+        }
+      }
+    },
     "Connecting…" : {
 
     },
@@ -3859,6 +3889,16 @@
     "Country" : {
 
     },
+    "Country or region" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paese o area geografica"
+          }
+        }
+      }
+    },
     "Cover" : {
       "localizations" : {
         "it" : {
@@ -4012,6 +4052,16 @@
         }
       }
     },
+    "Custom" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personalizzata"
+          }
+        }
+      }
+    },
     "Custom Range" : {
       "localizations" : {
         "it" : {
@@ -4111,8 +4161,15 @@
     "Days" : {
 
     },
-    "Default" : {
-
+    "Default (%@)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Predefinita (%@)"
+          }
+        }
+      }
     },
     "Default Album Order" : {
       "localizations" : {
@@ -5026,7 +5083,14 @@
 
     },
     "Enter a Photon base URL." : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci un URL di base per Photon."
+          }
+        }
+      }
     },
     "Enter a proxy hostname or IP address and a port from 1 to 65535. Enter a username if you supply a password." : {
       "localizations" : {
@@ -5034,6 +5098,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Inserisci il nome host o l’indirizzo IP del proxy e una porta da 1 a 65535. Se inserisci una password, indica anche il nome utente."
+          }
+        }
+      }
+    },
+    "Enter an HTTPS hostname for Photon. The proxy cannot safely route IP addresses or localhost." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci un nome host HTTPS per Photon. Il proxy non può instradare in modo sicuro gli indirizzi IP o localhost."
           }
         }
       }
@@ -6305,9 +6379,6 @@
         }
       }
     },
-    "Language Code" : {
-
-    },
     "Large Files" : {
       "localizations" : {
         "it" : {
@@ -6533,8 +6604,28 @@
         }
       }
     },
+    "Local" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Locale"
+          }
+        }
+      }
+    },
     "Local Storage" : {
 
+    },
+    "Locating…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricerca della posizione…"
+          }
+        }
+      }
     },
     "Location" : {
       "localizations" : {
@@ -6542,6 +6633,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Posizione"
+          }
+        }
+      }
+    },
+    "Location unavailable" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posizione non disponibile"
           }
         }
       }
@@ -6680,14 +6781,18 @@
         }
       }
     },
-    "Look Up Place Name on Map sends the selected coordinates to Photon. Automatic lookups use your configured server." : {
-
-    },
     "Look Up Place Name…" : {
 
     },
     "Look Up Visible Places Automatically" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca automaticamente i luoghi visibili"
+          }
+        }
+      }
     },
     "Looking for items without a location…" : {
       "localizations" : {
@@ -8319,6 +8424,16 @@
     "Open Trash" : {
 
     },
+    "Opening a geotagged photo or video and looking up a place on the map sends coordinates to Photon. Public Photon receives four decimal places. Custom servers receive exact coordinates and can look up visible map places automatically." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando apri una foto o un video con posizione o cerchi un luogo sulla mappa, le coordinate vengono inviate a Photon. Il servizio pubblico riceve quattro cifre decimali. I server personalizzati ricevono le coordinate esatte e possono cercare automaticamente i luoghi visibili sulla mappa."
+          }
+        }
+      }
+    },
     "Options" : {
       "localizations" : {
         "it" : {
@@ -8810,7 +8925,14 @@
       }
     },
     "Photon Server" : {
-
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server Photon"
+          }
+        }
+      }
     },
     "Photos" : {
       "localizations" : {
@@ -8863,6 +8985,36 @@
     },
     "Place" : {
 
+    },
+    "Place-name Language" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lingua dei nomi dei luoghi"
+          }
+        }
+      }
+    },
+    "Place names by [Photon](https://photon.komoot.io) · © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nomi dei luoghi forniti da [Photon](https://photon.komoot.io) · © [collaboratori di OpenStreetMap](https://www.openstreetmap.org/copyright)"
+          }
+        }
+      }
+    },
+    "Place names come from Immich. Mimich sends no coordinates to Photon." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I nomi dei luoghi provengono da Immich. Mimich non invia coordinate a Photon."
+          }
+        }
+      }
     },
     "Places" : {
       "localizations" : {
@@ -9102,9 +9254,6 @@
       }
     },
     "Public Links" : {
-
-    },
-    "Public Photon for manual lookups" : {
 
     },
     "Quota" : {
@@ -9648,6 +9797,16 @@
         }
       }
     },
+    "Reset to Default" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristina predefinito"
+          }
+        }
+      }
+    },
     "Resolution" : {
       "localizations" : {
         "it" : {
@@ -9858,9 +10017,6 @@
         }
       }
     },
-    "Save Server" : {
-
-    },
     "Save the library before validating its paths." : {
       "localizations" : {
         "it" : {
@@ -10008,6 +10164,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cerca un luogo"
+          }
+        }
+      }
+    },
+    "Search languages" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca lingue"
           }
         }
       }
@@ -11546,6 +11712,36 @@
         }
       }
     },
+    "Test & Save" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica e salva"
+          }
+        }
+      }
+    },
+    "Test failed. Saved settings are unchanged." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica non riuscita. Impostazioni salvate invariate."
+          }
+        }
+      }
+    },
+    "Testing…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica in corso…"
+          }
+        }
+      }
+    },
     "Text in Images" : {
       "localizations" : {
         "it" : {
@@ -12595,12 +12791,32 @@
         }
       }
     },
+    "Use Local Names" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa nomi locali"
+          }
+        }
+      }
+    },
     "Use paths on the Immich server, one per line. Up to 128 paths and exclusion patterns." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usa i percorsi sul server Immich, uno per riga. Sono consentiti fino a 128 percorsi e pattern di esclusione."
+          }
+        }
+      }
+    },
+    "Use Photon for Place Names" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa Photon per i nomi dei luoghi"
           }
         }
       }

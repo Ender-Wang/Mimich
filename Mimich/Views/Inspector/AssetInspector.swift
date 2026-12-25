@@ -64,7 +64,7 @@ struct AssetInfoButton: View {
         .popover(isPresented: presented, arrowEdge: above ? .top : .bottom) {
             // Native toolbar items live outside the grid's environment, including Locked Folder.
             if let session = model.session {
-                AssetInfoPopover(presented: presented, assetID: assetID, source: source, above: above, move: move)
+                AssetInfoPopover(presented: presented, assetID: assetID, model: model, source: source, above: above, move: move)
                     .environment(session)
                     .focusedSceneValue(\.gridModel, model)
             }
@@ -115,8 +115,10 @@ private struct InfoPopoverSource: NSViewRepresentable {
 
 private struct AssetInfoPopover: View {
     @Environment(LibrarySession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var presented: Bool
     let assetID: String?
+    let model: AssetGridModel
     let source: InfoPopoverSource
     let above: Bool
     let move: (KeyPress) -> KeyPress.Result
@@ -279,8 +281,13 @@ private struct AssetInfoPopover: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 180, maxHeight: 180)
                     .clipShape(.rect(cornerRadius: 10))
-                    let place = [exif?.city, exif?.state, exif?.country].compactMap { $0 }.joined(separator: ", ")
-                    if !place.isEmpty { Text(place).font(.callout).multilineTextAlignment(.center) }
+                    let pending = model.infoAnchor == .viewer && model.isResolvingPlace(for: asset.id)
+                    let place = pending ? "" : model.viewerAddress(for: asset) ?? [exif?.city, exif?.state, exif?.country].compactMap { $0 }.joined(separator: ", ")
+                    Text(place).font(.callout).multilineTextAlignment(.center)
+                        .contentTransition(.opacity)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: place)
+                        .frame(height: place.isEmpty ? 0 : nil)
+                        .accessibilityHidden(place.isEmpty)
                 }
             }
 
