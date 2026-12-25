@@ -1605,6 +1605,26 @@
         }
       }
     },
+    "360°" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "360°"
+          }
+        }
+      }
+    },
+    "360° Photo" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto a 360°"
+          }
+        }
+      }
+    },
     "A signed Mimich update feed hasn’t been configured." : {
 
     },
@@ -5500,6 +5520,16 @@
         }
       }
     },
+    "Fill Height" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adatta all’altezza"
+          }
+        }
+      }
+    },
     "Filmstrip" : {
 
     },
@@ -5681,6 +5711,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Adatta"
+          }
+        }
+      }
+    },
+    "Flat" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Piatta"
           }
         }
       }
@@ -6771,12 +6811,52 @@
         }
       }
     },
+    "Look Down" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda in basso"
+          }
+        }
+      }
+    },
     "Look In" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cerca in"
+          }
+        }
+      }
+    },
+    "Look Left" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda a sinistra"
+          }
+        }
+      }
+    },
+    "Look Right" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda a destra"
+          }
+        }
+      }
+    },
+    "Look Up" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda in alto"
           }
         }
       }
@@ -8514,6 +8594,16 @@
         }
       }
     },
+    "Panorama" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panorama"
+          }
+        }
+      }
+    },
     "Part %lld of %lld" : {
       "localizations" : {
         "en" : {
@@ -8920,6 +9010,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Foto non disponibile"
+          }
+        }
+      }
+    },
+    "Photo View" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vista foto"
           }
         }
       }
@@ -9803,6 +9903,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ripristina predefinito"
+          }
+        }
+      }
+    },
+    "Reset View" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristina vista"
           }
         }
       }

@@ -98,6 +98,7 @@ struct TimeBucketAssets: Decodable, Sendable {
     let isTrashed: [Bool]
     let thumbhash: [String?]
     let ratio: [Double?]
+    var projectionType: [String?]?
     let duration: [MediaDuration?]
     let fileCreatedAt: [String]
     var createdAt: [String?]?
@@ -113,6 +114,36 @@ struct TimeBucketAssets: Decodable, Sendable {
 
 enum AssetType: String, Decodable, Sendable {
     case image = "IMAGE", video = "VIDEO", audio = "AUDIO", other = "OTHER"
+}
+
+enum PhotoProjection: Sendable {
+    case unknown, flat, equirectangular, insp
+
+    init(isImage: Bool, type: String?, filename: String? = nil) {
+        guard isImage else { self = .flat; return }
+        switch type?.uppercased() {
+        case "EQUIRECTANGULAR": self = .equirectangular
+        case nil, "":
+            if let filename { self = filename.lowercased().hasSuffix(".insp") ? .insp : .flat }
+            else { self = .unknown }
+        default: self = .flat
+        }
+    }
+
+    var isCandidate: Bool { self == .equirectangular || self == .insp }
+}
+
+extension TimeBucketAssets {
+    func projection(at index: Int) -> PhotoProjection {
+        let type = projectionType.flatMap { $0.indices.contains(index) ? $0[index] : nil }
+        return PhotoProjection(isImage: isImage[index], type: type)
+    }
+}
+
+extension AssetResponse {
+    var photoProjection: PhotoProjection {
+        PhotoProjection(isImage: type == .image, type: exifInfo?.projectionType, filename: originalFileName)
+    }
 }
 
 struct Exif: Decodable, Sendable {

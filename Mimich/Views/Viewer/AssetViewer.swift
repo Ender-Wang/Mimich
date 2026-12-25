@@ -27,6 +27,8 @@ struct AssetViewer: View {
     @Bindable var model: AssetGridModel
     let item: AssetItem
     @Binding var playLive: Bool
+    @Binding var sphereID: String?
+    @State private var canvasHeight: CGFloat = 0
     let onDelete: ([String]) -> Void
     var onTags: ([String], Bool) -> Void = { _, _ in }
     /// ⌫ in an album: takes the photo out of it.
@@ -49,6 +51,7 @@ struct AssetViewer: View {
     @AppStorage(PhotoFaces.shownKey) private var faceNamesShown = false
     var isPresentation = false
     var showsMedia = true
+    var flyingSphere = false
     var showsControls = true
     @FocusState private var isFocused: Bool
     private enum LiveHold { case keyboard, pointer }
@@ -104,6 +107,8 @@ struct AssetViewer: View {
             }
         }
         .clipped()
+        .coordinateSpace(name: "photoCanvas")
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { canvasHeight = $0 }
         .deferredContextMenu {
             if isPresentation, let viewer {
                 if !item.isVideo {
@@ -210,7 +215,7 @@ struct AssetViewer: View {
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { pageSize = $0 }
             .scaleEffect(pull.wrappedValue.scale)
             .offset(y: pull.wrappedValue.distance)
-            .opacity(showsMedia ? 1 : 0)
+            .opacity(showsMedia || flyingSphere ? 1 : 0)
 
             if !isPresentation {
                 HStack {
@@ -344,7 +349,7 @@ struct AssetViewer: View {
 
     @ViewBuilder private var mediaItem: some View {
         ZStack {
-            if returning || viewer?.window != nil && !isPresentation {
+            if (returning && !flyingSphere) || (viewer?.window != nil && !isPresentation) {
                 Color.clear
             } else if item.isVideo {
                 AssetVideoPlayer(client: session.client, assetID: item.id,
@@ -363,7 +368,10 @@ struct AssetViewer: View {
                     .modifier(ViewerVideoOptionsPlacement(visible: !isPresentation || viewer?.controlsVisible != false))
                     .draggable(OriginalTransfer(id: item.id, isVideo: true, client: session.client))
             } else {
-                ZoomableImage(item: item, rotation: viewer?.rotation ?? 0, faces: faces, isZoomed: $isZoomed,
+                ZoomableImage(item: item, model: model, rotation: viewer?.rotation ?? 0, faces: faces,
+                              canvasHeight: canvasHeight, settled: showsMedia && landing == nil && turnID == nil &&
+                                pageFraction == 0 && pull.wrappedValue.distance == 0 && model.viewerID == item.id,
+                              flyingSphere: flyingSphere, sphereID: $sphereID, isZoomed: $isZoomed,
                               zoomRequest: zoomRequest) { pressed in
                     guard model.viewerID == item.id else { return }
                     if pressed { beginLiveHold(.pointer) } else { endLiveHold(.pointer) }
@@ -858,11 +866,17 @@ extension ImagePipeline {
 /// user zooms in past 1×. Pinch or double-click to zoom, drag or scroll to pan. On an HDR display, HDR
 /// originals are drawn in extended dynamic range over the SDR preview.
 private struct ZoomableImage: View {
+    @Environment(\.sphereFlightTile) private var sphereFlightTile
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: AssetItem
+    let model: AssetGridModel
     let rotation: Int
     var faces: [PeopleFace] = []
+    let canvasHeight: CGFloat
+    let settled: Bool
+    let flyingSphere: Bool
+    @Binding var sphereID: String?
     @Binding var isZoomed: Bool
     var zoomRequest: PhotoZoomRequest?
     let livePressChanged: (Bool) -> Void
@@ -873,12 +887,22 @@ private struct ZoomableImage: View {
     @AuditedBitmap(.viewerHDR) private var hdrImage: CGImage?
     @State private var hdrCandidate: Bool?
     @State private var hasOriginal = false
+    @State private var originalDisplayed = false
     @State private var scale: CGFloat = 1
     @GestureState private var pinch: MagnifyGesture.Value?
     @State private var pointer: CGPoint?
     @State private var fitAnimation = ViewerFitAnimation()
     @State private var offset: CGPoint = .zero
     @State private var dragStart: CGPoint?
+    @State private var fillingHeight = false
+    @State private var interacted = false
+    @State private var spherePreview: (image: CGImage, metadata: SphereMetadata)?
+    @State private var opening = SphereOpening.waiting
+
+    private var inSphere: Bool { opening == .ready && sphereID == item.id && rotation % 360 == 0 }
+    private var waitingForSphere: Bool {
+        item.projection.isCandidate && opening == .waiting && rotation % 360 == 0 && !interacted
+    }
 
     private var displayedScale: CGFloat { min(8, max(1, scale * (pinch?.magnification ?? 1))) }
 
@@ -889,7 +913,9 @@ private struct ZoomableImage: View {
             let aspect = bitmap.map { Double($0.width) / Double($0.height) } ?? (item.ratio > 0 ? item.ratio : 1)
             let ratio = swapsAxes ? 1 / aspect : aspect
             let fit = AVMakeRect(aspectRatio: CGSize(width: ratio, height: 1), insideRect: CGRect(origin: .zero, size: geo.size))
-            let geometry = ViewerZoomGeometry(fit: fit)
+            let fill = PanoramaFill(fit: fit, viewport: CGSize(width: geo.size.width, height: canvasHeight),
+                                    stageTop: geo.frame(in: .named("photoCanvas")).minY)
+            let geometry = ViewerZoomGeometry(fit: fit, fill: fill)
             let position = geometry.offset(offset, from: scale, to: displayedScale, around: pinch?.startLocation)
             ZStack {
                 if let image = bitmap {
@@ -935,12 +961,39 @@ private struct ZoomableImage: View {
                 if case .active(let point) = phase { pointer = point } else { pointer = nil }
             }
             .onChange(of: zoomRequest) { _, request in
-                if let request { zoom(request.zoom, around: pointer, in: geometry) }
+                if let request, !inSphere { zoom(request.zoom, around: pointer, in: geometry) }
             }
-            .background(ViewerScrollPan(isEnabled: displayedScale > 1) { delta in
+            .background(ViewerScrollPan(isEnabled: !inSphere && displayedScale > 1) { delta in
                 fitAnimation.stop()
-                offset = geometry.bounded(CGPoint(x: offset.x + delta.width, y: offset.y + delta.height), at: scale)
+                pan(to: CGPoint(x: offset.x + delta.width, y: offset.y + delta.height), in: geometry)
             })
+            .opacity(waitingForSphere || inSphere || flyingSphere ? 0 : 1)
+            .allowsHitTesting(!inSphere && !waitingForSphere)
+            .accessibilityHidden(inSphere || waitingForSphere)
+            .overlay {
+                let size = geo.size
+                let frame = sphereFlightTile ?? CGRect(origin: .zero, size: size)
+                // Keep Metal at the final drawable size. Only the visible crop moves with the thumbnail.
+                ZStack(alignment: .topLeading) {
+                    Color.clear.allowsHitTesting(false)
+                    panoramaControls(fill)
+                }
+                .frame(width: size.width, height: size.height)
+                .scaleEffect(max(frame.width / max(1, size.width), frame.height / max(1, size.height)))
+                .frame(width: frame.width, height: frame.height)
+                .clipped()
+                .opacity(sphereFlightTile == nil ? 1 : 0)
+                .position(x: frame.midX, y: frame.midY)
+                if waitingForSphere && !flyingSphere { ProgressView().controlSize(.large) }
+            }
+            .onChange(of: fill) { old, new in
+                guard fillingHeight else { return }
+                guard let new else { zoomToFit(); return }
+                fitAnimation.stop()
+                let progress = offset.x / max(1, old?.travel ?? 0)
+                offset = new.position(x: progress * new.travel)
+                scale = new.scale
+            }
         }
         // The window clips zoomed media. Keep the stage and its controls at the fitted size.
         .overlay(alignment: .topLeading) {
@@ -955,13 +1008,38 @@ private struct ZoomableImage: View {
         .task { await load() }
         .onChange(of: holdingPhoto) { livePressChanged(holdingPhoto) }
         .task(id: [showHDR, hasOriginal]) { await loadDetail() }
-        .onChange(of: displayedScale) { _, value in isZoomed = value > 1 }
+        .onChange(of: displayedScale) { _, value in if !inSphere { isZoomed = value > 1 } }
+        .onChange(of: inSphere) { if !inSphere { isZoomed = displayedScale > 1 } }
         .onChange(of: scale) { _, newValue in
             if newValue > 1.1 { hasOriginal = true }
         }
     }
 
+    @ViewBuilder private func panoramaControls(_ fill: PanoramaFill?) -> some View {
+        if let spherePreview, rotation % 360 == 0, item.projection != .flat {
+            SpherePhoto(item: item, model: model, preview: spherePreview.image, metadata: spherePreview.metadata,
+                        settled: settled, canOpen: !interacted && !holdingPhoto, flatZoomed: displayedScale > 1,
+                        zoomRequest: zoomRequest, sphereID: $sphereID, isZoomed: $isZoomed, opening: $opening)
+                .onDisappear { opening = .waiting }
+        } else if let fill {
+            Button("Fill Height") {
+                interacted = true
+                fillingHeight = true
+                animate(to: fill.scale, position: fill.position(x: 0))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .padding(16)
+            .opacity(displayedScale > 1 ? 0 : 1)
+            .allowsHitTesting(displayedScale <= 1)
+            .accessibilityHidden(displayedScale > 1)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: displayedScale > 1)
+        }
+    }
+
     private func zoom(_ zoom: PhotoZoomRequest.Zoom, around point: CGPoint?, in geometry: ViewerZoomGeometry) {
+        interacted = true
+        fillingHeight = false
         let target: CGFloat = switch zoom {
         case .zoomIn: min(8, scale * 1.5)
         case .zoomOut: max(1, scale / 1.5)
@@ -976,11 +1054,26 @@ private struct ZoomableImage: View {
     }
 
     private func zoomToFit() {
+        fillingHeight = false
+        animate(to: 1, position: .zero)
+    }
+
+    private func animate(to target: CGFloat, position: CGPoint) {
         let start = (scale: scale, offset: offset)
         dragStart = nil
         fitAnimation.start(on: NSApp.keyWindow?.screen, reduceMotion: reduceMotion) { remaining in
-            scale = 1 + (start.scale - 1) * remaining
-            offset = CGPoint(x: start.offset.x * remaining, y: start.offset.y * remaining)
+            scale = target + (start.scale - target) * remaining
+            offset = CGPoint(x: position.x + (start.offset.x - position.x) * remaining,
+                             y: position.y + (start.offset.y - position.y) * remaining)
+        }
+    }
+
+    private func pan(to point: CGPoint, in geometry: ViewerZoomGeometry) {
+        if fillingHeight, let fill = geometry.fill, scale == fill.scale {
+            offset = fill.position(x: point.x)
+        } else {
+            fillingHeight = false
+            offset = geometry.bounded(point, at: scale)
         }
     }
 
@@ -996,7 +1089,11 @@ private struct ZoomableImage: View {
     private func magnify(in geometry: ViewerZoomGeometry) -> some Gesture {
         MagnifyGesture()
             .updating($pinch) { value, state, _ in state = value }
-            .onChanged { _ in fitAnimation.stop() }
+            .onChanged { _ in
+                interacted = true
+                fillingHeight = false
+                fitAnimation.stop()
+            }
             .onEnded { value in
                 let target = min(8, max(1, scale * value.magnification))
                 offset = geometry.offset(offset, from: scale, to: target, around: value.startLocation)
@@ -1011,7 +1108,7 @@ private struct ZoomableImage: View {
                 fitAnimation.stop()
                 let start = dragStart ?? offset
                 dragStart = start
-                offset = geometry.bounded(CGPoint(x: start.x + value.translation.width, y: start.y + value.translation.height), at: scale)
+                pan(to: CGPoint(x: start.x + value.translation.width, y: start.y + value.translation.height), in: geometry)
             }
             .onEnded { _ in dragStart = nil }
     }
@@ -1019,7 +1116,12 @@ private struct ZoomableImage: View {
     private func load() async {
         let pipeline = session.pipeline
         image = pipeline.viewerPreview(item.id)
-        if let preview = await pipeline.thumbnail(item.id, size: .preview) { image = preview }
+        let result = await pipeline.viewerPhoto(item.id)
+        guard !Task.isCancelled else { return }
+        guard let preview = result else { opening = .unavailable; return }
+        if !originalDisplayed { image = preview.image }
+        guard let metadata = preview.sphere, metadata.fullCanvas else { opening = .unavailable; return }
+        spherePreview = (preview.image, metadata)
     }
 
     /// Caps a zoomed HDR bitmap (8 bytes per pixel) at about 230 MB.
@@ -1039,6 +1141,7 @@ private struct ZoomableImage: View {
         if hdr != nil {
             MimichPerformanceTrace.memoryCheckpoint("viewerHDRReady", session: session)
         } else if hasOriginal, let original = await session.pipeline.original(item.id, edited: true), !Task.isCancelled {
+            originalDisplayed = true
             image = original
             MimichPerformanceTrace.memoryCheckpoint("viewerOriginalReady", session: session)
         }
@@ -1047,7 +1150,9 @@ private struct ZoomableImage: View {
     /// Immich doesn't flag HDR photos; skip formats that can't be HDR before downloading.
     private func isHDRCandidate() async -> Bool {
         if let hdrCandidate { return hdrCandidate }
-        guard let asset = try? await session.client.asset(item.id), !Task.isCancelled else { return false }
+        if item.projection.isCandidate && !hasOriginal { return false }
+        guard let asset = await model.viewerAsset(item.id), !Task.isCancelled else { return false }
+        if asset.photoProjection.isCandidate && !hasOriginal { return false }
         hdrCandidate = HDRPhotos.mayContainHDR(mimeType: asset.originalMimeType)
         return hdrCandidate ?? false
     }

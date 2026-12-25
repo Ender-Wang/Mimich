@@ -100,6 +100,12 @@ struct ViewerContextMenu: View {
 struct ViewerPresentation: View {
     @Bindable var state: ViewerState
     @State private var live = false
+    @State private var sphereID: String?
+    @State private var zoomRequest: PhotoZoomRequest?
+
+    private func zoom(_ value: PhotoZoomRequest.Zoom) {
+        zoomRequest = PhotoZoomRequest(zoom: value, generation: (zoomRequest?.generation ?? 0) + 1)
+    }
     @State private var lastInteraction = Date()
     @State private var overControls = false
     @State private var videoOptionsPresented = false
@@ -108,7 +114,8 @@ struct ViewerPresentation: View {
         ZStack(alignment: .bottom) {
             Color.black.ignoresSafeArea()
             if let id = state.model.viewerID, let item = state.model.item(id) {
-                AssetViewer(model: state.model, item: item, playLive: $live, onDelete: { _ in }, isPresentation: true)
+                AssetViewer(model: state.model, item: item, playLive: $live, sphereID: $sphereID, onDelete: { _ in },
+                            zoomRequest: zoomRequest, onZoom: zoom, isPresentation: true)
                     .id(id)
                     .transition(state.fade ? .opacity : .identity)
             }
@@ -141,6 +148,8 @@ struct ViewerPresentation: View {
         .environment(\.colorScheme, .dark)
         .animation(state.fade ? .easeInOut(duration: 0.35) : nil, value: state.model.viewerID)
         .focusedSceneValue(\.viewerState, state)
+        .focusedSceneValue(\.photoZoom, state.currentID.flatMap(state.model.item)?.isVideo == false ? PhotoZoomAction(zoom: zoom) : nil)
+        .onChange(of: state.model.viewerID) { sphereID = nil }
         .onPreferenceChange(VideoOptionsPresented.self) { videoOptionsPresented = $0 }
         .alert("Something Went Wrong", isPresented: Binding(get: { state.model.lastError != nil }, set: { if !$0 { state.model.lastError = nil } })) {
             Button("OK") {}

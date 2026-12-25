@@ -1,8 +1,33 @@
 import SwiftUI
 
+/// The fitted stage excludes the toolbar and strip. The enlarged photo covers both.
+struct PanoramaFill: Equatable {
+    let scale: CGFloat
+    let centerY: CGFloat
+    let travel: CGFloat
+
+    static func isWide(ratio: Double) -> Bool {
+        ratio.isFinite && ratio >= 2.5
+    }
+
+    init?(fit: CGRect, viewport: CGSize, stageTop: CGFloat) {
+        guard fit.height > 0, Self.isWide(ratio: fit.width / fit.height), viewport.width > 0 else { return nil }
+        let target = viewport.height / fit.height
+        guard target > 1, target <= 8, fit.width * target >= viewport.width else { return nil }
+        scale = target
+        centerY = viewport.height / 2 - stageTop - fit.midY
+        travel = (fit.width * target - viewport.width) / 2
+    }
+
+    func position(x: CGFloat) -> CGPoint {
+        CGPoint(x: max(-travel, min(travel, x)), y: centerY)
+    }
+}
+
 /// Offsets are relative to the fitted image center, in the viewport's coordinates.
 struct ViewerZoomGeometry {
     let fit: CGRect
+    var fill: PanoramaFill?
 
     func offset(_ offset: CGPoint, from scale: CGFloat, to target: CGFloat, around pointer: CGPoint?) -> CGPoint {
         let factor = target / scale

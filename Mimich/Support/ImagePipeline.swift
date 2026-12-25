@@ -9,7 +9,7 @@ import Nuke
 
 /// Size in backing pixels. Bucketing limits churn as a window is dragged between widths.
 struct DisplayThumbnail: Hashable, Sendable {
-    enum Surface: String, CaseIterable, Sendable { case grid, timeline, browse, albumCover, mapPin, mapPlace, person }
+    enum Surface: String, CaseIterable, Sendable { case grid, timeline, browse, albumCover, mapPin, mapPlace, person, globe }
 
     let size: ImmichClient.ThumbnailSize
     let pixels: Int
@@ -17,7 +17,7 @@ struct DisplayThumbnail: Hashable, Sendable {
 
     init(size: ImmichClient.ThumbnailSize, pixelWidth: CGFloat, pixelHeight: CGFloat, cropRatio: Double? = nil,
          surface: Surface = .grid) {
-        let ratio = cropRatio ?? 1
+        let ratio = surface == .globe ? 2 : cropRatio ?? 1
         let scale = ratio.isFinite && ratio > 0 ? min(2, max(ratio, 1 / ratio)) : 1
         let edge = min(2048, max(1, max(pixelWidth, pixelHeight) * scale))
         self.size = size
@@ -87,7 +87,7 @@ final class ImagePipeline: Sendable {
 
     func thumbnail(_ id: String, size: ImmichClient.ThumbnailSize, edited: Bool = true) async -> CGImage? {
         if edited, size == .thumbnail { return await displayThumbnail(id, rendition: Self.standardThumbnail) }
-        return await load(client.thumbnailRequest(id, size: size, edited: edited), key: "\(id)-\(size.rawValue)-\(edited)", maxPixelSize: nil)
+        return await load(client.thumbnailRequest(id, size: size, edited: edited), key: "\(id)-\(size.rawValue)-\(edited)", maxPixelSize: nil)?.image
     }
 
     func cachedDisplayThumbnail(_ id: String, rendition: DisplayThumbnail) -> CGImage? {
@@ -155,7 +155,7 @@ final class ImagePipeline: Sendable {
             if let accepting, !accepting(bytes) { throw URLError(.resourceUnavailable) }
             return bytes
         }
-        let image: CGImage?
+        var image: CGImage?
         #if canImport(Nuke)
         if let nuke {
             let requestID = "\(key)-\(started.0)-\(started.1)-\(accepting != nil)"
@@ -166,6 +166,9 @@ final class ImagePipeline: Sendable {
         #else
         image = await decodeDisplay(pixels: rendition.pixels, data: data)
         #endif
+        if rendition.surface == .globe, let source = image, !Task.isCancelled {
+            image = GlobeThumbnail.project(source) ?? source
+        }
         return evictionLock.withLock {
             guard started == (revision, revisions[key, default: 0]) else {
                 client.session.configuration.urlCache?.removeCachedResponse(for: request)
@@ -257,7 +260,20 @@ final class ImagePipeline: Sendable {
 
     /// Full-resolution original (HEIC, RAW, JPEG…), downsampled to `maxPixelSize`.
     func original(_ id: String, maxPixelSize: Int = 8192, edited: Bool = false) async -> CGImage? {
-        await load(client.originalRequest(id, edited: edited), key: "\(id)-original-\(edited)", maxPixelSize: maxPixelSize, isOriginal: true)
+        await load(client.originalRequest(id, edited: edited), key: "\(id)-original-\(edited)", maxPixelSize: maxPixelSize, isOriginal: true)?.image
+    }
+
+    // Carry XMP through the same cache entry as the decoded pixels, including prefetched previews.
+    func viewerPhoto(_ id: String, originalLimit: Int? = nil) async -> (image: CGImage, sphere: SphereMetadata?)? {
+        let entry: DisplayBitmap?
+        if let originalLimit {
+            entry = await load(client.originalRequest(id, edited: true), key: "\(id)-original-true",
+                               maxPixelSize: originalLimit, isOriginal: true, cacheResult: false)
+        } else {
+            entry = await load(client.thumbnailRequest(id, size: .preview),
+                               key: "\(id)-\(ImmichClient.ThumbnailSize.preview.rawValue)-true", maxPixelSize: nil)
+        }
+        return entry.map { ($0.image, $0.sphere) }
     }
 
     /// The original decoded to HDR, or nil when it has no gain map or HDR transfer function.
@@ -337,23 +353,28 @@ final class ImagePipeline: Sendable {
         client.session.configuration.urlCache?.removeCachedResponse(for: request)
     }
 
-    @concurrent private func load(_ request: URLRequest, key: String, maxPixelSize: Int?, isOriginal: Bool = false) async -> CGImage? {
+    @concurrent private func load(_ request: URLRequest, key: String, maxPixelSize: Int?, isOriginal: Bool = false,
+                                  cacheResult: Bool = true) async -> DisplayBitmap? {
         guard !Task.isCancelled else { return nil }
         let started = evictionLock.withLock { (revision, revisions[key, default: 0]) }
-        if let cached = cache.image(for: key) { return cached }
+        if let cached = cache.entry(for: key), cacheResult || cached.image.width <= (maxPixelSize ?? .max) { return cached }
         if isOriginal { DisplayImageMemoryTrace.originalRequested() }
         let data = try? await client.data(for: request)
         guard !Task.isCancelled else { return nil }
-        let image = data.flatMap { Self.decode($0, maxPixelSize: maxPixelSize) }
+        let entry = data.flatMap { bytes -> DisplayBitmap? in
+            guard let image = Self.decode(bytes, maxPixelSize: maxPixelSize) else { return nil }
+            let sphere = SphereMetadata.matchesCanvas(width: image.width, height: image.height) ? SphereMetadata(bytes) : nil
+            return DisplayBitmap(image, pixels: 0, key: key, sphere: sphere)
+        }
         return evictionLock.withLock {
             // A request started before eviction may finish after the delayed purge.
             guard started == (revision, revisions[key, default: 0]) else {
                 client.session.configuration.urlCache?.removeCachedResponse(for: request)
                 return nil
             }
-            guard !Task.isCancelled, let image else { return nil }
-            cache.insert(image, for: key)
-            return image
+            guard !Task.isCancelled, let entry else { return nil }
+            if cacheResult { cache.insert(entry) }
+            return entry
         }
     }
 
@@ -400,16 +421,21 @@ final class BitmapMemoryCache: Sendable {
         #endif
     }
 
-    func image(for key: String) -> CGImage? { storage.object(forKey: key as NSString)?.image }
+    func image(for key: String) -> CGImage? { entry(for: key)?.image }
 
     func insert(_ image: CGImage, for key: String) {
-        let entry = DisplayBitmap(image, pixels: 0, key: key)
+        insert(DisplayBitmap(image, pixels: 0, key: key))
+    }
+
+    fileprivate func entry(for key: String) -> DisplayBitmap? { storage.object(forKey: key as NSString) }
+
+    fileprivate func insert(_ entry: DisplayBitmap) {
         #if DEBUG
         mutationLock.lock()
         defer { mutationLock.unlock() }
         trace?.insert(entry)
         #endif
-        storage.setObject(entry, forKey: key as NSString, cost: entry.cost)
+        storage.setObject(entry, forKey: entry.key as NSString, cost: entry.cost)
     }
 
     func remove(_ key: String) {
@@ -439,15 +465,95 @@ final class BitmapMemoryCache: Sendable {
 }
 
 private final class DisplayBitmap: Sendable {
+    let sphere: SphereMetadata?
     let image: CGImage
     let pixels: Int
     let key: String
     var cost: Int { image.bytesPerRow * image.height }
 
-    init(_ image: CGImage, pixels: Int, key: String) {
+    init(_ image: CGImage, pixels: Int, key: String, sphere: SphereMetadata? = nil) {
+        self.sphere = sphere
         self.image = image
         self.pixels = pixels
         self.key = key
+    }
+}
+
+/// Orthographic view of the front hemisphere. Runs once per grid rendition on the thumbnail queue.
+enum GlobeThumbnail {
+    static func project(_ image: CGImage) -> CGImage? {
+        let side = image.height
+        guard SphereMetadata.matchesCanvas(width: image.width, height: side),
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let format = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let source = CGContext(data: nil, width: side * 2, height: side, bitsPerComponent: 8,
+                                     bytesPerRow: side * 8, space: space, bitmapInfo: format),
+              let output = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+                                     bytesPerRow: side * 4, space: space, bitmapInfo: format),
+              let input = source.data?.assumingMemoryBound(to: UInt32.self),
+              let pixels = output.data?.assumingMemoryBound(to: UInt32.self) else { return nil }
+        source.draw(image, in: CGRect(x: 0, y: 0, width: side * 2, height: side))
+        output.clear(CGRect(x: 0, y: 0, width: side, height: side))
+        return withExtendedLifetime(source) {
+            let radius = Double(side) / 2
+            let units = Double(side) / .pi
+            for row in 0..<side {
+                guard !Task.isCancelled else { return nil }
+                let y = (Double(row) + 0.5 - radius) / radius
+                let halfWidth = radius * sqrt(1 - y * y)
+                let start = Int(ceil(radius - halfWidth - 0.5))
+                let sourceRow = Int(radius + asin(y) * units) * side * 2
+                for column in start..<(side - start) {
+                    let x = (Double(column) + 0.5 - radius) / halfWidth
+                    let longitude = asin(max(-1, min(1, x)))
+                    let index = sourceRow + Int(Double(side) + longitude * units)
+                    pixels[row * side + column] = input[index]
+                }
+            }
+            return output.makeImage()
+        }
+    }
+}
+
+/// Present only on 2:1 candidates. Many server previews have no embedded XMP.
+struct SphereMetadata: Sendable {
+    let fullCanvas: Bool
+    let yaw: Double?
+    let pitch: Double?
+
+    static func matchesCanvas(width: Int, height: Int) -> Bool {
+        height > 0 && abs(width - 2 * height) <= 2
+    }
+
+    init(_ data: Data) {
+        let metadata = CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCopyMetadataAtIndex($0, 0, nil) }
+        self.init { name in
+            guard let metadata else { return nil }
+            return CGImageMetadataCopyStringValueWithPath(metadata, nil, "GPano:\(name)" as CFString) as String?
+        }
+    }
+
+    init(read: (String) -> String?) {
+        func number(_ key: String) -> Double? {
+            guard let text = read(key), let value = Double(text), value.isFinite else { return nil }
+            return value
+        }
+        func complete(_ axis: String, _ offset: String) -> Bool {
+            let full = "FullPano\(axis)Pixels", cropped = "CroppedAreaImage\(axis)Pixels"
+            if read(offset) != nil, number(offset) != 0 { return false }
+            if read(full) == nil, read(cropped) == nil { return true }
+            guard let size = number(full), size > 0, size == number(cropped) else { return false }
+            return true
+        }
+        let fullWidth = number("FullPanoWidthPixels"), fullHeight = number("FullPanoHeightPixels")
+        let validSize = (fullWidth == nil && fullHeight == nil) ||
+            (fullWidth != nil && fullHeight != nil && abs((fullWidth ?? 0) - (fullHeight ?? 0) * 2) <= 2)
+        fullCanvas = validSize && (read("ProjectionType")?.lowercased() ?? "equirectangular") == "equirectangular"
+            && complete("Width", "CroppedAreaLeftPixels") && complete("Height", "CroppedAreaTopPixels")
+        yaw = number("InitialViewHeadingDegrees").map {
+            ($0 - (number("PoseHeadingDegrees") ?? 180)).remainder(dividingBy: 360) * .pi / 180
+        }
+        pitch = number("InitialViewPitchDegrees").map { min(90, max(-90, $0)) * .pi / 180 }
     }
 }
 

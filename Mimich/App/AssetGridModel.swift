@@ -75,6 +75,9 @@ struct AssetItem: Identifiable, Hashable, Sendable {
     var isTrashed: Bool
     let thumbhash: String?
     let ratio: Double
+    var projection: PhotoProjection = .unknown
+    var showsGlobe: Bool { projection == .equirectangular }
+    var gridRatio: Double { showsGlobe ? 1 : ratio }
     let durationMS: Int?
     let date: Date?
     var addedDate: Date?
@@ -93,6 +96,7 @@ struct AssetItem: Identifiable, Hashable, Sendable {
         id = r.id
         ownerId = r.ownerId
         isVideo = r.type == .video
+        projection = r.photoProjection
         isFavorite = r.isFavorite
         isTrashed = r.isTrashed
         thumbhash = r.thumbhash
@@ -117,6 +121,7 @@ struct AssetItem: Identifiable, Hashable, Sendable {
                 thumbhash: c.thumbhash[i], ratio: c.ratio[i] ?? 1, durationMS: c.duration[i]?.milliseconds,
                 date: ImmichDate.parse(c.fileCreatedAt[i]), livePhotoVideoID: c.livePhotoVideoId[i],
                 stackCount: c.stack?[i].flatMap { $0.count > 1 ? Int($0[1]) : nil })
+            item.projection = c.projection(at: i)
             item.latitude = c.latitude.flatMap { $0.indices.contains(i) ? $0[i] : nil }
             item.longitude = c.longitude.flatMap { $0.indices.contains(i) ? $0[i] : nil }
             item.city = c.city.flatMap { $0.indices.contains(i) ? $0[i] : nil }
@@ -219,7 +224,11 @@ final class AssetGridModel {
     }
     var viewerID: String? {
         didSet {
-            if oldValue != viewerID { viewerPlace = nil }
+            if oldValue != viewerID {
+                viewerPlace = nil
+                viewerDetail?.task.cancel()
+                viewerDetail = nil
+            }
             if (oldValue == nil) != (viewerID == nil) { infoAnchor = nil }
             if oldValue != viewerID, memoryPlayback?.status == .finished { memoryPlayback?.status = .paused }
         }
@@ -249,6 +258,21 @@ final class AssetGridModel {
     }
 
     private var viewerPlace: ViewerPlace?
+
+    // HDR, projection detection and place names can all need the same open asset.
+    @ObservationIgnored private var viewerDetail: (revision: Int, task: Task<AssetResponse?, Never>)?
+
+    func viewerAsset(_ id: String) async -> AssetResponse? {
+        guard let session, id == viewerID, !Task.isCancelled else { return nil }
+        let revision = session.metadata.revision
+        if viewerDetail?.revision != revision {
+            viewerDetail?.task.cancel()
+            viewerDetail = (revision, Task { [client = session.client] in try? await client.asset(id) })
+        }
+        let asset = await viewerDetail?.task.value
+        guard !Task.isCancelled, id == viewerID, asset?.id == id, session.metadata.revision == revision else { return nil }
+        return asset
+    }
 
     var placeRequest: PlaceRequest? {
         guard let id = viewerID, let session, session.user != nil, session.lockedFolder == nil,
@@ -292,7 +316,7 @@ final class AssetGridModel {
         var country = request.country
         var city = request.city
         if point == nil || city == nil {
-            if let asset = try? await session.client.asset(request.id) {
+            if let asset = await viewerAsset(request.id) {
                 guard asset.id == request.id, !asset.isTrashed, asset.visibility != "locked",
                       asset.visibility != "hidden" else { return }
                 if let exif = asset.exifInfo {
@@ -400,7 +424,7 @@ final class AssetGridModel {
     }
 
     func aspectRatio(_ section: Int, _ item: Int) -> Double? {
-        asset(section, item)?.ratio
+        asset(section, item)?.gridRatio
     }
 
     func galleryRow(section: Int, item: Int, gallery: JustifiedGallery) -> (group: TimelineGrouping.Group, row: JustifiedGallery.Row)? {

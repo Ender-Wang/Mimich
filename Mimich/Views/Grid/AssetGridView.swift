@@ -125,6 +125,7 @@ struct AssetGridHost<Header: View>: View {
     @AppStorage(PhotoFaces.shownKey) private var faceNamesShown = false
     @State private var tagRequest: ExploreTagRequest?
     @State private var playLive = false
+    @State private var sphereID: String?
     @State private var utilities = AssetsUtilities()
     @State private var viewerFrames: ViewerFrames?
     @State private var previewID: String?
@@ -234,13 +235,15 @@ struct AssetGridHost<Header: View>: View {
             .environment(\.movingViewerAsset, movingAssetID)
             .transformEnvironment(\.mimichHoverSuppressed) { $0 = $0 || movingAssetID != nil }
             if let item = viewerItem ?? returningItem {
-                AssetViewer(model: model, item: item, playLive: $playLive, onDelete: requestDelete, onTags: requestTagChange,
+                AssetViewer(model: model, item: item, playLive: $playLive, sphereID: $sphereID, onDelete: requestDelete, onTags: requestTagChange,
                             onRemove: requestRemoval, zoomRequest: photoZoom, onZoom: zoomPhoto,
                             faces: faceNamesShown ? photoFaces.boxes(for: item.id) : [],
                             closeAction: closeInlineViewer, manageFaces: canShowFaces ? { showingFaceList = true } : nil,
                             pull: pull,
                             showsMedia: presentedAssetID != nil && flight == nil,
+                            flyingSphere: flight?.sphereTile != nil,
                             showsControls: flight == nil ? presentedAssetID != nil : flightFitted)
+                    .environment(\.sphereFlightTile, flightFitted ? nil : flight?.sphereTile)
                     .padding(.top, viewerTopInset)
                     .ignoresSafeArea(.container, edges: windowToolbarInset == nil ? [] : .top)
                     .traceMimichFrame("viewer")
@@ -478,6 +481,8 @@ struct AssetGridHost<Header: View>: View {
             Text(model.lastError ?? "")
         }
         .onChange(of: model.viewerID) { _, id in
+            // The live camera stays mounted until the returning thumbnail covers it.
+            if id != nil || flight?.sphereTile == nil { sphereID = nil }
             MimichLayoutLog.event("viewer presented=\(id != nil)")
             MimichUITrace.state(.viewer, "presented", id != nil)
             playLive = false
@@ -577,13 +582,15 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private func makeFlight(id: String, frames: ViewerFrames, returning: Bool) -> ViewerFlight? {
-        guard !reduceMotion, frames.assetID == id, model.item(id) != nil, let tile = frames.tile,
-              let stage = frames.stage, tile.width > 0, tile.height > 0, tile.intersects(stage),
-              let image = session.pipeline.viewerPreview(id) else {
-            return nil
-        }
+        guard !reduceMotion, frames.assetID == id, let item = model.item(id), let tile = frames.tile,
+              let stage = frames.stage, tile.width > 0, tile.height > 0, tile.intersects(stage) else { return nil }
         let source = returning ? pull.wrappedValue.frame(in: stage) : stage
-        return ViewerFlight(assetID: id, image: image, tile: tile, stage: source, returning: returning)
+        let sphere = returning ? sphereID == id : item.projection.isCandidate
+        let globe = sphere && item.showsGlobe && previewID != id
+            ? session.pipeline.cachedDisplayThumbnailForTransition(id, surface: .globe) : nil
+        guard let image = globe ?? session.pipeline.viewerPreview(id) else { return nil }
+        return ViewerFlight(assetID: id, image: image, tile: tile, stage: source, returning: returning,
+                            sphereStageOrigin: sphere ? stage.origin : nil)
     }
 
     private func beginFlight(_ next: ViewerFlight) {
@@ -605,7 +612,10 @@ struct AssetGridHost<Header: View>: View {
         } completion: {
             guard flightAnimation == animationID else { return }
             flight = nil
-            if model.viewerID == nil { previewClosed?() }
+            if model.viewerID == nil {
+                sphereID = nil
+                previewClosed?()
+            }
         }
     }
 
@@ -1392,10 +1402,7 @@ struct AssetGridView: View {
 
     @ViewBuilder private func movingThumbnail(_ id: String) -> some View {
         if let asset = model.item(id) {
-            let image = session.pipeline.cachedDisplayThumbnailForTransition(id)
-            let placeholder = image == nil ? asset.thumbhash.flatMap { ThumbHash.cachedImage(base64: $0) } : nil
-            ThumbnailPicture(asset: asset, isSelected: model.selection.contains(id), corner: shownFit ? 6 : 0,
-                             toggleFavorite: nil, image: image, placeholder: placeholder, failed: false)
+            ThumbnailPicture.transition(asset, model: model, pipeline: session.pipeline, fit: shownFit)
         }
     }
 
@@ -1550,10 +1557,11 @@ extension GridColumns {
     func thumbnailRendition(for asset: AssetItem?, size: CGFloat, fit: Bool, scale: CGFloat,
                             surface: DisplayThumbnail.Surface, frame: CGRect? = nil) -> DisplayThumbnail {
         let width = tileSide > 0 ? tileSide : size
-        let estimated = fit ? min(self.width, width * max(1, JustifiedGallery.aspect(asset?.ratio))) : width
+        let estimated = fit ? min(self.width, width * max(1, JustifiedGallery.aspect(asset?.gridRatio))) : width
         let edge = max(1, frame.map { max($0.width, $0.height) } ?? estimated) * scale
-        return DisplayThumbnail(size: edge > 320 ? .preview : .thumbnail, pixelWidth: edge, pixelHeight: edge,
-                                cropRatio: fit ? nil : asset?.ratio, surface: surface)
+        let sourceEdge = asset?.showsGlobe == true ? edge * 2 : edge
+        return DisplayThumbnail(size: sourceEdge > 320 ? .preview : .thumbnail, pixelWidth: edge, pixelHeight: edge,
+                                cropRatio: fit ? nil : asset?.ratio, surface: asset?.showsGlobe == true ? .globe : surface)
     }
 
     func page(height: CGFloat) -> AssetGridModel.PageMetrics {
@@ -1863,11 +1871,12 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
         let rendition = self.rendition ?? measuredRendition
         let needsMeasurement = self.rendition == nil
         let cropRatio = fit ? nil : asset?.ratio
+        let surface: DisplayThumbnail.Surface = asset?.showsGlobe == true ? .globe : .grid
         let corner: CGFloat = fit ? 6 : 0
         let sourceSize = size
         let scale = displayScale
         Color.clear
-            .aspectRatio(fit ? JustifiedGallery.aspect(asset?.ratio) : 1, contentMode: .fit)
+            .aspectRatio(fit ? JustifiedGallery.aspect(asset?.gridRatio) : 1, contentMode: .fit)
             .overlay {
                 picture(corner: corner)
                     .contentShape(.rect(cornerRadius: corner))
@@ -1882,7 +1891,8 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
             .onGeometryChange(for: DisplayThumbnail?.self) { geometry in
                 guard needsMeasurement, geometry.size.width > 0, geometry.size.height > 0 else { return nil }
                 return DisplayThumbnail(size: sourceSize, pixelWidth: geometry.size.width * scale,
-                                        pixelHeight: geometry.size.height * scale, cropRatio: cropRatio)
+                                        pixelHeight: geometry.size.height * scale, cropRatio: cropRatio,
+                                        surface: surface)
             } action: { measuredRendition = $0 }
             .task(id: TaskKey(id: asset?.id, rendition: rendition, revision: session.metadata.imageRevision, visible: isVisible)) {
                 await load(rendition)
@@ -1920,7 +1930,11 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
             MimichPerformanceTrace.thumbnailDelivered(work, fromMemory: true)
             return
         }
-        image = image ?? pipeline.cachedDisplayThumbnailForTransition(id) ?? pipeline.cachedThumbnail(id, size: .thumbnail)
+        if rendition.surface == .globe {
+            image = image ?? pipeline.cachedDisplayThumbnailForTransition(id, surface: .globe)
+        } else {
+            image = image ?? pipeline.cachedDisplayThumbnailForTransition(id) ?? pipeline.cachedThumbnail(id, size: .thumbnail)
+        }
         if image == nil, let hash = asset?.thumbhash {
             placeholder = ThumbHash.cachedImage(base64: hash)
             if placeholder == nil {
@@ -1956,7 +1970,34 @@ private struct ThumbnailPicture: View {
     let placeholder: CGImage?
     let failed: Bool
 
+    static func transition(_ asset: AssetItem, model: AssetGridModel, pipeline: ImagePipeline, fit: Bool) -> Self {
+        let image = pipeline.cachedDisplayThumbnailForTransition(asset.id, surface: asset.showsGlobe ? .globe : nil)
+        let placeholder = image == nil ? asset.thumbhash.flatMap { ThumbHash.cachedImage(base64: $0) } : nil
+        return Self(asset: asset, isSelected: model.selection.contains(asset.id), corner: fit ? 6 : 0,
+                    toggleFavorite: nil, image: image, placeholder: placeholder, failed: false)
+    }
+
     var body: some View {
+        Group {
+            if asset?.showsGlobe == true {
+                artwork
+                    .overlay(Circle().fill(.ellipticalGradient(colors: [.clear, .black.opacity(0.32)],
+                                                            center: .center, startRadiusFraction: 0.28, endRadiusFraction: 0.5)))
+                    .clipShape(Circle())
+                    .accessibilityLabel("360° Photo")
+            } else {
+                artwork
+            }
+        }
+        .overlay(alignment: .topLeading) { favoriteBadge }
+        .overlay(alignment: .topTrailing) { stackBadge }
+        .overlay(alignment: .bottomLeading) { liveBadge }
+        .overlay(alignment: .bottomTrailing) { mediaBadge }
+        .clipShape(.rect(cornerRadius: corner))
+        .timelineSelection(isSelected, corner: corner, fit: corner > 0)
+    }
+
+    private var artwork: some View {
         Rectangle()
             .fill(.quaternary.opacity(0.5))
             .overlay {
@@ -1971,12 +2012,6 @@ private struct ThumbnailPicture: View {
                 }
             }
             .mimichMediaZoom(selected: isSelected)
-            .overlay(alignment: .topLeading) { favoriteBadge }
-            .overlay(alignment: .topTrailing) { stackBadge }
-            .overlay(alignment: .bottomLeading) { liveBadge }
-            .overlay(alignment: .bottomTrailing) { videoBadge }
-            .clipShape(.rect(cornerRadius: corner))
-            .timelineSelection(isSelected, corner: corner, fit: corner > 0)
     }
 
     @ViewBuilder
@@ -2021,7 +2056,7 @@ private struct ThumbnailPicture: View {
         }
     }
 
-    @ViewBuilder private var videoBadge: some View {
+    @ViewBuilder private var mediaBadge: some View {
         if let asset, asset.isVideo {
             HStack(spacing: 4) {
                 badgeIcon("play.fill")
@@ -2034,6 +2069,11 @@ private struct ThumbnailPicture: View {
             .shadow(color: .black.opacity(0.8), radius: 2)
             .padding(8)
             .allowsHitTesting(false)
+        } else if let asset, !asset.showsGlobe, PanoramaFill.isWide(ratio: asset.ratio) {
+            badgeIcon("pano")
+                .padding(8)
+                .accessibilityLabel("Panorama")
+                .allowsHitTesting(false)
         }
     }
 
