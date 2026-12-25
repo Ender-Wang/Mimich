@@ -53,7 +53,7 @@ Use only one source watcher per installed Debug build. Re-run the install comman
 
 Run `python3 Tests/DevelopmentAppChecks.py` to check source watching, process isolation, display names and File Provider identities in Debug and Release. Also run the normal integration and localization checks.
 
-Debug builds record tab changes, Search expansion, and viewer presentation in the macOS unified log. Set `MIMICH_TRACE_LAYOUT=1` in the Xcode scheme’s Run environment to include view frames. Watch the trace while reproducing a layout issue:
+Set `MIMICH_TRACE_LAYOUT=1` in the Xcode scheme’s Run environment to record tab changes, Search expansion, viewer presentation and view frames in the macOS unified log during a Debug run. Watch the trace while reproducing a layout issue.
 
 ```sh
 log stream --style compact --predicate 'subsystem == "io.github.ender-wang.Mimich" AND category == "Layout" AND process == "Mimich"'

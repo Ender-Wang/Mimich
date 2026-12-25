@@ -9,9 +9,11 @@ enum MimichLayoutLog {
     static let tracesFrames = ProcessInfo.processInfo.environment["MIMICH_TRACE_LAYOUT"] == "1"
     #endif
 
-    static func event(_ description: String) {
+    static func event(_ description: @autoclosure () -> String) {
         #if DEBUG
-        logger.notice("\(description, privacy: .public)")
+        guard tracesFrames else { return }
+        let message = description()
+        logger.notice("\(message, privacy: .public)")
         #endif
     }
 }
