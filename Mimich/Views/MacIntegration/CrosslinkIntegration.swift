@@ -89,7 +89,7 @@ final class CrosslinkDirectory {
         var seen = Set<String>()
         let found = NSWorkspace.shared.urlsForApplications(toOpen: probe).compactMap { url -> CrosslinkParticipant? in
             // This app and its other build are not listed; an app without an announcement does not take part.
-            guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, !id.hasPrefix("io.github.ender-wang.Mimich"),
+            guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, !id.lowercased().hasPrefix("io.github.ender-wang.mimich"),
                   // An app that cannot start (its program missing) is left out.
                   let program = bundle.executableURL, FileManager.default.isExecutableFile(atPath: program.path),
                   seen.insert(id).inserted, let kinds = Crosslink.announcedKinds(bundle.infoDictionary) else { return nil }

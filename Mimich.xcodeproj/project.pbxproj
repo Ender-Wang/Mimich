@@ -403,16 +403,16 @@
 					"DEBUG=1",
 					"$(inherited)",
 				);
-				MIMICH_APP_BUNDLE_ID = "io.github.ender-wang.Mimich.Dev";
-				MIMICH_APP_GROUP = "$(TeamIdentifierPrefix)io.github.ender-wang.Mimich.Dev";
-				MIMICH_APP_NAME = Mimich;
-				MIMICH_CROSSLINK_SCHEME = "immich-crosslink-dev";
-				MIMICH_CROSSLINK_VERSION = "0.2-dev";
-				MIMICH_URL_SCHEME = "mimich-dev";
 				INFOPLIST_KEY_CFBundleDisplayName = "$(MIMICH_APP_NAME)";
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.7.4;
+				MIMICH_APP_BUNDLE_ID = "io.github.ender-wang.mimich.dev";
+				MIMICH_APP_GROUP = "$(TeamIdentifierPrefix)$(MIMICH_APP_BUNDLE_ID)";
+				MIMICH_APP_NAME = Mimich;
+				MIMICH_CROSSLINK_SCHEME = "immich-crosslink-dev";
+				MIMICH_CROSSLINK_VERSION = "0.2-dev";
+				MIMICH_URL_SCHEME = "mimich-dev";
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
@@ -437,16 +437,16 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
-				MIMICH_APP_BUNDLE_ID = "io.github.ender-wang.Mimich";
-				MIMICH_APP_GROUP = "$(TeamIdentifierPrefix)io.github.ender-wang.Mimich";
-				MIMICH_APP_NAME = Mimich;
-				MIMICH_CROSSLINK_SCHEME = "immich-crosslink";
-				MIMICH_CROSSLINK_VERSION = 0.2;
-				MIMICH_URL_SCHEME = mimich;
 				INFOPLIST_KEY_CFBundleDisplayName = "$(MIMICH_APP_NAME)";
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.7.4;
+				MIMICH_APP_BUNDLE_ID = "io.github.ender-wang.mimich";
+				MIMICH_APP_GROUP = "$(TeamIdentifierPrefix)$(MIMICH_APP_BUNDLE_ID)";
+				MIMICH_APP_NAME = Mimich;
+				MIMICH_CROSSLINK_SCHEME = "immich-crosslink";
+				MIMICH_CROSSLINK_VERSION = 0.2;
+				MIMICH_URL_SCHEME = mimich;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = macosx;
 				SPARKLE_FEED_URL = "";
@@ -472,7 +472,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ender-wang.Mimich.Dev";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MIMICH_APP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
@@ -499,7 +499,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ender-wang.Mimich";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MIMICH_APP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
@@ -521,7 +521,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ender-wang.Mimich.Dev.Widget";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MIMICH_APP_BUNDLE_ID).Widget";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -546,7 +546,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ender-wang.Mimich.Widget";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MIMICH_APP_BUNDLE_ID).Widget";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -568,7 +568,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ender-wang.Mimich.Dev.FileProvider";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MIMICH_APP_BUNDLE_ID).FileProvider";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -592,7 +592,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ender-wang.Mimich.FileProvider";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MIMICH_APP_BUNDLE_ID).FileProvider";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;

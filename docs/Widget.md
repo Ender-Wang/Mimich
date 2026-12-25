@@ -41,9 +41,9 @@ The photo widgets have a **Next Photo** button (an interactive `Button(intent:)`
 
 ## App Group and signing
 
-The group is `$(TeamIdentifierPrefix)io.github.ender-wang.Mimich`. It is the `MIMICH_APP_GROUP` build setting, which is used in both entitlements files and in the `MimichAppGroup` key of both Info.plist files.
+The group is `$(TeamIdentifierPrefix)$(MIMICH_APP_BUNDLE_ID)`. It is the `MIMICH_APP_GROUP` build setting, which is used in both entitlements files and in the `MimichAppGroup` key of both Info.plist files.
 
-- **Release builds** (`scripts/release.sh`, which sets `DEVELOPMENT_TEAM`) get `$(TeamIdentifierPrefix)io.github.ender-wang.Mimich`. A team-prefixed group works with Developer ID on macOS 15 and later without a provisioning profile, and its `UserDefaults` suite holds the Next Photo positions and the requested sources.
+- **Release builds** (`scripts/release.sh`, which sets `DEVELOPMENT_TEAM`) get `$(TeamIdentifierPrefix)io.github.ender-wang.mimich`. A team-prefixed group works with Developer ID on macOS 15 and later without a provisioning profile, and its `UserDefaults` suite holds the Next Photo positions and the requested sources.
 - **Local ad-hoc Debug builds** have no team, so the group has no prefix. macOS may then ask for permission to access data from other apps, or block the container. Sign Debug builds with the team to try the widgets.
 
 `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` live in the project-level build settings, so the app and the extension always match.

@@ -18,7 +18,7 @@ STATE = ROOT / 'build/development'
 DERIVED = ROOT / 'build/DerivedData'
 PRODUCT = DERIVED / 'Build/Products/Debug/Mimich.app'
 DESTINATION = Path('/Applications') / PRODUCT.name
-BUNDLE_ID = 'io.github.ender-wang.Mimich.Dev'
+BUNDLE_ID = 'io.github.ender-wang.mimich.dev'
 WATCH_LOG = STATE / 'watch.log'
 WATCH_PID = STATE / 'watch.pid'
 

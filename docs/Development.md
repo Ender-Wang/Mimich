@@ -2,11 +2,11 @@
 
 Debug and Release use the same **Mimich** name and icon. The widget and Finder extension inherit the app’s display name in both configurations.
 
-Release uses `io.github.ender-wang.Mimich` and the `mimich://` widget scheme. Both configurations append `.Widget` and `.FileProvider` to their own app ID for the extensions.
+Release uses `io.github.ender-wang.mimich` and the `mimich://` widget scheme. Both configurations append `.Widget` and `.FileProvider` to their own app ID for the extensions. To change an identifier, edit `MIMICH_APP_BUNDLE_ID` in the project build settings. The app, both extensions and the App Group derive their values from it.
 
 The first build with the new identifiers starts with separate local data. Sign in again and reconfigure widgets and Finder access as needed. If an older build occupies `/Applications/Mimich.app`, move it aside before running the development installer.
 
-The Debug build has its own bundle identifier (`io.github.ender-wang.Mimich.Dev`), sandbox container, preferences, Keychain service, App Group, widget extension, and File Provider extension (`io.github.ender-wang.Mimich.Dev.FileProvider`). It registers `mimich-dev` and `immich-crosslink-dev` and keeps its credentials separate from Release. Sparkle updates are disabled in Debug so a published release cannot replace the local build.
+The Debug build has its own bundle identifier (`io.github.ender-wang.mimich.dev`), sandbox container, preferences, Keychain service, App Group, widget extension, and File Provider extension (`io.github.ender-wang.mimich.dev.FileProvider`). It registers `mimich-dev` and `immich-crosslink-dev` and keeps its credentials separate from Release. Sparkle updates are disabled in Debug so a published release cannot replace the local build.
 
 ## Sign Debug builds in Xcode
 
@@ -85,4 +85,4 @@ Enable `MIMICH_TRACE_FOCUS=1` alongside `MIMICH_TRACE_PERF=1` for focused diagno
 
 For a Photos scroll capture, repeat the same path at the same window size and speed. `photosScrollFocus` summarizes geometry callbacks, visibility changes, and final bitmap assignments. It includes the synchronous app work recorded between the callbacks with the largest gap. It cannot time SwiftUI layout or GPU composition. Its pipeline timings are process-wide and include prefetch and transport cache hits. In separate launches, `MIMICH_TRACE_PHOTOS_NO_FADE=1` isolates thumbnail fades and `MIMICH_TRACE_PHOTOS_FIXED_CHROME=1` isolates scroll-driven toolbar docking. The standard behavior is active with both variables unset.
 
-The Debug build registers its own [Finder location](FileProvider.md) and names new API keys “Mimich Finder” followed by the Mac’s name when available. Leave Finder access off for the public demo because it requires write permissions. Build copies under `build/` register their extensions with macOS too. Remove side builds when done and check that `pluginkit -m -A -v -i io.github.ender-wang.Mimich.Dev.FileProvider` lists only `/Applications`.
+The Debug build registers its own [Finder location](FileProvider.md) and names new API keys “Mimich Finder” followed by the Mac’s name when available. Leave Finder access off for the public demo because it requires write permissions. Build copies under `build/` register their extensions with macOS too. Remove side builds when done and check that `pluginkit -m -A -v -i io.github.ender-wang.mimich.dev.FileProvider` lists only `/Applications`.

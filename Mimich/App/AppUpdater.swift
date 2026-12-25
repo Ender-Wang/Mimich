@@ -7,7 +7,11 @@ import SwiftUI
 @MainActor @Observable
 final class AppUpdater {
     static let shared = AppUpdater()
-    static let isDevelopment = Bundle.main.bundleIdentifier == "io.github.ender-wang.Mimich.Dev"
+    #if DEBUG
+    static let isDevelopment = true
+    #else
+    static let isDevelopment = false
+    #endif
     static let available: Bool = {
         guard !isDevelopment, let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
               let url = URL(string: feed), url.scheme == "https", url.host != nil,

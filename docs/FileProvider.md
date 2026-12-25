@@ -144,9 +144,9 @@ and the replica, reported as updates and deletions; a deleted folder takes its c
 
 | | Release | Debug |
 | :-- | :-- | :-- |
-| Extension | `io.github.ender-wang.Mimich.FileProvider` | `io.github.ender-wang.Mimich.Dev.FileProvider` |
-| Accepts keys from | `io.github.ender-wang.Mimich` | `io.github.ender-wang.Mimich.Dev` |
-| App Group | `$(TeamIdentifierPrefix)io.github.ender-wang.Mimich` | `$(TeamIdentifierPrefix)io.github.ender-wang.Mimich.Dev` |
+| Extension | `io.github.ender-wang.mimich.FileProvider` | `io.github.ender-wang.mimich.dev.FileProvider` |
+| Accepts keys from | `io.github.ender-wang.mimich` | `io.github.ender-wang.mimich.dev` |
+| App Group | `$(TeamIdentifierPrefix)io.github.ender-wang.mimich` | `$(TeamIdentifierPrefix)io.github.ender-wang.mimich.dev` |
 
 `MIMICH_APP_BUNDLE_ID` (project build settings) fills `MimichAppBundleIdentifier` in
 `Config/MimichFileProvider-Info.plist`. The extension compiles seven API files of the app through a folder
