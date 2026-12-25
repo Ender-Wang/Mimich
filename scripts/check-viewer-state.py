@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 repo = Path(__file__).resolve().parent.parent
-source = (repo / 'ImmichGallery/App/ViewerState.swift').read_text()
+source = (repo / 'Mimich/App/ViewerState.swift').read_text()
 
 def method(name, source=source):
     source = source.replace('    private func ', '    func ')
@@ -126,7 +126,7 @@ harness += r'''
         model.open(next.id)
     }
 '''
-viewer_source = (repo / 'ImmichGallery/Views/Viewer/AssetViewer.swift').read_text()
+viewer_source = (repo / 'Mimich/Views/Viewer/AssetViewer.swift').read_text()
 harness += '\n'.join(method(name, viewer_source) for name in [
     'handleKey', 'beginLiveHold', 'endLiveHold', 'finishLivePhoto', 'step', 'cancelSteps', 'delete', 'dismissAsset'
 ])
@@ -137,9 +137,9 @@ harness += r'''
     static func move(for key: PressKey, modifiers: PressModifiers) -> Int? { nil }
     func delete(_ ids: [String], command: Bool) {}
 '''
-harness += method('handleKey', (repo / 'ImmichGallery/Views/Grid/AssetGridView.swift').read_text())
+harness += method('handleKey', (repo / 'Mimich/Views/Grid/AssetGridView.swift').read_text())
 harness += '\n}\n'
-preview_source = (repo / 'ImmichGallery/Views/Grid/GridAssetPreview.swift').read_text()
+preview_source = (repo / 'Mimich/Views/Grid/GridAssetPreview.swift').read_text()
 harness += preview_source[preview_source.index('enum GridPreviewPhase'):preview_source.index('struct GridAssetPreview:')]
 harness += r'''
 @main struct Check {

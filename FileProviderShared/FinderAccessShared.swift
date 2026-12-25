@@ -9,7 +9,7 @@ import Security
 /// here: the extension keeps its credential in its own keychain item, handed over through `FinderAccessService`.
 enum FinderAccess {
     /// The XPC service the extension offers on its root item, through which the app hands over the credential.
-    static let serviceName = "dev.igol.ImmichGallery.finder-access.v1"
+    static let serviceName = "io.github.ender-wang.Mimich.finder-access.v1"
 
     static func domainIdentifier(apiURL: URL, userID: String) -> String {
         let digest = SHA256.hash(data: Data("\(apiURL.absoluteString)|\(userID)".utf8))
@@ -27,7 +27,7 @@ enum FinderAccess {
         var name = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
         while name.hasPrefix(".") { name.removeFirst() }
         if name.count > 120 { name = String(name.prefix(120)) }
-        return name.isEmpty ? "Immich" : name
+        return name.isEmpty ? "Mimich" : name
     }
 
     /// Only identifiers this app makes, so a stray or hostile value can never name another folder.
@@ -48,7 +48,7 @@ enum FinderAccess {
     }()
 
     static let appGroup: String? = {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "ImmichAppGroup") as? String, !group.isEmpty else { return nil }
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "MimichAppGroup") as? String, !group.isEmpty else { return nil }
         return group
     }()
 

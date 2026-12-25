@@ -19,10 +19,10 @@ extension View {
 
 @MainActor @Observable final class AppModel {
     var services: AccountServices? = AccountServices()
-    let store = UserDefaults(suiteName: "dev.mimich.tests.fixture.settings")!
+    let store = UserDefaults(suiteName: "io.github.ender-wang.Mimich.tests.fixture.settings")!
 
     init() {
-        store.removePersistentDomain(forName: "dev.mimich.tests.fixture.settings")
+        store.removePersistentDomain(forName: "io.github.ender-wang.Mimich.tests.fixture.settings")
     }
 }
 

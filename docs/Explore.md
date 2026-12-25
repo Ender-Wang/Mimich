@@ -59,7 +59,7 @@ No finding was rejected. Finding 2 follows the versioned contract's date-only re
 ```
 xcodebuild -project Mimich.xcodeproj -scheme Mimich -configuration Debug -derivedDataPath build/DerivedData build
 
-swiftc -parse-as-library ImmichGallery/API/ImmichClient.swift ImmichGallery/API/ImmichClient+Explore.swift ImmichGallery/API/Models.swift ImmichGallery/API/Models+Explore.swift ImmichGallery/Support/ImagePipeline.swift ImmichGallery/App/ExploreClustering.swift ImmichGallery/App/ExploreFolders.swift Tests/ExploreChecks.swift -o build/explore/review-checks
+swiftc -parse-as-library Mimich/API/ImmichClient.swift Mimich/API/ImmichClient+Explore.swift Mimich/API/Models.swift Mimich/API/Models+Explore.swift Mimich/Support/ImagePipeline.swift Mimich/App/ExploreClustering.swift Mimich/App/ExploreFolders.swift Tests/ExploreChecks.swift -o build/explore/review-checks
 build/explore/review-checks
 ```
 
@@ -74,7 +74,7 @@ UI interaction, real PIN setup/unlock/expiry and live asset mutations remain unv
 - API/ImmichClient.swift: optional timeline bbox and parameter encoding.
 - App/AssetGridModel.swift: tag/map timeline routing, local date bounds, continuation after filtered pages, shared move-to-locked action.
 - App/AppModel.swift: session tag/preference cache and bootstrap load.
-- App/ImmichGalleryApp.swift: Image menu move action.
+- App/MimichApp.swift: Image menu move action.
 - Views/Viewer/AssetViewer.swift: viewer context-menu move action.
 - Support/ImagePipeline.swift: restore ordinary cache and add selective eviction with in-flight protection.
 

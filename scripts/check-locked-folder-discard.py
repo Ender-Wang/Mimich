@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 repo = Path(__file__).resolve().parents[1]
-source = (repo / "ImmichGallery/Views/Explore/ExploreLockedView.swift").read_text().replace("    private ", "    ")
+source = (repo / "Mimich/Views/Explore/ExploreLockedView.swift").read_text().replace("    private ", "    ")
 
 
 def member(signature):

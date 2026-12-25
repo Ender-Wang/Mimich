@@ -45,7 +45,7 @@ The Debug build succeeded with no Swift warnings. Xcode emitted its existing too
 Repeatable local model checks:
 
 ```sh
-swiftc ImmichGallery/API/Models.swift ImmichGallery/API/Models+Admin.swift scripts/check-admin-models.swift -o /tmp/check-admin-models
+swiftc Mimich/API/Models.swift Mimich/API/Models+Admin.swift scripts/check-admin-models.swift -o /tmp/check-admin-models
 /tmp/check-admin-models
 ```
 
@@ -66,7 +66,7 @@ Refreshes have separate state and never disable controls. Mutations wait for an 
 The existing model checks now also cover exact redaction, byte formatting, finite/ranged GiB conversion and quota round trips. Run the new coordinator/command checks without launching the app or using a network:
 
 ```sh
-swiftc ImmichGallery/API/Models.swift ImmichGallery/API/Models+Admin.swift ImmichGallery/API/ImmichClient+Admin.swift ImmichGallery/App/AdminModel.swift scripts/check-admin-refresh.swift -o build/admin-review/check-admin-refresh
+swiftc Mimich/API/Models.swift Mimich/API/Models+Admin.swift Mimich/API/ImmichClient+Admin.swift Mimich/App/AdminModel.swift scripts/check-admin-refresh.swift -o build/admin-review/check-admin-refresh
 build/admin-review/check-admin-refresh
 ```
 

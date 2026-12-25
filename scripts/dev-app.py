@@ -18,7 +18,7 @@ STATE = ROOT / 'build/development'
 DERIVED = ROOT / 'build/DerivedData'
 PRODUCT = DERIVED / 'Build/Products/Debug/Mimich.app'
 DESTINATION = Path('/Applications') / PRODUCT.name
-BUNDLE_ID = 'dev.igol.ImmichGallery.Dev'
+BUNDLE_ID = 'io.github.ender-wang.Mimich.Dev'
 WATCH_LOG = STATE / 'watch.log'
 WATCH_PID = STATE / 'watch.pid'
 
@@ -29,7 +29,7 @@ def run(*args, **kwargs):
 
 def fingerprint():
     digest = hashlib.sha256()
-    for folder in ['ImmichGallery', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider', 'FileProviderShared', 'Shared', 'Config',
+    for folder in ['Mimich', 'MimichWidget', 'MimichFileProvider', 'FileProviderShared', 'Shared', 'Config',
                    'Mimich.xcodeproj']:
         for path in sorted((ROOT / folder).rglob('*')):
             if not path.is_file() or any(part in {'xcuserdata', 'project.xcworkspace'} for part in path.parts):
@@ -56,19 +56,19 @@ def development_pids():
 
 def check_file_provider(app, info):
     # Finder access: Dev's extension, App Group and credential owner are Dev's own, never the public app's.
-    provider = app / 'Contents/PlugIns/ImmichGalleryFileProvider.appex'
+    provider = app / 'Contents/PlugIns/MimichFileProvider.appex'
     extension = bundle_info(provider)
     assert extension['CFBundleDisplayName'] == info['CFBundleDisplayName']
     assert extension['CFBundleIdentifier'] == info['CFBundleIdentifier'] + '.FileProvider'
-    assert extension['ImmichAppBundleIdentifier'] == info['CFBundleIdentifier']
-    assert extension['ImmichAppGroup'] == info['ImmichAppGroup']
+    assert extension['MimichAppBundleIdentifier'] == info['CFBundleIdentifier']
+    assert extension['MimichAppGroup'] == info['MimichAppGroup']
     assert extension['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.fileprovider-nonui'
-    assert extension['NSExtension']['NSExtensionFileProviderDocumentGroup'] == info['ImmichAppGroup']
+    assert extension['NSExtension']['NSExtensionFileProviderDocumentGroup'] == info['MimichAppGroup']
     # The app reaches plain-HTTP servers (LAN, VPN); the extension must reach the same ones.
     assert extension.get('NSAppTransportSecurity') == info.get('NSAppTransportSecurity'), 'File Provider ATS must match the app'
     entitlements = run('codesign', '-d', '--entitlements', ':-', provider, capture_output=True).stdout
     groups = plistlib.loads(entitlements)['com.apple.security.application-groups'] if entitlements else []
-    assert groups == [info['ImmichAppGroup']], groups
+    assert groups == [info['MimichAppGroup']], groups
 
 
 def update(open_app=True, force=True):
@@ -93,13 +93,13 @@ def update(open_app=True, force=True):
         info = bundle_info(PRODUCT)
         assert info['CFBundleIdentifier'] == BUNDLE_ID
         assert info['CFBundleName'] == info['CFBundleDisplayName'] == 'Mimich'
-        assert info['CFBundleURLTypes'][0]['CFBundleURLSchemes'] == ['immichgallery-dev']
+        assert info['CFBundleURLTypes'][0]['CFBundleURLSchemes'] == ['mimich-dev']
         # Crosslink: Dev takes only its own scheme and announces no draft other apps follow.
         schemes = [scheme for entry in info['CFBundleURLTypes'] for scheme in entry['CFBundleURLSchemes']]
         assert 'immich-crosslink' not in schemes and 'immich-crosslink-dev' in schemes
         assert info['ImmichCrosslink']['Version'] != '0.2'
-        assert info['ImmichAppGroup'].endswith('.ImmichGallery.Dev')
-        widget = bundle_info(PRODUCT / 'Contents/PlugIns/ImmichGalleryWidget.appex')
+        assert info['MimichAppGroup'].endswith(BUNDLE_ID)
+        widget = bundle_info(PRODUCT / 'Contents/PlugIns/MimichWidget.appex')
         assert widget['CFBundleIdentifier'] == BUNDLE_ID + '.Widget'
         assert widget['CFBundleDisplayName'] == info['CFBundleDisplayName']
         check_file_provider(PRODUCT, info)

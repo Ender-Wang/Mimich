@@ -35,10 +35,10 @@ with tempfile.TemporaryDirectory() as directory:
             with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, stdout=command)):
                 assert module['watcher_running']() == expected, command
 
-    for directory in ['ImmichGallery', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider', 'FileProviderShared', 'Shared', 'Config',
+    for directory in ['Mimich', 'MimichWidget', 'MimichFileProvider', 'FileProviderShared', 'Shared', 'Config',
                       'Mimich.xcodeproj', 'build']:
         (root / directory).mkdir()
-    source = root / 'ImmichGallery/Example.swift'
+    source = root / 'Mimich/Example.swift'
     source.write_text('initial')
     with patch.dict(namespace, ROOT=root):
         initial = module['fingerprint']()
@@ -47,16 +47,16 @@ with tempfile.TemporaryDirectory() as directory:
         source.write_text('changed')
         assert module['fingerprint']() != initial
         changed = module['fingerprint']()
-        (root / 'ImmichGalleryFileProvider/Extension.swift').write_text('Finder access')
+        (root / 'MimichFileProvider/Extension.swift').write_text('Finder access')
         assert module['fingerprint']() != changed, 'File Provider sources must trigger a Dev update'
 
     dev = root / 'Dev.app'
     product = root / 'Build.app'
-    for app, executable in [(dev, 'ImmichGallery'), (product, 'Mimich')]:
+    for app, executable in [(dev, 'MimichDev'), (product, 'Mimich')]:
         (app / 'Contents').mkdir(parents=True)
         with (app / 'Contents/Info.plist').open('wb') as stream:
             plistlib.dump({'CFBundleIdentifier': module['BUNDLE_ID'], 'CFBundleExecutable': executable}, stream)
-    output = f'11 {dev}/Contents/MacOS/ImmichGallery\n12 {product}/Contents/MacOS/Mimich\n13 /Applications/ImmichGallery.app/Contents/MacOS/ImmichGallery\n14 /some/other/app\n'
+    output = f'11 {dev}/Contents/MacOS/MimichDev\n12 {product}/Contents/MacOS/Mimich\n13 /Applications/Mimich.app/Contents/MacOS/Mimich\n14 /some/other/app\n'
     with patch.dict(namespace, DESTINATION=dev, PRODUCT=product), patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, stdout=output)):
         assert module['development_pids']() == [11, 12], 'Production and unrelated processes must never be stopped'
 
@@ -92,7 +92,7 @@ debug_schemes, debug_every, debug_version = crosslink_info(processed_info('Debug
 assert debug_schemes == ['immich-crosslink-dev'], debug_schemes
 assert 'immich-crosslink' not in debug_every, 'Dev must not register the public Crosslink scheme'
 assert debug_version != '0.2', 'Dev must not announce the protocol draft other apps follow'
-source = (repo / 'ImmichGallery/App/Crosslink.swift').read_text()
+source = (repo / 'Mimich/App/Crosslink.swift').read_text()
 assert '#if DEBUG\n    static let scheme = "immich-crosslink-dev"' in source, 'Crosslink.scheme must match the Debug plist'
 print('Crosslink: Release registers immich-crosslink 0.2; Dev only immich-crosslink-dev')
 
@@ -100,26 +100,31 @@ print('Crosslink: Release registers immich-crosslink 0.2; Dev only immich-crossl
 # Finder access: each configuration's File Provider extension belongs to that configuration's app and App Group, so
 # Dev never hands credentials to, or shares a replica with, the public app (read from Xcode's settings, nothing built).
 def processed_provider(configuration):
-    settings = build_settings('ImmichGalleryFileProvider', configuration)
-    template = (repo / 'Config/ImmichGalleryFileProvider-Info.plist').read_text()
+    settings = build_settings('MimichFileProvider', configuration)
+    template = (repo / 'Config/MimichFileProvider-Info.plist').read_text()
     return settings, plistlib.loads(re.sub(r'\$\((\w+)\)', lambda m: settings.get(m[1], ''), template).encode())
 
 
-for configuration, app_id in [('Debug', 'dev.igol.ImmichGallery.Dev'), ('Release', 'dev.igol.ImmichGallery')]:
+for configuration, app_id in [('Debug', 'io.github.ender-wang.Mimich.Dev'), ('Release', 'io.github.ender-wang.Mimich')]:
     assert processed_info(configuration)['CFBundleName'] == 'Mimich'
+    exported = {entry['UTTypeIdentifier'] for entry in processed_info(configuration)['UTExportedTypeDeclarations']}
+    assert {'io.github.ender-wang.Mimich.asset-ids', 'io.github.ender-wang.Mimich.original-drag'} <= exported
+    widget_scheme = 'mimich-dev' if configuration == 'Debug' else 'mimich'
+    assert processed_info(configuration)['CFBundleURLTypes'][0]['CFBundleURLSchemes'] == [widget_scheme]
+    assert build_settings('MimichWidget', configuration)['PRODUCT_BUNDLE_IDENTIFIER'] == app_id + '.Widget'
     app_settings = build_settings('Mimich', configuration)
-    for target in ('Mimich', 'ImmichGalleryWidget', 'ImmichGalleryFileProvider'):
+    for target in ('Mimich', 'MimichWidget', 'MimichFileProvider'):
         target_settings = build_settings(target, configuration)
         assert target_settings['INFOPLIST_KEY_CFBundleDisplayName'] == 'Mimich', (configuration, target)
-        for key in ('CODE_SIGN_IDENTITY', 'DEVELOPMENT_TEAM', 'IMMICH_APP_GROUP'):
+        for key in ('CODE_SIGN_IDENTITY', 'DEVELOPMENT_TEAM', 'MIMICH_APP_GROUP'):
             assert target_settings.get(key) == app_settings.get(key), (configuration, target, key)
     settings, info = processed_provider(configuration)
     assert settings['PRODUCT_BUNDLE_IDENTIFIER'] == app_id + '.FileProvider', settings['PRODUCT_BUNDLE_IDENTIFIER']
-    assert info['ImmichAppBundleIdentifier'] == app_id, info
-    assert info['ImmichAppGroup'].endswith(app_id), info['ImmichAppGroup']
-    assert info['NSExtension']['NSExtensionFileProviderDocumentGroup'] == info['ImmichAppGroup']
+    assert info['MimichAppBundleIdentifier'] == app_id, info
+    assert info['MimichAppGroup'].endswith(app_id), info['MimichAppGroup']
+    assert info['NSExtension']['NSExtensionFileProviderDocumentGroup'] == info['MimichAppGroup']
     assert info.get('NSAppTransportSecurity') == processed_info(configuration).get('NSAppTransportSecurity'), \
         'the File Provider must reach the same plain-HTTP servers as the app'
-    assert app_settings['PRODUCT_BUNDLE_IDENTIFIER'] == app_id, 'IMMICH_APP_BUNDLE_ID must name the app'
+    assert app_settings['PRODUCT_BUNDLE_IDENTIFIER'] == app_id, 'MIMICH_APP_BUNDLE_ID must name the app'
 print('Finder access: Dev and Release File Providers belong to their own app and App Group, with the app\'s ATS')
 print('Dev updater source detection, watcher identity, and production-process isolation passed')

@@ -31,19 +31,19 @@ The photo widgets have a **Next Photo** button (an interactive `Button(intent:)`
 
   When the app doesn't run, the widgets keep cycling through the last pools.
 - **Accounts.** Switching accounts removes the previous account's data at once. Signing out deletes it.
-- **Widget states.** A widget whose source has no pool yet says *Open Immich Gallery to load these photos*. This only lasts when the app isn't running; clicking opens the app, which then fills the widget. In the widget gallery, previews show any photo the app already prepared.
+- **Widget states.** A widget whose source has no pool yet says *Open Mimich to load these photos*. This only lasts when the app isn't running; clicking opens the app, which then fills the widget. In the widget gallery, previews show any photo the app already prepared.
 - **Clicks** bring the frontmost library window forward or open a library window if needed. `WidgetLinkOpener` connects each window to its session and consumes its initial link once.
-  - A memory photo opens `immichgallery://memory/<id>`. The app checks the account’s Memories preference and opens that memory in the regular viewer. Back returns to the Memories grid.
-  - Other photos open `immichgallery://photo/<id>`. The app scrolls All Photos to the photo and opens it in the viewer. Photos missing from All Photos, such as archived photos, can open in a fallback photo window (`WidgetPhotoScene`).
-  - Empty states, the Library widget and the mosaic's edges open `immichgallery://open`, which shows a library window.
+  - A memory photo opens `mimich://memory/<id>`. The app checks the account’s Memories preference and opens that memory in the regular viewer. Back returns to the Memories grid.
+  - Other photos open `mimich://photo/<id>`. The app scrolls All Photos to the photo and opens it in the viewer. Photos missing from All Photos, such as archived photos, can open in a fallback photo window (`WidgetPhotoScene`).
+  - Empty states, the Library widget and the mosaic's edges open `mimich://open`, which shows a library window.
   - **URL handling.** `MacIntegrationLifecycle` handles the URL Apple event directly, so SwiftUI doesn't open an extra library window for each click, and the account is restored at launch even without a library window. Only UUIDs are accepted, because any web page can open the scheme.
 - **Shared code.** `Shared/WidgetFeed.swift` (kinds, files, rotation, links, the notification) and `Shared/WidgetIntents.swift` (the configuration intents and their defaults, the album/person/place entities and their queries, `NextPhotoIntent`) are compiled into both targets. The app needs the intent types to read configurations. All the intents are `isDiscoverable = false`, so they don't show up in Shortcuts.
 
 ## App Group and signing
 
-The group is `$(TeamIdentifierPrefix)dev.igol.ImmichGallery`. It is the `IMMICH_APP_GROUP` build setting, which is used in both entitlements files and in the `ImmichAppGroup` key of both Info.plist files.
+The group is `$(TeamIdentifierPrefix)io.github.ender-wang.Mimich`. It is the `MIMICH_APP_GROUP` build setting, which is used in both entitlements files and in the `MimichAppGroup` key of both Info.plist files.
 
-- **Release builds** (`scripts/release.sh`, which sets `DEVELOPMENT_TEAM`) get `884UZN5CH3.dev.igol.ImmichGallery`. A team-prefixed group works with Developer ID on macOS 15 and later without a provisioning profile, and its `UserDefaults` suite holds the Next Photo positions and the requested sources.
+- **Release builds** (`scripts/release.sh`, which sets `DEVELOPMENT_TEAM`) get `$(TeamIdentifierPrefix)io.github.ender-wang.Mimich`. A team-prefixed group works with Developer ID on macOS 15 and later without a provisioning profile, and its `UserDefaults` suite holds the Next Photo positions and the requested sources.
 - **Local ad-hoc Debug builds** have no team, so the group has no prefix. macOS may then ask for permission to access data from other apps, or block the container. Sign Debug builds with the team to try the widgets.
 
 `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` live in the project-level build settings, so the app and the extension always match.
@@ -51,7 +51,7 @@ The group is `$(TeamIdentifierPrefix)dev.igol.ImmichGallery`. It is the `IMMICH_
 ## Verification
 
 - `xcodebuild -project Mimich.xcodeproj -scheme Mimich -configuration Debug -derivedDataPath build/DerivedData build`. The `.appex` is embedded in `Contents/PlugIns`, and its `Metadata.appintents` lists the four configuration intents, `NextPhotoIntent`, the three entities and `WidgetPhotoSource`.
-- `python3 scripts/check-mac-localization.py` checks the widget's strings against the widget's own catalog (`ImmichGalleryWidget/Localizable.xcstrings`), which is all the extension can read at run time.
+- `python3 scripts/check-mac-localization.py` checks the widget's strings against the widget's own catalog (`MimichWidget/Localizable.xcstrings`), which is all the extension can read at run time.
 - Manual checks:
   - add each widget and set each source, and see photos after opening the app;
   - click a memory photo, a library photo, a mosaic tile and Next Photo;

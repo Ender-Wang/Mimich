@@ -1,7 +1,7 @@
 # Finder access (File Provider)
 
 Issue #23. An optional Finder location for each saved account, made by an `NSFileProviderReplicatedExtension`
-(`ImmichGalleryFileProvider.appex`). It is off until turned on in **Settings ▸ Finder**, per account.
+(`MimichFileProvider.appex`). It is off until turned on in **Settings ▸ Finder**, per account.
 
 ```
 <Account name (server)>/        in the Finder sidebar, under Locations
@@ -144,15 +144,15 @@ and the replica, reported as updates and deletions; a deleted folder takes its c
 
 | | Release | Debug |
 | :-- | :-- | :-- |
-| Extension | `dev.igol.ImmichGallery.FileProvider` | `dev.igol.ImmichGallery.Dev.FileProvider` |
-| Accepts keys from | `dev.igol.ImmichGallery` | `dev.igol.ImmichGallery.Dev` |
-| App Group | `884UZN5CH3.dev.igol.ImmichGallery` | `884UZN5CH3.dev.igol.ImmichGallery.Dev` |
+| Extension | `io.github.ender-wang.Mimich.FileProvider` | `io.github.ender-wang.Mimich.Dev.FileProvider` |
+| Accepts keys from | `io.github.ender-wang.Mimich` | `io.github.ender-wang.Mimich.Dev` |
+| App Group | `$(TeamIdentifierPrefix)io.github.ender-wang.Mimich` | `$(TeamIdentifierPrefix)io.github.ender-wang.Mimich.Dev` |
 
-`IMMICH_APP_BUNDLE_ID` (project build settings) fills `ImmichAppBundleIdentifier` in
-`Config/ImmichGalleryFileProvider-Info.plist`. The extension compiles seven API files of the app through a folder
+`MIMICH_APP_BUNDLE_ID` (project build settings) fills `MimichAppBundleIdentifier` in
+`Config/MimichFileProvider-Info.plist`. The extension compiles seven API files of the app through a folder
 exception set (`ImmichClient`, `Models`, `Models+Albums`, `Models+Assets`, `Models+Upload`, `ImmichClient+Albums`,
 `ImmichClient+Upload`) and `FileProviderShared/`. It reads only its own string catalog,
-`ImmichGalleryFileProvider/Localizable.xcstrings`, which repeats the shared API files' strings.
+`MimichFileProvider/Localizable.xcstrings`, which repeats the shared API files' strings.
 
 Sandbox: the extension has network client and the App Group only. Its Info.plist has the app's ATS exception
 (`NSAllowsArbitraryLoads`), so it reaches the same plain-HTTP LAN and VPN servers; `scripts/dev-app.py` and

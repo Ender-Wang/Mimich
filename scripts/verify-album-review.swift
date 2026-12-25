@@ -1,6 +1,6 @@
 // Offline regression checks. Run from the repository root:
-// swiftc ImmichGallery/API/{Models,Models+Albums,ImmichClient,ImmichClient+Albums}.swift \
-//   ImmichGallery/App/AlbumsActions.swift ImmichGallery/Views/Albums/AlbumAssetTransfer.swift \
+// swiftc Mimich/API/{Models,Models+Albums,ImmichClient,ImmichClient+Albums}.swift \
+//   Mimich/App/AlbumsActions.swift Mimich/Views/Albums/AlbumAssetTransfer.swift \
 //   scripts/verify-album-review.swift -o build/verify-album-review && build/verify-album-review
 import Foundation
 import UniformTypeIdentifiers

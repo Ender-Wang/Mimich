@@ -1,0 +1,14 @@
+cask "mimich" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/Ender-Wang/Mimich/releases/download/v#{version}/Mimich-#{version}.dmg"
+  name "Mimich"
+  desc "Native client for your Immich photo and video library"
+  homepage "https://github.com/Ender-Wang/Mimich"
+
+  auto_updates true
+  depends_on macos: :sequoia
+
+  app "Mimich.app"
+end

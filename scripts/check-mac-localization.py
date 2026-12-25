@@ -66,13 +66,13 @@ def main():
     # app never shows those strings, so either catalog covers them.
     def load(folder):
         return {p.stem: json.loads(p.read_text())['strings'] for p in Path(folder).glob('*.xcstrings')}
-    app, widget, provider = load('ImmichGallery'), load('ImmichGalleryWidget'), load('ImmichGalleryFileProvider')
+    app, widget, provider = load('Mimich'), load('MimichWidget'), load('MimichFileProvider')
     catalogs = {table: {**app.get(table, {}), **widget.get(table, {})} for table in {*app, *widget}}
     checked = set()
     derived = Path(sys.argv[1]) if len(sys.argv) > 1 else Path('build/DerivedData')
     for path in derived.rglob('*.stringsdata'):
-        own = (widget if 'ImmichGalleryWidget.build' in path.parts
-               else provider if 'ImmichGalleryFileProvider.build' in path.parts else catalogs)
+        own = (widget if 'MimichWidget.build' in path.parts
+               else provider if 'MimichFileProvider.build' in path.parts else catalogs)
         for table, entries in load_extraction(path).get('tables', {}).items():
             for entry in entries:
                 key = entry['key']

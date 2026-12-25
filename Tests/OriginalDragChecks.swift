@@ -112,7 +112,7 @@ final class OriginalFixtureProtocol: URLProtocol, @unchecked Sendable {
         let client = ImmichClient(serverURL: server, apiURL: server, credential: nil, session: session, transferRoot: root)
         let lockedClient = ImmichClient(serverURL: server, apiURL: server, credential: nil, session: session, transferRoot: lockedRoot)
         let image = UTType.image.identifier, movie = UTType.movie.identifier, data = UTType.data.identifier
-        let marker = UTType.immichOriginalDrag.identifier, ids = UTType.albumAssetIDs.identifier
+        let marker = UTType.mimichOriginalDrag.identifier, ids = UTType.albumAssetIDs.identifier
 
         // Cells and the viewer build items all the time; only a drag reads the details.
         _ = (0..<100).map { _ in OriginalTransfer(id: "a", client: client, albumIDs: ["a"]) }

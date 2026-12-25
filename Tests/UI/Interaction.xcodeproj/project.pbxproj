@@ -70,7 +70,7 @@
 			buildSettings = {
 				/* Avoid the Intel runner's stalled Dock icon lookup during AX queries. */
 				INFOPLIST_KEY_LSUIElement = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.mimich.tests.fixture;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ender-wang.Mimich.tests.fixture";
 			};
 			name = Debug;
 		};
@@ -97,7 +97,7 @@
 		AA0000000000000000000026 = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				PRODUCT_BUNDLE_IDENTIFIER = dev.mimich.tests.interactions;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.ender-wang.Mimich.tests.interactions";
 				TEST_TARGET_NAME = InteractionFixture;
 			};
 			name = Debug;

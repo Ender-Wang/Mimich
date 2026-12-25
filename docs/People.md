@@ -82,7 +82,7 @@ Run the repeatable local checks from the repository root:
 
 ```sh
 mkdir -p build/people-verification
-xcrun swiftc ImmichGallery/API/Models.swift ImmichGallery/API/Models+People.swift scripts/checks/people.swift -o build/people-verification/checks
+xcrun swiftc Mimich/API/Models.swift Mimich/API/Models+People.swift scripts/checks/people.swift -o build/people-verification/checks
 build/people-verification/checks
 ```
 
@@ -112,7 +112,7 @@ reuse and invalidation, delayed generated thumbnails, ordered bulk merge and
 HTTP-404 legacy fallback. No network traffic leaves the mocked test process:
 
 ```sh
-xcrun swiftc -swift-version 6 ImmichGallery/API/*.swift ImmichGallery/Support/ImagePipeline.swift scripts/checks/people-network.swift -o build/people-verification/network-checks
+xcrun swiftc -swift-version 6 Mimich/API/*.swift Mimich/Support/ImagePipeline.swift scripts/checks/people-network.swift -o build/people-verification/network-checks
 build/people-verification/network-checks
 ```
 

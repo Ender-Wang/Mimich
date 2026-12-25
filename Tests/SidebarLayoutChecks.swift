@@ -1,4 +1,4 @@
-// swiftc ImmichGallery/App/SidebarLayout.swift Tests/SidebarLayoutChecks.swift -o build/check-sidebar-layout && build/check-sidebar-layout
+// swiftc Mimich/App/SidebarLayout.swift Tests/SidebarLayoutChecks.swift -o build/check-sidebar-layout && build/check-sidebar-layout
 import Foundation
 
 @main struct SidebarLayoutChecks {

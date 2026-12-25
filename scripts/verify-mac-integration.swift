@@ -1,6 +1,6 @@
 // Run from the repository root:
-// swiftc -parse-as-library ImmichGallery/API/Models.swift ImmichGallery/API/ImmichClient.swift \
-//   ImmichGallery/API/ImmichClient+MacIntegration.swift scripts/verify-mac-integration.swift \
+// swiftc -parse-as-library Mimich/API/Models.swift Mimich/API/ImmichClient.swift \
+//   Mimich/API/ImmichClient+MacIntegration.swift scripts/verify-mac-integration.swift \
 //   -o build/verify-mac-integration && build/verify-mac-integration
 // Read-only demo checks. The newly created login session is logged out on success.
 import Foundation

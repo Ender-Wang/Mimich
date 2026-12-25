@@ -47,4 +47,4 @@ No app UI or live server was used for these checks. Date-sorted smart searches n
 
 Issue #15 changes date-sorted smart search to keep at most the 500 highest-ranked unique matches before sorting by date. Offline search checks cover full 500-item pages, smaller 300-item pages, oversized 600-item responses, both date directions, progress counts and stopping pagination at the limit. Existing checks cover default relevance paging, metadata sorting, fallback, cancellation, date ties and page failures. All 18 offline integration checks and the localization check passed.
 
-`python3 scripts/dev-app.py` built, validated, signed and installed the updated Dev app; its process was verified running with `dev.igol.ImmichGallery.Dev`. Search behavior was verified with local fixtures, without a live-server search or interactive UI check.
+`python3 scripts/dev-app.py` built, validated, signed and installed the Dev app before the bundle identifier change. Search behavior was verified with local fixtures, without a live-server search or interactive UI check.

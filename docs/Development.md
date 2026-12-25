@@ -2,7 +2,11 @@
 
 Debug and Release use the same **Mimich** name and icon. The widget and Finder extension inherit the app’s display name in both configurations.
 
-The Debug build has its own bundle identifier (`dev.igol.ImmichGallery.Dev`), sandbox container, preferences, Keychain service, App Group, widget extension, and File Provider extension (`dev.igol.ImmichGallery.Dev.FileProvider`). It registers `immichgallery-dev` and `immich-crosslink-dev` and keeps its credentials separate from Release. Sparkle updates are disabled in Debug so a published release cannot replace the local build.
+Release uses `io.github.ender-wang.Mimich` and the `mimich://` widget scheme. Both configurations append `.Widget` and `.FileProvider` to their own app ID for the extensions.
+
+The first build with the new identifiers starts with separate local data. Sign in again and reconfigure widgets and Finder access as needed. If an older build occupies `/Applications/Mimich.app`, move it aside before running the development installer.
+
+The Debug build has its own bundle identifier (`io.github.ender-wang.Mimich.Dev`), sandbox container, preferences, Keychain service, App Group, widget extension, and File Provider extension (`io.github.ender-wang.Mimich.Dev.FileProvider`). It registers `mimich-dev` and `immich-crosslink-dev` and keeps its credentials separate from Release. Sparkle updates are disabled in Debug so a published release cannot replace the local build.
 
 ## Sign Debug builds in Xcode
 
@@ -15,7 +19,7 @@ CODE_SIGN_IDENTITY = Apple Development
 
 Git ignores this file. The app, widget and Finder extension share these settings in Debug only. Without the file, Xcode uses ad hoc signing.
 
-The first signed launch may ask for access to an existing Keychain item. Choose **Always Allow** for your trusted local build to remember the approval. The account service keeps its existing bundle identifier. Signing adds the team prefix to the widget and Finder App Group, so their shared data may need to refresh.
+The first signed launch may ask for access to an existing Keychain item. Choose **Always Allow** for your trusted local build to remember the approval. Signing adds the team prefix to the widget and Finder App Group, so their shared data may need to refresh.
 
 ## Build and install
 
@@ -52,7 +56,7 @@ Run `python3 Tests/DevelopmentAppChecks.py` to check source watching, process is
 Debug builds record tab changes, Search expansion, and viewer presentation in the macOS unified log. Set `MIMICH_TRACE_LAYOUT=1` in the Xcode scheme’s Run environment to include view frames. Watch the trace while reproducing a layout issue:
 
 ```sh
-log stream --style compact --predicate 'subsystem == "dev.igol.Mimich" AND category == "Layout" AND process == "Mimich"'
+log stream --style compact --predicate 'subsystem == "io.github.ender-wang.Mimich" AND category == "Layout" AND process == "Mimich"'
 ```
 
 Frame coordinates are reported in points relative to the window content. Filter on `eventMessage CONTAINS "chromePush"` to follow a tab change by its window and push ID. Each push logs the source and destination tabs, the start of motion, the outcome, and geometry changes for the toolbar controls, grouping row, and date markers. The native toolbar sample identifies missing slots and includes a layer displacement when AppKit exposes one. Native samples run about every 25 ms during the push, log changes only, and collect the final layout after settling. The trace contains control names and state flags. It excludes asset identifiers, account details, and search text.
@@ -62,7 +66,7 @@ Set `MIMICH_TRACE_UI=1` in the Xcode scheme’s Run environment for a more detai
 For a media performance comparison, run the Debug app with `MIMICH_TRACE_PERF=1`, `MIMICH_TRACE_UI=0`, and view-frame tracing disabled. Run without the debugger when measuring frame cadence. Filter the unified log on the `Performance` category.
 
 ```sh
-log stream --style compact --predicate 'subsystem == "dev.igol.Mimich" AND category == "Performance"'
+log stream --style compact --predicate 'subsystem == "io.github.ender-wang.Mimich" AND category == "Performance"'
 ```
 
 Use the same window size, grouping, thumbnail size, and scroll path for both passes. Start with an unvisited date range, then repeat it. For a tab push, compare first entry and re-entry with the same viewport. The thumbnail counts distinguish decoded RAM hits from pipeline deliveries. Pipeline deliveries may use the HTTP cache. A request can outlast its measured interaction, so delivery counts may be lower than requests. There is no need to purge saved media.
@@ -81,4 +85,4 @@ Enable `MIMICH_TRACE_FOCUS=1` alongside `MIMICH_TRACE_PERF=1` for focused diagno
 
 For a Photos scroll capture, repeat the same path at the same window size and speed. `photosScrollFocus` summarizes geometry callbacks, visibility changes, and final bitmap assignments. It includes the synchronous app work recorded between the callbacks with the largest gap. It cannot time SwiftUI layout or GPU composition. Its pipeline timings are process-wide and include prefetch and transport cache hits. In separate launches, `MIMICH_TRACE_PHOTOS_NO_FADE=1` isolates thumbnail fades and `MIMICH_TRACE_PHOTOS_FIXED_CHROME=1` isolates scroll-driven toolbar docking. The standard behavior is active with both variables unset.
 
-The Debug build registers its own [Finder location](FileProvider.md) and names new API keys “Mimich Finder” followed by the Mac’s name when available. Leave Finder access off for the public demo because it requires write permissions. Build copies under `build/` register their extensions with macOS too. Remove side builds when done and check that `pluginkit -m -A -v -i dev.igol.ImmichGallery.Dev.FileProvider` lists only `/Applications`.
+The Debug build registers its own [Finder location](FileProvider.md) and names new API keys “Mimich Finder” followed by the Mac’s name when available. Leave Finder access off for the public demo because it requires write permissions. Build copies under `build/` register their extensions with macOS too. Remove side builds when done and check that `pluginkit -m -A -v -i io.github.ender-wang.Mimich.Dev.FileProvider` lists only `/Applications`.

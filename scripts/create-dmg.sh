@@ -27,11 +27,11 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$WORK/staging/.background"
-ditto "$APP_PATH" "$WORK/staging/ImmichGallery.app"
+ditto "$APP_PATH" "$WORK/staging/Mimich.app"
 ln -s /Applications "$WORK/staging/Applications"
 xcrun swift "$SCRIPTS/dmg/background.swift" "$WORK/staging/.background/install.tiff"
 # A unique working name keeps Finder from targeting another mounted installer.
-hdiutil create -quiet -volname "Immich Gallery ${WORK:t}" -srcfolder "$WORK/staging" \
+hdiutil create -quiet -volname "Mimich ${WORK:t}" -srcfolder "$WORK/staging" \
   -fs HFS+ -format UDRW "$WORK/writable.dmg"
 hdiutil attach -quiet -nobrowse -mountpoint "$MOUNT" "$WORK/writable.dmg"
 /usr/bin/osascript - "$MOUNT" <<'APPLESCRIPT'
@@ -49,9 +49,9 @@ on run argv
     set icon size of options to 96
     set text size of options to 13
     set background picture of options to file ".background:install.tiff" of mountFolder
-    set position of item "ImmichGallery.app" of mountFolder to {170, 205}
+    set position of item "Mimich.app" of mountFolder to {170, 205}
     set position of item "Applications" of mountFolder to {470, 205}
-    set extension hidden of item "ImmichGallery.app" of mountFolder to true
+    set extension hidden of item "Mimich.app" of mountFolder to true
     close window id (id of installerWindow)
     open mountFolder
     update mountFolder without registering applications
@@ -61,7 +61,7 @@ on run argv
 end run
 APPLESCRIPT
 [[ -s "$MOUNT/.DS_Store" ]] || { echo "Finder did not save the installer layout." >&2; exit 1; }
-diskutil rename "$MOUNT" "Immich Gallery $VERSION" >/dev/null
+diskutil rename "$MOUNT" "Mimich $VERSION" >/dev/null
 sync
 detach_image
 hdiutil convert -quiet "$WORK/writable.dmg" -format UDZO -o "$OUTPUT"

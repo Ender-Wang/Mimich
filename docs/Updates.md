@@ -1,11 +1,12 @@
 # In-app updates
 
-Immich Gallery updates itself with [Sparkle 2](https://sparkle-project.org), the standard updater
-for Mac apps distributed outside the App Store. It is a Swift package of the app target.
+Mimich uses [Sparkle 2](https://sparkle-project.org) for signed releases. Updates stay disabled
+in Debug and in builds without an HTTPS feed and public key. Before releasing, configure
+`SPARKLE_FEED_URL` and `SPARKLE_PUBLIC_ED_KEY` for Mimich in the Release build settings.
 
 ## What the user sees
 
-- **Immich Gallery › Check for Updates…** checks right away and shows the result.
+- **Mimich › Check for Updates…** checks right away and shows the result.
 - **Settings › Updates** has two options:
   - *Check for Updates Automatically* (on by default): a check when the app opens and once a day.
   - *Download and Install Updates Automatically* (off by default): the update is downloaded quietly
@@ -15,7 +16,7 @@ for Mac apps distributed outside the App Store. It is a Swift package of the app
   that runs while the app is in the background shows it as soon as the app comes to the front.
   *Remind Me Later* brings it back at the next launch.
 
-`ImmichGallery/App/AppUpdater.swift` holds all of it: the Sparkle controller, the launch check, the
+`Mimich/App/AppUpdater.swift` holds all of it: the Sparkle controller, the launch check, the
 menu command and the Settings tab. Sparkle's windows are localized by Sparkle itself.
 
 ## How it works
@@ -23,10 +24,10 @@ menu command and the Settings tab. Sparkle's windows are localized by Sparkle it
 - `Config/Info.plist`: `SUFeedURL` (from the `SPARKLE_FEED_URL` build setting), `SUPublicEDKey`,
   `SUEnableAutomaticChecks` (no "check automatically?" prompt on second launch) and
   `SUEnableInstallerLauncherService` (required by the sandbox).
-- `Config/ImmichGallery.entitlements`: the `-spks` / `-spki` mach-lookup exceptions that let the
+- `Config/Mimich.entitlements`: the `-spks` / `-spki` mach-lookup exceptions that let the
   sandboxed app talk to Sparkle's installer. The app already has `network.client`, so Sparkle's
   Downloader service is not used.
-- The feed is `https://github.com/IGOLz/ImmichGallery/releases/latest/download/appcast.xml`: the
+- The release feed URL is `https://github.com/Ender-Wang/Mimich/releases/latest/download/appcast.xml` for the
   `appcast.xml` file attached to the **latest** GitHub release. Pre-releases and drafts are never
   "latest", so they are not offered.
 - Every update is the release's `.zip`, signed with an EdDSA key. Sparkle refuses an update whose
@@ -91,10 +92,10 @@ Stable releases also complete their ready issues through GitHub Actions. Use a m
 ## Homebrew
 
 Stable releases published with `scripts/publish.sh` also update the official
-[Homebrew tap](https://github.com/IGOLz/homebrew-tap). The publisher downloads the
+[Homebrew tap](https://github.com/Ender-Wang/homebrew-tap). The publisher downloads the
 published DMG, verifies it against `SHA256SUMS.txt`, and commits its version and
 checksum to the tap using your GitHub CLI login. That account needs write access
-to both repositories. The cask template lives in `scripts/homebrew/immich-gallery.rb.in`.
+to both repositories. The cask template lives in `scripts/homebrew/mimich.rb.in`.
 
 Prereleases do not change the tap. After promoting a prerelease to the latest
 stable release in GitHub, or to retry a failed tap update, run:

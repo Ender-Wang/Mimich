@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds a Developer ID–signed, notarized and stapled ImmichGallery.dmg (+ .zip) in build/release,
+# Builds a Developer ID–signed, notarized and stapled Mimich.dmg (+ .zip) in build/release,
 # and the Sparkle appcast.xml that offers the .zip as an in-app update. Publish with scripts/publish.sh.
 #
 # Requirements:
@@ -22,13 +22,12 @@ if [[ -f .release.env ]]; then
   source .release.env
 fi
 
-APP=ImmichGallery
-PROJECT=Mimich
+APP=Mimich
 OUT=build/release
-ARCHIVE=build/$PROJECT.xcarchive
+ARCHIVE=build/$APP.xcarchive
 PACKAGES=build/SourcePackages
 SPARKLE_BIN=$PACKAGES/artifacts/sparkle/Sparkle/bin
-REPO_URL=https://github.com/IGOLz/ImmichGallery
+REPO_URL=https://github.com/Ender-Wang/Mimich
 [[ -z "${RELEASE_NOTES:-}" || -f "$RELEASE_NOTES" ]] || { echo "RELEASE_NOTES file not found: $RELEASE_NOTES" >&2; exit 1; }
 
 IDENTITY_LINE=$(security find-identity -v -p codesigning | grep "Developer ID Application" | head -1 || true)
@@ -55,12 +54,12 @@ mkdir -p "$OUT"
 
 echo "→ Archiving with \"$IDENTITY\""
 xcodebuild archive -quiet \
-  -project "$PROJECT.xcodeproj" -scheme "$PROJECT" -configuration Release \
+  -project "$APP.xcodeproj" -scheme "$APP" -configuration Release \
   -archivePath "$ARCHIVE" -destination "generic/platform=macOS" -clonedSourcePackagesDirPath "$PACKAGES" \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$IDENTITY" DEVELOPMENT_TEAM="$TEAM_ID" \
   OTHER_CODE_SIGN_FLAGS="--timestamp"
 
-cp -R "$ARCHIVE/Products/Applications/$PROJECT.app" "$OUT/$APP.app"
+cp -R "$ARCHIVE/Products/Applications/$APP.app" "$OUT/$APP.app"
 VERSION=$(defaults read "$PWD/$OUT/$APP.app/Contents/Info.plist" CFBundleShortVersionString)
 FEED_URL=$(defaults read "$PWD/$OUT/$APP.app/Contents/Info.plist" SUFeedURL)
 

@@ -8,7 +8,7 @@ module.exports = async function releaseIssues({ github, context, core, tag, dryR
     return;
   }
   const version = tag.slice(1);
-  const required = [`ImmichGallery-${version}.dmg`, `ImmichGallery-${version}.zip`, 'appcast.xml', 'SHA256SUMS.txt'];
+  const required = [`Mimich-${version}.dmg`, `Mimich-${version}.zip`, 'appcast.xml', 'SHA256SUMS.txt'];
   const assets = await github.paginate(github.rest.repos.listReleaseAssets, { ...repo, release_id: release.id, per_page: 100 });
   if (required.some(name => !assets.some(asset => asset.name === name && asset.state === 'uploaded' && asset.size > 0))) {
     throw new Error('Release downloads are incomplete. Upload every release asset, then rerun this workflow.');
@@ -47,7 +47,7 @@ module.exports = async function releaseIssues({ github, context, core, tag, dryR
       core.info(`${dryRun ? 'Would release' : 'Releasing'} #${issue.number} in ${tag}`);
       if (dryRun) { count++; completed.add(issue.number); continue; }
       if (!alreadyCommented) {
-        await github.rest.issues.createComment({ ...params, body: `${marker}\nAvailable in [Immich Gallery ${tag}](${release.html_url}). Thank you for reporting this!` });
+        await github.rest.issues.createComment({ ...params, body: `${marker}\nAvailable in [Mimich ${tag}](${release.html_url}). Thank you for reporting this!` });
       }
       // A comment followed by a failed close is safe to retry without another comment.
       await github.rest.issues.update({ ...params, state: 'closed', state_reason: 'completed' });

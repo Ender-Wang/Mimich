@@ -1,5 +1,5 @@
 // Run from the repository root:
-// swiftc -parse-as-library ImmichGallery/API/{Models,Models+Search,ImmichClient,ImmichClient+Search}.swift scripts/check-search.swift -o build/check-search && build/check-search
+// swiftc -parse-as-library Mimich/API/{Models,Models+Search,ImmichClient,ImmichClient+Search}.swift scripts/check-search.swift -o build/check-search && build/check-search
 // Optional argument: folder containing search-live-*.json responses from the demo.
 import Foundation
 import Synchronization

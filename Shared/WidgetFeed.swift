@@ -17,9 +17,9 @@ enum WidgetFeed {
     static let libraryKind = "LibraryStats"
     static let photoKinds: Set<String> = [featuredKind, favoritesKind, albumKind, personKind, placeKind, chosenKind, mosaicKind]
     #if DEBUG
-    static let urlScheme = "immichgallery-dev"
+    static let urlScheme = "mimich-dev"
     #else
-    static let urlScheme = "immichgallery"
+    static let urlScheme = "mimich"
     #endif
     /// How long each photo stays on the widget before the next one.
     static let rotation: TimeInterval = 3600
@@ -109,7 +109,7 @@ enum WidgetFeed {
     }()
 
     static let appGroup: String? = {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "ImmichAppGroup") as? String, !group.isEmpty else { return nil }
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "MimichAppGroup") as? String, !group.isEmpty else { return nil }
         return group
     }()
 

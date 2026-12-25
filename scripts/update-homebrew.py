@@ -9,9 +9,9 @@ import subprocess
 import sys
 import tempfile
 
-REPO = 'IGOLz/ImmichGallery'
-TAP = 'IGOLz/homebrew-tap'
-CASK = 'Casks/immich-gallery.rb'
+REPO = 'Ender-Wang/Mimich'
+TAP = 'Ender-Wang/homebrew-tap'
+CASK = 'Casks/mimich.rb'
 
 
 def gh(*args, payload=None):
@@ -24,7 +24,7 @@ def render(tag, checksum):
         raise ValueError('Expected a stable vX.Y.Z tag')
     if not re.fullmatch(r'[0-9a-f]{64}', checksum):
         raise ValueError('Expected a SHA-256 checksum')
-    template = Path(__file__).with_name('homebrew') / 'immich-gallery.rb.in'
+    template = Path(__file__).with_name('homebrew') / 'mimich.rb.in'
     return template.read_text().replace('@VERSION@', tag[1:]).replace('@SHA256@', checksum)
 
 
@@ -33,7 +33,7 @@ def update(tag):
     if release['draft'] or release['prerelease'] or release['tag_name'] != tag:
         raise ValueError('Only the latest published stable release can update the tap')
     render(tag, '0' * 64)  # Validate before using the tag in filenames.
-    dmg = f'ImmichGallery-{tag[1:]}.dmg'
+    dmg = f'Mimich-{tag[1:]}.dmg'
     with tempfile.TemporaryDirectory() as directory:
         gh('release', 'download', tag, '--repo', REPO, '--dir', directory,
            '--pattern', dmg, '--pattern', 'SHA256SUMS.txt')
@@ -49,7 +49,7 @@ def update(tag):
         if base64.b64decode(blob['content']).decode() == content:
             print(f'Homebrew already offers {tag}')
             return
-    payload = {'message': f'Update Immich Gallery to {tag[1:]}',
+    payload = {'message': f'Update Mimich to {tag[1:]}',
                'content': base64.b64encode(content.encode()).decode()}
     if current:
         payload['sha'] = current

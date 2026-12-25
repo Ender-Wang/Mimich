@@ -103,7 +103,7 @@ print("HDR checks passed.")
 EOF
 
 swiftc -swift-version 6 -o "$WORK/check" \
-  ImmichGallery/Support/ImagePipeline.swift ImmichGallery/Support/HDRImage.swift "$WORK/main.swift" 2>&1 \
+  Mimich/Support/ImagePipeline.swift Mimich/Support/HDRImage.swift "$WORK/main.swift" 2>&1 \
   | grep -v "^$" || true
 [[ -x "$WORK/check" ]] || { echo "Build failed." >&2; exit 1; }
 "$WORK/check"

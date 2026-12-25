@@ -1,5 +1,5 @@
 // Offline cache check using only an isolated, disposable directory.
-// swiftc -parse-as-library ImmichGallery/API/{Models,ImmichClient,ImmichClient+MacIntegration}.swift \
+// swiftc -parse-as-library Mimich/API/{Models,ImmichClient,ImmichClient+MacIntegration}.swift \
 //   scripts/check-mac-transfer-cache.swift -o build/check-mac-transfer-cache
 import Foundation
 

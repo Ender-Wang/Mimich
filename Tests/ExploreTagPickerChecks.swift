@@ -22,7 +22,7 @@ import SwiftUI
         }
         // Guard the actual regression: opening the menu must not enumerate the tag catalog.
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let source = try! String(contentsOf: root.appendingPathComponent("ImmichGallery/Views/Explore/ExploreTagsView.swift"), encoding: .utf8)
+        let source = try! String(contentsOf: root.appendingPathComponent("Mimich/Views/Explore/ExploreTagsView.swift"), encoding: .utf8)
         guard let menu = source.range(of: "struct ExploreTagsMenu: View {") else {
             fatalError("Could not find the tag menu in ExploreTagsView.swift")
         }

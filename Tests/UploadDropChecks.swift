@@ -1,4 +1,4 @@
-// swiftc -swift-version 6 ImmichGallery/Views/Albums/AlbumAssetTransfer.swift ImmichGallery/Views/Upload/UploadDropPolicy.swift Tests/UploadDropChecks.swift -o build/check-upload-drop && build/check-upload-drop
+// swiftc -swift-version 6 Mimich/Views/Albums/AlbumAssetTransfer.swift Mimich/Views/Upload/UploadDropPolicy.swift Tests/UploadDropChecks.swift -o build/check-upload-drop && build/check-upload-drop
 import AppKit
 import UniformTypeIdentifiers
 
@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
             fatalError("Validation must never load or download file contents")
         }
         precondition(!UploadDropPolicy.isInternal([file], pasteboard: pasteboard), "Finder files remain eligible")
-        for marker in [UTType.albumAssetIDs, UTType.immichOriginalDrag] {
+        for marker in [UTType.albumAssetIDs, UTType.mimichOriginalDrag] {
             let internalFile = NSItemProvider()
             internalFile.registerDataRepresentation(forTypeIdentifier: marker.identifier, visibility: .all) { _ in
                 fatalError("Validation only inspects advertised types")

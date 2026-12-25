@@ -1,7 +1,7 @@
 import json, urllib.request, os
 base='https://demo.immich.app/api/'
 def call(path, method='GET', body=None, token=None):
- req=urllib.request.Request(base+path, data=json.dumps(body).encode() if body is not None else None, method=method, headers={'Content-Type':'application/json','User-Agent':'ImmichGallery-Account-Verification',**({'Authorization':'Bearer '+token} if token else {})})
+ req=urllib.request.Request(base+path, data=json.dumps(body).encode() if body is not None else None, method=method, headers={'Content-Type':'application/json','User-Agent':'Mimich-Account-Verification',**({'Authorization':'Bearer '+token} if token else {})})
  with urllib.request.urlopen(req) as r:
   data=r.read()
   return json.loads(data) if data else None
@@ -15,13 +15,13 @@ try:
   print(path, 'OK', (len(result) if isinstance(result,list) else 'object'))
   if path=='sessions': ownid=next(d['id'] for d in result if d['current'])
  print('version',call('server/version',token=token))
- created=call('api-keys','POST',{'name':'ImmichGallery temporary account verification','permissions':['asset.read']},token)
+ created=call('api-keys','POST',{'name':'Mimich temporary account verification','permissions':['asset.read']},token)
  keyid=created.get('id') or created['apiKey']['id']
  # Decode the real secret response without saving the secret.
  created['secret']='redacted-test-secret'
  with open('build/AccountChecks/created-key.json','w') as f: json.dump(created,f)
- renamed=call('api-keys/'+keyid,'PUT',{'name':'ImmichGallery temporary renamed verification'},token)
- assert renamed['name']=='ImmichGallery temporary renamed verification'
+ renamed=call('api-keys/'+keyid,'PUT',{'name':'Mimich temporary renamed verification'},token)
+ assert renamed['name']=='Mimich temporary renamed verification'
  print('API key create and rename OK')
 finally:
  if keyid:

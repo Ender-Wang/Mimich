@@ -17,7 +17,7 @@ func text(_ value: String, y: CGFloat, font: NSFont, color: NSColor) {
     (value as NSString).draw(in: NSRect(x: 24, y: y, width: 592, height: 40),
         withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
 }
-text("Immich Gallery", y: 309, font: .systemFont(ofSize: 30, weight: .semibold),
+text("Mimich", y: 309, font: .systemFont(ofSize: 30, weight: .semibold),
      color: NSColor(calibratedWhite: 0.13, alpha: 1))
 text("Drag the app to Applications to install.", y: 270, font: .systemFont(ofSize: 16),
      color: NSColor(calibratedWhite: 0.38, alpha: 1))
@@ -34,7 +34,7 @@ arrow.lineCapStyle = .round
 arrow.lineJoinStyle = .round
 NSColor(calibratedWhite: 0.55, alpha: 1).setStroke()
 arrow.stroke()
-text("Then open Immich Gallery from Applications.", y: 35,
+text("Then open Mimich from Applications.", y: 35,
      font: .systemFont(ofSize: 13), color: NSColor(calibratedWhite: 0.4, alpha: 1))
 NSGraphicsContext.restoreGraphicsState()
 try bitmap.representation(using: .tiff, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))

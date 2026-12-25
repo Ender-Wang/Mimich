@@ -6,7 +6,7 @@ import subprocess
 root = Path(__file__).resolve().parents[1]
 ui = root / "Tests/UI"
 out = root / "build/ui"
-views = root / "ImmichGallery/Views"
+views = root / "Mimich/Views"
 
 
 def section(source, start, end):

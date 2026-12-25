@@ -1,4 +1,4 @@
-// swiftc -parse-as-library ImmichGallery/Views/Viewer/ViewerScrollPan.swift Tests/ViewerScrollPanChecks.swift -o build/check-viewer-scroll-pan && build/check-viewer-scroll-pan
+// swiftc -parse-as-library Mimich/Views/Viewer/ViewerScrollPan.swift Tests/ViewerScrollPanChecks.swift -o build/check-viewer-scroll-pan && build/check-viewer-scroll-pan
 import AppKit
 
 @main struct ViewerScrollPanChecks {

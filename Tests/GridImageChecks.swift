@@ -1,5 +1,5 @@
 // Offline check of the production pipeline and placeholder decoder, with an in-memory client.
-// swiftc -swift-version 6 ImmichGallery/Support/{ImagePipeline,ThumbHash}.swift Tests/GridImageChecks.swift -o build/check-grid-images && build/check-grid-images
+// swiftc -swift-version 6 Mimich/Support/{ImagePipeline,ThumbHash}.swift Tests/GridImageChecks.swift -o build/check-grid-images && build/check-grid-images
 import Foundation
 import CoreGraphics
 import ImageIO

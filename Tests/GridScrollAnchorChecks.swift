@@ -1,5 +1,5 @@
 // Offline hidden-window check. Does not launch or interact with the installed app.
-// swiftc -parse-as-library ImmichGallery/Support/Formatters.swift ImmichGallery/App/TimelineGrouping.swift ImmichGallery/Views/Grid/GridCell.swift Tests/GridScrollAnchorChecks.swift -o build/check-grid-scroll-anchor && build/check-grid-scroll-anchor
+// swiftc -parse-as-library Mimich/Support/Formatters.swift Mimich/App/TimelineGrouping.swift Mimich/Views/Grid/GridCell.swift Tests/GridScrollAnchorChecks.swift -o build/check-grid-scroll-anchor && build/check-grid-scroll-anchor
 import AppKit
 import SwiftUI
 
@@ -261,7 +261,7 @@ private extension View {
             print(String(format: "gridCell cells, scroll to section %d item %d: %d cells built, %.3fs", target.section, target.index, builds, time))
             precondition(builds < 1_000, "Scrolling to a cell must not build the cells before it")
         }
-        let grid = try! String(contentsOfFile: "ImmichGallery/Views/Grid/AssetGridView.swift", encoding: .utf8)
+        let grid = try! String(contentsOfFile: "Mimich/Views/Grid/AssetGridView.swift", encoding: .utf8)
         precondition(grid.contains("return gridCell {"), "AssetGridView's cell must be a gridCell")
         let cell = grid.components(separatedBy: "return gridCell {")[1].components(separatedBy: ".onAppear")[0]
         precondition(cell.contains("AssetGridTile(") && cell.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("}"),

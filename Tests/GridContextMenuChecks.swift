@@ -1,5 +1,5 @@
 // Offline hidden-window check. Does not launch or interact with the installed app.
-// swiftc -parse-as-library ImmichGallery/Views/Grid/DeferredContextMenu.swift Tests/GridContextMenuChecks.swift -o build/check-grid-context-menu && build/check-grid-context-menu
+// swiftc -parse-as-library Mimich/Views/Grid/DeferredContextMenu.swift Tests/GridContextMenuChecks.swift -o build/check-grid-context-menu && build/check-grid-context-menu
 import AppKit
 import SwiftUI
 

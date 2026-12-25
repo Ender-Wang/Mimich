@@ -7,7 +7,7 @@ repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 fixture_dir=${1:?Provide the directory containing demo response fixtures}
 check=$(mktemp -t viewer-check)
 trap 'rm -f "$check"' EXIT
-cat "$repo/ImmichGallery/API/Models.swift" > "$check"
+cat "$repo/Mimich/API/Models.swift" > "$check"
 cat >> "$check" <<'SWIFT'
 import ImageIO
 let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)

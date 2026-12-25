@@ -3,14 +3,14 @@ name: macOS UI regressions
 on:
   pull_request:
     paths:
-      - 'ImmichGallery/**'
+      - 'Mimich/**'
       - 'Tests/UI/**'
       - 'scripts/check-ui.py'
       - '.github/workflows/check-ui.yml'
   push:
     branches: [main, mimich]
     paths:
-      - 'ImmichGallery/**'
+      - 'Mimich/**'
       - 'Tests/UI/**'
       - 'scripts/check-ui.py'
       - '.github/workflows/check-ui.yml'

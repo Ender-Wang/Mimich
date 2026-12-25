@@ -18,6 +18,9 @@ class HomebrewChecks(unittest.TestCase):
         self.assertIn('version "0.4.5"', cask)
         self.assertIn('sha256 "' + 'a' * 64 + '"', cask)
         self.assertIn('depends_on macos: :sequoia', cask)
+        self.assertIn('cask "mimich"', cask)
+        self.assertIn('app "Mimich.app"', cask)
+        self.assertIn('https://github.com/Ender-Wang/Mimich/releases/download/v#{version}/Mimich-#{version}.dmg', cask)
         for tag in ['v0.4.5-beta', '../bad', 'latest']:
             with self.assertRaises(ValueError):
                 homebrew.render(tag, 'a' * 64)
@@ -30,9 +33,9 @@ class HomebrewChecks(unittest.TestCase):
             calls.append((args, payload))
             if args[0] == 'release':
                 folder = Path(args[args.index('--dir') + 1])
-                (folder / 'ImmichGallery-0.4.5.dmg').write_bytes(b'dmg')
+                (folder / 'Mimich-0.4.5.dmg').write_bytes(b'dmg')
                 checksum = hashlib.sha256(b'dmg').hexdigest() if checksum_ok else '0' * 64
-                (folder / 'SHA256SUMS.txt').write_text('' if missing_entry else f'{checksum}  ImmichGallery-0.4.5.dmg\n')
+                (folder / 'SHA256SUMS.txt').write_text('' if missing_entry else f'{checksum}  Mimich-0.4.5.dmg\n')
                 return ''
             if args[1].endswith('releases/latest'):
                 return json.dumps({'draft': draft, 'prerelease': prerelease, 'tag_name': tag})

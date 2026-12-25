@@ -3,14 +3,22 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>$(IMMICH_APP_NAME)</string>
+	<string>$(MIMICH_APP_NAME)</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>dev.igol.ImmichGallery.asset-ids</string>
+			<string>io.github.ender-wang.Mimich.asset-ids</string>
 			<key>UTTypeDescription</key>
 			<string>Mimich Asset Selection</string>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.data</string></array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>io.github.ender-wang.Mimich.original-drag</string>
+			<key>UTTypeDescription</key>
+			<string>Mimich Original File Drag</string>
 			<key>UTTypeConformsTo</key>
 			<array><string>public.data</string></array>
 		</dict>
@@ -22,14 +30,14 @@
 			<key>CFBundleURLName</key>
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER).widget</string>
 			<key>CFBundleURLSchemes</key>
-			<array><string>$(IMMICH_URL_SCHEME)</string></array>
+			<array><string>$(MIMICH_URL_SCHEME)</string></array>
 		</dict>
 		<dict>
 			<!-- Crosslink: links from other Immich apps (https://jakob.hviid.phd/immich-crosslink/). -->
 			<key>CFBundleURLName</key>
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER).crosslink</string>
 			<key>CFBundleURLSchemes</key>
-			<array><string>$(IMMICH_CROSSLINK_SCHEME)</string></array>
+			<array><string>$(MIMICH_CROSSLINK_SCHEME)</string></array>
 		</dict>
 	</array>
 	<!-- Crosslink: the announcement other Immich apps read without starting this one. Dev's version is one no app
@@ -37,7 +45,7 @@
 	<key>ImmichCrosslink</key>
 	<dict>
 		<key>Version</key>
-		<string>$(IMMICH_CROSSLINK_VERSION)</string>
+		<string>$(MIMICH_CROSSLINK_VERSION)</string>
 		<key>Shows</key>
 		<array>
 			<string>asset</string>
@@ -47,8 +55,8 @@
 			<string>page</string>
 		</array>
 	</dict>
-	<key>ImmichAppGroup</key>
-	<string>$(IMMICH_APP_GROUP)</string>
+	<key>MimichAppGroup</key>
+	<string>$(MIMICH_APP_GROUP)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Self-hosted Immich servers are often reached over plain HTTP on a LAN or VPN. -->

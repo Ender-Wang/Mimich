@@ -1,5 +1,5 @@
 // Offline by default; pass --live for the public demo.
-// Run with the API sources: swiftc ImmichGallery/API/*.swift ImmichGallery/App/UploadQueue.swift scripts/verify-upload.swift -o /tmp/verify-upload && /tmp/verify-upload
+// Run with the API sources: swiftc Mimich/API/*.swift Mimich/App/UploadQueue.swift scripts/verify-upload.swift -o /tmp/verify-upload && /tmp/verify-upload
 // Uses the public demo. Creates and removes only its own generated image and album.
 import Foundation
 import AppKit
@@ -21,7 +21,7 @@ import AppKit
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("ImmichGallery-upload-\(UUID().uuidString).png")
+        let file = directory.appendingPathComponent("Mimich-upload-\(UUID().uuidString).png")
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8,
                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 128, bitsPerPixel: 32)!
         for index in 0..<(32 * 32 * 4) { bitmap.bitmapData![index] = UInt8.random(in: 0...255) }
@@ -53,8 +53,8 @@ import AppKit
         try require(!scanned.contains(hidden) && !scanned.contains(link))
         let partial = try UploadQueue.scan([directory.appendingPathComponent("missing"), nestedFile])
         try require(partial.unreadableCount == 1 && partial.urls == [nestedFile])
-        let stale = directory.appendingPathComponent("ImmichGallery-upload-2147483647-test")
-        let active = directory.appendingPathComponent("ImmichGallery-upload-\(ProcessInfo.processInfo.processIdentifier)-test")
+        let stale = directory.appendingPathComponent("Mimich-upload-2147483647-test")
+        let active = directory.appendingPathComponent("Mimich-upload-\(ProcessInfo.processInfo.processIdentifier)-test")
         try Data().write(to: stale)
         try Data().write(to: active)
         UploadMultipart.sweepStale(in: directory)
@@ -91,7 +91,7 @@ import AppKit
             struct AlbumBody: Encodable { let albumName: String }
             struct NewAlbum: Decodable { let id: String }
             print("Checking album creation")
-            let album: NewAlbum = try await client.send("POST", "albums", body: AlbumBody(albumName: "ImmichGallery upload verification \(UUID().uuidString)"))
+            let album: NewAlbum = try await client.send("POST", "albums", body: AlbumBody(albumName: "Mimich upload verification \(UUID().uuidString)"))
             albumID = album.id
             try await client.addUploadToAlbum(uploaded.id, albumID: album.id)
             try await client.addUploadToAlbum(uploaded.id, albumID: album.id)

@@ -9,9 +9,9 @@ import uuid
 root = pathlib.Path(__file__).resolve().parents[1]
 output = root / 'build/AccountVaultChecks'
 output.mkdir(parents=True, exist_ok=True)
-service = 'ImmichGallery.AccountVaultChecks.' + str(uuid.uuid4())
-vault = (root / 'ImmichGallery/App/AccountVault.swift').read_text()
-vault = vault.replace('Bundle.main.bundleIdentifier ?? "ImmichGallery"', '"' + service + '"')
+service = 'Mimich.AccountVaultChecks.' + str(uuid.uuid4())
+vault = (root / 'Mimich/App/AccountVault.swift').read_text()
+vault = vault.replace('Bundle.main.bundleIdentifier ?? "Mimich"', '"' + service + '"')
 vault = vault.replace('UserDefaults.standard', 'UserDefaults(suiteName: "' + service + '")!')
 (output / 'AccountVault.swift').write_text(vault)
 checks = r'''
@@ -97,7 +97,7 @@ enum AccountStore {
 # precondition's autoclosure cannot throw.
 checks = checks.replace('precondition(try ', 'precondition(try! ')
 (output / 'Checks.swift').write_text(checks)
-sources = [str(p.relative_to(root)) for p in sorted((root / 'ImmichGallery/API').glob('*.swift'))] + ['ImmichGallery/App/AccountOperation.swift']
+sources = [str(p.relative_to(root)) for p in sorted((root / 'Mimich/API').glob('*.swift'))] + ['Mimich/App/AccountOperation.swift']
 subprocess.run(['swiftc', '-swift-version', '6', *sources, str(output / 'AccountVault.swift'),
                 str(output / 'Checks.swift'), '-o', str(output / 'check')], cwd=root, check=True)
 subprocess.run([str(output / 'check')], cwd=root, check=True)

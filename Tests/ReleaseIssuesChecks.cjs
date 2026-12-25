@@ -6,8 +6,8 @@ function fixture() {
   const milestone = { title: 'v0.4.3', number: 3, state: 'open' };
   const issue = { number: 1, state: 'open', state_reason: null, milestone: { number: 3 }, labels: [{name: 'ready-for-release'}] };
   const state = {
-    release: { id: 4, tag_name: 'v0.4.3', draft: false, prerelease: false, published_at: '2026-11-05', html_url: 'https://github.com/IGOLz/ImmichGallery/releases/tag/v0.4.3' },
-    assets: ['ImmichGallery-0.4.3.dmg', 'ImmichGallery-0.4.3.zip', 'appcast.xml', 'SHA256SUMS.txt'].map(name => ({name, state: 'uploaded', size: 10})),
+    release: { id: 4, tag_name: 'v0.4.3', draft: false, prerelease: false, published_at: '2026-11-05', html_url: 'https://github.com/Ender-Wang/Mimich/releases/tag/v0.4.3' },
+    assets: ['Mimich-0.4.3.dmg', 'Mimich-0.4.3.zip', 'appcast.xml', 'SHA256SUMS.txt'].map(name => ({name, state: 'uploaded', size: 10})),
     milestones: [milestone], issues: [issue], comments: [], writes: [], calls: [], failClose: false,
   };
   const issues = {
@@ -36,14 +36,14 @@ function fixture() {
     },
   };
   const logs = [];
-  const run = (dryRun = false, tag = 'v0.4.3') => complete({github, context: {repo: {owner: 'IGOLz', repo: 'ImmichGallery'}}, core: {info: text => logs.push(text), warning: text => logs.push(text)}, tag, dryRun});
+  const run = (dryRun = false, tag = 'v0.4.3') => complete({github, context: {repo: {owner: 'Ender-Wang', repo: 'Mimich'}}, core: {info: text => logs.push(text), warning: text => logs.push(text)}, tag, dryRun});
   return {state, run, issue, milestone, logs};
 }
 
 test('stable published release comments, closes as completed, then closes empty milestone', async () => {
   const f = fixture(); await f.run();
   assert.deepEqual(f.state.writes.map(w => w[0]), ['comment', 'close', 'milestone']);
-  assert.match(f.state.comments[0].body, /Available in \[Immich Gallery v0.4.3\]\(https:\/\/github.com/);
+  assert.match(f.state.comments[0].body, /Available in \[Mimich v0.4.3\]\(https:\/\/github.com/);
   assert.equal(f.issue.state_reason, 'completed');
   await f.run(); assert.equal(f.state.comments.length, 1);
 });

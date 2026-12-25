@@ -4,7 +4,7 @@ Review fixes verified 2026-11-04
 - Disk-backed multipart remains intentional. It still needs temporary disk space equal to two active files. Named bodies include the process ID; startup removes bodies only after their owner has exited. Existing unprefixed temporary bodies cannot be safely identified retrospectively. A reused/live PID is conservatively left alone.
 - Uploads clone the client's session configuration, preserving custom protocol classes while setting both request idle timeout and URLRequest timeout to 3600 seconds; resource timeout is seven days. Apple documents timeoutIntervalForRequest as the wait for additional data. Offline interception confirms the upload task receives 3600 seconds, rather than 30.
 - Original selected/dropped URL objects and successful security-scope acquisitions remain retained until Clear/destruction for retries. Only successful acquisitions are balanced with stopAccessingSecurityScopedResource. Actual sandboxed Finder delivery and nested album/window drop precedence could not be exercised under the no-launch rule. Album selection tag was moved outside the drop modifier so it applies to the complete row.
-- Build: xcodebuild -project ImmichGallery.xcodeproj -scheme ImmichGallery -configuration Debug -derivedDataPath build/DerivedData build succeeded. No compiler warnings in changed files; Xcode emits its AppIntents metadata warning because this app has no AppIntents framework dependency.
+- The original Debug build succeeded before the rename. To repeat it, run xcodebuild -project Mimich.xcodeproj -scheme Mimich -configuration Debug -derivedDataPath build/DerivedData build.
 - scripts/verify-upload.swift is now offline by default. It tests checksum/multipart bytes, scan continuation for missing entries, stale-file cleanup without removing active-process bodies, queue deduplication/counts, trashed duplicate plus album addition, aggregated skipped/unreadable warnings, refresh gating, unauthorized routing, retry counts and upload timeout. All passed.
 - Large-file check: /usr/bin/time -l build/verify-upload --memory build/upload-memory-input.bin, with a 3 GiB sparse input, exercised both hashing and multipart copying; maximum RSS 15,859,712 bytes (15.1 MiB). Temporary bodies/input were removed afterward.
 - Sources checked: v3.3.5 OpenAPI AssetBulkUploadCheckResult/AssetMediaResponseDto and web/src/lib/utils/file-uploader.ts lines 174-215; Apple timeoutIntervalForRequest and startAccessingSecurityScopedResource documentation.
@@ -59,8 +59,8 @@ Verification
 - Built app launched successfully (process observed). Computer Use inspection failed with timeoutReached (-10005), so no interactive import/drop, cancellation, retry, or sandbox behavior is claimed as verified.
 
 Shared integration files
-ImmichGallery/App/AppModel.swift: session owns UploadQueue, cancels it on sign-out, invalidates grids and reloads albums after completion.
-ImmichGallery/App/ImmichGalleryApp.swift: inserts UploadCommands beside AppCommands.
-ImmichGallery/Views/MainView.swift: inserts window drop modifier, upload toolbar, and per-album drop modifier.
-ImmichGallery/Views/Grid/AssetGridView.swift: reloads the active grid when upload revision changes.
+Mimich/App/AppModel.swift: session owns UploadQueue, cancels it on sign-out, invalidates grids and reloads albums after completion.
+Mimich/App/MimichApp.swift: inserts UploadCommands beside AppCommands.
+Mimich/Views/MainView.swift: inserts window drop modifier, upload toolbar, and per-album drop modifier.
+Mimich/Views/Grid/AssetGridView.swift: reloads the active grid when upload revision changes.
 No project.pbxproj, README, or entitlement changes.

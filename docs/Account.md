@@ -53,7 +53,7 @@ This script is hardcoded to https://demo.immich.app/api/ and its public demo cre
 Actual demo result: v3.3.5; all six reads succeeded; temporary key creation/rename/deletion succeeded; only this script's login session was deleted. Notifications list was empty, so optional notification fields also have a synthetic schema check.
 
 DTO/request checks:
-swiftc -swift-version 6 ImmichGallery/API/Models.swift ImmichGallery/API/ImmichClient.swift ImmichGallery/API/Models+Account.swift ImmichGallery/API/ImmichClient+Account.swift Tests/AccountChecks.swift -o build/AccountChecks/check
+swiftc -swift-version 6 Mimich/API/Models.swift Mimich/API/ImmichClient.swift Mimich/API/Models+Account.swift Mimich/API/ImmichClient+Account.swift Tests/AccountChecks.swift -o build/AccountChecks/check
 build/AccountChecks/check
 
 Passed: decoding real responses; optional old-server groups; preferences encode/decode; password method/path/body; notification timestamp/IDs; multipart file body/auth; independent caches. URLProtocol intercepts all request-contract checks. No real network, Keychain or account-store writes occur in this check.
@@ -72,7 +72,7 @@ Account cache sessions are reused by API URL/user ID. Removing an account or sig
 
 Profile imports run ImageIO decoding outside the main actor, reject files over 50 MiB, downsample to 512 pixels, and crop the center square before JPEG encoding. Settings height depends on the selected tab. Dates are localized, usage bars are clamped, names are trimmed, preferences have a controlled setter, and notification failures back off from 120 seconds to a 15-minute maximum, resetting after success. Only initial capability probes hide unavailable settings; mutation errors preserve the server message. Password success survives a failed optional session refresh.
 
-The vault uses the legacy accessibility class, AfterFirstUnlock, and the label "Immich Gallery accounts". Every write verifies a full encode/decode round trip, reads existing contents before updating, and rejects an empty replacement unless explicitly removing. It updates the blob without deleting it first. This protects against local encoding/corruption failures; it is not a cross-process transaction system.
+The vault uses the legacy accessibility class, AfterFirstUnlock, and the label "Mimich accounts". Every write verifies a full encode/decode round trip, reads existing contents before updating, and rejects an empty replacement unless explicitly removing. It updates the blob without deleting it first. This protects against local encoding/corruption failures; it is not a cross-process transaction system.
 
 Additional local regression checks:
 

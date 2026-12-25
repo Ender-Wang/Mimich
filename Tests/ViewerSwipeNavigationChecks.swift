@@ -1,4 +1,4 @@
-// swiftc -parse-as-library ImmichGallery/Views/Viewer/{ViewerSwipeNavigation,ViewerScrollPan,ViewerZoomFit,ViewerVideoViewport}.swift Tests/ViewerSwipeNavigationChecks.swift -o build/check-viewer-swipe && build/check-viewer-swipe
+// swiftc -parse-as-library Mimich/Views/Viewer/{ViewerSwipeNavigation,ViewerScrollPan,ViewerZoomFit,ViewerVideoViewport}.swift Tests/ViewerSwipeNavigationChecks.swift -o build/check-viewer-swipe && build/check-viewer-swipe
 import AppKit
 import AVKit
 import SwiftUI

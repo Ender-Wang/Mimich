@@ -4,7 +4,7 @@ import subprocess
 root = pathlib.Path(__file__).resolve().parents[1]
 output = root / 'build/AccountImageChecks'
 output.mkdir(parents=True, exist_ok=True)
-source = (root / 'ImmichGallery/Views/Account/AccountSettingsView.swift').read_text()
+source = (root / 'Mimich/Views/Account/AccountSettingsView.swift').read_text()
 helper = source[source.index('nonisolated func accountProfileJPEG'):]
 (output / 'ImageHelper.swift').write_text('import Foundation\nimport ImageIO\nimport UniformTypeIdentifiers\n' + helper)
 (output / 'Checks.swift').write_text(r'''
@@ -47,6 +47,6 @@ import UniformTypeIdentifiers
     }
 }
 ''')
-subprocess.run(['swiftc', '-swift-version', '6', *[str(p.relative_to(root)) for p in sorted((root / 'ImmichGallery/API').glob('*.swift'))], str(output / 'ImageHelper.swift'),
+subprocess.run(['swiftc', '-swift-version', '6', *[str(p.relative_to(root)) for p in sorted((root / 'Mimich/API').glob('*.swift'))], str(output / 'ImageHelper.swift'),
                 str(output / 'Checks.swift'), '-o', str(output / 'check')], cwd=root, check=True)
 subprocess.run([str(output / 'check')], cwd=root, check=True)

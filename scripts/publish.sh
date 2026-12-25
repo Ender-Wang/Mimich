@@ -11,9 +11,9 @@
 set -euo pipefail
 cd "${0:A:h}/.."
 
-APP=ImmichGallery
+APP=Mimich
 OUT=build/release
-REPO=IGOLz/ImmichGallery
+REPO=Ender-Wang/Mimich
 [[ -d "$OUT/$APP.app" ]] || { echo "Run scripts/release.sh first." >&2; exit 1; }
 VERSION=$(defaults read "$PWD/$OUT/$APP.app/Contents/Info.plist" CFBundleShortVersionString)
 TAG=v$VERSION
@@ -27,7 +27,7 @@ EXTRA=()
 [[ "${1:-}" == "--prerelease" ]] && EXTRA=(--prerelease)
 
 echo "→ Creating draft release $TAG"
-gh release create "$TAG" -R "$REPO" --draft --title "Immich Gallery $VERSION" "${NOTES[@]}" "${EXTRA[@]}" "${FILES[@]}"
+gh release create "$TAG" -R "$REPO" --draft --title "Mimich $VERSION" "${NOTES[@]}" "${EXTRA[@]}" "${FILES[@]}"
 echo "→ Publishing $TAG"
 gh release edit "$TAG" -R "$REPO" --draft=false
 echo "✓ https://github.com/$REPO/releases/tag/$TAG"

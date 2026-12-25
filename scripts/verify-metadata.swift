@@ -1,4 +1,4 @@
-// swiftc ImmichGallery/API/Models.swift ImmichGallery/API/Models+Metadata.swift scripts/verify-metadata.swift -o /tmp/verify-metadata
+// swiftc Mimich/API/Models.swift Mimich/API/Models+Metadata.swift scripts/verify-metadata.swift -o /tmp/verify-metadata
 // /tmp/verify-metadata [preferences.json asset.json edits.json]
 import Foundation
 

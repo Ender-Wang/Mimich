@@ -13,7 +13,7 @@ Issues stay open while a fix is being developed or tested. A published stable re
 For an existing milestone and label:
 
 ```sh
-gh issue edit 1 --repo IGOLz/ImmichGallery --milestone v0.4.3 --add-label ready-for-release
+gh issue edit 1 --repo Ender-Wang/Mimich --milestone v0.4.3 --add-label ready-for-release
 ```
 
 The ready label and milestone are release bookkeeping, not proof that a fix is in Git. Publish only after committing the intended fixes, checking the tag points to the correct commit, and running the normal release checks.

@@ -1,5 +1,4 @@
 <p align="center">
-  <a href="https://github.com/IGOLz/ImmichGallery/releases/latest"><img src="https://img.shields.io/github/v/release/IGOLz/ImmichGallery?include_prereleases&style=for-the-badge&label=Release&color=E8475F&labelColor=ececec" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/macOS-15%2B-blue?style=for-the-badge&logo=apple&logoColor=000000&color=3F51B5&labelColor=ececec" alt="macOS 15 or later">
   <img src="https://img.shields.io/badge/Swift-6-orange?style=for-the-badge&logo=swift&logoColor=000000&color=F05138&labelColor=ececec" alt="Swift 6">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge&color=3F51B5&labelColor=ececec" alt="License: MIT"></a>
@@ -17,7 +16,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/IGOLz/ImmichGallery/releases/latest"><b>Download</b></a> ·
   <a href="#features">Features</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#try-it-with-the-demo">Demo</a> ·
@@ -31,33 +29,15 @@
 > [!WARNING]
 > This is an early preview. It can edit, move and delete photos on your server, so expect rough edges, and always follow a [3-2-1 backup plan](https://www.backblaze.com/blog/the-3-2-1-backup-strategy/) for your photos and videos.
 
+Mimich is a fork of [Immich Gallery](https://github.com/IGOLz/ImmichGallery) by Alessandro Craciun. The [MIT license](LICENSE) and upstream copyright notice apply.
+
 ## Why
 
 Mimich is a native SwiftUI client for macOS. It supports keyboard shortcuts, multiple windows and tabs, thumbnail previews, Finder drag and drop, the share sheet, Shortcuts, and native full screen.
 
 ## Install
 
-For Mimich, [build from source](#build-from-source). The Homebrew and release downloads below install upstream Immich Gallery.
-
-With [Homebrew](https://brew.sh), run:
-
-```sh
-brew install --cask igolz/tap/immich-gallery
-```
-
-If Homebrew asks you to trust this third-party cask, run `brew trust --cask igolz/tap/immich-gallery`, then repeat the install command.
-
-The [official tap](https://github.com/IGOLz/homebrew-tap) installs the same signed and notarized app as the download below. The app can update itself. To update through Homebrew instead, run `brew update` followed by `brew upgrade --cask --greedy igolz/tap/immich-gallery`.
-
-Or install manually:
-
-1. Download **ImmichGallery-x.y.z.dmg** from the [latest release](https://github.com/IGOLz/ImmichGallery/releases/latest).
-2. Open it and drag **Immich Gallery** to Applications.
-3. Sign in with your server address and your email and password, single sign-on (OAuth), or an API key. An API key can be limited to the [permissions](#api-key-permissions) of the features you use.
-
-The app is signed with a Developer ID and notarized by Apple, so it opens without Gatekeeper warnings.
-
-From version 0.3.2 the app updates itself: it looks for a new version when it opens and once a day, and asks before installing it. Choose **Immich Gallery › Check for Updates…** to check now, or turn on automatic installs in **Settings › Updates**. Versions up to 0.3.1 need one last manual download.
+[Build Mimich from source](#build-from-source) during development. Sign in with your server address and your email and password, single sign-on (OAuth), or an API key. An API key can be limited to the [permissions](#api-key-permissions) of the features you use.
 
 **Requirements:** macOS 15 Sequoia or later, and an Immich server v2.0 or later (tested with v3.3). The app is a universal binary for Apple silicon and Intel Macs.
 
@@ -247,7 +227,7 @@ Mimich talks only to the servers you sign in to. There is no analytics, no track
 
 ## Build from source
 
-You need Xcode 26 or later. The app builds with the macOS 26 SDK or later and runs on macOS 15 or later; macOS 26–only APIs are wrapped in `#available` checks in `ImmichGallery/Views/MacIntegration/OSCompatibility.swift`.
+You need Xcode 26 or later. The app builds with the macOS 26 SDK or later and runs on macOS 15 or later; macOS 26–only APIs are wrapped in `#available` checks in `Mimich/Views/MacIntegration/OSCompatibility.swift`.
 
 ```sh
 git clone https://github.com/Ender-Wang/Mimich.git
@@ -262,7 +242,7 @@ xcodebuild -project Mimich.xcodeproj -scheme Mimich -configuration Release -deri
 open build/DerivedData/Build/Products/Release/Mimich.app
 ```
 
-Debug builds default to “Sign to Run Locally”. To keep Keychain access across rebuilds, [configure local Debug signing](docs/Development.md#sign-debug-builds-in-xcode) once for the app and both extensions. Xcode automatically picks up files added under `ImmichGallery/`.
+Debug builds default to “Sign to Run Locally”. To keep Keychain access across rebuilds, [configure local Debug signing](docs/Development.md#sign-debug-builds-in-xcode) once for the app and both extensions. Xcode automatically picks up files added under `Mimich/`.
 
 Debug and Release both appear as **Mimich**. Each has its own bundle identifier, saved accounts, and widget storage. To install and update the Debug build from this checkout, run `python3 scripts/dev-app.py` with a local Developer ID Application signing certificate. See [local development](docs/Development.md) for automatic updates and the demo account.
 
@@ -270,15 +250,17 @@ Debug and Release both appear as **Mimich**. Each has its own bundle identifier,
 <summary><b>Project layout</b></summary>
 
 ```
-ImmichGallery/
+Mimich/
   API/        ImmichClient (REST + discovery) and one extension + DTO file per feature
   App/        App entry & menus, AccountServices (per account) and LibrarySession (per window), feature state
   Support/    Image pipeline, ThumbHash decoder, Keychain, formatters, export, notifications
   Views/      One folder per feature: Login, Grid, Viewer, Inspector, Albums, People, Search, Explore,
               Sharing, Upload, Metadata, Assets, Account, Admin, MacIntegration, Settings
   Localizable.xcstrings   English and Italian strings
-ImmichGalleryFileProvider/   Finder access: the File Provider extension (Core/ is its model, replica and engine)
-FileProviderShared/          What the app and the File Provider share: domain IDs, settings, the XPC protocol
+MimichWidget/        Desktop widgets
+MimichFileProvider/  Finder access and the File Provider replica
+Shared/              Widget feed and shared helpers
+FileProviderShared/  Finder domain IDs, settings and XPC protocol
 Config/       Info.plist (ATS for http LAN servers), entitlements (sandbox)
 docs/         Notes on each feature area and on the multi-window architecture
 scripts/      Offline checks and the release script
@@ -292,7 +274,7 @@ The app targets the Immich v3.3 API ([OpenAPI spec](https://github.com/immich-ap
 <details>
 <summary><b>Releasing</b></summary>
 
-`scripts/release.sh` archives the app with your Developer ID certificate, notarizes and staples it, and writes a DMG, a zip and the in-app update feed (`appcast.xml`) to `build/release/`. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in the project first. `scripts/publish.sh` then publishes them as the latest GitHub release. See [docs/Updates.md](docs/Updates.md) for the update feed and its signing key. After publishing a stable release, the publisher updates the [Homebrew tap](https://github.com/IGOLz/homebrew-tap) with its version and verified DMG checksum, using your existing GitHub CLI login. Prereleases leave the tap unchanged. If a tap update fails after publication, retry with `python3 scripts/update-homebrew.py vX.Y.Z`; the release is already live. Run `python3 Tests/HomebrewChecks.py` to check the tap publisher offline.
+`scripts/release.sh` archives the app with your Developer ID certificate, notarizes and staples it, and writes a DMG, a zip and the in-app update feed (`appcast.xml`) to `build/release/`. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in the project first. `scripts/publish.sh` then publishes them as the latest GitHub release. See [docs/Updates.md](docs/Updates.md) for the update feed and its signing key. After publishing a stable release, the publisher updates the [Homebrew tap](https://github.com/Ender-Wang/homebrew-tap) with its version and verified DMG checksum, using your existing GitHub CLI login. Prereleases leave the tap unchanged. If a tap update fails after publication, retry with `python3 scripts/update-homebrew.py vX.Y.Z`; the release is already live. Run `python3 Tests/HomebrewChecks.py` to check the tap publisher offline.
 
 For repeat releases on the same Mac, save the notarization configuration in `.release.env` at the repository root. The script loads it automatically; Git ignores it. Store only the key path and identifiers there, keeping the private key outside the repository. Use shell defaults so environment overrides still work:
 
@@ -314,7 +296,7 @@ NOTARY_KEY=~/.appstoreconnect/private_keys/AuthKey_XXXX.p8 NOTARY_KEY_ID=XXXX NO
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome: open an [issue](https://github.com/IGOLz/ImmichGallery/issues) or a PR. Before sending a PR, please run the offline checks:
+Bug reports, ideas and pull requests are welcome: open an [issue](https://github.com/Ender-Wang/Mimich/issues) or a PR. Before sending a PR, please run the offline checks:
 
 ```sh
 python3 scripts/check-integration.py
@@ -325,7 +307,7 @@ For macOS interaction changes, run `python3 scripts/check-ui.py` or select one c
 
 For native mouse and keyboard input, run `python3 scripts/check-ui.py --prepare` after source changes, then test the Interaction scheme in `Tests/UI/Interaction.xcodeproj` on a Mac with a graphical session. This runs XCUITest against an isolated fixture with generated artwork and in-memory account services. The macOS UI workflow runs both suites and saves the screenshots and test result bundle.
 
-New user-facing strings go in `ImmichGallery/Localizable.xcstrings`, with an Italian translation. Translations into other languages are very welcome.
+New user-facing strings go in `Mimich/Localizable.xcstrings`, with an Italian translation. Translations into other languages are very welcome.
 
 Please never test write actions (uploads, edits, deletes) against someone else's server; use your own instance or the demo for read-only checks.
 
