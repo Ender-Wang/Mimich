@@ -554,7 +554,10 @@ extension ImmichClient {
 
     func timeBucket(_ bucket: String, _ query: TimelineQuery) async throws -> TimeBucketAssets {
         var parameters = query.parameters
-        parameters["timeBucket"] = bucket
+        // A bare date is interpreted in the database's time zone (immich-app/immich#31421).
+        // Keep the server's original key for the grid and pass existing timestamps through.
+        parameters["timeBucket"] = bucket.wholeMatch(of: #/[0-9]{4}-[0-9]{2}-[0-9]{2}/#) == nil
+            ? bucket : bucket + "T00:00:00.000Z"
         return try await get("timeline/bucket", query: parameters)
     }
 

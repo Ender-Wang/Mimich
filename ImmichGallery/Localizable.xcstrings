@@ -3513,6 +3513,26 @@
         }
       }
     },
+    "Couldn't load photos for one or more months.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare le foto di uno o più mesi."
+          }
+        }
+      }
+    },
+    "Couldn't load the list of months.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare l'elenco dei mesi."
+          }
+        }
+      }
+    },
     "Couldn't download an original.": {
       "localizations": {
         "it": {

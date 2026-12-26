@@ -75,9 +75,8 @@ extension ImmichClient {
     }
 
     func albumTimeBucket(_ bucket: String, _ query: TimelineQuery, order: String) async throws -> TimeBucketAssets {
-        var parameters = query.parameters
-        parameters["order"] = order
-        parameters["timeBucket"] = bucket
-        return try await get("timeline/bucket", query: parameters)
+        var query = query
+        query.order = order
+        return try await timeBucket(bucket, query)
     }
 }

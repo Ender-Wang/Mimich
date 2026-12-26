@@ -83,7 +83,8 @@ struct MediaDuration: Decodable, Sendable, Hashable {
         } else if let s = try? c.decode(String.self) {
             let parts = s.split(separator: ":").compactMap { Double($0) }
             let seconds = parts.reduce(0) { $0 * 60 + $1 }
-            milliseconds = Int(seconds * 1000)
+            // A malformed duration can overflow before the timeline column's length is checked.
+            milliseconds = Int(exactly: (seconds * 1000).rounded(.towardZero)) ?? 0
         } else {
             milliseconds = 0
         }
@@ -101,13 +102,52 @@ struct TimeBucketAssets: Decodable, Sendable {
     let duration: [MediaDuration?]
     let fileCreatedAt: [String]
     let livePhotoVideoId: [String?]
-    var visibility: [String]?
-    var ownerId: [String]?
-    var stack: [[String]?]?
-    var city: [String?]?
-    var country: [String?]?
-    var latitude: [Double?]? // Only with `withCoordinates`.
-    var longitude: [Double?]?
+    let visibility: [String]?
+    let ownerId: [String]?
+    let stack: [[String]?]?
+    let city: [String?]?
+    let country: [String?]?
+    let latitude: [Double?]? // Only with `withCoordinates`.
+    let longitude: [Double?]?
+
+    private enum CodingKeys: CodingKey {
+        case id, isImage, isFavorite, isTrashed, thumbhash, ratio, duration, fileCreatedAt, livePhotoVideoId
+        case visibility, ownerId, stack, city, country, latitude, longitude
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode([String].self, forKey: .id)
+        let count = id.count
+        // Every column must pair the same IDs with their ownership and visibility.
+        // Older servers omit some columns entirely.
+        func column<T: Decodable>(_ key: CodingKeys) throws -> [T] {
+            let values = try c.decode([T].self, forKey: key)
+            guard values.count == count else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "Misaligned timeline column")
+            }
+            return values
+        }
+        func optionalColumn<T: Decodable>(_ key: CodingKeys) throws -> [T]? {
+            guard c.contains(key), try !c.decodeNil(forKey: key) else { return nil }
+            return try column(key)
+        }
+        isImage = try column(.isImage)
+        isFavorite = try column(.isFavorite)
+        isTrashed = try column(.isTrashed)
+        thumbhash = try column(.thumbhash)
+        ratio = try column(.ratio)
+        duration = try column(.duration)
+        fileCreatedAt = try column(.fileCreatedAt)
+        livePhotoVideoId = try column(.livePhotoVideoId)
+        visibility = try optionalColumn(.visibility)
+        ownerId = try optionalColumn(.ownerId)
+        stack = try optionalColumn(.stack)
+        city = try optionalColumn(.city)
+        country = try optionalColumn(.country)
+        latitude = try optionalColumn(.latitude)
+        longitude = try optionalColumn(.longitude)
+    }
 }
 
 enum AssetType: String, Decodable, Sendable {
