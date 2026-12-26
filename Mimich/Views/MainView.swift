@@ -182,7 +182,8 @@ struct MainView: View {
     private var windowSurface: some View {
         MimichWindowSurface(sharesNativeTitlebar: usesPageControls) { controlsTop in
             MimichPagePush(destination: displayedPage, isBackward: pushesBackward, width: windowWidth,
-                            reduceMotion: reduceMotion, showsPageToolbar: usesPageControls, history: AnyView(historyControls),
+                            reduceMotion: reduceMotion, previewRoute: { $0.pageTarget },
+                            showsPageToolbar: usesPageControls, history: AnyView(historyControls),
                             principal: { title, progress in
                                 AnyView(navigationBar(viewerTitle: title, viewerProgress: progress))
                             },

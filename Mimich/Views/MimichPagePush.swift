@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Keep both routes mounted until the push finishes. The window toolbar sits outside these layers.
-struct MimichPagePush<Page: View>: View {
-    typealias Route = SidebarItem
+struct MimichPagePush<Route: Hashable, Page: View>: View {
+    let previewRoute: (PageSwipePreview) -> Route?
     @Environment(\.pageSwipePreview) private var preview
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.mimichPushLayoutTrace) private var layoutTrace
@@ -10,7 +10,8 @@ struct MimichPagePush<Page: View>: View {
     let isBackward: (Route, Route) -> Bool
     let width: CGFloat
     let reduceMotion: Bool
-    let showsPageToolbar: Bool
+    // A launch window provides its own toolbar. Signed-in pages retain the host even when tools are hidden.
+    let showsPageToolbar: Bool?
     let history: AnyView
     let principal: (AnyView?, CGFloat) -> AnyView
     let performanceWindow: () -> NSWindow?
@@ -37,12 +38,14 @@ struct MimichPagePush<Page: View>: View {
     @State private var performanceRun: UUID?
     @State private var secondaryOptions: [AnyHashable: MimichSecondaryOptions] = [:]
 
-    init(destination: Route, isBackward: @escaping (Route, Route) -> Bool, width: CGFloat, reduceMotion: Bool, showsPageToolbar: Bool,
-         history: AnyView, principal: @escaping (AnyView?, CGFloat) -> AnyView,
+    init(destination: Route, isBackward: @escaping (Route, Route) -> Bool, width: CGFloat, reduceMotion: Bool,
+         previewRoute: @escaping (PageSwipePreview) -> Route?, showsPageToolbar: Bool? = nil,
+         history: AnyView = AnyView(EmptyView()), principal: @escaping (AnyView?, CGFloat) -> AnyView = { _, _ in AnyView(EmptyView()) },
          performanceWindow: @escaping () -> NSWindow? = { nil },
          performanceDestination: @escaping (Route) -> String? = { _ in nil }, memoryReport: (() -> MemoryOwnershipReport?)? = nil,
          @ViewBuilder page: @escaping (Route) -> Page) {
         self.destination = destination
+        self.previewRoute = previewRoute
         self.isBackward = isBackward
         self.width = width
         self.reduceMotion = reduceMotion
@@ -57,7 +60,7 @@ struct MimichPagePush<Page: View>: View {
     }
 
     private var swipePush: Push? {
-        guard push == nil, let preview, let target = preview.pageTarget, target != current else { return nil }
+        guard push == nil, let preview, let target = previewRoute(preview), target != current else { return nil }
         return Push(source: current, target: target, travel: preview.travel)
     }
 
@@ -103,9 +106,11 @@ struct MimichPagePush<Page: View>: View {
             } else {
                 toolbar.handoff(for: current)
             }
-            MimichPageToolbarHost(showsTools: showsPageToolbar, windowWidth: width, controls: toolbar.tools,
-                                   pageHandoff: handoff, viewer: toolbar.viewers[handoff.visibleRoute],
-                                   history: history, principal: principal, pagePreview: preview)
+            if let showsPageToolbar {
+                MimichPageToolbarHost(showsTools: showsPageToolbar, windowWidth: width, controls: toolbar.tools,
+                                      pageHandoff: handoff, viewer: toolbar.viewers[handoff.visibleRoute],
+                                      history: history, principal: principal, pagePreview: preview)
+            }
         }
         .onPreferenceChange(MimichPageLayoutKey.self) { layout in
             secondaryOptions = layout.compactMapValues(\.secondary)

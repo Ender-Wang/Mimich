@@ -47,6 +47,7 @@ final class AppModel {
         let maps: OfflineMaps
         let coverage: LibraryIndexStore.Coverage
         private let client: ImmichClient
+        var supportsLockedFolder: Bool { client.exploreSupportsLockedFolder }
 
         @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String, maps: OfflineMaps) async throws {
             let lease = IndexLease()

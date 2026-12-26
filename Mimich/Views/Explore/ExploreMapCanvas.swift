@@ -19,7 +19,8 @@ struct ExploreMapSurface: View {
         let clusters: [ExploreMapCluster]
         let labels: [String: String]
         let heatmap: Bool
-        let pipeline: ImagePipeline
+        // The read-only launch map has no authenticated thumbnail transport.
+        let pipeline: ImagePipeline?
         let onOpen: (ExploreMapCluster) -> Void
         let onLookup: ((ExploreMapCluster) -> Void)?
         let onCamera: (MKCoordinateRegion, Double, Bool) -> Void
@@ -84,6 +85,75 @@ struct ExploreMapSurface: View {
                 else { styleError = error.localizedDescription }
             }
         }
+    }
+}
+
+/// Pre-verification uses only local maps and the selected account's indexed coordinates.
+struct CatalogMap: View {
+    @MainActor @Observable final class Camera {
+        var region: MKCoordinateRegion?
+        var zoom: Double?
+    }
+
+    let browser: CatalogBrowser
+    let camera: Camera
+    let maps: OfflineMaps
+    @State private var skipDownload = false
+    @Environment(\.colorScheme) private var scheme
+    @State private var clusters: [ExploreMapCluster] = []
+    @State private var failed = false
+
+    var body: some View {
+        let downloaded = skipDownload ? nil : maps.style
+        Group {
+            if failed {
+                ContentUnavailableView("Map Unavailable", systemImage: "map")
+            } else if let region = camera.region, let url = downloaded ?? Bundle.main.url(forResource: "OfflineMap", withExtension: "json") {
+                let library = ExploreMapSurface.Library(
+                    region: region, zoomLevel: camera.zoom, cameraRevision: 0, clusters: clusters,
+                    labels: [:], heatmap: false, pipeline: nil, onOpen: browser.openCluster, onLookup: nil,
+                    onCamera: { region, zoom, _ in
+                        guard browser.page == .map, browser.lease.valid else { return }
+                        camera.region = region
+                        camera.zoom = zoom
+                        maps.center = MapArea(latitude: region.center.latitude, longitude: region.center.longitude)
+                    })
+                ExploreMapCanvas(styleURL: url, placesBackground: scheme == .dark ? Color(red: 0.16, green: 0.24, blue: 0.31)
+                                      : Color(red: 0.77, green: 0.87, blue: 0.95),
+                                 content: .library(library), onRenderer: { _ in }, onFailure: { error in
+                                     if error != nil, downloaded != nil { skipDownload = true }
+                                     else { failed = error != nil }
+                                 })
+                    .overlay(alignment: .bottomLeading) {
+                        if downloaded != nil { MapAttribution().padding(5).background(.regularMaterial) }
+                    }
+                    .task(id: [region.center.latitude, region.center.longitude, region.span.latitudeDelta, region.span.longitudeDelta]) {
+                        let result = await ExploreMapView.prepareClusters(browser.markers, latitude: region.center.latitude,
+                            longitude: region.center.longitude, latSpan: region.span.latitudeDelta, lonSpan: region.span.longitudeDelta)
+                        guard !Task.isCancelled, browser.lease.valid else { return }
+                        if clusters != result { clusters = result }
+                        browser.traceTab(.map, ready: true)
+                    }
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            await maps.reload()
+            await browser.load(.places)
+            guard !Task.isCancelled, browser.lease.valid else { return }
+            if camera.region == nil {
+                let bounds = await Self.bounds(browser.markers) ?? .world
+                guard !Task.isCancelled, browser.lease.valid else { return }
+                camera.region = MKCoordinateRegion(bounds)
+            }
+            failed = maps.style == nil && Bundle.main.url(forResource: "OfflineMap", withExtension: "json") == nil
+            LibraryIndexLog.event("offline map points=\(browser.markers.count) style=\(!failed)", issue: failed)
+        }
+    }
+
+    @concurrent private static func bounds(_ markers: [ExploreMarker]) async -> MKMapRect? {
+        ExploreMapCluster.initialBounds(markers)
     }
 }
 
@@ -226,13 +296,25 @@ private struct ExploreMapCanvas: NSViewRepresentable {
 
     struct Pin: View {
         let cluster: ExploreMapCluster
-        let pipeline: ImagePipeline
+        let pipeline: ImagePipeline?
         let label: String?
         let onOpen: (ExploreMapCluster) -> Void
         let onLookup: ((ExploreMapCluster) -> Void)?
 
         var body: some View {
-            ExploreMapAnnotation(cluster: cluster, pipeline: pipeline) { onOpen(cluster) }
+            Group {
+                if let pipeline {
+                    ExploreMapAnnotation(cluster: cluster, pipeline: pipeline) { onOpen(cluster) }
+                } else {
+                    Button { onOpen(cluster) } label: {
+                        Text(cluster.assets.count, format: .number)
+                            .font(.callout.bold()).monospacedDigit().foregroundStyle(.primary)
+                            .padding(8).background(.regularMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(cluster.assets.count) assets")
+                }
+            }
                 .help(label ?? String(localized: "\(cluster.assets.count) assets"))
                 .traceMimichElement(.mapCluster)
                 .contextMenu {

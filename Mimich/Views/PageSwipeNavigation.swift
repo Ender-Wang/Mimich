@@ -5,14 +5,28 @@ import SwiftUI
 struct PageSwipeNavigation: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
-    let navigation: PageNavigation
+    let resolveTargets: (LayoutDirection) -> PageSwipeTargets
+    let goBack: () -> Void
     let viewerPresented: Bool
     let chooseTab: (MimichTab) -> Void
     @State private var preview: PageSwipePreview?
     @State private var settling: UUID?
     @State private var transitioning = false
 
-    private var targets: PageSwipeTargets { navigation.swipeTargets(in: layoutDirection) }
+    init(navigation: PageNavigation, viewerPresented: Bool, chooseTab: @escaping (MimichTab) -> Void) {
+        self.init(resolveTargets: navigation.swipeTargets(in:), goBack: navigation.goBack,
+                  viewerPresented: viewerPresented, chooseTab: chooseTab)
+    }
+
+    init(resolveTargets: @escaping (LayoutDirection) -> PageSwipeTargets, goBack: @escaping () -> Void,
+         viewerPresented: Bool, chooseTab: @escaping (MimichTab) -> Void) {
+        self.resolveTargets = resolveTargets
+        self.goBack = goBack
+        self.viewerPresented = viewerPresented
+        self.chooseTab = chooseTab
+    }
+
+    private var targets: PageSwipeTargets { resolveTargets(layoutDirection) }
 
     func body(content: Content) -> some View {
         let enabled = !viewerPresented && !transitioning
@@ -61,7 +75,7 @@ struct PageSwipeNavigation: ViewModifier {
 
     private func navigate(_ target: PageSwipeTarget?) {
         switch target {
-        case .back: navigation.goBack()
+        case .back: goBack()
         case .tab(let tab, _): chooseTab(tab)
         case nil: break
         }

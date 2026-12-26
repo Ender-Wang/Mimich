@@ -140,12 +140,20 @@ struct SearchActions {
     var filters: () -> Void
 }
 
+struct CatalogNavigationActions {
+    let canGoBack: Bool
+    let back: () -> Void
+    let choose: (MimichTab) -> Void
+    let find: () -> Void
+}
+
 extension EnvironmentValues {
     /// Replaces a grid's empty-page message with a quieter note (a folder that holds only subfolders).
     @Entry var gridEmptyNote: LocalizedStringKey?
 }
 
 extension FocusedValues {
+    @Entry var catalogNavigation: CatalogNavigationActions?
     @Entry var searchActions: SearchActions?
     @Entry var librarySession: LibrarySession?
     @Entry var pageNavigation: PageNavigation?
@@ -162,6 +170,7 @@ extension FocusedValues {
 
 struct AppCommands: Commands {
     let app: AppModel
+    @FocusedValue(\.catalogNavigation) private var catalogNavigation
     @FocusedValue(\.searchActions) private var searchActions
     @FocusedValue(\.pageNavigation) private var pageNavigation
     @FocusedValue(\.gridModel) private var grid
@@ -188,15 +197,21 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Go") {
-            Button("Back") { pageNavigation?.goBack() }
-                .keyboardShortcut(.leftArrow, modifiers: .command)
-                .disabled(pageNavigation?.canGoBack != true || grid?.viewerID != nil)
+            Button("Back") {
+                if let pageNavigation { pageNavigation.goBack() }
+                else { catalogNavigation?.back() }
+            }
+            .keyboardShortcut(.leftArrow, modifiers: .command)
+            .disabled((pageNavigation?.canGoBack ?? catalogNavigation?.canGoBack) != true || grid?.viewerID != nil)
             Divider()
             ForEach(MimichTab.allCases) { tab in
-                Button { pageNavigation?.select(tab.destination) } label: {
+                Button {
+                    if let pageNavigation { pageNavigation.select(tab.destination) }
+                    else { catalogNavigation?.choose(tab) }
+                } label: {
                     Label { Text(tab.title) } icon: { Image(systemName: tab.symbol) }
                 }
-                .disabled(pageNavigation == nil)
+                .disabled(pageNavigation == nil && catalogNavigation == nil)
             }
             Menu("Utilities") {
                 Button("Tags") { pageNavigation?.select(.explore(.tags)) }
@@ -245,9 +260,12 @@ struct AppCommands: Commands {
         }
 
         CommandGroup(after: .textEditing) {
-            Button("Find") { searchActions?.find() }
-                .keyboardShortcut("f", modifiers: .command)
-                .disabled(searchActions == nil)
+            Button("Find") {
+                if let searchActions { searchActions.find() }
+                else { catalogNavigation?.find() }
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .disabled(searchActions == nil && catalogNavigation == nil)
             Button("Search Filters…") { searchActions?.filters() }
                 .keyboardShortcut("f", modifiers: [.command, .option])
                 .disabled(searchActions == nil)

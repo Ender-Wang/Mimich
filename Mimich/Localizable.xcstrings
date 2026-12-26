@@ -8782,16 +8782,6 @@
         }
       }
     },
-    "Open this collection while connected to save its contents." : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apri questa raccolta mentre sei online per salvarne il contenuto."
-          }
-        }
-      }
-    },
     "Open Trash" : {
 
     },
@@ -9781,6 +9771,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Riconnetti proxy"
+          }
+        }
+      }
+    },
+    "Reconnect to finish indexing this collection." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riconnettiti per completare l’indicizzazione di questa raccolta."
           }
         }
       }

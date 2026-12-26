@@ -73,13 +73,20 @@ import SwiftUI
 
     /// Details own Back exclusively. Only a root can expose its neighboring tabs.
     func swipeTargets(in direction: LayoutDirection) -> PageSwipeTargets {
+        Self.swipeTargets(tab: MimichTab(item: item), backStep: backStep, direction: direction) {
+            displayedItem(for: destination(for: $0))
+        }
+    }
+
+    static func swipeTargets(tab: MimichTab, backStep: BackStep?, direction: LayoutDirection,
+                             destination: (MimichTab) -> SidebarItem) -> PageSwipeTargets {
         if let backStep { return PageSwipeTargets(right: .back(backStep), left: nil) }
         let tabs = MimichTab.allCases
-        let index = MimichTab(item: item).order
+        let index = tab.order
         func neighbor(_ offset: Int) -> PageSwipeTarget? {
             guard tabs.indices.contains(index + offset) else { return nil }
             let tab = tabs[index + offset]
-            return .tab(tab, page: displayedItem(for: destination(for: tab)))
+            return .tab(tab, page: destination(tab))
         }
         let next = direction == .leftToRight ? 1 : -1
         return PageSwipeTargets(right: neighbor(-next), left: neighbor(next))

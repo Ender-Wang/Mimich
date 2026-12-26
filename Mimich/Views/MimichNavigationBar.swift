@@ -701,7 +701,6 @@ struct MimichToolbarIcon: View {
 struct MimichNavigationBar<History: View, Promoted: View>: View {
     @Environment(\.mimichToolbarLayout) private var toolbarLayout
     @Environment(LibrarySession.self) private var session
-    @Environment(\.pageSwipePreview) private var pagePreview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mimichNavigationScroll) private var scroll
     @AppStorage(MimichTabStyle.key) private var style = MimichTabStyle.iconAndText
@@ -715,7 +714,6 @@ struct MimichNavigationBar<History: View, Promoted: View>: View {
     @ViewBuilder let history: () -> History
     @ViewBuilder let promoted: () -> Promoted
 
-    private let tabSpacing = MimichTabStyle.tabSpacing
     private var activeTab: MimichTab { MimichTab(item: navigation.item) }
     private var expanded: Bool { activeTab == .search && search.expanded }
     private var docked: Bool { !expanded && scroll?.docked(for: navigation.item) == true }
@@ -767,7 +765,8 @@ struct MimichNavigationBar<History: View, Promoted: View>: View {
                 MimichPrimaryPlacement(available: proxy.size.width, collapsed: collapsedWidth,
                                        requestedSearchWidth: expanded ? MimichChromeMetrics.ToolbarLayout.searchWidth - tabWidth : 0)
             ZStack {
-                tabs(searchWidth: placement.searchWidth)
+                MimichPrimaryTabs(style: style, activeTab: activeTab, tabWidth: tabWidth,
+                                  searchWidth: placement.searchWidth, search: search, expanded: expanded, choose: choose)
                     .frame(width: placement.width, alignment: .leading)
                     .modifier(MimichToolbarItemMorph(progress: viewerProgress, arriving: false, hasBoth: viewerTitle != nil))
                     .traceMimichFrame("primaryTabs", duringPush: true)
@@ -807,6 +806,22 @@ struct MimichNavigationBar<History: View, Promoted: View>: View {
         // The native items stay fixed while the last tab expands inside its slot.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: expanded)
     }
+}
+
+/// Shared by the signed-in window and the read-only catalog during launch and disconnection.
+struct MimichPrimaryTabs: View {
+    @Environment(\.pageSwipePreview) private var pagePreview
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let tabSpacing = MimichTabStyle.tabSpacing
+    let style: MimichTabStyle
+    let activeTab: MimichTab
+    let tabWidth: CGFloat
+    let searchWidth: CGFloat
+    let search: SearchFieldModel
+    let expanded: Bool
+    let choose: (MimichTab) -> Void
+
+    var body: some View { tabs(searchWidth: searchWidth) }
 
     private func tabs(searchWidth: CGFloat) -> some View {
         HStack(spacing: tabSpacing) {

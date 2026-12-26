@@ -11,15 +11,17 @@ struct SearchLandingView: View {
     var recentAssets: AnyView?
     let openPlaces: () -> Void
     var canDockControls = false
+    var localPlacesRow: AnyView?
 
     var body: some View {
         let sections = [recent.isEmpty ? nil : "history", peopleRow == nil ? nil : "people",
-                        places.isEmpty ? nil : "places", recentAssets == nil ? nil : "recent"].compactMap { $0 }
+                        places.isEmpty && localPlacesRow == nil ? nil : "places", recentAssets == nil ? nil : "recent"].compactMap { $0 }
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if !recent.isEmpty { history.browseSection("history", in: memory) }
                 if let peopleRow { peopleRow.browseSection("people", in: memory) }
-                if !places.isEmpty { placesRow.browseSection("places", in: memory) }
+                if let localPlacesRow { localPlacesRow.browseSection("places", in: memory) }
+                else if !places.isEmpty { placesRow.browseSection("places", in: memory) }
                 if let recentAssets { recentAssets.browseItem("recent") }
             }
             .scrollTargetLayout()

@@ -3,8 +3,6 @@ import SwiftUI
 struct MimichLibraryView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
-    @Environment(\.mimichSecondaryBarOffset) private var secondaryBarOffset
     @State private var preview: MimichBrowsePreview?
     @State private var savedPartners: [IndexedShare] = []
     @State private var savedLinks: [IndexedShare] = []
@@ -88,7 +86,7 @@ struct MimichLibraryView: View {
             savedLinks = await library.read([IndexedShare].self, .sharedLinks) ?? []
         }
         .task(id: session.version?.description) {
-            guard let version = session.version, version.major >= 3 else { return }
+            guard !session.services.deferringCatalogRefresh, let version = session.version, version.major >= 3 else { return }
             do {
                 let available: [ImmichWorkflowSummary] = try await session.client.get("workflows")
                 if !Task.isCancelled { session.libraryWorkflows = available }
@@ -111,6 +109,31 @@ struct MimichLibraryView: View {
     }
 
     private var utilitiesBar: some View {
+        MimichLibraryUtilities(showsTags: session.exploreTagsEnabled,
+                               showsFolders: session.services.explorePreferences?.folders?.enabled == true,
+                               showsWorkflows: session.libraryWorkflows != nil,
+                               showsLockedFolder: session.client.exploreSupportsLockedFolder) { item, _ in
+            if item == .workflows { navigation.openPage(item) }
+            else { navigation.select(item) }
+        }
+    }
+
+    private func assetRow(_ source: GridSource, title: LocalizedStringResource, icon: String,
+                          open: @escaping () -> Void) -> some View {
+        MimichAssetBrowseRow(source: source, title: title, symbol: icon, open: open) { preview = $0 }
+    }
+}
+
+struct MimichLibraryUtilities: View {
+    @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
+    @Environment(\.mimichSecondaryBarOffset) private var secondaryBarOffset
+    let showsTags: Bool
+    let showsFolders: Bool
+    let showsWorkflows: Bool
+    let showsLockedFolder: Bool
+    let open: (SidebarItem, LocalizedStringResource) -> Void
+
+    var body: some View {
         let inset = MimichChromeMetrics.windowSideInset + (usesNativeToolbar ? abs(secondaryBarOffset) : 0)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { utilities }
@@ -128,28 +151,17 @@ struct MimichLibraryView: View {
 
     @ViewBuilder
     private var utilities: some View {
-        if session.exploreTagsEnabled { shortcut("Tags", symbol: "tag", item: .explore(.tags)) }
-        if session.services.explorePreferences?.folders?.enabled == true { shortcut("Folders", symbol: "folder", item: .explore(.folders)) }
+        if showsTags { shortcut("Tags", symbol: "tag", item: .explore(.tags)) }
+        if showsFolders { shortcut("Folders", symbol: "folder", item: .explore(.folders)) }
         shortcut("Duplicates", symbol: "square.on.square", item: .duplicates)
         shortcut("Large Files", symbol: "externaldrive", item: .largeFiles)
         shortcut("Assign Location", symbol: MimichSymbol.location, item: .geolocation)
-        if session.libraryWorkflows != nil {
-            utilityButton("Workflows", symbol: "arrow.triangle.branch") { navigation.openPage(.workflows) }
-        }
-        if session.client.exploreSupportsLockedFolder { shortcut("Locked Folder", symbol: "lock", item: .explore(.locked)) }
-    }
-
-    private func assetRow(_ source: GridSource, title: LocalizedStringResource, icon: String,
-                          open: @escaping () -> Void) -> some View {
-        MimichAssetBrowseRow(source: source, title: title, symbol: icon, open: open) { preview = $0 }
+        if showsWorkflows { shortcut("Workflows", symbol: "arrow.triangle.branch", item: .workflows) }
+        if showsLockedFolder { shortcut("Locked Folder", symbol: "lock", item: .explore(.locked)) }
     }
 
     private func shortcut(_ title: LocalizedStringResource, symbol: String, item: SidebarItem) -> some View {
-        utilityButton(title, symbol: symbol) { navigation.select(item) }
-    }
-
-    private func utilityButton(_ title: LocalizedStringResource, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button { open(item, title) } label: {
             Label { Text(title) } icon: { Image(systemName: symbol).mimichIcon(.compact) }
                 .lineLimit(1)
                 .padding(.horizontal, 10)

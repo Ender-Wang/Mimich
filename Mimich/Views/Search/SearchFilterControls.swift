@@ -15,7 +15,7 @@ import SwiftUI
 }
 
 struct SearchFilterControls: View {
-    @Environment(LibrarySession.self) private var session
+    @Environment(LibrarySession.self) private var session: LibrarySession?
     @Binding var query: SearchQuery
     @Bindable var popover: SearchFilterPopoverState
     var canPresentPopover = true
@@ -25,7 +25,7 @@ struct SearchFilterControls: View {
         let chips = query.filterChips
         HStack(spacing: 8) {
             ForEach(SearchFilterCategory.allCases) { filter in
-                if filter != .people || session.features.facialRecognition {
+                if filter != .people || session?.features.facialRecognition != false {
                     let values = chips.compactMap { filter.fields.contains($0.id) ? $0.title : nil }
                     filterButton(filter, scope: ViewOptionsScope(active: values) { filter.clear(&query) })
                 }
@@ -59,8 +59,16 @@ struct SearchFilterControls: View {
         .popover(isPresented: Binding(get: { canPresentPopover && popover.category == filter }, set: { showing in
             if canPresentPopover && !showing { popover.dismiss(filter, applyingTo: $query) }
         }), arrowEdge: .top) {
-            SearchFiltersView(query: $popover.draft, ratingsEnabled: popover.ratingsEnabled, category: filter) {
-                popover.dismiss(filter, applyingTo: $query)
+            if session != nil {
+                SearchFiltersView(query: $popover.draft, ratingsEnabled: popover.ratingsEnabled, category: filter) {
+                    popover.dismiss(filter, applyingTo: $query)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(filter.title).font(.headline)
+                    Label("Unavailable Offline", systemImage: "icloud.slash")
+                }
+                .padding()
             }
         }
     }

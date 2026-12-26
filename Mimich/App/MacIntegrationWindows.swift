@@ -53,19 +53,71 @@ struct LibraryLaunchView: View {
     @AppStorage(MimichTabStyle.key) private var style = MimichTabStyle.iconAndText
     @State private var width: CGFloat = 780
     @State private var savedOnly = false
+    @State private var search = SearchFieldModel()
+    @State private var navigationScroll = MimichNavigationScroll()
+    @State private var secondaryBarOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var destination: MimichTab {
         MimichTab(item: launch?.browser.root.liveDestination ?? MacIntegrationRouter.shared.destination?.page ?? .library)
     }
 
+    private var backStep: PageNavigation.BackStep? {
+        guard let browser = launch?.browser else { return nil }
+        if browser.path.count > 1 { return .path(destination.destination, depth: browser.path.count) }
+        return browser.page == .search && !search.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .search : nil
+    }
+
+    private func goBack() {
+        if savedOnly { savedOnly = false }
+        else if backStep == .search { search.dismissResults() }
+        else { launch?.browser.back() }
+    }
+
+    private func chooseTab(_ tab: MimichTab) {
+        guard let browser = launch?.browser else { return }
+        MimichUITrace.action(tab.traceElement)
+        savedOnly = false
+        browser.select(tab.localRoot)
+        if browser.page == .search { search.focus() }
+    }
+
+    private func find() {
+        chooseTab(.search)
+        guard let browser = launch?.browser else { return }
+        while browser.path.count > 1 { browser.back() }
+        search.focus()
+    }
+
+    private var windowActions: CatalogNavigationActions? {
+        guard launch != nil else { return nil }
+        return CatalogNavigationActions(canGoBack: savedOnly || backStep != nil, back: goBack, choose: chooseTab, find: find)
+    }
+
+    private var grouping: Binding<LibraryMode>? {
+        guard !savedOnly, let browser = launch?.browser, let source = browser.page.optionsSource,
+              source.supportsDateGrouping else { return nil }
+        return Binding(get: { browser.options.timelineModes[source] ?? .days },
+                       set: { browser.options.timelineModes[source] = $0 })
+    }
+
     var body: some View {
+        let expanded = !savedOnly && launch?.browser.page == .search && search.expanded
+        let docked = !savedOnly && launch?.browser.page == .search && !expanded && navigationScroll.docked(for: .search)
         let layout = MimichChromeMetrics.ToolbarLayout(windowWidth: width, preferredTabWidth: style.tabWidth,
                                                        count: CGFloat(MimichTab.allCases.count), gaps: MimichTabStyle.gaps,
                                                        hasIndex: true, needsBackAndTools: false)
+        let placement = layout.placement(expanded: expanded)
         MimichWindowSurface(sharesNativeTitlebar: true) { top in
             if let launch {
-                OfflineCatalogView(launch: launch, controlsTop: top + style.rowHeight, savedOnly: $savedOnly)
+                OfflineCatalogView(launch: launch, controlsTop: top + style.rowHeight, width: width,
+                                   tab: destination, search: search, savedOnly: $savedOnly)
+                    .environment(\.mimichNavigationScroll, navigationScroll)
+                    .environment(\.mimichSecondaryBarOffset, secondaryBarOffset)
+                    .modifier(PageSwipeNavigation(resolveTargets: { direction in
+                        PageNavigation.swipeTargets(tab: destination, backStep: backStep, direction: direction) { $0.destination }
+                    }, goBack: goBack, viewerPresented: savedOnly, chooseTab: chooseTab))
+                    .id(ObjectIdentifier(launch.browser))
             } else {
                 TimelineLoadingView()
                     .padding(.top, top + style.rowHeight + MimichChromeMetrics.secondaryRowHeight)
@@ -74,43 +126,56 @@ struct LibraryLaunchView: View {
             EmptyView()
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .focusedSceneValue(\.catalogNavigation, windowActions)
+        .focusedSceneValue(\.libraryMode, grouping)
+        .onChange(of: launch?.browser.page, initial: true) {
+            if launch?.browser.page != .search { search.filterPopover.category = nil }
+            navigationScroll.changeRoute(destination.destination)
+        }
+        .onChange(of: expanded) { if expanded { navigationScroll.reveal() } }
+        .onChange(of: savedOnly) { navigationScroll.reveal() }
+        .onChange(of: search.filterPopover.category) {
+            navigationScroll.hold(search.filterPopover.category != nil, for: .search)
+        }
+        .onChange(of: launch.map { ObjectIdentifier($0.browser) }) {
+            search = SearchFieldModel()
+            savedOnly = false
+        }
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .toolbar(id: mimichWindowToolbarID) {
             mimichWindowToolbarItem(id: "windowTabs", placement: .principal) {
-                MimichTabStrip(options: MimichTab.allCases, selection: destination, spacing: MimichTabStyle.tabSpacing) { tab in
-                    Button {
-                        savedOnly = false
-                        launch?.browser.select(tab.localRoot)
-                    } label: {
-                        tab.label(for: style)
-                            .frame(width: layout.tabWidth, height: MimichChromeMetrics.primaryControlHeight)
+                MimichPrimaryTabs(style: style, activeTab: destination, tabWidth: layout.tabWidth,
+                                  searchWidth: placement.searchWidth, search: search, expanded: expanded, choose: chooseTab)
+                    .frame(width: placement.width, alignment: .leading)
+                    .offset(y: docked ? -MimichChromeMetrics.dockTravel : 0)
+                    .animation(reduceMotion ? nil : MimichChromeMetrics.dockAnimation, value: docked)
+                    .allowsHitTesting(!docked)
+                    .accessibilityHidden(docked)
+                    .overlay(alignment: .leading) {
+                        Color.clear.frame(width: layout.collapsedWidth, height: 1)
+                            .onGeometryChange(for: CGFloat.self) { [width] proxy in
+                                proxy.frame(in: .global).midX - width / 2
+                            } action: { secondaryBarOffset = $0 }
+                            .allowsHitTesting(false)
+                        if docked, navigationScroll.toolbarDocked(for: .search) {
+                            SearchFilterControls(query: $search.query, popover: search.filterPopover, showsContent: false)
+                                .frame(width: layout.collapsedWidth)
+                                .transition(.identity)
+                        }
                     }
-                    .buttonStyle(MimichControlStyle(selected: destination == tab))
-                    .accessibilityLabel(Text(tab.title))
-                    .help(Text(tab.title))
-                }
-                .mimichTabCapsule(height: MimichChromeMetrics.primaryPillHeight)
-                .frame(width: layout.collapsedWidth)
-                .padding(.leading, layout.placement(expanded: false).leading)
-                .frame(width: layout.slotWidth, height: 47, alignment: .leading)
-                .allowsHitTesting(launch != nil)
-                .accessibilityHidden(launch == nil)
+                    .padding(.leading, placement.leading)
+                    .frame(width: layout.slotWidth, height: 47, alignment: .leading)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: expanded)
+                    .allowsHitTesting(launch != nil)
+                    .accessibilityHidden(launch == nil)
+                    .clipped()
             }
             mimichWindowToolbarItem(id: "pageLeading", placement: .navigation) {
                 ZStack(alignment: .leading) {
-                    if let browser = launch?.browser, savedOnly || browser.path.count > 1 {
-                        Button {
-                            if savedOnly { savedOnly = false } else { browser.back() }
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .frame(width: MimichChromeMetrics.primaryControlHeight, height: MimichChromeMetrics.primaryControlHeight)
-                        }
-                        .buttonStyle(MimichControlStyle())
-                        .mimichTabCapsule(height: MimichChromeMetrics.primaryPillHeight)
-                        .accessibilityLabel("Back")
+                    MimichBackControl(isAvailable: savedOnly || backStep != nil, action: goBack)
                         .keyboardShortcut("[", modifiers: .command)
-                    } else if let browser = launch?.browser, browser.page == .photos {
+                    if !savedOnly, let browser = launch?.browser, browser.page == .photos {
                         MimichPhotosScope(height: MimichChromeMetrics.primaryPillHeight, supportsDateAdded: true,
                                           browsing: browser.options)
                             .environment(\.mimichLeadingToolWidth, layout.leadingExtra)
@@ -133,13 +198,13 @@ struct LibraryLaunchView: View {
     }
 }
 
-private extension MimichTab {
+extension MimichTab {
     var localRoot: CatalogBrowser.Page {
         switch self {
         case .photos: .photos
         case .videos: .videos
         case .albums: .card(.albums)
-        case .map: .card(.places)
+        case .map: .map
         case .library: .library
         case .search: .search
         }
@@ -151,6 +216,7 @@ private extension CatalogBrowser.Page {
         switch self {
         case .photos: .library
         case .videos: .videos
+        case .map, .mapSelection: .explore(.map)
         case .library: .discovery
         case .search: .search
         case .card(let card):
