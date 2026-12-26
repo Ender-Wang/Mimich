@@ -3199,8 +3199,28 @@
     "Checking" : {
 
     },
+    "Checking collection contents…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica dei contenuti delle raccolte…"
+          }
+        }
+      }
+    },
     "Checking for updates…" : {
 
+    },
+    "Checking months…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica dei mesi…"
+          }
+        }
+      }
     },
     "Choose a folder for %lld original files." : {
       "localizations" : {
@@ -3529,6 +3549,16 @@
     },
     "Collapse year" : {
 
+    },
+    "Collection Contents" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contenuti delle raccolte"
+          }
+        }
+      }
     },
     "Collections" : {
       "localizations" : {
@@ -6596,9 +6626,6 @@
     "Library Index" : {
 
     },
-    "Library indexing progress" : {
-
-    },
     "Library scan queued. Progress is shown in Jobs." : {
       "localizations" : {
         "it" : {
@@ -8913,6 +8940,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In pausa"
+          }
+        }
+      }
+    },
+    "Pending Collections" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raccolte in sospeso"
           }
         }
       }

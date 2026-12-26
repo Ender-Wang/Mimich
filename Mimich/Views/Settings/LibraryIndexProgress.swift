@@ -4,18 +4,15 @@ private extension LibraryIndexSync {
     var statusTitle: LocalizedStringKey {
         switch phase {
         case .idle: "Waiting"
+        case .checking where monthCheck != nil: "Checking months…"
+        case .checking where membershipsCompleted < membershipsTotal: "Checking collection contents…"
         case .checking: "Checking for updates…"
         case .indexing: "Indexing…"
         case .paused: "Paused"
         case .current: "Up to date"
-        case .incomplete: collectionFailures > 0 ? "Some collections need a retry" : "Some months skipped"
+        case .incomplete: collectionFailures > 0 || membershipFailures > 0 ? "Some collections need a retry" : "Some months skipped"
         case .failed: "Couldn’t update the index"
         }
-    }
-
-    var fraction: Double? {
-        guard let total, total > 0, phase != .checking else { return nil }
-        return min(1, Double(coverage.assets) / Double(total))
     }
 }
 
@@ -35,9 +32,22 @@ struct LibraryIndexButton: View {
                 case .warning: Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
                 case .complete: Image(systemName: "checkmark.circle").foregroundStyle(.green)
                 case .progress:
-                    ProgressView(value: sync.fraction)
-                        .progressViewStyle(.circular)
-                        .controlSize(.small)
+                    // Keep fractional toolbar transforms away from AppKit's fixed-size progress control.
+                    if let fraction = sync.progressFraction {
+                        Circle()
+                            .stroke(.primary.opacity(0.2), lineWidth: 2)
+                            .overlay {
+                                Circle()
+                                    .trim(from: 0, to: fraction)
+                                    .stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                    .animation(reduceMotion ? nil : .linear(duration: 0.12), value: fraction)
+                            }
+                            .frame(width: 14, height: 14)
+                    } else {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .symbolEffect(.rotate, options: .repeating, isActive: !reduceMotion)
+                    }
                 }
             }
             .id(sync.indicator)
@@ -115,15 +125,22 @@ private struct LibraryIndexSummary: View {
             HStack {
                 Text(sync.statusTitle)
                 Spacer()
-                if let fraction = sync.fraction {
+                if sync.phase == .checking, let months = sync.monthCheck {
+                    Text(verbatim: "\(months.completed.formatted()) / \(months.total.formatted())")
+                } else if let fraction = sync.progressFraction {
                     Text(fraction, format: .percent.precision(.fractionLength(0)))
+                } else if sync.active {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .symbolEffect(.rotate, options: .repeating, isActive: !reduceMotion)
+                        .accessibilityHidden(true)
                 }
             }
-            if sync.active || sync.fraction != nil {
-                ProgressView(value: sync.fraction)
+            if let fraction = sync.progressFraction {
+                ProgressView(value: fraction)
                     .progressViewStyle(.linear)
-                    .accessibilityLabel("Library indexing progress")
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: sync.fraction)
+                    .accessibilityLabel(Text(sync.statusTitle))
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: fraction)
+                    .id(sync.phase)
             }
             Group {
                 if let total = sync.total {
@@ -143,6 +160,13 @@ private struct LibraryIndexSummary: View {
             }
             if sync.cardsTotal > 0 {
                 LabeledContent("Library Collections", value: "\(sync.cardsCompleted.formatted()) / \(sync.cardsTotal.formatted())")
+            }
+            if sync.membershipsTotal > 0 {
+                LabeledContent("Collection Contents", value: "\(sync.membershipsCompleted.formatted()) / \(sync.membershipsTotal.formatted())")
+                let pending = sync.membershipsTotal - sync.membershipsCompleted
+                if pending > 0 {
+                    LabeledContent("Pending Collections", value: pending.formatted())
+                }
             }
             if let card = sync.checkingCard {
                 LabeledContent("Checking", value: String(localized: card.title))

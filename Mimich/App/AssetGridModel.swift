@@ -788,11 +788,24 @@ final class AssetGridModel {
 
     // MARK: Loading
 
+    private var canDeferCollectionRefresh: Bool {
+        if let id = source.albumID { return session?.services.privateCatalogAlbum(id) != nil }
+        return source.membershipChild != nil
+    }
+
     func loadIfNeeded() async {
+        let wasLoading = loadTask != nil
         if let loadTask { await loadTask.value }
         // View options changed while this grid was off screen.
         let arrangementChanged = arrangement != requestedArrangement
-        guard state == .idle || isStale || arrangementChanged else { return }
+        guard state == .idle || isStale || arrangementChanged else {
+            // Revisit after a failed refresh. Keep local sections mounted during the retry.
+            if !wasLoading, localCollection != nil, canDeferCollectionRefresh,
+               session?.services.deferringCatalogRefresh == false {
+                await startReload().value
+            }
+            return
+        }
         await reload()
     }
 
@@ -995,8 +1008,17 @@ final class AssetGridModel {
             guard !directory.isEmpty else { return }
             restricted = saved
         } else if let key = collectionKey {
-            guard let collection = await library.read(IndexedCollection.self, .collection, key: key),
-                  generation == loadGeneration, lease.valid, !Task.isCancelled, key == collectionKey else { return }
+            let collection: IndexedCollection
+            let completeMembership: Bool
+            if let child = source.membershipChild,
+               let saved = try? await library.store.indexedMembership(child, byUpload: arrangement?.sortBy == .dateAdded, lease: lease) {
+                collection = saved
+                completeMembership = true
+            } else if let saved = await library.read(IndexedCollection.self, .collection, key: key) {
+                collection = saved
+                completeMembership = false
+            } else { return }
+            guard generation == loadGeneration, lease.valid, !Task.isCancelled, key == collectionKey else { return }
             if let id = source.albumID {
                 guard let album = session?.albums.first(where: { $0.id == id }),
                       !album.shared || (album.updatedAt != nil && collection.revision == IndexedCollection.revision(album))
@@ -1006,7 +1028,8 @@ final class AssetGridModel {
             let counts = collection.directory ?? collection.months.mapValues(\.count)
             directory = counts.filter { $0.value > 0 }.map { (id: $0.key, count: $0.value) }
                 .sorted { ascending ? $0.id < $1.id : $0.id > $1.id }
-            guard !directory.isEmpty else { return }
+            guard !directory.isEmpty || completeMembership ||
+                (source.albumID != nil && canDeferCollectionRefresh && collection.directory?.isEmpty == true) else { return }
             localCollection = collection
         } else { return }
         sections = Self.catalogSections(directory)
@@ -1015,6 +1038,8 @@ final class AssetGridModel {
         LaunchTrace.mark("catalog-directory")
         if let query = catalogSelection {
             LibraryIndexLog.event("catalog source=\(query.feed) railMonths=\(directory.count) tiles=\(directory.reduce(0) { $0 + $1.count })")
+        } else if source.albumID != nil {
+            LibraryIndexLog.event("catalog source=album months=\(directory.count) tiles=\(directory.reduce(0) { $0 + $1.count })")
         } else {
             LibraryIndexLog.event("catalog source=collection months=\(directory.count)")
         }
@@ -1112,7 +1137,9 @@ final class AssetGridModel {
             for section in sections.prefix(2) {
                 loadLocalSection(section.id, startingWith: section.assets ?? [])
             }
-            if usesIndexedMonths {
+            let deferred = localCollection != nil && canDeferCollectionRefresh && session.services.deferringCatalogRefresh
+            if deferred { LibraryIndexLog.event("refresh source=collection deferred=true") }
+            if usesIndexedMonths || deferred {
                 nextPage = nil
                 if changed { revealArrangement() }
                 return
@@ -1132,6 +1159,7 @@ final class AssetGridModel {
                     : session.client.timeBuckets(query)
                 try Task.checkCancellation()
                 guard generation == loadGeneration else { return }
+                session.services.catalogRefreshSucceeded()
                 if case .explore(.map(let map)) = source {
                     buckets.removeAll { !map.includesMonth(start: ImmichDate.parse($0.timeBucket)) }
                 }
@@ -1177,6 +1205,9 @@ final class AssetGridModel {
                 return
             }
             session.handle(error)
+            if canDeferCollectionRefresh, session.services.catalogRefreshFailed(error) {
+                nextPage = nil
+            }
             if showingCatalog {
                 switch error {
                 case ImmichError.unauthorized, ImmichError.http(403, _), ImmichError.http(404, _):
@@ -1623,6 +1654,7 @@ final class AssetGridModel {
             }
         case .explore(let source):
             result = try await session.client.exploreAssets(source, page: page)
+            if case .folder = source { session.services.catalogRefreshSucceeded() }
         default:
             return
         }

@@ -178,6 +178,20 @@ final class CatalogBrowser {
 
     private func collection(_ source: GridSource) async throws -> [Section]? {
         let preferences = options[source]
+        let ascending = preferences.order == .oldestFirst
+        func sections(_ saved: IndexedCollection) -> [Section] {
+            let counts = saved.directory ?? saved.months.mapValues(\.count)
+            return counts.keys.sorted { ascending ? $0 < $1 : $0 > $1 }.compactMap { id in
+                guard let count = counts[id], count > 0 else { return nil }
+                let ids = saved.months[id] ?? []
+                return Section(id: id, count: count, members: ascending ? Array(ids.reversed()) : ids)
+            }
+        }
+        if let child = source.membershipChild,
+           let saved = try await store.indexedMembership(child, byUpload: preferences.sortBy == .dateAdded, lease: lease) {
+            return sections(saved)
+        }
+        // Keep visited ranges usable while the first complete membership is still pending.
         let sorts = [preferences.sortBy, preferences.sortBy == .dateAdded ? GridSortBy.dateTaken : .dateAdded]
         let keys: [String]
         switch source {
@@ -189,13 +203,7 @@ final class CatalogBrowser {
         }
         for key in keys {
             guard let saved = try await store.cached(IndexedCollection.self, kind: .collection, key: key, lease: lease) else { continue }
-            let counts = saved.directory ?? saved.months.mapValues(\.count)
-            let ascending = preferences.order == .oldestFirst
-            return counts.keys.sorted { ascending ? $0 < $1 : $0 > $1 }.compactMap { id in
-                guard let count = counts[id], count > 0 else { return nil }
-                let ids = saved.months[id] ?? []
-                return Section(id: id, count: count, members: ascending ? Array(ids.reversed()) : ids)
-            }
+            return sections(saved)
         }
         return nil
     }

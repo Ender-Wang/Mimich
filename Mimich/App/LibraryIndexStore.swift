@@ -46,6 +46,18 @@ struct IndexedAsset: Codable, Identifiable, Equatable, Sendable {
 /// Collection order comes from the collection endpoint. Joining through the owned catalog
 /// on every read drops anything that has since left the visible timeline.
 struct IndexedCollection: Codable, Sendable {
+    enum Child: Hashable, Sendable {
+        case person(String), tag(String), folder(String)
+
+        var key: String {
+            switch self {
+            case .person(let id): "person:" + id
+            case .tag(let id): "tag:" + id
+            case .folder(let path): "folder:" + path
+            }
+        }
+    }
+
     var revision: String?
     var months: [String: [String]] = [:]
     // The rail is complete even when only a few of its months have been visited.
@@ -226,6 +238,7 @@ actor LibraryIndexStore {
         try db.transaction(lease) {
             try db.run("UPDATE coverage SET checked=0 WHERE feed=?", [Feed.library.rawValue])
             try db.run("UPDATE generations SET validated=0 WHERE feed='camera'")
+            try db.run("UPDATE metadata SET expires=0 WHERE kind='membership'")
         }
     }
 
@@ -568,7 +581,7 @@ actor LibraryIndexStore {
 
     enum Record: String, Sendable {
         case albums, tags, folders, people, memories, detail, place, collection
-        case restrictedTimeline, partners, sharedLinks, sharedAlbums, enabledCards
+        case restrictedTimeline, partners, sharedLinks, sharedAlbums, enabledCards, membership
     }
 
     func cached<T: Decodable & Sendable>(_ type: T.Type, kind: Record, key: String = "", lease: IndexLease) throws -> T? {
@@ -582,22 +595,73 @@ actor LibraryIndexStore {
         return try JSONDecoder().decode(type, from: Data(payload.utf8))
     }
 
-    func save<T: Encodable & Sendable>(_ value: T, kind: Record, key: String = "", lease: IndexLease) throws {
+    func save<T: Encodable & Sendable>(_ value: T, kind: Record, key: String = "", lease: IndexLease,
+                                      children: [IndexedCollection.Child]? = nil) throws {
         guard lease.valid, !Task.isCancelled else { throw CancellationError() }
         let db = try open()
         let payload = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
         let now = Date().timeIntervalSince1970
-        let expiry = now + (kind == .place ? 30 : 7) * 86400
+        let expiry: Double
+        switch kind {
+        case .enabledCards, .people, .tags, .folders: expiry = Date.distantFuture.timeIntervalSince1970
+        case .membership: expiry = now + 86400 // Refresh deadline. Keep the accepted IDs readable offline.
+        default: expiry = now + (kind == .place ? 30 : 7) * 86400
+        }
         try db.transaction(lease) {
             if kind == .detail, try db.query("SELECT 1 FROM facets WHERE asset=?", [key]).isEmpty { return }
-            try db.run("DELETE FROM metadata WHERE expires<=?", [String(now)])
+            if let children {
+                let prefix: String
+                switch kind {
+                case .people: prefix = "person:"
+                case .tags: prefix = "tag:"
+                case .folders: prefix = "folder:"
+                default: throw Catalog.Failure.invalid
+                }
+                let retained = String(decoding: try JSONEncoder().encode(children.map(\.key)), as: UTF8.self)
+                try db.run("""
+                    DELETE FROM metadata WHERE kind='membership' AND key LIKE ?
+                    AND key NOT IN (SELECT value FROM json_each(?))
+                    """, [prefix + "%", retained])
+            }
+            if kind != .membership {
+                try db.run("DELETE FROM metadata WHERE expires<=? AND kind!='membership'", [String(now)])
+            }
             try db.run("INSERT OR REPLACE INTO metadata VALUES(?,?,?,?)", [kind.rawValue, key, payload, String(expiry)])
-            guard kind != .collection else { return }
+            guard kind != .collection, kind != .membership else { return }
             try db.run("""
                 DELETE FROM metadata WHERE rowid IN
                   (SELECT rowid FROM metadata WHERE kind=? ORDER BY expires DESC LIMIT -1 OFFSET ?)
                 """, [kind.rawValue, kind == .place ? "10000" : "2000"])
         }
+    }
+
+    func freshMembershipKeys(lease: IndexLease) throws -> Set<String> {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        return try Set(open().query("SELECT key FROM metadata WHERE kind='membership' AND expires>?",
+                                    [String(Date().timeIntervalSince1970)]).map { $0[0] })
+    }
+
+    /// One complete ID list supplies both sort axes. A missing record differs from a verified empty list.
+    func indexedMembership(_ child: IndexedCollection.Child, byUpload: Bool, lease: IndexLease) throws -> IndexedCollection? {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        let db = try open()
+        guard let payload = try db.query("SELECT payload FROM metadata WHERE kind='membership' AND key=?",
+                                         [child.key]).first?.first else { return nil }
+        let selection = Selection(feed: byUpload ? .added : .photos)
+        let order = byUpload ? "f.added DESC, CAST(m.taken AS REAL) DESC, f.bucket DESC, f.ordinal" : "f.bucket DESC, f.ordinal"
+        let folder = if case .folder = child { true } else { false }
+        let rows = try db.query("""
+            SELECT \(selection.bucket), f.asset FROM json_each(?) j
+            JOIN facets f ON f.asset=j.value
+            JOIN membership m ON m.feed=f.feed AND m.asset=f.asset
+            LEFT JOIN stackMembers s ON f.asset=s.asset
+            WHERE \(folder ? "1" : selection.filter)
+            ORDER BY \(folder ? "j.key" : order)
+            """, [payload])
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        var result = IndexedCollection()
+        for row in rows { result.months[row[0], default: []].append(row[1]) }
+        return result
     }
 
     /// A collection can only reference the current owned timeline. Never persist copies of its assets.

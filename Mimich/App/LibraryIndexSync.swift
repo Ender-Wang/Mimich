@@ -10,6 +10,7 @@ final class LibraryIndexSync {
     private(set) var phase: Phase = .idle
     private(set) var coverage = LibraryIndexStore.Coverage()
     private(set) var total: Int?
+    private(set) var monthCheck: (completed: Int, total: Int)?
     private(set) var skipped = 0
     private(set) var albumsIndexed = 0
     private(set) var albumsTotal = 0
@@ -20,6 +21,9 @@ final class LibraryIndexSync {
     private(set) var failedCards: Set<LibraryCard> = []
     private(set) var publication = 0
     private(set) var collectionFailures = 0
+    private(set) var membershipsTotal = 0
+    private(set) var membershipsCompleted = 0
+    private(set) var membershipFailures = 0
 
     private let store: LibraryIndexStore
     private let owner: String
@@ -35,6 +39,19 @@ final class LibraryIndexSync {
     }
 
     var active: Bool { phase == .checking || phase == .indexing }
+
+    // Saved coverage remains complete throughout a recheck. Count the work in this pass separately.
+    var progressFraction: Double? {
+        if phase == .checking, let monthCheck {
+            return Double(monthCheck.completed) / Double(monthCheck.total)
+        }
+        if phase == .checking, membershipsCompleted < membershipsTotal {
+            return Double(membershipsCompleted) / Double(membershipsTotal)
+        }
+        guard phase == .indexing || phase == .current, let total, total > 0 else { return nil }
+        return min(1, Double(coverage.assets) / Double(total))
+    }
+
     var indicator: Indicator {
         switch phase {
         case .idle: .waiting
@@ -97,6 +114,10 @@ final class LibraryIndexSync {
         failedCards.removeAll()
         checkingCard = nil
         collectionFailures = 0
+        membershipsTotal = 0
+        membershipsCompleted = 0
+        membershipFailures = 0
+        monthCheck = nil
         total = nil
         task = Task(priority: .utility) {
             do {
@@ -105,6 +126,7 @@ final class LibraryIndexSync {
                 guard !Task.isCancelled, lease.valid else { return }
                 phase = .failed
                 checkingCard = nil
+                services?.catalogRefreshFailed(error)
                 LibraryIndexLog.event("background phase=failed", issue: true)
                 services?.handle(error)
             }
@@ -140,12 +162,13 @@ final class LibraryIndexSync {
         try await store.save(cards.map(\.rawValue), kind: .enabledCards, lease: lease)
         cardsTotal = cards.count
         accepted.formIntersection(cards)
+        var children: [IndexedCollection.Child] = []
         defer { if !Task.isCancelled { checkingCard = nil } }
         for card in cards {
             guard lease.valid, !Task.isCancelled else { throw CancellationError() }
             checkingCard = card
             do {
-                let count = try await sync(card, services: services, lease: lease, force: force)
+                let count = try await sync(card, services: services, lease: lease, force: force, children: &children)
                 guard lease.valid, !Task.isCancelled else { throw CancellationError() }
                 accepted.insert(card)
                 cardsCompleted += 1
@@ -161,9 +184,11 @@ final class LibraryIndexSync {
         }
         publication += 1
         LibraryIndexLog.event("collections albums=\(albumsIndexed) total=\(albumsTotal) cards=\(cardsCompleted)/\(cards.count) failures=\(collectionFailures)")
+        try await syncMemberships(children, services: services, lease: lease)
     }
 
-    private func sync(_ card: LibraryCard, services: AccountServices, lease: IndexLease, force: Bool) async throws -> Int {
+    private func sync(_ card: LibraryCard, services: AccountServices, lease: IndexLease, force: Bool,
+                      children: inout [IndexedCollection.Child]) async throws -> Int {
         switch card {
         case .recentlyTaken:
             try await syncCameraInfo(lease, version: services.version)
@@ -191,16 +216,23 @@ final class LibraryIndexSync {
                 guard !fresh.isEmpty else { throw URLError(.cannotParseResponse) }
                 page += 1
             }
-            try await store.save(people, kind: .people, lease: lease)
+            let entries = people.map { IndexedCollection.Child.person($0.id) }
+            try await store.save(people, kind: .people, lease: lease, children: entries)
+            children += entries
             return people.count
         case .folders:
             let paths = try await client.explorePaths()
-            try await store.save(paths, kind: .folders, lease: lease)
+            let entries = paths.map(IndexedCollection.Child.folder)
+            try await store.save(paths, kind: .folders, lease: lease, children: entries)
+            children += entries
             return paths.count
         case .tags:
             guard services.exploreTagsLoaded else { throw URLError(.cannotLoadFromNetwork) }
-            try await store.save(services.exploreTags, kind: .tags, lease: lease)
-            return services.exploreTags.count
+            let tags = services.exploreTags
+            let entries = tags.map { IndexedCollection.Child.tag($0.id) }
+            try await store.save(tags, kind: .tags, lease: lease, children: entries)
+            children += entries
+            return tags.count
         case .memories:
             var cards: [IndexedMemory] = []
             var page = 1
@@ -224,6 +256,81 @@ final class LibraryIndexSync {
             try await store.save(summaries, kind: card == .partners ? .partners : .sharedLinks, lease: lease)
             return summaries.count
         }
+    }
+
+    /// Finish small directories first. A paused pass resumes at the next uncommitted collection.
+    private func syncMemberships(_ children: [IndexedCollection.Child], services: AccountServices,
+                                 lease: IndexLease) async throws {
+        guard !children.isEmpty else { return }
+        let fresh = try await store.freshMembershipKeys(lease: lease)
+        guard !Task.isCancelled, lease.valid else { throw CancellationError() }
+        var seen = Set<IndexedCollection.Child>()
+        let pending = children.filter { seen.insert($0).inserted && !fresh.contains($0.key) }
+        membershipsTotal = seen.count
+        membershipsCompleted = membershipsTotal - pending.count
+        LibraryIndexLog.event("membership total=\(membershipsTotal) reused=\(membershipsCompleted) pending=\(pending.count)")
+        var consecutiveFailures = 0
+        for child in pending {
+            guard !Task.isCancelled, lease.valid else { throw CancellationError() }
+            checkingCard = child.card
+            do {
+                let ids = try await fetchMembers(child, lease: lease)
+                guard !Task.isCancelled, lease.valid else { throw CancellationError() }
+                let visible = ids.filter { !services.hiddenAssetIDs.contains($0) }
+                try await store.save(visible, kind: .membership, key: child.key, lease: lease)
+                guard !Task.isCancelled, lease.valid else { throw CancellationError() }
+                membershipsCompleted += 1
+                consecutiveFailures = 0
+                if membershipsCompleted.isMultiple(of: 25) {
+                    LibraryIndexLog.event("membership card=\(child.card.rawValue) completed=\(membershipsCompleted)/\(membershipsTotal)")
+                }
+            } catch {
+                guard !Task.isCancelled, lease.valid else { throw CancellationError() }
+                failedCards.insert(child.card)
+                membershipFailures += 1
+                consecutiveFailures += 1
+                if case ImmichError.unauthorized = error { throw error }
+                if services.catalogRefreshFailed(error) { break }
+                if case ImmichError.http(429, _) = error { break }
+                if consecutiveFailures >= 3 { break }
+            }
+        }
+        LibraryIndexLog.event("membership completed=\(membershipsCompleted)/\(membershipsTotal) pending=\(membershipsTotal - membershipsCompleted) failures=\(membershipFailures)", issue: membershipFailures > 0)
+    }
+
+    /// Fetch IDs in pages instead of requesting every capture month for every person.
+    /// Keep partial responses in memory until the final page validates.
+    private func fetchMembers(_ child: IndexedCollection.Child, lease: IndexLease) async throws -> [String] {
+        var page: ImmichClient.SearchPage? = .init(page: 1)
+        var requested = Set<ImmichClient.SearchPage>()
+        var seen = Set<String>()
+        var ids: [String] = []
+        while let current = page {
+            guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+            guard requested.insert(current).inserted else { throw URLError(.cannotParseResponse) }
+            let batch: SearchResponse.Assets
+            switch child {
+            case .person(let id):
+                batch = try await client.metadataSearch(visibility: "timeline", personIds: [id], page: current)
+            case .tag(let id):
+                batch = try await client.metadataSearch(visibility: "timeline", tagIds: [id], page: current)
+            case .folder(let path):
+                batch = try await client.exploreAssets(.folder(path), page: current)
+            }
+            let previous = seen.count
+            for asset in batch.items {
+                guard !asset.id.isEmpty, asset.ownerId != nil, asset.visibility != nil else {
+                    throw URLError(.cannotParseResponse)
+                }
+                if seen.insert(asset.id).inserted, asset.ownerId == owner, asset.visibility == "timeline", !asset.isTrashed {
+                    ids.append(asset.id)
+                }
+            }
+            page = batch.followingPage
+            guard batch.nextCursor != "", batch.nextPage == nil || page != nil,
+                  seen.count > previous || (batch.items.isEmpty && page == nil) else { throw URLError(.cannotParseResponse) }
+        }
+        return ids
     }
 
     private func syncRestricted(_ card: LibraryCard, services: AccountServices, lease: IndexLease,
@@ -343,6 +450,7 @@ final class LibraryIndexSync {
         let query = TimelineQuery(withPartners: false, withStacked: false, withCoordinates: true)
         let buckets = try await client.timeBuckets(query)
         try Task.checkCancellation()
+        services?.catalogRefreshSucceeded()
         var directory: [String: Int] = [:]
         var count = 0
         for bucket in buckets {
@@ -366,6 +474,7 @@ final class LibraryIndexSync {
         let rechecks = pending.filter { coverage.checked[$0.timeBucket] != nil }
         LibraryIndexLog.event("background total=\(count) months=\(months.count) missing=\(missing.count) rechecking=\(rechecks.count)")
         var checkedThisPass = 0
+        monthCheck = pending.isEmpty ? nil : (0, pending.count)
         for bucket in missing + rechecks {
             try Task.checkCancellation()
             phase = coverage.assets < count ? .indexing : .checking
@@ -387,6 +496,7 @@ final class LibraryIndexSync {
             try await snapshot()
             if unit.rows == nil { skipped += 1 }
             checkedThisPass += 1
+            monthCheck = checkedThisPass < pending.count ? (checkedThisPass, pending.count) : nil
             if checkedThisPass.isMultiple(of: 25) || checkedThisPass == pending.count {
                 LibraryIndexLog.event("background processedMonths=\(checkedThisPass)/\(pending.count) indexedAssets=\(coverage.assets)/\(count) skipped=\(skipped)")
             }
@@ -395,6 +505,7 @@ final class LibraryIndexSync {
         try Task.checkCancellation()
         skipped = coverage.knownMonths - coverage.checked.count
         if skipped == 0, coverage.assets == count {
+            phase = .checking
             // Stack membership is independent of month counts. Preserve the previous mapping on failure.
             let stacks: [AssetsStack] = try await client.get("stacks")
             try Task.checkCancellation()
@@ -409,13 +520,12 @@ final class LibraryIndexSync {
                 return .init(cover: stack.primaryAssetId, members: members)
             }
             try await store.replaceStacks(groups, lease: lease)
-            phase = .checking
             try await syncCollections(services, lease: lease, force: recheckAll)
             try Task.checkCancellation()
             let saved = try await store.finishSync(lease: lease)
             try Task.checkCancellation()
             coverage = saved
-            phase = collectionFailures == 0 ? .current : .incomplete
+            phase = collectionFailures == 0 && membershipFailures == 0 ? .current : .incomplete
         } else {
             phase = .incomplete
         }

@@ -155,6 +155,7 @@ import SQLite3
         precondition(oldest.map(\.id) == ["clip", cover.id])
         let byUpload = try await store.localRows(.init(feed: .added), month: "1970-01-01", lease: current)
         precondition(byUpload.map(\.id) == [cover.id, "clip"])
+        try await checkMembership(store, reopened: reopened, lease: current, month: first.key)
         let onlyVideos = try await store.localRows(.init(favorites: true, videos: true, missingLocation: true),
                                                     month: first.key, lease: current)
         precondition(onlyVideos.map(\.id) == ["clip"])
@@ -267,5 +268,42 @@ import SQLite3
             preconditionFailure("Retired account")
         } catch is CancellationError {}
         print("Library index checks passed")
+    }
+
+    static func checkMembership(_ store: LibraryIndexStore, reopened: LibraryIndexStore,
+                                lease: IndexLease, month: String) async throws {
+        let person = IndexedCollection.Child.person("same")
+        let tag = IndexedCollection.Child.tag("same")
+        let folder = IndexedCollection.Child.folder("/photos")
+        let missing = try await store.indexedMembership(person, byUpload: false, lease: lease)
+        precondition(missing == nil)
+        let ids = ["clip", "secondary", "primary"]
+        for child in [person, tag, folder] {
+            try await store.save(ids, kind: .membership, key: child.key, lease: lease)
+        }
+        let fresh = try await reopened.freshMembershipKeys(lease: lease)
+        precondition(fresh == [person.key, tag.key, folder.key])
+        let taken = try await reopened.indexedMembership(person, byUpload: false, lease: lease)
+        let added = try await reopened.indexedMembership(tag, byUpload: true, lease: lease)
+        let files = try await reopened.indexedMembership(folder, byUpload: false, lease: lease)
+        precondition(taken?.months == [month: ["primary", "clip"]])
+        precondition(added?.months == ["1970-01-01": ["primary", "clip"]])
+        precondition(files?.months == [month: ids])
+        try await store.requestFullCheck(lease: lease)
+        let due = try await reopened.freshMembershipKeys(lease: lease)
+        precondition(due.isEmpty)
+        let cancelled = IndexLease()
+        cancelled.cancel()
+        do {
+            try await store.save([String](), kind: .membership, key: person.key, lease: cancelled)
+            preconditionFailure("Revoked membership replaced the accepted result")
+        } catch is CancellationError {}
+        try await store.save([String](), kind: .tags, lease: lease, children: [])
+        let removed = try await reopened.indexedMembership(tag, byUpload: false, lease: lease)
+        let retained = try await reopened.indexedMembership(person, byUpload: false, lease: lease)
+        precondition(removed == nil && retained?.months == taken?.months)
+        try await store.save([String](), kind: .membership, key: person.key, lease: lease)
+        let empty = try await reopened.indexedMembership(person, byUpload: false, lease: lease)
+        precondition(empty?.months.isEmpty == true)
     }
 }

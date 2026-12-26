@@ -68,6 +68,10 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     static let expectedFeed = Mutex<LibraryIndexStore.Feed?>(nil)
     static let checkingFilters = Mutex(false)
     static let repeatMemoryPage = Mutex(false)
+    static let repeatMembershipPage = Mutex(false)
+    static let membershipRequests = Mutex(0)
+    static let catalogRequests = Mutex(0)
+    static let thumbnailRequests = Mutex(0)
 
     func finishDelayed() {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
@@ -78,6 +82,34 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        if Self.backgroundIndex.withLock({ $0 }) {
+            let path = request.url!.path
+            if path.hasSuffix("/thumbnail") {
+                Self.thumbnailRequests.withLock { $0 += 1 }
+                client!.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+                return
+            }
+            if path.hasSuffix("/timeline/buckets"),
+               request.url?.query?.contains("tagId=test") == true || request.url?.query?.contains("albumId=offline-album") == true {
+                Self.catalogRequests.withLock { $0 += 1 }
+                client!.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
+            if path.hasSuffix("/view/folder") { Self.catalogRequests.withLock { $0 += 1 } }
+            let response: String? = switch path {
+            case _ where path.hasSuffix("/users/me/preferences"):
+                #"{"tags":{"enabled":true},"folders":{"enabled":true},"memories":{"enabled":true}}"#
+            case _ where path.hasSuffix("/tags"): #"[{"id":"test","name":"Test","value":"Test"}]"#
+            case _ where path.hasSuffix("/view/folder/unique-paths"): #"["/test"]"#
+            case _ where path.hasSuffix("/view/folder"): "[]"
+            default: nil
+            }
+            if let response {
+                delayedData = Data(response.utf8)
+                finishDelayed()
+                return
+            }
+        }
         if request.url!.path.hasSuffix("/memories/demo/assets") || request.url!.path.hasSuffix("/memories/demo") {
             let removal = request.url!.path.hasSuffix("/assets")
             assert(request.httpMethod == (removal ? "DELETE" : "PUT"))
@@ -259,8 +291,14 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             }
         }
         let body = try! JSONSerialization.jsonObject(with: requestData) as! [String: Any]
-        if Self.backgroundIndex.withLock({ $0 }), body["withExif"] as? Bool == true {
-            let first = (body["page"] as? Int ?? 1) == 1 && body["cursor"] == nil
+        let tagQuery = body["tagIds"] != nil
+        if Self.backgroundIndex.withLock({ $0 }), tagQuery || body["withExif"] as? Bool == true {
+            if tagQuery {
+                assert(body["tagIds"] as? [String] == ["test"] && body["visibility"] as? String == "timeline")
+                Self.membershipRequests.withLock { $0 += 1 }
+            }
+            let first = ((body["page"] as? Int ?? 1) == 1 && body["cursor"] == nil)
+                || (tagQuery && Self.repeatMembershipPage.withLock { $0 })
             let item: [String: Any] = [
                 "id": first ? "clip" : "photo", "type": first ? "VIDEO" : "IMAGE", "ownerId": "owner",
                 "originalFileName": "test.jpg", "fileCreatedAt": "2026-01-01", "localDateTime": "2026-01-01",
@@ -268,7 +306,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
                 "exifInfo": first ? ["make": " "] : ["model": "Camera"]
             ]
             var assets: [String: Any] = ["items": [item]]
-            if first { assets["nextPage"] = "2" }
+            if first { assets[tagQuery ? "nextCursor" : "nextPage"] = tagQuery ? "next" : "2" }
             delayedData = try! JSONSerialization.data(withJSONObject: ["assets": assets])
             finishDelayed()
             return
@@ -719,6 +757,53 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         print("Offline paging, concurrent restore, shared services, local presentation, ownership, locked visibility and location scan checks passed")
     }
 
+    @MainActor static func checkCatalogRefresh(_ account: AccountServices) async throws {
+        for error in [ImmichError.unauthorized(nil), .http(403, nil), .http(404, nil), .proxyAuthentication, .proxyTLS] {
+            assert(!account.catalogRefreshFailed(error))
+        }
+        assert(!account.catalogRefreshFailed(URLError(.cancelled)))
+        assert(!account.deferringCatalogRefresh)
+        let window = LibrarySession(services: account)
+        let tag = window.gridModel(for: .explore(.tag("test")))
+        PagingProtocol.catalogRequests.withLock { $0 = 0 }
+        await tag.loadIfNeeded()
+        await tag.viewerLoadSection(0)
+        assert(tag.state == .loaded && tag.item("photo")?.provisional == true)
+        assert(account.deferringCatalogRefresh)
+        let folder = window.gridModel(for: .explore(.folder("/test")))
+        await folder.loadIfNeeded()
+        assert(folder.state == .loaded && folder.sections.isEmpty)
+
+        // Open an unvisited private album while the server is unreachable.
+        guard let library = account.libraryIndex else { throw URLError(.cannotParseResponse) }
+        let album = Album(id: "offline-album", albumName: "Saved", assetCount: 1, shared: false, ownerId: library.owner)
+        try await library.store.save([IndexedAlbum(album, owner: library.owner)!], kind: .albums, lease: library.lease)
+        let january = "2026-01-01"
+        let saved = IndexedCollection(months: [january: ["photo"]], directory: [january: 1])
+        try await library.store.save(saved, kind: .collection, key: IndexedCollection.key(album.id), lease: library.lease)
+        await account.reloadAlbums(automatic: true)
+        assert(account.privateCatalogAlbum(album.id)?.albumName == "Saved")
+        let grid = window.gridModel(for: .album(album.id))
+        await grid.loadIfNeeded()
+        await grid.viewerLoadSection(0)
+        assert(grid.state == .loaded && grid.item("photo")?.provisional == true)
+        assert(PagingProtocol.catalogRequests.withLock { $0 } == 1)
+        PagingProtocol.thumbnailRequests.withLock { $0 = 0 }
+        _ = await account.pipeline.gridThumbnail("uncached-photo", size: .preview)
+        _ = await account.pipeline.personThumbnail("uncached-person")
+        assert(PagingProtocol.thumbnailRequests.withLock { $0 } == 0)
+        account.catalogRefreshSucceeded()
+        await folder.loadIfNeeded()
+        assert(PagingProtocol.catalogRequests.withLock { $0 } == 2)
+        _ = await account.pipeline.gridThumbnail("uncached-photo", size: .preview)
+        _ = await account.pipeline.gridThumbnail("other-photo", size: .thumbnail)
+        assert(PagingProtocol.thumbnailRequests.withLock { $0 } == 1)
+        account.catalogRefreshSucceeded()
+        assert(!account.pipeline.deferringThumbnails)
+        assert(account.catalogRefreshFailed(ImmichClient.proxyError(URLError(.badURL))))
+        account.catalogRefreshSucceeded()
+    }
+
     @MainActor static func checkOfflineCollections(_ store: LibraryIndexStore, account: AccountServices) async throws {
         let lease = IndexLease()
         let suite = UUID().uuidString
@@ -726,6 +811,18 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         defer { defaults.removePersistentDomain(forName: suite) }
         let options = WindowBrowsing(account: suite, defaults: defaults)
         let browser = CatalogBrowser(store: store, lease: lease, options: options)
+        // No online grid was opened for either collection.
+        let unvisited = CatalogBrowser(store: store, lease: lease, options: options)
+        try await unvisited.prepare()
+        await unvisited.load(.tags)
+        await unvisited.load(.folders)
+        guard let tag = unvisited.directories[.tags]?.first, let folder = unvisited.directories[.folders]?.first else {
+            throw URLError(.cannotParseResponse)
+        }
+        let tagSections = try await unvisited.sections(for: .detail(tag))
+        let folderSections = try await unvisited.sections(for: .detail(folder))
+        assert(tagSections?.first?.members == ["photo", "clip"] && folderSections?.isEmpty == true)
+
         let enabled: [LibraryCard] = [.albums, .people, .memories, .favorites, .places, .folders, .trash, .partners]
         try await store.save(enabled.map(\.rawValue), kind: .enabledCards, lease: lease)
         let people = [Person(id: "p", name: "Visible", isHidden: false), Person(id: "h", name: "Hidden", isHidden: true)]
@@ -843,7 +940,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
 
         let next = LibraryIndex(store: store, client: client, owner: user.id)
         let account = AccountServices(client: client, user: user, cacheUserID: "background", libraryIndex: next)
-        account.explorePreferences = ExplorePreferences(memories: .init(enabled: true))
+        await account.loadExploreTags(refresh: true)
         account.sharing.links = [SharedLink(id: "share", key: "secret-key", type: "INDIVIDUAL", password: "secret-password",
                                            allowDownload: true, allowUpload: false, showMetadata: false, assets: [])]
         account.sharing.receivedPartners = [SharingPartner(id: "partner", name: "Guest", email: "private@example.invalid")]
@@ -859,6 +956,10 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let camera = try await store.localRows(.init(camera: true), month: january, lease: next.lease)
         assert(camera.map(\.id) == ["photo"], "Skip blank EXIF and continue to the next page")
         assert(resumed.cardsCompleted == resumed.cardsTotal && resumed.failedCards.isEmpty)
+        assert(resumed.membershipsTotal == 2 && resumed.membershipsCompleted == 2 && resumed.membershipFailures == 0)
+        let tag = try await store.indexedMembership(.tag("test"), byUpload: false, lease: next.lease)
+        let folder = try await store.indexedMembership(.folder("/test"), byUpload: false, lease: next.lease)
+        assert(tag?.months[january] == ["photo", "clip"] && folder?.months.isEmpty == true)
         for (card, id) in [(LibraryCard.archive, "archived"), (.trash, "removed"), (.recentlyTaken, "photo"), (.favorites, "photo")] {
             let local = await next.preview(card, limit: 12, hidden: [])
             assert(local?.map(\.id) == [id] && local?.first?.provisional == true)
@@ -876,6 +977,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         assert(savedCards.map(\.id) == ["memory-100"])
         let memories = await next.memoryPreviews(saved: false, hidden: [])
         assert(memories.count == 101)
+        try await checkCatalogRefresh(account)
         try await checkOfflineCollections(store, account: account)
         PagingProtocol.repeatMemoryPage.withLock { $0 = true }
         resumed.sync()
@@ -903,12 +1005,25 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             try await Task.sleep(for: .milliseconds(2))
         }
         assert(resumed.total == resumed.coverage.assets && resumed.coverage.lastSync != nil)
+        assert(resumed.monthCheck?.total == 2 && resumed.progressFraction == 0)
         assert(resumed.phase == .checking && resumed.indicator == .progress)
         PagingProtocol.holdMonth.withLock { $0 = nil }
         PagingProtocol.delayed.withLock { $0 }!.finishDelayed()
         PagingProtocol.delayed.withLock { $0 = nil }
         await resumed.task?.value
         assert(resumed.phase == .current && resumed.indicator == .complete)
+
+        assert(PagingProtocol.membershipRequests.withLock { $0 } == 2, "Reuse complete memberships across routine checks")
+        PagingProtocol.repeatMembershipPage.withLock { $0 = true }
+        resumed.sync(recheckAll: true)
+        await resumed.task?.value
+        PagingProtocol.repeatMembershipPage.withLock { $0 = false }
+        assert(resumed.phase == .incomplete && resumed.failedCards == [.tags] && resumed.membershipsCompleted == 1)
+        let preserved = try await store.indexedMembership(.tag("test"), byUpload: false, lease: next.lease)
+        assert(preserved?.months == tag?.months, "A repeated page must leave the complete list readable")
+        resumed.sync()
+        await resumed.task?.value
+        assert(resumed.phase == .current && resumed.membershipsCompleted == 2)
 
         // The saved account can browse owned rows while the server checks current membership.
         PagingProtocol.backgroundIndex.withLock { $0 = false }
@@ -953,6 +1068,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         resumed.sync(recheckAll: true)
         assert(resumed.indicator == .progress)
         while PagingProtocol.delayed.withLock({ $0 == nil }) && resumed.active { await Task.yield() }
+        assert(resumed.monthCheck?.total == 4 && resumed.monthCheck?.completed == 2 && resumed.progressFraction == 0.5)
         let review = resumed.task
         resumed.pause()
         await review?.value

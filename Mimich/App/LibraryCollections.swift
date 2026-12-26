@@ -1,5 +1,26 @@
 import Foundation
 
+extension IndexedCollection.Child {
+    var card: LibraryCard {
+        switch self {
+        case .person: .people
+        case .tag: .tags
+        case .folder: .folders
+        }
+    }
+}
+
+extension GridSource {
+    var membershipChild: IndexedCollection.Child? {
+        switch self {
+        case .person(let id): .person(id)
+        case .explore(.tag(let id)): .tag(id)
+        case .explore(.folder(let path)): .folder(path)
+        default: nil
+        }
+    }
+}
+
 /// A card describes the same collection in Library, Search, the grid and the sync pass.
 enum LibraryCard: String, CaseIterable, Sendable {
     case favorites, recentlyTaken, recentlyAdded, places, albums, people, tags, folders, memories
