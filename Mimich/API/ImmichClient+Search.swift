@@ -1,10 +1,11 @@
 import Foundation
 
 extension ImmichClient {
-    func searchRecentCameraAssets(page: SearchPage, type: AssetType? = nil, order: String = "desc",
+    func searchRecentCameraAssets(page: SearchPage, type: AssetType? = nil, order: String = "desc", created: Range<Date>? = nil,
                                   serverVersion: ServerVersion?) async throws -> SearchResponse.Assets {
         struct Filter: Encodable {
             let type: [String: String]?
+            let createdAt: [String: String]?
             let visibility = ["eq": "timeline"]
             let or = [["make": ["ne": ""]], ["model": ["ne": ""]]]
             let trashedAt: [String: String?] = ["eq": nil]
@@ -24,13 +25,14 @@ extension ImmichClient {
             try Task.checkCancellation()
             let result: SearchResponse.Assets
             if current.cursor != nil || (supportsFilter && (current.page ?? 1) == 1) {
-                let body = Body(filter: Filter(type: type.map { ["eq": $0.rawValue] }), cursor: current.cursor,
-                                orderBy: ["field": "localDateTime", "direction": order])
+                let range = created.map { ["gte": $0.lowerBound.ISO8601Format(), "lt": $0.upperBound.ISO8601Format()] }
+                let filter = Filter(type: type.map { ["eq": $0.rawValue] }, createdAt: range)
+                let body = Body(filter: filter, cursor: current.cursor, orderBy: ["field": "localDateTime", "direction": order])
                 let response: SearchResponse = try await send("POST", "search/metadata", body: body)
                 result = response.assets
             } else {
                 result = try await metadataSearch(type: type, visibility: "timeline", order: order,
-                                                  withExif: true, page: current)
+                                                  withExif: true, created: created, page: current)
             }
             try Task.checkCancellation()
             let matches = result.items.filter { asset in

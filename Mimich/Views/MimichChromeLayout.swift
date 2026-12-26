@@ -95,8 +95,8 @@ enum MimichChromeMetrics {
     static let backControlInset = primaryPillHeight + pillClusterInset
     static let backAnimation = Animation.smooth(duration: 0.24)
     static func albumControlWidth(windowWidth: CGFloat) -> CGFloat {
-        // Keep space for the expanded Search field near the minimum window width.
-        windowWidth < 850 ? 20 : 24
+        // Grow the four controls continuously between compact and regular widths.
+        20 + 4 * min(1, max(0, (windowWidth - 780) / 70))
     }
 
     private static func toolbarGroupWidth(count: CGFloat, controlWidth: CGFloat) -> CGFloat {
@@ -107,10 +107,57 @@ enum MimichChromeMetrics {
         toolbarGroupWidth(count: 4, controlWidth: albumControlWidth(windowWidth: windowWidth))
     }
 
+    // AppKit measures three native items. Reserve Search's space before it opens
+    // so changing focus only extends the last tab inside the principal item.
+    struct ToolbarLayout {
+        static let minimumSearchWidth: CGFloat = 136
+        static let searchWidth: CGFloat = 178
+        let leadingExtra: CGFloat
+        let inset: CGFloat
+        let trailingWidth: CGFloat
+        let tabWidth: CGFloat
+        let collapsedWidth: CGFloat
+        let slotWidth: CGFloat
+        private let expandedTabs: MimichPrimaryPlacement
+
+        init(windowWidth: CGFloat, preferredTabWidth: CGFloat, count: CGFloat, gaps: CGFloat,
+             hasIndex: Bool, needsBackAndTools: Bool) {
+            let button = primaryPillHeight + pillClusterInset
+            inset = hasIndex ? 2 * button : button
+            trailingWidth = pageActionWidth(windowWidth: windowWidth) + inset
+            let trailing = trailingWidth - primaryPillHeight
+            let tools = pageLeadingWidth(windowWidth: windowWidth)
+            let preferred = preferredTabWidth * count + gaps
+            let beforeTabs = MimichPrimaryPlacement.spaceBeforeTabs(windowWidth: windowWidth, collapsed: preferred)
+            let available = MimichPrimaryPlacement.leadingLimit(windowWidth: windowWidth, count: count, gaps: gaps,
+                                                                 minimumSearchWidth: Self.minimumSearchWidth, trailingExtra: trailing)
+            // A detail can need Back alongside a local search. Global Search has no local tools.
+            let minimum = tools + (needsBackAndTools ? backControlInset : 0)
+            let preferredLeading = max(tools + backControlInset, beforeTabs - pillClusterInset)
+            leadingExtra = max(minimum, min(available, preferredLeading))
+            let limit = MimichPrimaryPlacement.nativeTabWidthLimit(windowWidth: windowWidth, count: count, gaps: gaps,
+                                                                    minimumSearchWidth: Self.minimumSearchWidth,
+                                                                    leadingExtra: leadingExtra, trailingExtra: trailing)
+            tabWidth = min(preferredTabWidth, limit)
+            collapsedWidth = tabWidth * count + gaps
+            slotWidth = MimichPrimaryPlacement.nativeSlotWidth(windowWidth: windowWidth, collapsed: collapsedWidth,
+                                                                leadingExtra: leadingExtra, trailingExtra: trailing)
+            expandedTabs = MimichPrimaryPlacement(nativeWindowWidth: windowWidth, collapsed: collapsedWidth,
+                                                   requestedSearchWidth: Self.searchWidth - tabWidth,
+                                                   leadingExtra: leadingExtra, trailingExtra: trailing,
+                                                   minimumSearchExpansion: Self.minimumSearchWidth - tabWidth)
+        }
+
+        func placement(expanded: Bool) -> MimichPrimaryPlacement {
+            expanded ? expandedTabs : expandedTabs.collapsed()
+        }
+    }
+
     static func viewerToolSpacing(windowWidth: CGFloat) -> CGFloat {
         // In a narrow window the four buttons fit edge to edge in the actions and account slots.
         let available = pageActionWidth(windowWidth: windowWidth) + primaryPillHeight + pillClusterInset
-        return available < toolbarGroupWidth(count: 4, controlWidth: primaryControlHeight) ? 0 : toolbarButtonSpacing
+        let controls = 4 * primaryControlHeight + 2 * pillVerticalInset
+        return min(toolbarButtonSpacing, max(0, (available - controls) / 3))
     }
 
     static func searchTextWidth(_ prompt: LocalizedStringResource) -> CGFloat {
@@ -123,13 +170,125 @@ enum MimichChromeMetrics {
     static func pageLeadingWidth(windowWidth: CGFloat) -> CGFloat {
         let mapTools = toolbarGroupWidth(count: 3, controlWidth: primaryControlHeight)
         let expandedSearch = primaryPillHeight + catalogSearchInsets + searchTextWidth(albumSearchTitle)
-        let preferredWidth = max(expandedSearch, MimichPrimaryPlacement.photosScopeWidth(windowWidth: windowWidth))
-        return min(max(mapTools, preferredWidth), mapTools + max(0, windowWidth - 780) / 2)
+        return min(max(mapTools, expandedSearch), mapTools + max(0, windowWidth - 780) / 2)
     }
 
     static let primaryControlHeight = primaryPillHeight - 2 * pillVerticalInset
     static let compactControlHeight = compactPillHeight - 2 * pillVerticalInset
     static let secondaryPillTopInset = (secondaryRowHeight - compactPillHeight) / 2
+}
+
+struct MimichToolbarHandoff {
+    let current: AnyHashable
+    var target: AnyHashable? = nil
+    var progress: CGFloat = 0
+
+    var visibleRoute: AnyHashable { progress >= 0.5 ? target ?? current : current }
+
+    static func scale(progress: CGFloat, arriving: Bool, hasBoth: Bool = true) -> CGFloat {
+        let t = min(1, max(0, progress))
+        let amount = arriving ? t : 1 - t
+        return hasBoth ? max(0, 2 * amount - 1) : amount
+    }
+}
+
+extension View {
+    func mimichToolbarArtwork(scale: CGFloat, anchor: UnitPoint = .center) -> some View {
+        scaleEffect(max(0.06, scale), anchor: anchor).opacity(min(1, Double(scale) * 3))
+    }
+}
+
+extension GridShow {
+    var symbol: String {
+        switch self {
+        case .all: "square.grid.2x2"
+        case .favorites: "heart"
+        case .withCameraInfo: "camera"
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var mimichToolbarLayout: MimichChromeMetrics.ToolbarLayout?
+    @Entry var mimichLeadingToolWidth: CGFloat?
+}
+
+struct MimichToolbarPickerLabel<Choice: Identifiable>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mimichLeadingToolWidth) private var slotWidth
+    let choices: [Choice]
+    let selection: Choice
+    let height: CGFloat
+    let symbol: (Choice) -> String
+    let title: (Choice) -> LocalizedStringResource
+
+    var body: some View {
+        ToolbarPickerLayout(slotWidth: slotWidth) {
+            ForEach(choices) { choice in
+                let selected = choice.id == selection.id
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Image(systemName: symbol(choice)).mimichIcon(.compact)
+                        Text(title(choice))
+                    }.fixedSize()
+                    Image(systemName: symbol(choice)).mimichIcon(.compact)
+                }
+                .modifier(ToolbarPickerWeight(animatableData: selected ? 1 : 0))
+                .accessibilityHidden(!selected)
+            }
+            Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                .fixedSize()
+        }
+        .font(.callout)
+        .frame(height: height)
+        .contentShape(Capsule())
+        .animation(reduceMotion ? nil : MimichChromeMetrics.backAnimation, value: selection.id)
+    }
+}
+
+// The native button can offer its animated width again. Fit each choice against
+// the stable slot, then interpolate only the glass width and chevron position.
+private struct ToolbarPickerLayout: Layout {
+    let slotWidth: CGFloat?
+    private let inset = MimichChromeMetrics.pillLabelInset
+    private let spacing: CGFloat = 6
+
+    private func offer(_ proposal: ProposedViewSize, chevron: CGSize) -> ProposedViewSize {
+        let width = (slotWidth ?? proposal.width).map { max(0, $0 - 2 * inset - spacing - chevron.width) }
+        return ProposedViewSize(width: width, height: proposal.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let chevron = subviews.last?.sizeThatFits(.unspecified) else { return .zero }
+        let available = offer(proposal, chevron: chevron)
+        var size = CGSize(width: 2 * inset + spacing + chevron.width, height: chevron.height)
+        for view in subviews.dropLast() {
+            let ideal = view.sizeThatFits(available)
+            size.width += ideal.width * view[ToolbarPickerWeight.self]
+            size.height = max(size.height, ideal.height)
+        }
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let chevron = subviews.last else { return }
+        let available = offer(proposal, chevron: chevron.sizeThatFits(.unspecified))
+        for view in subviews.dropLast() {
+            view.place(at: CGPoint(x: bounds.minX + inset, y: bounds.midY), anchor: .leading, proposal: available)
+        }
+        chevron.place(at: CGPoint(x: bounds.maxX - inset, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+    }
+}
+
+private struct ToolbarPickerWeight: ViewModifier, Animatable, LayoutValueKey {
+    nonisolated static let defaultValue: CGFloat = 0
+    nonisolated var animatableData: CGFloat
+
+    func body(content: Content) -> some View {
+        let scale = MimichToolbarHandoff.scale(progress: animatableData, arriving: true)
+        content.mimichToolbarArtwork(scale: scale, anchor: .leading)
+            .layoutValue(key: Self.self, value: animatableData)
+    }
 }
 
 struct MimichWindowSurface<Page: View, Controls: View>: View {

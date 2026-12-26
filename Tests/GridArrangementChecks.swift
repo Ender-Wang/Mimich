@@ -59,14 +59,30 @@ import Foundation
         precondition(!located.searchesTimeline && !GridArrangement(page: .library).hidesLocated)
         precondition(!GridPage.geolocation.offersFavoritesFilter && !GridPage.geolocation.offersMediaTypeFilter)
 
-        // Only effective filters are advertised. Recently Added only changes sorting.
-        precondition(!GridArrangement(sortBy: .dateAdded, order: .oldestFirst, cameraMetadataOnly: true).isFiltered)
-        precondition(GridArrangement(cameraMetadataOnly: true).filterTitles == ["Recently Taken"])
-        precondition(GridArrangement(show: .favorites, mediaType: .videos, cameraMetadataOnly: true).filterTitles == ["Favorites", "Videos"])
+        // Scope controls membership only. Both directions of each sort survive a round trip.
+        precondition(GridShow.allCases == [.all, .favorites, .withCameraInfo])
+        for sort in GridSortBy.allCases {
+            for order in GridOrder.allCases {
+                var options = GridArrangement(sortBy: sort, order: order)
+                for filter in GridShow.allCases + [.all] {
+                    options.show = filter
+                    precondition(options.sortBy == sort && options.order == order)
+                    precondition(options.isFiltered == (filter != .all))
+                    let query = options.applied(to: library, dateAdded: true)
+                    precondition(query.orderBy == (sort == .dateAdded ? "createdAt" : nil))
+                    precondition(query.order == (order == .oldestFirst ? "asc" : nil))
+                    precondition(query.isFavorite == (filter == .favorites ? true : nil))
+                }
+            }
+        }
+        let camera = GridArrangement(show: .withCameraInfo, sortBy: .dateAdded, order: .oldestFirst)
+        precondition(camera.filterTitles == ["With Camera Info"])
+        precondition(camera.month(localDateTime: taken, createdAt: uploaded, dateAdded: true) == "2025-12")
+        precondition(GridArrangement(show: .favorites, mediaType: .videos).filterTitles == ["Favorites", "Videos"])
         precondition(located.filterTitles == ["Without Location"])
 
         // Clearing filters preserves the order and the underlying protected source.
-        var cleared = GridArrangement(show: .favorites, mediaType: .videos, sortBy: .dateAdded, order: .oldestFirst, cameraMetadataOnly: true)
+        var cleared = GridArrangement(show: .withCameraInfo, mediaType: .videos, sortBy: .dateAdded, order: .oldestFirst)
         cleared.showAllItems()
         precondition(cleared == added && !cleared.isFiltered && videos.isFiltered)
         var locked = GridArrangement(mediaType: .videos)

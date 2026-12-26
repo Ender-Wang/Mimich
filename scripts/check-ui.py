@@ -16,6 +16,7 @@ def section(source, start, end):
 
 
 def fixture():
+    yield (views.parent / "App/GridShow.swift").read_text()
     for file in sorted((views.parent / "API").glob("Photon*.swift")):
         yield file.read_text()
     for name in ["MimichControlStyle", "MimichHoverReveal", "MimichChromeLayout",

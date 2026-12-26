@@ -124,6 +124,7 @@ private struct SearchLayoutProbe: View {
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
         checkPrincipalPlacement()
+        checkPhotosScopeSizing()
         checkCatalogSearchSizing()
         checkCatalogTitle()
         checkWindowChrome()
@@ -213,6 +214,40 @@ private struct SearchLayoutProbe: View {
         print("Timeline viewport checks passed: scrolled tiles extend behind the chrome and the date stays pinned")
     }
 
+    @MainActor private static func checkPhotosScopeSizing() {
+        let group = MimichChromeMetrics.ToolbarLayout(windowWidth: 1280, preferredTabWidth: 64, count: 6, gaps: 23,
+                                                      hasIndex: true, needsBackAndTools: false)
+        let root = MimichChromeMetrics.ToolbarLayout(windowWidth: 900, preferredTabWidth: 64, count: 6, gaps: 23,
+                                                    hasIndex: true, needsBackAndTools: false)
+        for scope in GridShow.allCases {
+            let label = MimichToolbarPickerLabel(choices: GridShow.allCases, selection: scope, height: 38,
+                                                 symbol: \.symbol, title: \.title)
+            let host = NSHostingController(rootView: Button {} label: { label }.buttonStyle(MimichControlStyle()))
+            func width(_ proposal: CGFloat) -> CGFloat {
+                host.sizeThatFits(in: CGSize(width: proposal, height: 38)).width
+            }
+            let full = width(1000)
+            let compact = width(60)
+            precondition(compact < full && full <= group.leadingExtra)
+            precondition(width(group.leadingExtra) == full, "Keep the title when there is room before the tabs")
+            precondition(width(full - 1) == compact, "Only reserve the icon and chevron when the title cannot fit")
+            precondition(width(full) == full, "Restore the label as soon as it fits")
+
+            // The native toolbar offers the button its current width during a scope change.
+            // Reproduce that proposal directly so the check doesn't depend on frame timing.
+            func toolbarWidth(_ slot: CGFloat, proposal: CGFloat) -> CGFloat {
+                let item = label.environment(\.mimichLeadingToolWidth, slot)
+                return NSHostingController(rootView: item).sizeThatFits(in: CGSize(width: proposal, height: 38)).width
+            }
+            precondition(toolbarWidth(group.leadingExtra, proposal: full - 1) == full,
+                         "A growing pill must include the incoming title before the last frame")
+            precondition(toolbarWidth(full - 1, proposal: 1000) == compact,
+                         "A shrinking pill must respect the actual space before the tabs")
+            precondition(toolbarWidth(root.leadingExtra, proposal: compact) == width(root.leadingExtra),
+                         "At the root the label can use the whole leading item, including Back's space")
+        }
+    }
+
     @MainActor private static func checkCatalogSearchSizing() {
         let field = NSTextField()
         field.isBordered = false
@@ -265,19 +300,37 @@ private struct SearchLayoutProbe: View {
     }
 
     private static func checkPrincipalPlacement() {
-        for window: CGFloat in [780, 800, 849, 850, 1024] {
-            let leading = MimichChromeMetrics.pageLeadingWidth(windowWidth: window) + MimichChromeMetrics.backControlInset
-            let trailing = MimichChromeMetrics.pageActionWidth(windowWidth: window) + MimichChromeMetrics.pillClusterInset
-            let actions = 4 * MimichChromeMetrics.primaryControlHeight + 3 * MimichChromeMetrics.viewerToolSpacing(windowWidth: window)
-            precondition(actions + 2 * MimichChromeMetrics.pillVerticalInset <= trailing + MimichChromeMetrics.primaryPillHeight,
-                         "All four viewer controls must fit when the account button disappears")
-
-            let limit = MimichPrimaryPlacement.nativeTabWidthLimit(windowWidth: window, count: 6, gaps: 23,
-                                                                   minimumSearchWidth: 136, leadingExtra: leading, trailingExtra: trailing)
-            let tab = min(64, limit)
-            let expanded = MimichPrimaryPlacement(nativeWindowWidth: window, collapsed: 6 * tab + 23,
-                                                    requestedSearchWidth: 178 - tab, leadingExtra: leading, trailingExtra: trailing)
-            precondition(tab + expanded.searchWidth >= 136 - 0.001, "Toolbar actions must leave room for expanded Search")
+        for preferred: CGFloat in [48, 64] {
+            for hasIndex in [false, true] {
+                var previousOrigin: CGFloat?
+                for window in stride(from: CGFloat(780), through: 1440, by: 1) {
+                    let group = MimichChromeMetrics.ToolbarLayout(windowWidth: window, preferredTabWidth: preferred,
+                                                                 count: 6, gaps: 23, hasIndex: hasIndex, needsBackAndTools: false)
+                    let button = MimichChromeMetrics.primaryPillHeight + MimichChromeMetrics.pillClusterInset
+                    precondition(group.inset == (hasIndex ? 2 : 1) * button, "Search must preserve the index and account buttons")
+                    let actions = 4 * MimichChromeMetrics.primaryControlHeight + 3 * MimichChromeMetrics.viewerToolSpacing(windowWidth: window)
+                    precondition(actions + 2 * MimichChromeMetrics.pillVerticalInset <= group.trailingWidth + 0.001,
+                                 "All four viewer controls must fit when the account button disappears")
+                    let right = group.trailingWidth + MimichChromeMetrics.toolbarTrailingPadding + 14
+                    let left = 92 + group.leadingExtra
+                    precondition(left + group.slotWidth + right <= window + 0.001, "Prevent native toolbar overflow")
+                    let compact = group.placement(expanded: false)
+                    let expanded = group.placement(expanded: true)
+                    precondition(compact.leading == expanded.leading && compact.searchWidth == 0)
+                    precondition(group.tabWidth >= 40 && group.tabWidth <= preferred)
+                    precondition(group.tabWidth + expanded.searchWidth >= 136 - 0.001, "Leave room for expanded Search")
+                    precondition(expanded.leading + expanded.width <= group.slotWidth + 0.001)
+                    let origin = min(max(left, (window - group.slotWidth) / 2), window - right - group.slotWidth) + compact.leading
+                    if let previousOrigin {
+                        precondition(abs(origin - previousOrigin) <= 1.001, "One point of resizing must not jump the tabs")
+                    }
+                    previousOrigin = origin
+                    let detail = MimichChromeMetrics.ToolbarLayout(windowWidth: window, preferredTabWidth: preferred,
+                                                                  count: 6, gaps: 23, hasIndex: hasIndex, needsBackAndTools: true)
+                    precondition(detail.leadingExtra >= MimichChromeMetrics.pageLeadingWidth(windowWidth: window) + button)
+                    precondition(92 + detail.leadingExtra + detail.slotWidth + right <= window + 0.001)
+                }
+            }
         }
 
         for window: CGFloat in [780, 1024, 1264] {

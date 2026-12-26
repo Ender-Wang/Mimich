@@ -200,6 +200,30 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             }
         }
         let body = try! JSONSerialization.jsonObject(with: requestData) as! [String: Any]
+        let created = (body["filter"] as? [String: Any])?["createdAt"] as? [String: String]
+        if let start = created?["gte"] ?? body["createdAfter"] as? String {
+            let end = created?["lt"] ?? body["createdBefore"] as? String
+            let january = start == "2026-01-01T00:00:00Z"
+            assert(end == (january ? "2026-02-01T00:00:00Z" : "2026-03-01T00:00:00Z"))
+            let first = created == nil ? body["page"] as? Int == 1 : body["cursor"] == nil
+            func asset(_ id: String, _ date: String, camera: String = "Test") -> [String: Any] {
+                ["id": id, "type": "IMAGE", "originalFileName": "test.jpg", "createdAt": date,
+                 "fileCreatedAt": "2023-05-01", "localDateTime": "2023-05-01", "isFavorite": false,
+                 "isTrashed": false, "exifInfo": ["make": camera]]
+            }
+            var assets: [String: Any] = ["items": [asset("no-camera", start, camera: " ")]]
+            if january && first {
+                assets["items"] = [asset("late", "2026-01-31T23:59:59Z")]
+                assets[created == nil ? "nextPage" : "nextCursor"] = "2"
+            } else if january {
+                assets["items"] = [asset("early", start), asset("next-month", end!), asset("no-camera", start, camera: "")]
+            }
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client!.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: ["assets": assets]))
+            client!.urlProtocolDidFinishLoading(self)
+            return
+        }
         if Self.filteredLibrary.withLock({ $0 }) {
             let type = body["type"] as! String
             assert(type == "IMAGE" || type == "VIDEO")
@@ -394,6 +418,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let client = ImmichClient(serverURL: url, apiURL: url, credential: nil, session: URLSession(configuration: config))
         defer { client.session.invalidateAndCancel() }
         let user = User(id: "owner", email: "", name: "")
+        try await checkCameraUploadOrder(client)
         try await checkIndexedTimeline(client, user)
         try await checkBackgroundIndex(client, user)
         await checkViewerPlace(client, user)
@@ -792,6 +817,18 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             assert(current.isEmpty)
         }
         library.stop()
+    }
+
+    static func checkCameraUploadOrder(_ client: ImmichClient) async throws {
+        for minor in [0, 2] {
+            let version = ServerVersion(major: 3, minor: minor, patch: 0)
+            for order in GridOrder.allCases {
+                let items = try await AssetGridModel.cameraUploads(in: "2026-01-01", client: client, version: version, order: order)
+                assert(items.map(\.id) == (order == .oldestFirst ? ["early", "late"] : ["late", "early"]))
+            }
+            let empty = try await AssetGridModel.cameraUploads(in: "2026-02-01", client: client, version: version, order: .oldestFirst)
+            assert(empty.isEmpty)
+        }
     }
 
     @MainActor static func checkVideoPosition(_ window: LibrarySession) async throws {

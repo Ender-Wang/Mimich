@@ -1,55 +1,21 @@
 import AppKit
 import SwiftUI
 
-private enum PhotosScope: String, CaseIterable, Identifiable {
-    case all, favorites, recentlyAdded, recentlyTaken
-
-    var id: Self { self }
-
-    var title: LocalizedStringResource {
-        switch self {
-        case .all: "All"
-        case .favorites: "Favorites"
-        case .recentlyAdded: "Recently Added"
-        case .recentlyTaken: "Recently Taken"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .all: "square.grid.2x2"
-        case .favorites: "heart"
-        case .recentlyAdded: MimichSymbol.recentlyAdded
-        case .recentlyTaken: MimichSymbol.recentlyTaken
-        }
-    }
-}
-
 struct MimichPhotosScope: View {
     @Environment(\.mimichNavigationScroll) private var navigationScroll
-    let supportsDateAdded: Bool
     let height: CGFloat
-    var labelWidth: CGFloat?
     @WindowValue(\.[GridSource.library]) private var options
     @State private var showingScopes = false
 
     var body: some View {
         Button { showingScopes.toggle() } label: {
-            if let labelWidth {
-                ViewThatFits(in: .horizontal) {
-                    scopeLabel(withTitle: true).fixedSize()
-                    scopeLabel(withTitle: false)
-                }
-                .frame(maxWidth: labelWidth)
-            } else {
-                scopeLabel(withTitle: true)
-            }
+            MimichToolbarPickerLabel(choices: GridShow.allCases, selection: options.show, height: height,
+                                     symbol: \.symbol, title: \.title)
         }
         .buttonStyle(MimichControlStyle())
-        .fixedSize()
         .frame(height: height)
         .mimichPageToolGlass(interactive: true)
-        .accessibilityLabel(Text(activeScope.title))
+        .accessibilityLabel(Text(options.show.title))
         .traceMimichFrame("photosScope", duringPush: true)
         .traceMimichElement(.photosScope)
         .popover(isPresented: $showingScopes, arrowEdge: .top) { scopeOptions }
@@ -61,10 +27,10 @@ struct MimichPhotosScope: View {
     }
 
     private var scopeOptions: some View {
-        ViewOptionsPanel(title: "Photos Scope") {
+        ViewOptionsPanel(title: "Photos Scope", minimumWidth: nil) {
             VStack(alignment: .leading, spacing: 3) {
-                ForEach(PhotosScope.allCases) { choice in
-                    let selected = activeScope == choice
+                ForEach(GridShow.allCases) { choice in
+                    let selected = options.show == choice
                     Button { selectScope(choice) } label: {
                         HStack(spacing: 8) {
                             Image(systemName: choice.symbol).mimichIcon(.inline)
@@ -83,41 +49,17 @@ struct MimichPhotosScope: View {
                     .buttonStyle(MimichControlStyle(selected: selected, row: true, padding: .fitted))
                     .accessibilityLabel(Text(choice.title))
                     .accessibilityAddTraits(selected ? .isSelected : [])
-                    .disabled(choice == .recentlyAdded && !dateAddedAvailable)
                 }
             }
         }
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func selectScope(_ choice: PhotosScope) {
+    private func selectScope(_ choice: GridShow) {
         showingScopes = false
-        guard activeScope != choice else { return }
+        guard options.show != choice else { return }
         MimichUITrace.action(.photosScope, "change")
-        options.cameraMetadataOnly = choice == .recentlyTaken
-        options.show = choice == .favorites ? .favorites : .all
-        options.sortBy = choice == .recentlyAdded ? .dateAdded : .dateTaken
-        options.order = .newestFirst
-    }
-
-    private func scopeLabel(withTitle: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: activeScope.symbol).mimichIcon(.compact)
-            if withTitle { Text(activeScope.title) }
-            Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
-        }
-        .font(.callout)
-        .padding(.horizontal, MimichChromeMetrics.pillLabelInset)
-        .frame(height: height)
-        .contentShape(Capsule())
-    }
-
-    private var dateAddedAvailable: Bool { supportsDateAdded && options.mediaType == .all }
-
-    private var activeScope: PhotosScope {
-        if options.show == .favorites { return .favorites }
-        if options.sortBy == .dateAdded && dateAddedAvailable { return .recentlyAdded }
-        return options.cameraMetadataOnly ? .recentlyTaken : .all
+        options.show = choice
     }
 }
 

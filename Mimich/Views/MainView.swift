@@ -184,7 +184,7 @@ struct MainView: View {
             MimichPagePush(destination: displayedPage, isBackward: pushesBackward, width: windowWidth,
                             reduceMotion: reduceMotion, showsPageToolbar: usesPageControls, history: AnyView(historyControls),
                             principal: { title, progress in
-                                AnyView(navigationBar(nativeWindowWidth: windowWidth, viewerTitle: title, viewerProgress: progress))
+                                AnyView(navigationBar(viewerTitle: title, viewerProgress: progress))
                             },
                             performanceWindow: { [weak session = self.session] in session?.macWindow },
                             performanceDestination: { String(describing: MimichTab(item: $0)) },
@@ -245,15 +245,15 @@ struct MainView: View {
         }
     }
 
-    private func navigationBar(nativeWindowWidth: CGFloat? = nil, viewerTitle: AnyView? = nil, viewerProgress: CGFloat = 0) -> some View {
+    private func navigationBar(viewerTitle: AnyView? = nil, viewerProgress: CGFloat = 0) -> some View {
         @Bindable var search = navigation.search
-        let alignsSecondary = nativeWindowWidth != nil
-        let windowCenter = (nativeWindowWidth ?? windowWidth) / 2
+        let alignsSecondary = usesPageControls
+        let windowCenter = windowWidth / 2
         let viewerPresented = !alignsSecondary && viewerRoutes.contains(displayedPage)
         let onTabCenter: ((CGFloat) -> Void)? = alignsSecondary && !viewerPresented ? { center in
             secondaryBarOffset = center - windowCenter
         } : nil
-        return MimichNavigationBar(navigation: navigation, search: search, choose: chooseTab, nativeWindowWidth: nativeWindowWidth,
+        return MimichNavigationBar(navigation: navigation, search: search, choose: chooseTab,
                              viewerPresented: viewerPresented, viewerTitle: viewerTitle, viewerProgress: viewerProgress, onTabCenter: onTabCenter) {
             historyControls
         } promoted: {

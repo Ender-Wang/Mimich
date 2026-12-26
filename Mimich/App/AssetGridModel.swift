@@ -544,6 +544,7 @@ final class AssetGridModel {
     }
     // Paged sources (search, videos)
     private var nextPage: ImmichClient.SearchPage?
+    @ObservationIgnored private var cameraUploadMonths: ArraySlice<String> = []
     @ObservationIgnored private var pageFailed = false
     @ObservationIgnored private var pageTask: Task<Void, Never>?
     @ObservationIgnored private var videoPageTask: Task<Void, Error>?
@@ -631,7 +632,7 @@ final class AssetGridModel {
     /// A timeline page showing photos or videos only, through the search API.
     private var searchesTimeline: Bool { source.timelineQuery != nil && arrangement?.searchesTimeline == true }
 
-    private var filtersByCameraMetadata: Bool { source == .recentlyTaken || arrangement?.filtersByCameraMetadata == true }
+    private var filtersByCameraMetadata: Bool { source == .recentlyTaken || arrangement?.show == .withCameraInfo }
 
     var isPaged: Bool { source.timelineQuery == nil || searchesTimeline || filtersByCameraMetadata }
     var showsSectionHeaders: Bool {
@@ -760,6 +761,7 @@ final class AssetGridModel {
         changeArrangement(to: candidate.arrangement)
         sections = candidate.sections
         nextPage = candidate.nextPage
+        cameraUploadMonths = candidate.cameraUploadMonths
         let hidden = session.services.hiddenAssetIDs
         for i in sections.indices where sections[i].assets?.contains(where: { hidden.contains($0.id) }) == true {
             sections[i].assets?.removeAll { hidden.contains($0.id) }
@@ -846,6 +848,7 @@ final class AssetGridModel {
         if sections.isEmpty { state = .loading }
         let changed = arrangement != nil && arrangement != requestedArrangement
         changeArrangement(to: requestedArrangement)
+        cameraUploadMonths = []
         do {
             if let libraryIndex {
                 try await reloadIndexed(libraryIndex, session: session, generation: generation)
@@ -867,6 +870,13 @@ final class AssetGridModel {
                 for i in sections.indices.prefix(2) { ensureLoaded(i) }
                 if arrangement?.hidesLocated == true { loadAllSections() }
             } else {
+                if filtersByCameraMetadata, arrangement?.sortsByDateAdded(dateAdded) == true, var query = timelineQuery {
+                    query.withPartners = false
+                    let months = try await session.client.timeBuckets(query)
+                    try Task.checkCancellation()
+                    guard generation == loadGeneration else { return }
+                    cameraUploadMonths = months.map(\.timeBucket)[...]
+                }
                 sections = []
                 nextPage = .init(page: 1)
                 rebuildIndex()
@@ -1166,6 +1176,22 @@ final class AssetGridModel {
         try Task.checkCancellation()
         guard let session, let page = nextPage else { return }
         let generation = loadGeneration
+        if filtersByCameraMetadata, arrangement?.sortsByDateAdded(dateAdded) == true {
+            while let month = cameraUploadMonths.first {
+                let items = try await Self.cameraUploads(in: month, client: session.client, version: session.version,
+                                                         order: arrangement?.order ?? .newestFirst)
+                try Task.checkCancellation()
+                guard generation == loadGeneration, cameraUploadMonths.first == month else { return }
+                cameraUploadMonths.removeFirst()
+                let visible = items.filter { !session.services.hiddenAssetIDs.contains($0.id) }
+                if !visible.isEmpty {
+                    append(visible, byDateAdded: true)
+                    break
+                }
+            }
+            if cameraUploadMonths.isEmpty { nextPage = nil }
+            return
+        }
         if source == .videos {
             if let videoPageTask {
                 try await videoPageTask.value
@@ -1311,7 +1337,39 @@ final class AssetGridModel {
 
     /// Appends paged results. Search keeps the requested order in one section;
     /// other paged sources are grouped by month like the timeline.
-    private func append(_ items: [AssetItem]) {
+    // Metadata search can filter by upload time but only orders by capture time.
+    // Finish one UTC month before publishing it so page boundaries cannot reorder photos.
+    @concurrent static func cameraUploads(in month: String, client: ImmichClient, version: ServerVersion?,
+                                          order: GridOrder) async throws -> [AssetItem] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        guard let start = ImmichDate.parse(String(month.prefix(7)) + "-01"),
+              let end = calendar.date(byAdding: .month, value: 1, to: start) else { throw URLError(.cannotParseResponse) }
+        let range = start..<end
+        var page: ImmichClient.SearchPage? = .init(page: 1)
+        var items: [(date: Date, asset: AssetItem)] = []
+        while let current = page {
+            try Task.checkCancellation()
+            let result = try await client.searchRecentCameraAssets(page: current, order: order.rawValue,
+                                                                    created: range, serverVersion: version)
+            for response in result.items {
+                let item = AssetItem(response)
+                guard let date = item.addedDate else { throw URLError(.cannotParseResponse) }
+                // Legacy createdBefore is inclusive. Midnight belongs to the next month.
+                if range.contains(date) { items.append((date, item)) }
+            }
+            page = result.followingPage
+        }
+        try Task.checkCancellation()
+        items.sort {
+            let lhs = ($0.date, $0.asset.id)
+            let rhs = ($1.date, $1.asset.id)
+            return order == .oldestFirst ? lhs < rhs : lhs > rhs
+        }
+        return items.map(\.asset)
+    }
+
+    private func append(_ items: [AssetItem], byDateAdded: Bool = false) {
         let hidden = session?.services.hiddenAssetIDs ?? []
         let items = source == .locked || hidden.isEmpty ? items : items.filter { !hidden.contains($0.id) }
         guard !items.isEmpty else { return }
@@ -1321,7 +1379,7 @@ final class AssetGridModel {
             sections[0].count = sections[0].assets!.count
         } else {
             for item in items {
-                let key = item.date.map { String(ImmichDate.monthKey($0)) } ?? "unknown"
+                let key = (byDateAdded ? item.addedDate : item.date).map(ImmichDate.monthKey) ?? "unknown"
                 if sections.last?.id != key {
                     sections.append(GridSection(id: key, title: ImmichDate.monthTitle(key), count: 0, assets: []))
                 }

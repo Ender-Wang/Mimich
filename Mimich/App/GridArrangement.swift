@@ -27,12 +27,6 @@ enum GridPage: String, CaseIterable {
     func key(_ setting: String) -> String { "grid.\(rawValue).\(setting)" }
 }
 
-enum GridShow: String, CaseIterable, Identifiable {
-    case all = "All", favorites = "Favorites"
-    var id: Self { self }
-    var title: LocalizedStringResource { self == .all ? "All Items" : "Favorites" }
-}
-
 enum GridMediaType: String, CaseIterable, Identifiable {
     // Immich's AssetType values, and all.
     case all = "ALL", photos = "IMAGE", videos = "VIDEO"
@@ -71,16 +65,14 @@ struct GridArrangement: Equatable {
     var sortBy = GridSortBy.dateTaken
     var order = GridOrder.newestFirst
     var location = GridLocation.all
-    var cameraMetadataOnly = false
 
     init(show: GridShow = .all, mediaType: GridMediaType = .all, sortBy: GridSortBy = .dateTaken, order: GridOrder = .newestFirst,
-         location: GridLocation = .all, cameraMetadataOnly: Bool = false) {
+         location: GridLocation = .all) {
         self.show = show
         self.mediaType = mediaType
         self.sortBy = sortBy
         self.order = order
         self.location = location
-        self.cameraMetadataOnly = cameraMetadataOnly
     }
 
     init(page: GridPage, sortBy: GridSortBy = .dateTaken, order: GridOrder = .newestFirst) {
@@ -97,13 +89,10 @@ struct GridArrangement: Equatable {
         if show != .all { titles.append(show.title) }
         if mediaType != .all { titles.append(mediaType.title) }
         if location != .all { titles.append(location.title) }
-        if filtersByCameraMetadata { titles.append("Recently Taken") }
         return titles
     }
 
     var isFiltered: Bool { !filterTitles.isEmpty }
-
-    var filtersByCameraMetadata: Bool { cameraMetadataOnly && show == .all && (sortBy == .dateTaken || mediaType != .all) }
 
     /// Assign Location: the timeline API can't filter by location, so the grid drops located items itself.
     /// Like Immich's map, an item has a location when it has both a latitude and a longitude.
