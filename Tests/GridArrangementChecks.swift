@@ -3,6 +3,13 @@ import Foundation
 /// Grid pages: view options become server filters and survive in the page's saved settings.
 @main struct GridArrangementChecks {
     static func main() throws {
+        let march = try Date("2026-03-01T00:00:00Z", strategy: .iso8601)
+        for date in ["2026-03-01", "2026-03-01T00:00:00", "2026-03-01T00:00:00.000Z",
+                     "2026-02-28T19:00:00-05:00", "2026-03-01T05:30:00+05:30"] {
+            precondition(ImmichDate.parse(date) == march, date)
+        }
+        precondition(ImmichDate.parse("2026-03-01T00:00:00.125") == march.addingTimeInterval(0.125))
+        precondition(ImmichDate.parse("bad date") == nil)
         let library = TimelineQuery(withPartners: true)
         let v2 = ServerVersion(major: 2, minor: 7, patch: 5), v3 = ServerVersion(major: 3, minor: 0, patch: 0)
         precondition(!GridArrangement.supportsDateAdded(v2) && GridArrangement.supportsDateAdded(v3))

@@ -5,18 +5,16 @@ import Foundation
 enum ImmichDate {
     private static let utc = TimeZone(identifier: "UTC")!
 
-    nonisolated(unsafe) private static let fractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-    nonisolated(unsafe) private static let plain = ISO8601DateFormatter()
+    // A timeline month can contain tens of thousands of timestamps. Use the value-type
+    // parsers so concurrent months don't contend on shared ISO8601DateFormatter instances.
+    private static let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let plain = Date.ISO8601FormatStyle()
 
     static func parse(_ string: String) -> Date? {
         var s = string
-        if !s.hasSuffix("Z") && !s.contains("+") && s.count >= 19 { s += "Z" }
         if s.count == 10 { s += "T00:00:00Z" }
-        return fractional.date(from: s) ?? plain.date(from: s)
+        if !s.hasSuffix("Z") && !s.dropFirst(10).contains(where: { $0 == "+" || $0 == "-" }) { s += "Z" }
+        return try? (s.contains(".") ? fractional : plain).parse(s)
     }
 
     static func monthTitle(_ bucket: String) -> String {
