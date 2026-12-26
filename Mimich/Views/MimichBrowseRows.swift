@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry fileprivate var mimichBrowseCardWidth: CGFloat?
+    @Entry var mimichBrowseCardWidth: CGFloat?
     @Entry var browsePreview: Binding<MimichBrowsePreview?>?
 }
 
@@ -356,6 +356,7 @@ struct MimichAssetBrowseRow: View {
                 anchors.frames = anchors.frames.filter { ids.contains($0.key) }
                 LibraryIndexLog.event("collections preview=\(card.rawValue) source=local count=\(local.count)")
                 // The live Favorites and Date Added queries may include items outside the owned catalog.
+                if session.services.deferringCatalogRefresh { return }
                 if card != .favorites, card != .recentlyAdded, library.background.accepted.contains(card) { return }
             }
             try Task.checkCancellation()
@@ -452,7 +453,7 @@ struct MimichPeopleBrowseRow: View {
             if let library = session.services.libraryIndex, let local = await library.read([Person].self, .people) {
                 people = Array(local.filter { !$0.isHidden }.prefix(14))
                 loading = false
-                if library.background.accepted.contains(.people) { return }
+                if session.services.deferringCatalogRefresh || library.background.accepted.contains(.people) { return }
             }
             if let response = try? await session.client.people(page: 1, size: 14), !Task.isCancelled {
                 people = response.people.filter { !$0.isHidden }
@@ -636,6 +637,7 @@ struct MimichMemoriesRow: View {
                 }
             }
             // A failed refresh leaves today's row intact. A confirmed opt-out removes it.
+            if session.services.deferringCatalogRefresh { return }
             guard let preferences = try? await session.client.explorePreferences(),
                   !Task.isCancelled, day == requestedDay else { return }
             guard preferences.memories?.enabled == true else {

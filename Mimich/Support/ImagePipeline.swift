@@ -53,6 +53,23 @@ final class ImagePipeline: Sendable {
 
     let client: ImmichClient
     private let thumbnailSlots = ThumbnailLoadSlots(limit: 6)
+    private let retryAfter = Mutex<ContinuousClock.Instant?>(nil)
+
+    var deferringThumbnails: Bool {
+        retryAfter.withLock { deadline in deadline.map { .now < $0 } ?? false }
+    }
+
+    func deferThumbnails() {
+        retryAfter.withLock { $0 = .now + .seconds(15) }
+    }
+
+    func resumeThumbnails() -> Bool {
+        retryAfter.withLock {
+            let paused = $0 != nil
+            $0 = nil
+            return paused
+        }
+    }
     // NSCache is thread-safe.
     private let cache = BitmapMemoryCache(costLimit: 64 << 20)
     nonisolated(unsafe) private let displayCache: NSCache<NSString, DisplayBitmap>
@@ -150,8 +167,8 @@ final class ImagePipeline: Sendable {
         var request = rendition.surface == .person ? client.personThumbnailRequest(id) : client.thumbnailRequest(id, size: rendition.size, edited: true)
         if accepting != nil { request.cachePolicy = .reloadIgnoringLocalCacheData }
         let started = evictionLock.withLock { (revision, revisions[key, default: 0]) }
-        let data: @Sendable () async throws -> Data = { [client, request] in
-            let bytes = try await Self.displayData(client, request: request)
+        let data: @Sendable () async throws -> Data = { [self, request] in
+            let bytes = try await thumbnailData(request)
             if let accepting, !accepting(bytes) { throw URLError(.resourceUnavailable) }
             return bytes
         }
@@ -222,10 +239,24 @@ final class ImagePipeline: Sendable {
         return Self.decode(data, maxPixelSize: pixels)
     }
 
-    private static func displayData(_ client: ImmichClient, request: URLRequest) async throws -> Data {
+    // Check after admission to the load slots so queued cells observe the first transport failure.
+    private func thumbnailData(_ request: URLRequest) async throws -> Data {
+        try Task.checkCancellation()
+        if deferringThumbnails, request.cachePolicy != .reloadIgnoringLocalCacheData {
+            return try await client.withSession { session in
+                guard let hit = session.configuration.urlCache?.cachedResponse(for: request),
+                      (hit.response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.notConnectedToInternet) }
+                return hit.data
+            }
+        }
         let started = DisplayImageMemoryTrace.workStarted()
         defer { DisplayImageMemoryTrace.workFinished(.transport, started: started) }
-        return try await client.data(for: request)
+        do {
+            return try await client.data(for: request)
+        } catch {
+            if !Task.isCancelled, ImmichClient.permitsOffline(error) { deferThumbnails() }
+            throw error
+        }
     }
 
     /// Grid work must not queue viewer or editor requests behind hundreds of cells.
@@ -359,7 +390,7 @@ final class ImagePipeline: Sendable {
         let started = evictionLock.withLock { (revision, revisions[key, default: 0]) }
         if let cached = cache.entry(for: key), cacheResult || cached.image.width <= (maxPixelSize ?? .max) { return cached }
         if isOriginal { DisplayImageMemoryTrace.originalRequested() }
-        let data = try? await client.data(for: request)
+        let data = try? await (isOriginal ? client.data(for: request) : thumbnailData(request))
         guard !Task.isCancelled else { return nil }
         let entry = data.flatMap { bytes -> DisplayBitmap? in
             guard let image = Self.decode(bytes, maxPixelSize: maxPixelSize) else { return nil }

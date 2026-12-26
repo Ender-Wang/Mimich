@@ -391,6 +391,19 @@ final class ImmichClient: Sendable {
         return request
     }
 
+    static func permitsOffline(_ error: Error) -> Bool {
+        switch error {
+        case ImmichError.proxyConnection, ImmichError.serverUnreachable:
+            return true
+        default:
+            // URLSession can return NSURLError without bridging it to Swift's URLError.
+            let failure = error as NSError
+            guard failure.domain == NSURLErrorDomain else { return false }
+            return [URLError.Code.notConnectedToInternet, .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+                    .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed].contains { $0.rawValue == failure.code }
+        }
+    }
+
     @discardableResult
     func data(for request: URLRequest) async throws -> Data {
         let data: Data

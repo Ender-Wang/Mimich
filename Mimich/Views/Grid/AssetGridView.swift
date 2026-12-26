@@ -1910,10 +1910,12 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
     @State private var imageID: String?
     @State private var failed = false
     @State private var isVisible = false
+    @State private var pendingHide: Task<Void, Never>?
     @State private var measuredRendition: DisplayThumbnail?
 
     var body: some View {
         let rendition = self.rendition ?? measuredRendition
+        let key = TaskKey(id: asset?.id, rendition: rendition, revision: session.metadata.imageRevision, visible: isVisible)
         let needsMeasurement = self.rendition == nil
         let cropRatio = fit ? nil : asset?.ratio
         let surface: DisplayThumbnail.Surface = asset?.showsGlobe == true ? .globe : .grid
@@ -1932,18 +1934,40 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
                     }
                     .opacity(movingAsset != nil && movingAsset == asset?.id ? 0 : 1)
             }
-            .onScrollVisibilityChange(threshold: 0.01) { isVisible = $0 }
+            .onScrollVisibilityChange(threshold: 0.01) { updateVisibility($0) }
             .onGeometryChange(for: DisplayThumbnail?.self) { geometry in
                 guard needsMeasurement, geometry.size.width > 0, geometry.size.height > 0 else { return nil }
                 return DisplayThumbnail(size: sourceSize, pixelWidth: geometry.size.width * scale,
                                         pixelHeight: geometry.size.height * scale, cropRatio: cropRatio,
                                         surface: surface)
             } action: { measuredRendition = $0 }
-            .task(id: TaskKey(id: asset?.id, rendition: rendition, revision: session.metadata.imageRevision, visible: isVisible)) {
+            .task(id: key) {
                 await load(rendition)
             }
-            .onDisappear { image = nil; placeholder = nil }
+            .onDisappear {
+                pendingHide?.cancel()
+                pendingHide = nil
+                image = nil
+                placeholder = nil
+            }
             .traceMimichHeldImage(image, as: .grid)
+    }
+
+    // A layout pass can briefly move the same thumbnail across the visibility threshold.
+    // Start immediately on entry and only cancel the load if the exit lasts a frame.
+    private func updateVisibility(_ visible: Bool) {
+        if visible {
+            pendingHide?.cancel()
+            pendingHide = nil
+            isVisible = true
+        } else if isVisible, pendingHide == nil {
+            pendingHide = Task { @MainActor in
+                do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+                guard !Task.isCancelled else { return }
+                isVisible = false
+                pendingHide = nil
+            }
+        }
     }
 
     private func picture(corner: CGFloat) -> some View {

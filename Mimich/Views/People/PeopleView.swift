@@ -205,11 +205,18 @@ struct PeopleView: View {
         let name = search.term
         let library = session.services.libraryIndex
         let useCatalog = firstPage == 1 && name.isEmpty && !arrangement.isFiltered
-        if useCatalog, people.isEmpty, let local = await library?.read([Person].self, .people),
+        if useCatalog, people.isEmpty || loadedScope != browseScope, let local = await library?.read([Person].self, .people),
            currentRequest == requestID, !Task.isCancelled {
             people = local
             replacing = true
             loadedScope = browseScope
+        }
+        let canKeepDirectory = useCatalog && loadedScope == browseScope && !people.isEmpty
+        if canKeepDirectory, session.services.deferringCatalogRefresh {
+            LibraryIndexLog.event("refresh source=people deferred=true")
+            hasMore = false
+            replacing = false
+            return
         }
         do {
             if debounce { try await Task.sleep(for: .milliseconds(250)) }
@@ -222,6 +229,7 @@ struct PeopleView: View {
                                                                    filters: arrangement.filters(server: session.version))
                 try Task.checkCancellation()
                 guard currentRequest == requestID, arrangement == self.arrangement, name == search.term else { return }
+                session.services.catalogRefreshSucceeded()
                 batch += response.people.filter { arrangement.includes($0, matching: name) && known.insert($0.id).inserted }
                 hasMore = response.hasNextPage ?? (!response.people.isEmpty && page * 100 < response.total)
                 page += 1
@@ -236,6 +244,11 @@ struct PeopleView: View {
             guard !Task.isCancelled, currentRequest == requestID, arrangement == self.arrangement, name == search.term else { return }
             session.handle(error)
             page = firstPage
+            if session.services.catalogRefreshFailed(error), canKeepDirectory {
+                hasMore = false
+                replacing = false
+                return
+            }
             if replacing { people = [] }
             self.error = error.localizedDescription
             hasMore = false

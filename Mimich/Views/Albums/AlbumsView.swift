@@ -64,7 +64,7 @@ struct AlbumsView: View {
                 savedShared = await library.read([IndexedShare].self, .sharedAlbums) ?? []
             }
             guard !Task.isCancelled else { return }
-            await session.reloadAlbums()
+            await session.services.reloadAlbums(automatic: retry == 0)
             guard !Task.isCancelled else { return }
             savedShared = []
             loading = false
@@ -305,12 +305,17 @@ private struct AlbumCell: View {
                 RemoteThumbnail(pipeline: pipeline, assetID: album.albumThumbnailAssetId,
                                 size: .preview, traceAlbumCover: true)
             }
-            labels.frame(maxWidth: .infinity)
+            AlbumCellLabels(album: album, sortBy: sortBy).frame(maxWidth: .infinity)
         }
         .contentShape(Rectangle())
     }
+}
 
-    private var labels: some View {
+struct AlbumCellLabels: View {
+    let album: Album
+    let sortBy: AlbumsSortBy
+
+    var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
                 if album.shared { Image(systemName: "person.2.fill").accessibilityLabel("Shared album") }

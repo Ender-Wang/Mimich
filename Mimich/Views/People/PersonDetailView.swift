@@ -39,7 +39,13 @@ struct PersonDetailView: View {
                 ToolbarItem(id: "personMenu") { personMenu() }
             }
         }
-        .task { await reload() }
+        .task {
+            if session.services.deferringCatalogRefresh {
+                LibraryIndexLog.event("refresh source=personHeader deferred=true")
+                return
+            }
+            await reload()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { note in
             guard note.userInfo?["hiddenPersonID"] as? String != person.id else { return }
             Task { await reload(); await session.gridModel(for: .person(person.id)).reload() }
@@ -168,8 +174,13 @@ struct PersonDetailView: View {
     private func reload() async {
         do {
             person = try await session.client.person(person.id)
+            session.services.catalogRefreshSucceeded()
             count = try await session.client.personStatistics(person.id).assets
-        } catch { report(error) }
+        } catch {
+            guard !Task.isCancelled, !error.isCancellation else { return }
+            // The directory already supplied the header. Keep it on a transport failure.
+            if !session.services.catalogRefreshFailed(error) { report(error) }
+        }
     }
     private func report(_ error: Error) { session.handle(error); self.error = error.localizedDescription }
 }

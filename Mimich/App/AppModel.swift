@@ -222,7 +222,7 @@ final class AppModel {
                 UserDefaults.standard.set(true, forKey: "accountVaultMigrated")
                 return
             } catch {
-                if Self.permitsOffline(error), selected?.offlineAuthorization != nil {
+                if ImmichClient.permitsOffline(error), selected?.offlineAuthorization != nil {
                     await cacheTask.value
                     accountError = catalogLaunch == nil && offlineLaunch == nil ? error.localizedDescription : nil
                     phase = .signedOut
@@ -254,19 +254,6 @@ final class AppModel {
             clearLaunch()
             accountError = error.localizedDescription
             phase = .signedOut
-        }
-    }
-
-    private static func permitsOffline(_ error: Error) -> Bool {
-        switch error {
-        case ImmichError.proxyConnection, ImmichError.serverUnreachable:
-            return true
-        default:
-            // URLSession can return NSURLError without bridging it to Swift's URLError.
-            let failure = error as NSError
-            guard failure.domain == NSURLErrorDomain else { return false }
-            return [URLError.Code.notConnectedToInternet, .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
-                    .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed].contains { $0.rawValue == failure.code }
         }
     }
 
@@ -733,15 +720,47 @@ final class AccountServices {
         return user?.requiresPasswordChange(passwordLoginEnabled: features.passwordLogin) == true
     }
 
-    func reloadAlbums() async {
+    /// The offline directory contains only private albums from this account.
+    /// A live directory can also include shared entries and must prove ownership.
+    func privateCatalogAlbum(_ id: String) -> Album? {
+        guard let libraryIndex, libraryIndex.lease.valid,
+              let album = albums.first(where: { $0.id == id }), !album.shared,
+              !hasLiveAlbums || (album.albumOwner?.id ?? album.ownerId) == libraryIndex.owner else { return nil }
+        return album
+    }
+
+    // Only defer automatic refreshes that already have something to display.
+    var deferringCatalogRefresh: Bool {
+        libraryIndex != nil && pipeline.deferringThumbnails
+    }
+
+    @discardableResult
+    func catalogRefreshFailed(_ error: Error) -> Bool {
+        guard libraryIndex != nil, !Task.isCancelled, ImmichClient.permitsOffline(error) else { return false }
+        pipeline.deferThumbnails()
+        LibraryIndexLog.event("refresh connection=unavailable retrySeconds=15")
+        return true
+    }
+
+    func catalogRefreshSucceeded() {
+        guard pipeline.resumeThumbnails() else { return }
+        LibraryIndexLog.event("refresh connection=restored")
+    }
+
+    func reloadAlbums(automatic: Bool = false) async {
         let ticket = libraryIndex?.lease
         if !hasLiveAlbums, albums.isEmpty, let libraryIndex, let local = await libraryIndex.read([IndexedAlbum].self, .albums),
            !hasLiveAlbums, albums.isEmpty { albums = local.map(\.album) }
+        if automatic, !albums.isEmpty, deferringCatalogRefresh {
+            LibraryIndexLog.event("refresh source=albums deferred=true")
+            return
+        }
         do {
             let fresh = try await client.albumCollections(legacy: (version?.major ?? 3) < 3).sorted { // Albums
                 ($0.lastModifiedAssetTimestamp ?? "") > ($1.lastModifiedAssetTimestamp ?? "")
             }
             try Task.checkCancellation()
+            catalogRefreshSucceeded()
             albums = fresh
             hasLiveAlbums = true
             albumsLoadError = nil
@@ -753,6 +772,7 @@ final class AccountServices {
             }
         } catch {
             guard !Task.isCancelled else { return }
+            catalogRefreshFailed(error)
             albumsLoadError = error.localizedDescription
             handle(error)
         }

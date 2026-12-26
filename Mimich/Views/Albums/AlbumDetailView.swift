@@ -1,5 +1,44 @@
 import SwiftUI
 
+struct AlbumSummary: View {
+    let count: Int
+    let start: String?
+    let end: String?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("\(count) items")
+            if let first = start.flatMap(ImmichDate.parse) {
+                Text(verbatim: "·")
+                Text(first, style: .date)
+                if let last = end.flatMap(ImmichDate.parse), !Calendar.current.isDate(first, inSameDayAs: last) {
+                    Text("–")
+                    Text(last, style: .date)
+                }
+            }
+        }
+        .foregroundStyle(.secondary)
+    }
+}
+
+struct AlbumHeading<Title: View, Details: View>: View {
+    let count: Int
+    let start: String?
+    let end: String?
+    @ViewBuilder let title: Title
+    @ViewBuilder let details: Details
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            title.timelineTitle()
+            AlbumSummary(count: count, start: start, end: end).font(.callout)
+            details
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+    }
+}
+
 struct AlbumDetailView: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.dismiss) private var dismiss
@@ -20,11 +59,19 @@ struct AlbumDetailView: View {
 
     private var model: AssetGridModel { session.gridModel(for: .album(id)) }
 
+    // Mount the same grid while details load. Only live details authorize album actions.
+    private var displayedAlbum: AlbumDetails? {
+        if let album { return album }
+        guard error == nil, let saved = session.services.privateCatalogAlbum(id) else { return nil }
+        return AlbumDetails(id: saved.id, albumName: saved.albumName, assetCount: saved.assetCount,
+                            shared: false, startDate: saved.startDate, endDate: saved.endDate)
+    }
+
     var body: some View {
         Group {
             if removed {
                 ContentUnavailableView("Album Closed", systemImage: "rectangle.stack")
-            } else if let album {
+            } else if let album = displayedAlbum {
                 VStack(spacing: 0) {
                     HStack(spacing: 0) {
                         // As in Immich, the album's header is where it is named, described and shared; it scrolls away
@@ -44,7 +91,7 @@ struct AlbumDetailView: View {
                     }
                 }
                 .toolbar(id: mimichWindowToolbarID) {
-                    if !nativeToolbar, model.viewerID == nil {
+                    if !nativeToolbar, self.album != nil, model.viewerID == nil {
                         ToolbarItem(id: "albumMenu") { albumMenu(album) }
                     }
                 }
@@ -53,7 +100,7 @@ struct AlbumDetailView: View {
                 description: { Text(error) } actions: { Button("Try Again") { Task { await load() } } }
             } else { ProgressView() }
         }
-        .mimichPageToolbar(enabled: nativeToolbar, showsActions: album == nil || removed) {
+        .mimichPageToolbar(enabled: nativeToolbar, showsActions: displayedAlbum == nil || removed) {
             if let album, !removed {
                 albumMenu(album, compact: true)
                     .buttonStyle(MimichControlStyle())
@@ -75,12 +122,16 @@ struct AlbumDetailView: View {
             .accessibilityHidden(true)
         }
         .task(id: id) {
-            if album == nil { album = session.albumActions.details[id] }
+            if session.services.privateCatalogAlbum(id) != nil {
+                LibraryIndexLog.event("album header=local deferred=\(session.services.deferringCatalogRefresh)")
+                if session.services.deferringCatalogRefresh { return }
+                if album == nil { album = session.albumActions.details[id] }
+            }
             await load()
         }
         .onChange(of: session.albumActions.revisions[id, default: 0]) {
             guard !removed else { return }
-            Task { await load(); await model.reload() }
+            Task { await load(reloadGrid: true) }
         }
         .sheet(isPresented: $editing) {
             if let album {
@@ -190,28 +241,19 @@ struct AlbumDetailView: View {
     /// the album is shared with.
     private func header(_ album: AlbumDetails) -> some View {
         let isOwner = album.isOwner(session.user?.id)
-        return VStack(alignment: .leading, spacing: 8) {
+        return AlbumHeading(count: album.assetCount, start: album.startDate, end: album.endDate) {
             InlineEditableText(text: album.albumName, placeholder: "Album Name", font: .largeTitle.bold(), enabled: isOwner) { name in
                 update(AlbumUpdate(albumName: name))
             }
-            .timelineTitle()
-            HStack(spacing: 6) {
-                Text("\(album.assetCount) items")
-                if let start = album.startDate.flatMap(ImmichDate.parse) {
-                    Text(verbatim: "·")
-                    Text(start, style: .date)
-                    if let end = album.endDate.flatMap(ImmichDate.parse), end != start { Text("–"); Text(end, style: .date) }
+        } details: {
+            if self.album != nil {
+                InlineEditableText(text: album.description ?? "", placeholder: "Add a Description", axis: .vertical, enabled: isOwner, allowsEmpty: true) { description in
+                    update(AlbumUpdate(description: description))
                 }
+                .frame(maxWidth: 640, alignment: .leading)
+                members(album, isOwner: isOwner)
             }
-            .font(.callout).foregroundStyle(.secondary)
-            InlineEditableText(text: album.description ?? "", placeholder: "Add a Description", axis: .vertical, enabled: isOwner, allowsEmpty: true) { description in
-                update(AlbumUpdate(description: description))
-            }
-            .frame(maxWidth: 640, alignment: .leading)
-            members(album, isOwner: isOwner)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
     }
 
     /// The owner and the people the album is shared with, and, for the owner, a button to share it with more.
@@ -238,15 +280,35 @@ struct AlbumDetailView: View {
         .padding(.top, 2)
     }
 
-    private func load() async {
+    private func load(reloadGrid: Bool = false) async {
         do {
             let detail = try await session.client.albumDetails(id)
-            if model.albumOrder != detail.order ?? "desc" { model.markStale() }
-            model.albumOrder = detail.order ?? "desc"
+            guard !Task.isCancelled, !removed, detail.id == id else { return }
+            session.services.catalogRefreshSucceeded()
+            let order = detail.order ?? "desc"
+            let orderChanged = model.albumOrder != order
+            model.albumOrder = order
             session.albumActions.details[id] = detail
             album = detail
             error = nil
-        } catch { session.handle(error); self.error = error.localizedDescription }
+            if reloadGrid || orderChanged { await model.reload() }
+        } catch {
+            guard !Task.isCancelled, !error.isCancellation else { return }
+            if session.services.catalogRefreshFailed(error), session.services.privateCatalogAlbum(id) != nil {
+                album = nil
+                self.error = nil
+                return
+            }
+            switch error {
+            case ImmichError.unauthorized, ImmichError.http(403, _), ImmichError.http(404, _):
+                model.cancelLoading()
+                session.discardAlbumGrid(id)
+                album = nil
+            default: break
+            }
+            session.handle(error)
+            self.error = error.localizedDescription
+        }
     }
 
     private func update(_ update: AlbumUpdate) {
