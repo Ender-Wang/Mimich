@@ -13,7 +13,7 @@ import SwiftUI
     /// Only an explicit request to edit should take keyboard focus.
     var pendingFocus = false
 
-    /// Return, the clear button, or a new window opened with a search.
+    /// Return, the clear button, or a Search Photos shortcut.
     func submit(_ text: String) {
         self.text = text
         query.text = text.trimmingCharacters(in: .whitespacesAndNewlines)

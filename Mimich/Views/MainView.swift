@@ -60,11 +60,8 @@ struct MainView: View {
     private var selection: SidebarItem? { navigation.selection }
     private var displayedPage: SidebarItem { navigation.displayedItem }
 
-    init(initialAlbumID: String? = nil, initialSearch: String? = nil) {
-        let destination = initialAlbumID.map(SidebarItem.album) ?? (initialSearch == nil ? .library : .search)
-        let navigation = PageNavigation(selection: destination)
-        if let initialSearch { navigation.search.submit(initialSearch) }
-        _navigation = State(initialValue: navigation)
+    init(initialPage: SidebarItem = .library) {
+        _navigation = State(initialValue: PageNavigation(selection: initialPage))
     }
 
     var body: some View {
@@ -90,6 +87,9 @@ struct MainView: View {
                 navigation.select(.album(id))
                 session.albumActions.navigationAlbumID = nil
             }
+        }
+        .task(id: MacIntegrationRouter.shared.libraryRequestID) {
+            await openLibraryDestination()
         }
         .focusedSceneValue(\.librarySession, session)
         .focusedSceneValue(\.pageNavigation, navigation)
@@ -272,6 +272,24 @@ struct MainView: View {
 
     private var historyControls: some View {
         MimichBackControl(isAvailable: navigation.canGoBack, action: navigation.goBack)
+    }
+
+    private func openLibraryDestination() async {
+        let router = MacIntegrationRouter.shared
+        guard !Task.isCancelled, router.app?.services === session.services, let destination = router.destination else { return }
+        router.destination = nil
+        switch destination {
+        case .album(let id):
+            session.closeViewer()
+            navigation.selectRoot(.album(id))
+        case .search(let query):
+            session.closeViewer()
+            navigation.selectRoot(.search)
+            search.restore(SearchQuery())
+            search.submit(query)
+        case .widget(let link):
+            await session.openFromWidget(link) { openWindow(id: "widget-photo", value: $0) }
+        }
     }
 
     private func chooseTab(_ tab: MimichTab) {

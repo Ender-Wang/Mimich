@@ -33,7 +33,7 @@ Mimich is a fork of [Immich Gallery](https://github.com/IGOLz/ImmichGallery) by 
 
 ## Why
 
-Mimich is a native SwiftUI client for macOS. It supports keyboard shortcuts, multiple windows and tabs, thumbnail previews, Finder drag and drop, the share sheet, Shortcuts, and native full screen.
+Mimich is a native SwiftUI client for macOS. It supports keyboard shortcuts, one library window with navigation tabs, thumbnail previews, Finder drag and drop, the share sheet, Shortcuts, and native full screen.
 
 ## Install
 
@@ -96,7 +96,7 @@ The demo is shared with everyone and doesn't accept uploads.
 | Several accounts and servers                                     | ✅ |
 | API keys, sessions, notifications, preferences                   | ✅ |
 | Administration: stats, jobs, users, external libraries           | ✅ |
-| Several windows and tabs, previews, drag and drop              | ✅ |
+| Library navigation tabs, previews, drag and drop               | ✅ |
 | Customizable sidebar, edited in place, with collapsible sections and a choice of how many albums it lists; it follows the system's sidebar icon size | ✅ |
 | Customizable toolbar, grouped like Photos                        | ✅ |
 | Shortcuts actions and the macOS share sheet                      | ✅ |
@@ -147,7 +147,6 @@ The demo is shared with everyone and doesn't accept uploads.
 | Open the selected asset in the viewer                         | Space / Return |
 | Preview a thumbnail without opening the viewer                | Click and hold or right-click → Preview |
 | Toggle favorite for the thumbnail under the pointer           | Force Click (macOS 26+) |
-| New window / new tab                                          | ⌘N / ⌘T |
 | Administration (admins)                                       | ⌥⌘A |
 
 </details>
@@ -266,7 +265,7 @@ MimichFileProvider/  Finder access and the File Provider replica
 Shared/              Widget feed and shared helpers
 FileProviderShared/  Finder domain IDs, settings and XPC protocol
 Config/       Info.plist (ATS for http LAN servers), entitlements (sandbox)
-docs/         Notes on each feature area and on the multi-window architecture
+docs/         Notes on each feature area and on the library window and account services
 scripts/      Offline checks and the release script
 Tests/        Offline check programs used by the scripts
 ```

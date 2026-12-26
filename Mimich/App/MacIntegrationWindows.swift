@@ -1,93 +1,119 @@
 import SwiftUI
 
-struct MacWindowRoute: Codable, Hashable {
-    static let tabbingIdentifier = "Mimich.library"
-    var instance = UUID()
-    var albumID: String?
-    var query: String?
-    var asTab: Bool?
-    var photoID: String? // Widget: open this photo in All Photos.
-    var memoryID: String?
-
-    var widgetLink: WidgetFeed.Link? {
-        memoryID.map(WidgetFeed.Link.memory) ?? photoID.map(WidgetFeed.Link.photo)
-    }
-}
-
 struct MacWindowRoot: View {
     let app: AppModel
-    let route: MacWindowRoute?
-    var widgetOpened: () -> Void = {}
     @AppStorage(MimichAppearance.key) private var appearance = MimichAppearance.system
     var body: some View {
         Group {
             if let services = app.services {
-                MacSignedInWindow(services: services, route: route, widgetOpened: widgetOpened)
+                MacSignedInWindow(services: services)
                     .id(ObjectIdentifier(services))
-            } else { RootView() }
+            } else {
+                RootView().background(LibraryWindowReader())
+            }
         }
         .preferredColorScheme(appearance.scheme)
         .containerBackground(.regularMaterial, for: .window)
         .modifier(AccountChrome())
-        .background(MacWindowConfiguration(asTab: route?.asTab ?? false))
     }
 }
 
 struct MacSignedInWindow: View {
     let services: AccountServices
-    let route: MacWindowRoute?
-    var widgetOpened: () -> Void = {}
     @State private var session: LibrarySession?
     var body: some View {
         Group {
             if let session {
-                MainView(initialAlbumID: route?.albumID, initialSearch: route?.query).environment(session)
-                    .modifier(WidgetLinkOpener(session: session, link: route?.widgetLink, opened: widgetOpened))
-            } else { ProgressView() }
+                MainView(initialPage: MacIntegrationRouter.shared.destination?.page ?? .library)
+                    .environment(session)
+                    .background(LibraryWindowReader { [weak session] in session?.macWindow = $0 })
+            } else { LibraryLaunchView() }
         }
-        .task { if session == nil { session = LibrarySession(services: services) } }
+        .task {
+            guard session == nil else { return }
+            let window = LibrarySession(services: services)
+            let destination = MacIntegrationRouter.shared.destination?.page ?? .library
+            session = window
+            // Give the opening Photos grid first use of the connection before indexing.
+            if destination == .library {
+                await window.gridModel(for: .library).loadIfNeeded()
+            }
+            if let index = services.libraryIndex {
+                index.background.start(services: services, lease: index.lease)
+            }
+        }
     }
 }
 
-/// Configure only the scene's actual window; never search NSApp.windows for a new panel.
-private struct MacWindowConfiguration: NSViewRepresentable {
-    let asTab: Bool
-    func makeNSView(context: Context) -> NSView { WindowView(asTab: asTab) }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+/// The native titlebar keeps the same height while the account and window session resolve.
+/// Never read a previous account's titles, dates, avatar or media here.
+struct LibraryLaunchView: View {
+    @AppStorage(MimichTabStyle.key) private var style = MimichTabStyle.iconAndText
+    @State private var width: CGFloat = 780
 
-    private final class WindowView: NSView {
-        let asTab: Bool
-        init(asTab: Bool) { self.asTab = asTab; super.init(frame: .zero) }
+    private var destination: MimichTab { MimichTab(item: MacIntegrationRouter.shared.destination?.page ?? .library) }
+
+    var body: some View {
+        let layout = MimichChromeMetrics.ToolbarLayout(windowWidth: width, preferredTabWidth: style.tabWidth,
+                                                       count: CGFloat(MimichTab.allCases.count), gaps: MimichTabStyle.gaps,
+                                                       hasIndex: true, needsBackAndTools: false)
+        MimichWindowSurface(sharesNativeTitlebar: true) { top in
+            TimelineLoadingView()
+                .padding(.top, top + style.rowHeight + MimichChromeMetrics.secondaryRowHeight)
+        } controls: {
+            EmptyView()
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .toolbar(id: mimichWindowToolbarID) {
+            mimichWindowToolbarItem(id: "windowTabs", placement: .principal) {
+                MimichTabStrip(options: MimichTab.allCases, selection: destination, spacing: MimichTabStyle.tabSpacing) { tab in
+                    tab.label(for: style)
+                        .frame(width: layout.tabWidth, height: MimichChromeMetrics.primaryControlHeight)
+                }
+                .mimichTabCapsule(height: MimichChromeMetrics.primaryPillHeight)
+                .frame(width: layout.collapsedWidth)
+                .padding(.leading, layout.placement(expanded: false).leading)
+                .frame(width: layout.slotWidth, height: 47, alignment: .leading)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            // Match the live toolbar's native slots without presenting inactive actions.
+            mimichWindowToolbarItem(id: "pageLeading", placement: .navigation) {
+                Color.clear.frame(width: layout.leadingExtra, height: 1)
+            }
+            mimichWindowToolbarItem(id: "pageActions", placement: .primaryAction) {
+                Color.clear.frame(width: layout.trailingWidth, height: 1)
+                    .padding(.trailing, MimichChromeMetrics.toolbarTrailingPadding)
+            }
+        }
+    }
+}
+
+private extension MacIntegrationRouter.Destination {
+    var page: SidebarItem {
+        switch self {
+        case .album(let id): .album(id)
+        case .search: .search
+        case .widget: .library
+        }
+    }
+}
+
+private struct LibraryWindowReader: NSViewRepresentable {
+    var onWindow: (NSWindow?) -> Void = { _ in }
+    func makeNSView(context: Context) -> ReaderView { ReaderView(onWindow: onWindow) }
+    func updateNSView(_ nsView: ReaderView, context: Context) {}
+
+    final class ReaderView: NSView {
+        let onWindow: (NSWindow?) -> Void
+        init(onWindow: @escaping (NSWindow?) -> Void) { self.onWindow = onWindow; super.init(frame: .zero) }
         required init?(coder: NSCoder) { nil }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            window?.tabbingIdentifier = MacWindowRoute.tabbingIdentifier
-            window?.tabbingMode = asTab ? .preferred : .automatic
-        }
-    }
-}
-
-struct MacAlbumWindowMenu: View {
-    @Environment(\.openWindow) private var openWindow
-    let albumID: String
-
-    var body: some View {
-        Button("Open Album in New Window") { openWindow(id: "main", value: MacWindowRoute(albumID: albumID)) }
-        Button("Open in New Tab") { openWindow(id: "main", value: MacWindowRoute(albumID: albumID, asTab: true)) }
-    }
-}
-
-struct MacIntegrationCommands: Commands {
-    @Environment(\.openWindow) private var openWindow
-    var body: some Commands {
-        CommandGroup(replacing: .newItem) {
-            Button("New Window") { openWindow(id: "main", value: MacWindowRoute()) }
-                .keyboardShortcut("n", modifiers: .command)
-            Button("New Tab") { openWindow(id: "main", value: MacWindowRoute(asTab: true)) }
-                .keyboardShortcut("t", modifiers: .command)
-        }
-        CommandGroup(after: .windowArrangement) {
-            Button("Show Tab Bar") { NSApp.keyWindow?.toggleTabBar(nil) }
+            window?.tabbingMode = .disallowed
+            onWindow(window)
         }
     }
 }
@@ -119,7 +145,7 @@ final class MacIntegrationLifecycle: NSObject, NSApplicationDelegate {
             return
         }
         guard let url = URL(string: text), let link = WidgetFeed.Link(url) else { return }
-        MainActor.assumeIsolated { MacIntegrationRouter.shared.widgetLinks.append(link) }
+        MainActor.assumeIsolated { MacIntegrationRouter.shared.showLibrary(.widget(link)) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

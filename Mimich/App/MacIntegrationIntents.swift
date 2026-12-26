@@ -1,24 +1,39 @@
 import AppIntents
+import Foundation
 import Observation
 
 @MainActor @Observable
 final class MacIntegrationRouter {
     static let shared = MacIntegrationRouter()
     weak var app: AppModel?
-    var pending: [MacWindowRoute] = []
-    var widgetLinks: [WidgetFeed.Link] = [] // Widget
+    enum Destination {
+        case album(String)
+        case search(String)
+        case widget(WidgetFeed.Link)
+    }
+
+    // The scene brings the library forward. MainView consumes the latest destination
+    // once it has a session. Keep the trigger independent of which observer runs first.
+    private(set) var libraryRequestID: UUID?
+    var destination: Destination?
+
+    func showLibrary(_ target: Destination) {
+        destination = target
+        libraryRequestID = UUID()
+    }
+
     var crosslinks: [String] = [] // Crosslink: links other apps sent, as they came
 }
 
 struct SearchPhotosIntent: AppIntent {
     static let title: LocalizedStringResource = "Search Photos"
-    static let description = IntentDescription("Search your signed-in Immich library in a new window.")
+    static let description = IntentDescription("Search your signed-in Immich library.")
     static let openAppWhenRun = true
     @Parameter(title: "Search") var query: String
 
     @MainActor func perform() async throws -> some IntentResult {
         _ = try MacIntentAccount.require()
-        MacIntegrationRouter.shared.pending.append(MacWindowRoute(query: query))
+        MacIntegrationRouter.shared.showLibrary(.search(query))
         return .result()
     }
 }
@@ -37,7 +52,7 @@ struct OpenAlbumIntent: AppIntent {
         let current = try MacIntentAccount.require()
         guard MacIntegrationRouter.shared.app?.services === session,
               current.apiURL == account.apiURL, current.credential == account.credential else { throw MacIntentError.signIn }
-        MacIntegrationRouter.shared.pending.append(MacWindowRoute(albumID: album.id))
+        MacIntegrationRouter.shared.showLibrary(.album(album.id))
         return .result()
     }
 }

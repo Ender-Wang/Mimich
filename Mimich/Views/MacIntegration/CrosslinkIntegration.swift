@@ -241,24 +241,23 @@ enum CrosslinkReceiver {
     private static func show(_ item: Crosslink.Item, ticket: CrosslinkNavigation.Ticket, services: AccountServices,
                              app: AppModel, openLibraryWindow: @escaping () -> Void) {
         navigation.run(ticket) {
-            // At launch, the first library window may still be setting up its session: it is tried again a few
-            // times. A newer link, or another account, stops this.
+            // The single library scene may still be attaching its signed-in session.
             await navigation.deliver(ticket, live: { app.services === services }, deliver: {
-                guard let window = frontWindow(),
-                      let session = services.windows.allObjects.first(where: { $0.macWindow === window }) else { return false }
+                guard let session = librarySession(in: services), let window = session.macWindow else { return false }
                 if window.isMiniaturized { window.deminiaturize(nil) }
                 window.makeKeyAndOrderFront(nil)
                 NSApp.activate()
                 NotificationCenter.default.post(name: .crosslinkShow, object: session, userInfo: ["item": item])
                 return true
-            }, hasWindow: { frontWindow() != nil }, openWindow: openLibraryWindow,
+            }, hasWindow: { librarySession(in: services) != nil }, openWindow: openLibraryWindow,
                wait: { try? await Task.sleep(for: .milliseconds(100)) })
         }
     }
 
-    private static func frontWindow() -> NSWindow? {
-        NSApp.orderedWindows.first {
-            ($0.isVisible || $0.isMiniaturized) && $0.tabbingIdentifier == MacWindowRoute.tabbingIdentifier
+    private static func librarySession(in services: AccountServices) -> LibrarySession? {
+        services.windows.allObjects.first { session in
+            guard let window = session.macWindow else { return false }
+            return window.isVisible || window.isMiniaturized
         }
     }
 

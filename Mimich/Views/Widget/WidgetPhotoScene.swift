@@ -12,6 +12,7 @@ struct WidgetPhotoScene: Scene {
                                        description: Text("Sign in from the main library window to continue."))
             }
         }
+        .defaultLaunchBehavior(.suppressed)
         .defaultSize(width: 1100, height: 760)
     }
 }
@@ -79,70 +80,33 @@ struct WidgetChosenMenuItem: View {
 // MARK: Opening widget links in a library window
 
 extension LibrarySession {
-    func openFromWidget(_ link: WidgetFeed.Link, fallback: @escaping (String) -> Void) {
+    func openFromWidget(_ link: WidgetFeed.Link, fallback: (String) -> Void) async {
         switch link {
         case .memory(let id):
             closeViewer()
             widgetMemoryID = id
         case .photo(let id):
             widgetMemoryID = nil
-            openWidgetPhoto(id) { fallback(id) }
-        case .open: break
-        }
-    }
-
-    /// Shows All Photos scrolled to the photo, with the photo open as if double-clicked. Photos that
-    /// aren't in All Photos (archived, a partner's, from someone else's album) go to `fallback`.
-    private func openWidgetPhoto(_ id: String, fallback: @escaping () -> Void) {
-        NotificationCenter.default.post(name: .viewerShowLibrary, object: self)
-        Task {
+            NotificationCenter.default.post(name: .viewerShowLibrary, object: self)
             do {
                 let asset = try await client.asset(id)
+                try Task.checkCancellation()
                 let library = gridModel(for: .library)
                 await library.loadIfNeeded()
+                try Task.checkCancellation()
                 try await library.loadForReveal(asset)
-                guard library.item(id) != nil else { fallback(); return }
-                closeViewer() // A full-screen viewer or slideshow from this window.
+                guard !Task.isCancelled, MacIntegrationRouter.shared.app?.services === services else { return }
+                // An archived photo or a shared album item can be absent from All Photos.
+                guard library.item(id) != nil else { fallback(id); return }
+                closeViewer()
                 library.viewerScrollTarget = id
                 library.open(id)
             } catch {
+                guard !Task.isCancelled, !error.isCancellation, MacIntegrationRouter.shared.app?.services === services else { return }
                 services.handle(error)
-                fallback()
+                fallback(id)
             }
-        }
-    }
-}
-
-/// Consume the route once so restoration and account switches don't replay a widget click.
-struct WidgetLinkOpener: ViewModifier {
-    let session: LibrarySession
-    let link: WidgetFeed.Link?
-    let opened: () -> Void
-    @Environment(\.openWindow) private var openWindow
-
-    func body(content: Content) -> some View {
-        content
-            .background(WindowReader { [weak session] in session?.macWindow = $0 })
-            .task {
-                guard let link else { return }
-                opened()
-                session.openFromWidget(link) { openWindow(id: "widget-photo", value: $0) }
-            }
-    }
-}
-
-private struct WindowReader: NSViewRepresentable {
-    let onWindow: (NSWindow?) -> Void
-    func makeNSView(context: Context) -> NSView { ReaderView(onWindow: onWindow) }
-    func updateNSView(_ nsView: NSView, context: Context) {}
-
-    private final class ReaderView: NSView {
-        let onWindow: (NSWindow?) -> Void
-        init(onWindow: @escaping (NSWindow?) -> Void) { self.onWindow = onWindow; super.init(frame: .zero) }
-        required init?(coder: NSCoder) { nil }
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            onWindow(window)
+        case .open: break
         }
     }
 }

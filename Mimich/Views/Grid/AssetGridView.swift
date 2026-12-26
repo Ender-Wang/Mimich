@@ -919,7 +919,13 @@ struct AssetGridView: View {
                 switch model.state {
                 case .idle, .loading:
                     VStack(spacing: 12) {
-                        ProgressView().controlSize(.large)
+                        if model.source.supportsDateGrouping {
+                            TimelineLoadingView()
+                                .padding(.top, MimichChromeMetrics.secondaryRowHeight)
+                                .transition(reduceMotion ? .identity : .opacity.animation(.easeOut(duration: 0.18)))
+                        } else {
+                            ProgressView().controlSize(.large)
+                        }
                         if model.searchResultsLoaded > 0 {
                             Text("Loaded \(model.searchResultsLoaded) search results")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -1995,6 +2001,39 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
         } else if image == nil {
             failed = true
         }
+    }
+}
+
+/// A neutral first frame shared by account restore and an empty timeline. No cells,
+/// image requests or invented dates. The real layout takes over as soon as it exists.
+struct TimelineLoadingView: View {
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
+    @AppStorage(GridMetrics.aspectRatioKey) private var natural = false
+
+    var body: some View {
+        Canvas { context, size in
+            let columns = GridMetrics.ColumnZoom(viewportWidth: size.width).layout(at: thumbnailSize, withRail: true)
+            let side = columns.tileSide
+            guard side > 0 else { return }
+            let step = side + columns.spacing
+            for row in 0..<min(4, Int(ceil(size.height / step))) {
+                let widths: [CGFloat] = natural ? [0.8, 1.2, 1, 1.2, 0.8] : [1]
+                var x = GridMetrics.tileInset
+                for column in 0..<columns.count {
+                    let factor = widths[(column + row) % widths.count]
+                    let remaining = columns.width + GridMetrics.tileInset - x
+                    let width = column == columns.count - 1 ? remaining : min(remaining, step * factor - columns.spacing)
+                    guard width > 0 else { break }
+                    let rect = CGRect(x: x, y: CGFloat(row) * step, width: width, height: side)
+                    context.fill(Path(roundedRect: rect, cornerRadius: natural ? 6 : 0), with: .color(.secondary.opacity(0.12)))
+                    x += width + columns.spacing
+                }
+            }
+        }
+        .mask(LinearGradient(colors: [.black, .black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading…")
     }
 }
 

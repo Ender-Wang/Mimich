@@ -15,28 +15,27 @@ struct MimichApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Mimich", id: "main", for: MacWindowRoute.self) { route in
-            MacWindowRoot(app: app, route: route.wrappedValue, widgetOpened: {
-                route.wrappedValue?.photoID = nil
-                route.wrappedValue?.memoryID = nil
-            })
+        Window("Mimich", id: "library") {
+            MacWindowRoot(app: app)
                 .environment(app)
                 .frame(minWidth: 780, minHeight: 500)
         }
+        .defaultLaunchBehavior(.presented)
         .defaultSize(width: 1280, height: 820)
         .windowResizability(.contentMinSize)
         .windowToolbarStyle(.unified)
-        .onChange(of: MacIntegrationRouter.shared.pending, initial: true) { openPendingIntents() }
-        .onChange(of: MacIntegrationRouter.shared.widgetLinks, initial: true) { openWidgetLinks() } // Widget
+        .onChange(of: MacIntegrationRouter.shared.libraryRequestID, initial: true) {
+            if MacIntegrationRouter.shared.libraryRequestID != nil { openWindow(id: "library") }
+        }
         .onChange(of: MacIntegrationRouter.shared.crosslinks, initial: true) { openCrosslinks() } // Crosslink
         .onChange(of: app.services.map(ObjectIdentifier.init)) {
             CrosslinkReceiver.accountChanged() // Crosslink: links of the account before are dropped
-            openPendingIntents(); openWidgetLinks(); openCrosslinks()
+            openCrosslinks()
         }
         .onChange(of: app.services?.upload.showingProgress) { _, showing in
             if showing == true { openWindow(id: "import-progress") }
         }
-        .commands { AppCommands(app: app); AdminCommands(app: app); UploadCommands(app: app); ViewerCommands(); MacIntegrationCommands(); UpdateCommands(updater: .shared) }
+        .commands { AppCommands(app: app); AdminCommands(app: app); UploadCommands(app: app); ViewerCommands(); UpdateCommands(updater: .shared) }
 
         AdminScene(app: app) // Admin
 
@@ -59,13 +58,6 @@ struct MimichApp: App {
         }
     }
 
-    private func openPendingIntents() {
-        guard app.services != nil else { return }
-        let routes = MacIntegrationRouter.shared.pending
-        MacIntegrationRouter.shared.pending.removeAll()
-        for route in routes { openWindow(id: "main", value: route) }
-    }
-
     // Crosslink: links wait until the app knows whether it is signed in.
     private func openCrosslinks() {
         let router = MacIntegrationRouter.shared
@@ -77,50 +69,7 @@ struct MimichApp: App {
         let links = router.crosslinks
         router.crosslinks.removeAll()
         for link in links {
-            CrosslinkReceiver.open(link, app: app) { openWindow(id: "main", value: MacWindowRoute()) }
-        }
-    }
-
-    // Widget
-    private func openWidgetLinks() {
-        let router = MacIntegrationRouter.shared
-        if router.widgetLinks.contains(.open) {
-            router.widgetLinks.removeAll { $0 == .open }
-            // Let a window SwiftUI opens at launch appear first, so we don't add a second one.
-            Task {
-                try? await Task.sleep(for: .milliseconds(400))
-                let hasLibrary = NSApp.windows.contains { $0.isVisible && $0.tabbingIdentifier == MacWindowRoute.tabbingIdentifier }
-                if !hasLibrary { openWindow(id: "main", value: MacWindowRoute()) }
-            }
-        }
-        guard app.services != nil, !router.widgetLinks.isEmpty else { return }
-        let links = router.widgetLinks
-        router.widgetLinks.removeAll()
-        for link in links { openWidgetLink(link) }
-    }
-
-    /// Route both kinds of widget content through the frontmost library window.
-    private func openWidgetLink(_ link: WidgetFeed.Link) {
-        Task {
-            // At launch, the first library window may still be setting up its session.
-            for attempt in 0..<10 {
-                let window = NSApp.orderedWindows.first {
-                    ($0.isVisible || $0.isMiniaturized) && $0.tabbingIdentifier == MacWindowRoute.tabbingIdentifier
-                }
-                if let window, let session = app.services?.windows.allObjects.first(where: { $0.macWindow === window }) {
-                    if window.isMiniaturized { window.deminiaturize(nil) }
-                    window.makeKeyAndOrderFront(nil)
-                    session.openFromWidget(link) { openWindow(id: "widget-photo", value: $0) }
-                    return
-                }
-                if window == nil && attempt >= 4 { break }
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            switch link {
-            case .memory(let id): openWindow(id: "main", value: MacWindowRoute(memoryID: id))
-            case .photo(let id): openWindow(id: "main", value: MacWindowRoute(photoID: id))
-            case .open: break
-            }
+            CrosslinkReceiver.open(link, app: app) { openWindow(id: "library") }
         }
     }
 }
@@ -134,9 +83,8 @@ struct RootView: View {
                     .id(offline.snapshot.directory)
             } else {
                 switch app.phase {
-                case .launching: ProgressView().controlSize(.large)
+                case .launching, .signedIn: LibraryLaunchView()
                 case .signedOut: LoginView()
-                case .signedIn: ProgressView()
                 }
             }
         }
@@ -279,7 +227,7 @@ struct AppCommands: Commands {
             }
         }
 
-        CommandGroup(after: .newItem) {
+        CommandGroup(replacing: .newItem) {
             Button("New Album…") { session?.albumActions.newAlbum() }
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(session == nil)

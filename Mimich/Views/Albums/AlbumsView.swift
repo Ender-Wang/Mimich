@@ -126,8 +126,6 @@ struct AlbumsView: View {
                                     .traceMimichElement(.albumCover)
                                     .browseItem(album.id)
                                     .contextMenu {
-                                        MacAlbumWindowMenu(albumID: album.id) // MacIntegration
-                                        Divider()
                                         CrosslinkMenuItems(item: .album(album.id)) // Crosslink
                                     }
                             }

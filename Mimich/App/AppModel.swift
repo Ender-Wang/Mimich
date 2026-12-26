@@ -2,6 +2,22 @@ import AppKit
 import CryptoKit
 import Observation
 
+/// Opt in with MIMICH_TRACE_LAUNCH=1. Each milestone prints once, without account or media data.
+@MainActor enum LaunchTrace {
+    #if DEBUG
+    private static let start: ContinuousClock.Instant? = ProcessInfo.processInfo.environment["MIMICH_TRACE_LAUNCH"] == "1" ? .now : nil
+    private static var recorded = Set<String>()
+    #endif
+
+    static func mark(_ stage: String) {
+        #if DEBUG
+        guard let start, recorded.insert(stage).inserted else { return }
+        let time = start.duration(to: .now).components
+        print("launch stage=\(stage) elapsedMs=\(time.seconds * 1000 + time.attoseconds / 1_000_000_000_000_000)")
+        #endif
+    }
+}
+
 @MainActor @Observable
 final class AppModel {
     enum Phase {
@@ -328,8 +344,7 @@ final class AppModel {
         services.offline?.cancel()
         for window in services.windows.allObjects { window.endSession() }
         if clearingCache { services.pipeline.removeAll() }
-        MacIntegrationRouter.shared.pending.removeAll()
-        MacIntegrationRouter.shared.widgetLinks.removeAll() // Widget
+        MacIntegrationRouter.shared.destination = nil
     }
 
     private func removeSavedCache(_ entry: AccountVault.Entry) throws {
@@ -388,11 +403,8 @@ final class AppModel {
             } catch { self.accountError = error.localizedDescription }
         }
         if let previous = self.services { endSession(previous, clearingCache: !preservingCache) }
-        MacIntegrationRouter.shared.pending.removeAll()
         phase = .signedIn(services)
-        if let libraryIndex {
-            libraryIndex.background.start(services: services, lease: libraryIndex.lease)
-        }
+        LaunchTrace.mark("session")
         services.bootstrapTask = Task { await services.bootstrap() }
         FinderAccessModel.shared.start() // Finder access: keeps enabled locations current while the app runs.
     }
@@ -646,7 +658,7 @@ final class LibrarySession {
     let lockedFolder: LockedFolderMedia?
     @ObservationIgnored var lockFolder: () -> Void = {}
     @ObservationIgnored var closeViewer: () -> Void = {}
-    /// The library window showing this session (Widget: clicks open photos in the frontmost one).
+    /// The main library window for this browsing session.
     @ObservationIgnored weak var macWindow: NSWindow?
     @ObservationIgnored var pictureInPicture: (any WindowPictureInPicture)?
     func endSession() {

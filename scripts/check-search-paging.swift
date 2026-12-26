@@ -32,8 +32,7 @@ enum AccountVault {
 @MainActor final class MacIntegrationRouter {
     static let shared = MacIntegrationRouter()
     weak var app: AppModel?
-    var pending: [String] = []
-    var widgetLinks: [String] = []
+    var destination: String?
 }
 struct SharingPresentation {}
 struct ImmichWorkflowSummary {}

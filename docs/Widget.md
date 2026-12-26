@@ -32,7 +32,7 @@ The photo widgets have a **Next Photo** button (an interactive `Button(intent:)`
   When the app doesn't run, the widgets keep cycling through the last pools.
 - **Accounts.** Switching accounts removes the previous account's data at once. Signing out deletes it.
 - **Widget states.** A widget whose source has no pool yet says *Open Mimich to load these photos*. This only lasts when the app isn't running; clicking opens the app, which then fills the widget. In the widget gallery, previews show any photo the app already prepared.
-- **Clicks** bring the frontmost library window forward or open a library window if needed. `WidgetLinkOpener` connects each window to its session and consumes its initial link once.
+- **Clicks** focus or reopen the single library window. MainView consumes the latest widget destination once the signed-in session is ready. A newer request cancels an unfinished photo reveal.
   - A memory photo opens `mimich://memory/<id>`. The app checks the account’s Memories preference and opens that memory in the regular viewer. Back returns to the Memories grid.
   - Other photos open `mimich://photo/<id>`. The app scrolls All Photos to the photo and opens it in the viewer. Photos missing from All Photos, such as archived photos, can open in a fallback photo window (`WidgetPhotoScene`).
   - Empty states, the Library widget and the mosaic's edges open `mimich://open`, which shows a library window.

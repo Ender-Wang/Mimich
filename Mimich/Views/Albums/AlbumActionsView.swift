@@ -120,7 +120,6 @@ struct AlbumSidebarRows: View {
                 .tag(SidebarItem.album(album.id))
                 .modifier(AlbumRowUploadDrop(queue: session.upload, albumID: album.id, addAssets: { add($0, to: album) })) // Upload
                 .contextMenu {
-                    MacAlbumWindowMenu(albumID: album.id)
                     CrosslinkMenuItems(item: .album(album.id)) // Crosslink
                     Divider()
                     Button("Hide from Sidebar") {

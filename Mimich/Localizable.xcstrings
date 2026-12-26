@@ -6684,6 +6684,9 @@
         }
       }
     },
+    "Loading…" : {
+
+    },
     "Local" : {
       "localizations" : {
         "it" : {
@@ -7720,16 +7723,6 @@
         }
       }
     },
-    "New Tab" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nuova scheda"
-          }
-        }
-      }
-    },
     "New Tag" : {
       "localizations" : {
         "it" : {
@@ -7746,16 +7739,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nuovo utente"
-          }
-        }
-      }
-    },
-    "New Window" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nuova finestra"
           }
         }
       }
@@ -8442,16 +8425,6 @@
         }
       }
     },
-    "Open Album in New Window" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apri album in una nuova finestra"
-          }
-        }
-      }
-    },
     "Open an Immich album by its exact name." : {
       "localizations" : {
         "it" : {
@@ -8500,16 +8473,6 @@
     },
     "Open in Immich Web" : {
 
-    },
-    "Open in New Tab" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apri in una nuova scheda"
-          }
-        }
-      }
     },
     "Open it from the Locked Folder in Mimich." : {
       "localizations" : {
@@ -10408,12 +10371,12 @@
         }
       }
     },
-    "Search your signed-in Immich library in a new window." : {
+    "Search your signed-in Immich library." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cerca nella libreria Immich del tuo account in una nuova finestra."
+            "value" : "Cerca nella libreria Immich del tuo account."
           }
         }
       }
@@ -11126,16 +11089,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostra badge di sostenitore"
-          }
-        }
-      }
-    },
-    "Show Tab Bar" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostra barra delle schede"
           }
         }
       }
