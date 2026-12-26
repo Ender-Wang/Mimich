@@ -27,6 +27,7 @@ cases = {
         'WindowBrowsing', 'AlbumsArrangement', 'PeopleArrangement', 'PlacesArrangement', 'SharedLinksArrangement',
         'DuplicatesArrangement', 'ExploreClustering', 'AppModel', 'AssetGridModel', 'MemoryPlayback', 'GridArrangement', 'TimelineGrouping', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel', 'OfflinePhotoStore', 'OfflineLibrary']] + [support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'Mimich/Views/MimichPerformanceTrace.swift', 'scripts/check-search-paging.swift'],
     'offline-photos': [app('OfflinePhotoStore'), 'Tests/OfflinePhotoStoreChecks.swift'],
+    'library-index': [app('LibraryIndexStore'), 'Tests/LibraryIndexChecks.swift'],
     'navigation-scroll': ['Mimich/Views/NavigationScrollState.swift', 'Tests/NavigationScrollChecks.swift'],
     'timeline-rail': [support('Formatters'), app('TimelineGrouping'), 'Mimich/Views/Grid/GridCell.swift',
                       'Mimich/Views/Grid/TimelineRailStops.swift', 'Tests/TimelineRailChecks.swift'],
