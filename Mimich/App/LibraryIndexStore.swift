@@ -4,8 +4,13 @@ import Synchronization
 
 /// Debug-only index lifecycle events. Log fixed labels and counts, never keys, URLs or raw errors.
 enum LibraryIndexLog {
-    static func event(_ message: @autoclosure () -> String) {
+    #if DEBUG
+    static let tracing = ProcessInfo.processInfo.environment["MIMICH_TRACE_INDEX"] == "1"
+    #endif
+
+    static func event(_ message: @autoclosure () -> String, issue: Bool = false) {
         #if DEBUG
+        guard issue || tracing else { return }
         print("index \(message())")
         #endif
     }
@@ -151,7 +156,7 @@ actor LibraryIndexStore {
         } catch Catalog.Failure.incompatible {
             // Remove only this rebuildable catalog. Offline Photos has a separate authorization directory.
             try removeFiles()
-            LibraryIndexLog.event("reset reason=incompatible-catalog")
+            LibraryIndexLog.event("reset reason=incompatible-catalog", issue: true)
             throw Catalog.Failure.incompatible
         }
     }
@@ -272,7 +277,7 @@ actor LibraryIndexStore {
                 return item
             }
             guard rows.count == count, rows.allSatisfy({ $0.owner == owner && !$0.id.isEmpty && $0.ratio > 0 }) else {
-                LibraryIndexLog.event("read source=\(feed) stop=invalid-rows")
+                LibraryIndexLog.event("read source=\(feed) stop=invalid-rows", issue: true)
                 break
             }
             result.append(Opening(rows: rows, key: unit[0], verified: !partial && unit[2] == lease.id))

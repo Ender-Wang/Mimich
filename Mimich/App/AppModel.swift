@@ -460,7 +460,7 @@ final class AppModel {
            entry.account.apiURL == isolated.apiURL, let store = indexStore(entry) {
             libraryIndex = LibraryIndex(store: store, client: isolated, owner: user.id)
         }
-        LibraryIndexLog.event("session binding=\(libraryIndex == nil ? "unavailable" : "verified")")
+        LibraryIndexLog.event("session binding=\(libraryIndex == nil ? "unavailable" : "verified")", issue: libraryIndex == nil)
         let services = AccountServices(client: isolated, user: user, cacheUserID: cacheUserID,
                                        transportCacheID: transportCacheID, offline: offlineStore(entry).map(OfflineLibrary.init),
                                        libraryIndex: libraryIndex)

@@ -1238,7 +1238,7 @@ final class AssetGridModel {
                 if !directory.isEmpty { LaunchTrace.mark("local-rail") }
             }
             guard let opening = try? await library.store.opening(requested, lease: lease, allowLayoutPrefix: true) else {
-                LibraryIndexLog.event("read source=\(requested) result=failed")
+                LibraryIndexLog.event("read source=\(requested) result=failed", issue: true)
                 return
             }
             guard generation == loadGeneration, lease.valid, !Task.isCancelled, sections.isEmpty else { return }
@@ -1304,7 +1304,7 @@ final class AssetGridModel {
                 await library.saveVideos(first.items, feed: feed, hidden: hidden, started: started, lease: lease)
             }
         } catch {
-            if lease.valid, !error.isCancellation { LibraryIndexLog.event("refresh source=\(feed) phase=failed") }
+            if lease.valid, !error.isCancellation { LibraryIndexLog.event("refresh source=\(feed) phase=failed", issue: true) }
             guard generation == loadGeneration else { throw CancellationError() }
             let denied: Bool
             switch error {
@@ -2212,7 +2212,7 @@ final class AssetGridModel {
             session.invalidateGrids(except: self)
             if let library = session.services.libraryIndex {
                 do { try await library.store.updateFavorites(ids, value: value) }
-                catch { LibraryIndexLog.event("favorites result=failed") }
+                catch { LibraryIndexLog.event("favorites result=failed", issue: true) }
             }
         } catch { report(error) }
     }

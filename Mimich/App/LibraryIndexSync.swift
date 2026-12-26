@@ -105,7 +105,7 @@ final class LibraryIndexSync {
                 guard !Task.isCancelled, lease.valid else { return }
                 phase = .failed
                 checkingCard = nil
-                LibraryIndexLog.event("background phase=failed")
+                LibraryIndexLog.event("background phase=failed", issue: true)
                 services?.handle(error)
             }
             if !Task.isCancelled { task = nil }
@@ -134,7 +134,7 @@ final class LibraryIndexSync {
         guard lease.valid else { throw CancellationError() }
         if services.bootstrapTask != nil, !services.exploreTagsLoaded, !services.exploreTagsEnabled {
             collectionFailures += 1
-            LibraryIndexLog.event("collections preferences=unavailable")
+            LibraryIndexLog.event("collections preferences=unavailable", issue: true)
         }
         let cards = LibraryCard.enabled(in: services)
         try await store.save(cards.map(\.rawValue), kind: .enabledCards, lease: lease)
@@ -155,7 +155,7 @@ final class LibraryIndexSync {
                 accepted.remove(card)
                 failedCards.insert(card)
                 collectionFailures += 1
-                LibraryIndexLog.event("collections card=\(card.rawValue) result=failed")
+                LibraryIndexLog.event("collections card=\(card.rawValue) result=failed", issue: true)
                 services.handle(error)
             }
         }
@@ -422,6 +422,6 @@ final class LibraryIndexSync {
         LibraryIndexLog.event("background phase=\(phase) assets=\(coverage.assets) total=\(count) skipped=\(skipped) " +
             "photos=\(coverage.assets - coverage.videos) videos=\(coverage.videos) " +
             "takenMonths=\(coverage.checked.count)/\(coverage.knownMonths) addedMonths=\(coverage.uploadMonths) " +
-            "locations=\(coverage.locations) stacks=\(coverage.stacks) processedMonths=\(checkedThisPass) reusedMonths=\(months.count - pending.count)")
+            "locations=\(coverage.locations) stacks=\(coverage.stacks) processedMonths=\(checkedThisPass) reusedMonths=\(months.count - pending.count)", issue: phase == .incomplete)
     }
 }

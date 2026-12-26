@@ -105,7 +105,7 @@ final class CatalogBrowser {
                 directories[card] = entries.filter { seen.insert($0.source).inserted }
                 LibraryIndexLog.event("offline card=\(card.rawValue) entries=\(seen.count)")
             } catch {
-                if lease.valid, !Task.isCancelled { LibraryIndexLog.event("offline card=\(card.rawValue) unavailable") }
+                if lease.valid, !Task.isCancelled { LibraryIndexLog.event("offline card=\(card.rawValue) unavailable", issue: true) }
             }
         }
         reads[card] = task
