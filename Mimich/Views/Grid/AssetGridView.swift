@@ -1317,7 +1317,7 @@ struct AssetGridView: View {
                 row.header(columns: gridColumns, tiles: tiles)
                     .opacity(activeReflow != nil && !reduceMotion ? 0 : 1)
             } else if model.showsSectionHeaders, let title = group.title {
-                TimelineDateChip(title: title, id: group.id)
+                TimelineDateChip(title: title, id: group.id, day: mode == .days ? group.date : nil)
                     .opacity(activeReflow != nil && !reduceMotion ? 0 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -1682,16 +1682,9 @@ struct TimelineDayRow {
                 let pitch = columns.tileSide + columns.spacing - 2 * inset
                 let width = tiles.map { $0[day.columns.upperBound - 1].frame.maxX - $0[day.columns.lowerBound].frame.minX + day.trailing }
                     ?? max(0, pitch * CGFloat(day.columns.count) - columns.spacing)
-                ViewThatFits(in: .horizontal) {
-                    TimelineDateChip(title: day.title, id: day.id)
-                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.abbreviated).month(.abbreviated).day()), id: day.id)
-                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).month(.abbreviated).day()), id: day.id)
-                    TimelineDateChip(title: day.date.formatted(Date.FormatStyle(timeZone: .gmt).day()), id: day.id)
-                }
-                .frame(width: width / TimelineDatePill.highlightedScale, alignment: .leading)
-                .frame(width: width, alignment: .leading)
-                .accessibilityLabel(day.title)
-                .help(day.title)
+                TimelineDateChip(title: day.title, id: day.id, day: day.date)
+                    .frame(width: width / TimelineDatePill.highlightedScale, alignment: .leading)
+                    .frame(width: width, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1702,8 +1695,30 @@ struct TimelineDateChip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     var id: String?
+    var day: Date?
 
     var body: some View {
+        if let day {
+            // Keep the year as the group narrows, using the locale's date order.
+            let format = Date.FormatStyle(timeZone: .gmt)
+            let abbreviated = format.month(.abbreviated).day()
+            let numeric = format.month(.defaultDigits).day()
+            ViewThatFits(in: .horizontal) {
+                pill(day.formatted(abbreviated.weekday(.abbreviated).year()))
+                pill(day.formatted(abbreviated.year()))
+                pill(day.formatted(numeric.year()))
+                pill(day.formatted(numeric.year(.twoDigits)))
+                pill(day.formatted(abbreviated))
+                pill(day.formatted(format.day()))
+            }
+            .accessibilityLabel(title)
+            .help(title)
+        } else {
+            pill(title)
+        }
+    }
+
+    private func pill(_ title: String) -> some View {
         TimelineDatePill(title: title, isCurrent: true)
             .traceMimichFrame("timelineDate")
             .scaleEffect(reduceMotion ? 1 : TimelineDatePill.highlightedScale, anchor: .leading)

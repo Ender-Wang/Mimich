@@ -786,7 +786,7 @@ private struct CatalogMonth: View {
                     let tiles = group.rows.first.flatMap { gallery?.tiles(in: $0, days: group.days, ratio: ratios) }
                     day.header(columns: columns, tiles: tiles)
                 } else if let title = group.title, mode != .years || previousMonth?.prefix(4) != section.id.prefix(4) {
-                    TimelineDateChip(title: title)
+                    TimelineDateChip(title: title, day: mode == .days ? group.date : nil)
                 }
                 if let gallery {
                     ForEach(group.rows) { line in
