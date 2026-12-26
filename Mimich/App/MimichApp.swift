@@ -78,7 +78,10 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     var body: some View {
         Group {
-            if let offline = app.offlineLaunch {
+            if let launch = app.catalogLaunch {
+                OfflineCatalogView(launch: launch)
+                    .id(launch.lease.id)
+            } else if let offline = app.offlineLaunch {
                 OfflinePhotosView(launch: offline)
                     .id(offline.snapshot.directory)
             } else {

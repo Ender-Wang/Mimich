@@ -3360,6 +3360,9 @@
         }
       }
     },
+    "Clear Cached Details and Places" : {
+
+    },
     "Clear Failed Jobs" : {
       "localizations" : {
         "it" : {
@@ -6401,6 +6404,9 @@
         }
       }
     },
+    "Jump to Month" : {
+
+    },
     "Jump to the start of the timeline" : {
 
     },
@@ -6696,6 +6702,9 @@
           }
         }
       }
+    },
+    "Local Library" : {
+
     },
     "Local Storage" : {
 
@@ -7319,6 +7328,9 @@
         }
       }
     },
+    "Mimich automatically shows previously visible photos from this account, even offline. Photos hidden or locked on another device may remain visible until the next sync. Media availability depends on what’s saved on this Mac." : {
+
+    },
     "Mimich checks when it opens and once a day. Automatic updates install the next time you quit the app." : {
 
     },
@@ -7331,9 +7343,6 @@
           }
         }
       }
-    },
-    "Mimich indexes metadata for your photos and videos on the timeline while the app is open. Filters and sort order don’t affect indexing. Offline Photos saves media separately." : {
-
     },
     "Mimich is not signed in to %@ with this account." : {
       "localizations" : {
@@ -7400,6 +7409,12 @@
           }
         }
       }
+    },
+    "Months by Date Added" : {
+
+    },
+    "Months by Date Taken" : {
+
     },
     "More" : {
       "localizations" : {
@@ -8513,6 +8528,9 @@
     "Open Trash" : {
 
     },
+    "Open video poster" : {
+
+    },
     "Opening geotagged media or looking up a place sends coordinates to Photon. Public lookups use four decimal places. Custom servers receive exact coordinates and support automatic map lookups." : {
       "localizations" : {
         "it" : {
@@ -9301,6 +9319,9 @@
           }
         }
       }
+    },
+    "Private Albums" : {
+
     },
     "Profile" : {
       "localizations" : {
@@ -10165,6 +10186,9 @@
           }
         }
       }
+    },
+    "Saved Media" : {
+
     },
     "Saved Memories" : {
       "localizations" : {
@@ -11342,6 +11366,9 @@
         }
       }
     },
+    "Some collections need a retry" : {
+
+    },
     "Some items could not be updated. Refresh and try again." : {
       "localizations" : {
         "it" : {
@@ -11648,6 +11675,9 @@
         }
       }
     },
+    "Stacks" : {
+
+    },
     "Start" : {
 
     },
@@ -11787,6 +11817,9 @@
           }
         }
       }
+    },
+    "Synced %@" : {
+
     },
     "System" : {
 
@@ -12571,6 +12604,9 @@
         }
       }
     },
+    "Unavailable offline" : {
+
+    },
     "Unavailable on This Server" : {
       "localizations" : {
         "it" : {
@@ -13082,6 +13118,9 @@
         }
       }
     },
+    "Video poster only" : {
+
+    },
     "Videos" : {
       "localizations" : {
         "it" : {
@@ -13178,6 +13217,9 @@
 
     },
     "With Camera Info" : {
+
+    },
+    "With Location" : {
 
     },
     "Without Location" : {

@@ -318,6 +318,21 @@ struct ExploreMapView: View {
         guard state.markerKey != key else { return }
         do {
             try await Task.sleep(for: .milliseconds(120))
+            if state.markers.isEmpty, !filters.archived, filters.afterDay == nil, filters.beforeDay == nil,
+               let index = session.services.libraryIndex {
+                let local = await index.localLocations(favorites: filters.favorites)
+                guard !Task.isCancelled, filterKey == key else { return }
+                let hidden = session.services.hiddenAssetIDs
+                let markers = local.compactMap { row -> ExploreMarker? in
+                    guard !hidden.contains(row.id) else { return nil }
+                    return ExploreMarker(id: row.id, lat: row.latitude, lon: row.longitude, city: row.city)
+                }
+                let places = await Task.detached { ExploreMapPlace.group(markers) }.value
+                guard !Task.isCancelled, filterKey == key, hidden == session.services.hiddenAssetIDs else { return }
+                state.markers = markers
+                state.places = places.sorted(by: placeSort.precedes)
+                recluster()
+            }
             let loaded = try await session.client.exploreMarkers(favorites: filters.favorites, archived: filters.archived,
                 partners: filters.partners, after: filters.afterDay, before: filters.beforeDay)
             guard !Task.isCancelled, filterKey == key else { return }
@@ -398,7 +413,8 @@ struct ExploreMapView: View {
         let token = photon.revision
         PhotonLog.event("lookup source=map automatic=\(!userInitiated)")
         do {
-            let location = try await photon.lookup(point, allowPublic: userInitiated)
+            let location = try await photon.lookup(point, allowPublic: userInitiated,
+                                                   cacheAllowed: !filters.archived && !filters.partners)
             guard !Task.isCancelled, token == photon.revision,
                   !cluster.assets.contains(where: session.services.hiddenAssetIDs.contains) else { return }
             if let location {

@@ -133,6 +133,18 @@ struct ExplorePlacesView: View {
             loading = true
             error = nil
             defer { loading = false }
+            if cities.isEmpty, let index = session.services.libraryIndex {
+                let local = await index.localLocations()
+                guard !Task.isCancelled else { return }
+                var seen = Set<[String]>()
+                cities = local.compactMap { row -> AssetResponse? in
+                    guard let city = row.city, !session.services.hiddenAssetIDs.contains(row.id),
+                          seen.insert([row.country ?? "", city]).inserted else { return nil }
+                    return AssetResponse(id: row.id, type: .image, originalFileName: "", fileCreatedAt: "",
+                                         localDateTime: "", isFavorite: false, isTrashed: false,
+                                         exifInfo: Exif(city: city, country: row.country))
+                }.sorted { ($0.exifInfo?.city ?? "").localizedStandardCompare($1.exifInfo?.city ?? "") == .orderedAscending }
+            }
             do { cities = try await session.client.exploreCities().filter { $0.visibility != "locked" } }
             catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
@@ -320,7 +332,15 @@ struct ExploreFoldersView: View {
         }
         .catalogPageTitle(search: folderSearch)
         .task {
-            do { roots = ExploreFolderNode.tree(try await session.client.explorePaths()) }
+            let library = session.services.libraryIndex
+            let ticket = library?.lease
+            if let paths = await library?.read([String].self, .folders) { roots = ExploreFolderNode.tree(paths) }
+            do {
+                let paths = try await session.client.explorePaths()
+                try Task.checkCancellation()
+                roots = ExploreFolderNode.tree(paths)
+                if let ticket { await library?.write(paths, .folders, lease: ticket) }
+            }
             catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }

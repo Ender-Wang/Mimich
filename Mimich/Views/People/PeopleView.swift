@@ -203,6 +203,14 @@ struct PeopleView: View {
         defer { if currentRequest == requestID { isLoading = false } }
         let arrangement = arrangement
         let name = search.term
+        let library = session.services.libraryIndex
+        let useCatalog = firstPage == 1 && name.isEmpty && !arrangement.isFiltered
+        if useCatalog, people.isEmpty, let local = await library?.read([Person].self, .people),
+           currentRequest == requestID, !Task.isCancelled {
+            people = local
+            replacing = true
+            loadedScope = browseScope
+        }
         do {
             if debounce { try await Task.sleep(for: .milliseconds(250)) }
             // A filtered page can come back empty in the app; keep going so the next one can load.

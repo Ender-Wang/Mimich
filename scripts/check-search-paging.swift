@@ -17,7 +17,10 @@ enum AccountVault {
     enum ProxyProfile: Equatable { case configured(ServerProxy), invalid }
     static func proxyProfile(for key: String) throws -> ProxyProfile? { nil }
     static func proxy(for key: String) throws -> ServerProxy? { nil }
-    @MainActor static func selectedEntry() throws -> Entry? { testEntry }
+    static func resolve(_ profile: ProxyProfile?) throws -> ServerProxy? { precondition(profile == nil); return nil }
+    @MainActor static func launchAccount() throws -> (entries: [Entry], selected: Entry?, profile: ProxyProfile?) {
+        (try loadEntries(), testEntry, nil)
+    }
     static func remove(_ id: String) throws { fatalError("No credential access") }
     static func revokeOfflineAuthorization(_ entry: Entry) throws { fatalError("No credential access") }
     static func select(_ id: String) throws { fatalError("No credential access") }
@@ -47,6 +50,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     static let completeSearch = Mutex(false)
     static let filteredLibrary = Mutex(false)
     static let delayPage = Mutex(false)
+    static let delayVideoOpening = Mutex(false)
     static let holdIdentity = Mutex(false)
     static let delayed = Mutex<PagingProtocol?>(nil)
     private var delayedData: Data?
@@ -61,6 +65,8 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     static let indexCount = Mutex<Int?>(nil)
     static let newerMonths = Mutex<[String]>([])
     static let indexCursor = Mutex(false)
+    static let expectedFeed = Mutex<LibraryIndexStore.Feed?>(nil)
+    static let checkingFilters = Mutex(false)
 
     func finishDelayed() {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
@@ -85,11 +91,26 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             Self.delayed.withLock { $0 = self }
             return
         }
+        if request.url!.path.hasSuffix("/stacks"), Self.backgroundIndex.withLock({ $0 }) {
+            delayedData = Data("[]".utf8)
+            finishDelayed()
+            return
+        }
         if request.httpMethod == "GET", request.url!.path.contains("timeline/bucket") {
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
             if let ids = Self.indexIDs.withLock({ $0 }) {
                 let background = Self.backgroundIndex.withLock { $0 }
-                assert(query.contains { $0.name == "withPartners" && $0.value == String(!background) })
+                if let feed = Self.expectedFeed.withLock({ $0 }) {
+                    let order = query.first { $0.name == "order" }?.value
+                    let key = query.first { $0.name == "orderBy" }?.value
+                    assert(order == (feed.ascending ? "asc" : nil))
+                    assert(key == (feed.byUpload ? "createdAt" : nil))
+                }
+                if query.contains(where: { $0.name == "isFavorite" && $0.value == "true" }) {
+                    assert(!query.contains { $0.name == "withPartners" })
+                } else if !Self.checkingFilters.withLock({ $0 }) || background {
+                    assert(query.contains { $0.name == "withPartners" && $0.value == String(!background) })
+                }
                 if background {
                     assert(query.contains { $0.name == "withStacked" && $0.value == "false" })
                     assert(query.contains { $0.name == "visibility" && $0.value == "timeline" })
@@ -105,9 +126,10 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
                     }
                     let object: [String: Any] = [
                         "id": ids, "ownerId": ids.map { $0 == "foreign" ? "other" : "owner" }, "visibility": ids.map { _ in "timeline" },
-                        "isImage": ids.map { $0 != "clip" }, "isFavorite": ids.map { _ in false }, "isTrashed": ids.map { _ in false },
+                        "isImage": ids.map { $0 != "clip" }, "isFavorite": ids.map { $0 == "photo" }, "isTrashed": ids.map { _ in false },
                         "thumbhash": ids.map { _ in "hash" }, "ratio": ids.map { _ in 1.5 }, "duration": ids.map { _ in NSNull() },
                         "fileCreatedAt": ids.map { _ in month }, "livePhotoVideoId": ids.map { _ in NSNull() },
+                        "createdAt": ids.map { _ in "2026-01-22T12:00:00Z" },
                     ]
                     delayedData = try! JSONSerialization.data(withJSONObject: object)
                     if Self.holdMonth.withLock({ $0 == month }) {
@@ -163,6 +185,11 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             client!.urlProtocolDidFinishLoading(self)
             return
         }
+        if request.url!.path.hasSuffix("server/version"), Self.expectedFeed.withLock({ $0 != nil }) {
+            delayedData = Data(#"{"major":3,"minor":0,"patch":0}"#.utf8)
+            finishDelayed()
+            return
+        }
         if request.httpMethod == "GET" {
             let features = request.url!.path.hasSuffix("server/features")
             let response = HTTPURLResponse(url: request.url!, statusCode: features ? 200 : 404, httpVersion: nil, headerFields: nil)!
@@ -199,6 +226,20 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             }
         }
         let body = try! JSONSerialization.jsonObject(with: requestData) as! [String: Any]
+        if Self.backgroundIndex.withLock({ $0 }), body["withExif"] as? Bool == true {
+            let first = (body["page"] as? Int ?? 1) == 1 && body["cursor"] == nil
+            let item: [String: Any] = [
+                "id": first ? "clip" : "photo", "type": first ? "VIDEO" : "IMAGE", "ownerId": "owner",
+                "originalFileName": "test.jpg", "fileCreatedAt": "2026-01-01", "localDateTime": "2026-01-01",
+                "isFavorite": false, "isTrashed": false, "visibility": "timeline",
+                "exifInfo": first ? ["make": " "] : ["model": "Camera"]
+            ]
+            var assets: [String: Any] = ["items": [item]]
+            if first { assets["nextPage"] = "2" }
+            delayedData = try! JSONSerialization.data(withJSONObject: ["assets": assets])
+            finishDelayed()
+            return
+        }
         let created = (body["filter"] as? [String: Any])?["createdAt"] as? [String: String]
         if let start = created?["gte"] ?? body["createdAfter"] as? String {
             let end = created?["lt"] ?? body["createdBefore"] as? String
@@ -224,6 +265,9 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         if Self.filteredLibrary.withLock({ $0 }) {
+            if let feed = Self.expectedFeed.withLock({ $0 }) {
+                assert(body["order"] as? String == (feed == .videosOldest ? "asc" : "desc"))
+            }
             let type = body["type"] as! String
             assert(type == "IMAGE" || type == "VIDEO")
             assert(body["visibility"] as? String == "timeline")
@@ -240,7 +284,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
                 assets[cursor ? "nextCursor" : "nextPage"] = String(page + 1)
             }
             let data = try! JSONSerialization.data(withJSONObject: ["assets": assets])
-            if page == 2, Self.delayPage.withLock({ $0 }) {
+            if (page == 2 && Self.delayPage.withLock({ $0 })) || (page == 1 && Self.delayVideoOpening.withLock({ $0 })) {
                 delayedData = data
                 Self.delayed.withLock { $0 = self }
                 return
@@ -418,6 +462,9 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         defer { client.session.invalidateAndCancel() }
         let user = User(id: "owner", email: "", name: "")
         try await checkCameraUploadOrder(client)
+        try await checkOpeningOrders(client, user)
+        try await checkCatalogSort(client, user)
+        try await checkCatalogFilters(client, user)
         try await checkIndexedTimeline(client, user)
         try await checkBackgroundIndex(client, user)
         await checkViewerPlace(client, user)
@@ -645,6 +692,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let services = AccountServices(client: client, user: user, cacheUserID: "background", libraryIndex: library)
         let sync = library.background
         sync.start(services: services, lease: library.lease)
+        assert(sync.phase == .checking && sync.indicator == .progress)
         while PagingProtocol.delayed.withLock({ $0 == nil }) && sync.active { await Task.yield() }
         assert(sync.phase == .indexing && sync.coverage.assets == 3 && sync.total == 5)
         let pending = sync.task
@@ -667,10 +715,71 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         await resumed.task?.value
         assert(resumed.phase == .current && resumed.indicator == .complete)
         assert(resumed.coverage.assets == 5 && resumed.coverage.videos == 1 && resumed.coverage.bytes > 0)
+        let camera = try await store.localRows(.init(camera: true), month: january, lease: next.lease)
+        assert(camera.map(\.id) == ["photo"], "Skip blank EXIF and continue to the next page")
         assert(resumed.coverage.lastSync != nil && resumed.coverage.checked.count == 4)
         assert(!PagingProtocol.monthRequests.withLock { $0.contains(newer.last!) })
         let opening = try await store.opening(.photos, lease: next.lease)
         assert(opening.isEmpty, "Unstacked owned rows cannot stand in for the shared grid")
+        let takenRail = try await store.railDirectory(.photosOldest, lease: next.lease)
+        let uploadRail = try await store.railDirectory(.added, lease: next.lease)
+        assert(takenRail.map(\.id) == [january] + newer.reversed() && takenRail.first?.count == 2)
+        assert(uploadRail.map(\.id) == [january] && uploadRail.first?.count == 5)
+        // Full local coverage still needs a live check. Hold the newest month
+        // to verify both the start and the in-flight state of a routine pass.
+        PagingProtocol.holdMonth.withLock { $0 = newer[0] }
+        resumed.sync()
+        assert(resumed.phase == .checking && resumed.indicator == .progress)
+        let checkDeadline = ContinuousClock.now + .seconds(5)
+        while PagingProtocol.delayed.withLock({ $0 == nil }) {
+            guard ContinuousClock.now < checkDeadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        assert(resumed.total == resumed.coverage.assets && resumed.coverage.lastSync != nil)
+        assert(resumed.phase == .checking && resumed.indicator == .progress)
+        PagingProtocol.holdMonth.withLock { $0 = nil }
+        PagingProtocol.delayed.withLock { $0 }!.finishDelayed()
+        PagingProtocol.delayed.withLock { $0 = nil }
+        await resumed.task?.value
+        assert(resumed.phase == .current && resumed.indicator == .complete)
+
+        // The saved account can browse owned rows while the server checks current membership.
+        PagingProtocol.backgroundIndex.withLock { $0 = false }
+        PagingProtocol.holdMonth.withLock { $0 = newer[0] }
+        let window = LibrarySession(services: account)
+        let grid = window.gridModel(for: .library)
+        let gridLoad = Task { await grid.reload() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while PagingProtocol.delayed.withLock({ $0 == nil }) || grid.item(newer[0]) == nil {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        assert(grid.item(newer[0])?.provisional == true && !grid.canMutate([newer[0]]))
+        assert(grid.timelineRailSections.map(\.id) == newer + [january])
+        PagingProtocol.holdMonth.withLock { $0 = nil }
+        PagingProtocol.delayed.withLock { $0 }!.finishDelayed()
+        PagingProtocol.delayed.withLock { $0 = nil }
+        await gridLoad.value
+        assert(grid.item(newer[0])?.provisional == false)
+
+        // Equal counts do not guarantee that a selected photo is still visible.
+        PagingProtocol.indexIDs.withLock { $0 = ["replacement", "clip"] }
+        PagingProtocol.holdMonth.withLock { $0 = january }
+        let visit = Task { await grid.viewerLoadSection(newer.count) }
+        let swapDeadline = ContinuousClock.now + .seconds(5)
+        while PagingProtocol.delayed.withLock({ $0 == nil }) || grid.item("photo") == nil {
+            guard ContinuousClock.now < swapDeadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        grid.selection = ["photo", "clip"]
+        grid.viewerID = "photo"
+        PagingProtocol.holdMonth.withLock { $0 = nil }
+        PagingProtocol.delayed.withLock { $0 }!.finishDelayed()
+        PagingProtocol.delayed.withLock { $0 = nil }
+        await visit.value
+        assert(grid.item("replacement") != nil && grid.item("photo") == nil)
+        assert(grid.selection == ["clip"] && grid.viewerID == nil)
+        PagingProtocol.backgroundIndex.withLock { $0 = true }
 
         PagingProtocol.indexIDs.withLock { $0 = ["photo", "foreign"] }
         PagingProtocol.holdMonth.withLock { $0 = newer[2] }
@@ -701,6 +810,8 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         next.invalidate()
         await resumed.task?.value
         assert(resumed.phase == .current && resumed.total == 0 && resumed.coverage.assets == 0)
+        let removed = try await store.railDirectory(.added, lease: next.lease)
+        assert(removed.isEmpty)
         PagingProtocol.indexIDs.withLock { $0 = ["late"] }
         PagingProtocol.holdMonth.withLock { $0 = january }
         next.invalidate()
@@ -710,6 +821,261 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         await retiring?.value
         let afterStop = try await store.coverage()
         assert(afterStop.assets == 0 && !next.lease.valid)
+    }
+
+    @MainActor static func checkOpeningOrders(_ client: ImmichClient, _ user: User) async throws {
+        let name = UUID().uuidString
+        let root = FileManager.default.temporaryDirectory.appending(path: name)
+        let store = LibraryIndexStore(authorization: UUID(), account: name, owner: user.id, base: root)
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            for page in [GridPage.library, .videos] {
+                for key in ["sortBy", "order"] {
+                    UserDefaults.standard.removeObject(forKey: "browsing.\(client.apiURL.absoluteString)|\(name).\(page.key(key))")
+                }
+            }
+            PagingProtocol.expectedFeed.withLock { $0 = nil }
+            PagingProtocol.filteredLibrary.withLock { $0 = false }
+            PagingProtocol.indexIDs.withLock { $0 = nil }
+            PagingProtocol.monthRequests.withLock { $0 = [] }
+        }
+        let orders: [(GridSortBy, GridOrder, LibraryIndexStore.Feed)] = [
+            (.dateTaken, .newestFirst, .photos), (.dateTaken, .oldestFirst, .photosOldest),
+            (.dateAdded, .newestFirst, .added), (.dateAdded, .oldestFirst, .addedOldest),
+            (.dateTaken, .newestFirst, .videos), (.dateTaken, .oldestFirst, .videosOldest)
+        ]
+        for (sort, order, feed) in orders {
+            let source: GridSource = feed.isVideoPage ? .videos : .library
+            let options = GridArrangement(sortBy: sort, order: order)
+            PagingProtocol.indexIDs.withLock { $0 = [feed.rawValue] }
+            PagingProtocol.filteredLibrary.withLock { $0 = feed.isVideoPage }
+            let library = LibraryIndex(store: store, client: client, owner: user.id)
+            let services = AccountServices(client: client, user: user, cacheUserID: name, libraryIndex: library)
+            if feed == .added {
+                // A failed bootstrap lookup must allow the timeline to retry.
+                PagingProtocol.expectedFeed.withLock { $0 = nil }
+                await services.resolveVersion()
+                assert(services.version == nil)
+            }
+            PagingProtocol.expectedFeed.withLock { $0 = feed }
+            let window = LibrarySession(services: services)
+            window.browsing[source] = options
+            let grid = window.gridModel(for: source)
+            await grid.reload()
+            if sort == .dateAdded { assert(services.version?.major == 3) }
+            if feed.isVideoPage {
+                let videos = try await grid.viewerAllItems()
+                assert(videos.map(\.id) == ["filtered-1", "filtered-3"])
+            }
+            library.stop()
+            let saved = try await store.opening(feed, lease: IndexLease())
+            assert(saved.count == 1 && !saved[0].verified)
+            assert(saved[0].rows.first?.id == (feed.isVideoPage ? "filtered-1" : feed.rawValue))
+            let assetID = saved[0].rows[0].id
+            let otherMonth = feed.ascending ? "2027-01-01" : "2011-06-01"
+            if !feed.isVideoPage {
+                // The saved directory can include months with no downloaded rows.
+                try await store.publish(feed, units: [], directory: ["2026-01-01": 1, otherMonth: 8], lease: IndexLease())
+            }
+
+            // Recreate the account and window, including preferences and an unknown version.
+            let next = LibraryIndex(store: store, client: client, owner: user.id)
+            let account = AccountServices(client: client, user: user, cacheUserID: name, libraryIndex: next)
+            let reopened = LibrarySession(services: account)
+            assert(reopened.browsing[source] == options)
+            let cold = reopened.gridModel(for: source)
+            PagingProtocol.delayVideoOpening.withLock { $0 = feed.isVideoPage }
+            PagingProtocol.holdMonth.withLock { $0 = feed.isVideoPage ? nil : "2026-01-01" }
+            let request = Task { await cold.reload() }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while PagingProtocol.delayed.withLock({ $0 == nil }) || cold.state != .loaded {
+                guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            let layout = cold.sections.first?.placeholders?.first
+            if !feed.isVideoPage {
+                assert(cold.timelineRailSections.map(\.id) == ["2026-01-01", otherMonth])
+                assert(cold.totalCount == 1)
+            }
+            assert(layout?.ratio == saved[0].rows[0].ratio && cold.item(assetID) == nil)
+            let taken = feed.isVideoPage ? "2025-03-01T00:00:00Z" : "2026-01-01"
+            assert(layout?.date == ImmichDate.parse(sort == .dateAdded ? "2026-01-22T12:00:00Z" : taken))
+            PagingProtocol.delayVideoOpening.withLock { $0 = false }
+            PagingProtocol.holdMonth.withLock { $0 = nil }
+            PagingProtocol.delayed.withLock { $0 }!.finishDelayed()
+            PagingProtocol.delayed.withLock { $0 = nil }
+            await request.value
+            assert(cold.item(assetID) != nil)
+            assert(!cold.timelineRailSections.contains { $0.id == otherMonth })
+            next.stop()
+        }
+    }
+
+    @MainActor static func checkCatalogFilters(_ client: ImmichClient, _ user: User) async throws {
+        let name = UUID().uuidString
+        let root = FileManager.default.temporaryDirectory.appending(path: name)
+        let store = LibraryIndexStore(authorization: UUID(), account: name, owner: user.id, base: root)
+        let library = LibraryIndex(store: store, client: client, owner: user.id)
+        let services = AccountServices(client: client, user: user, cacheUserID: name, libraryIndex: library)
+        let window = LibrarySession(services: services)
+        let grid = window.gridModel(for: .library)
+        defer {
+            grid.cancelLoading()
+            library.stop()
+            try? FileManager.default.removeItem(at: root)
+            for key in ["sortBy", "order"] {
+                UserDefaults.standard.removeObject(forKey: "browsing.\(client.apiURL.absoluteString)|\(name).\(GridPage.library.key(key))")
+            }
+            PagingProtocol.checkingFilters.withLock { $0 = false }
+            PagingProtocol.holdMonth.withLock { $0 = nil }
+            PagingProtocol.delayed.withLock { $0 = nil }
+            PagingProtocol.indexIDs.withLock { $0 = nil }
+            PagingProtocol.monthRequests.withLock { $0 = [] }
+            PagingProtocol.expectedFeed.withLock { $0 = nil }
+        }
+        let month = "2026-01-01"
+        let ids = ["photo", "clip", "plain"]
+        PagingProtocol.checkingFilters.withLock { $0 = true }
+        PagingProtocol.indexIDs.withLock { $0 = ids }
+        PagingProtocol.expectedFeed.withLock { $0 = .photos }
+        await services.resolveVersion()
+        await grid.reload()
+        let rows = ids.map { IndexedAsset(grid.item($0)!, owner: user.id)! }
+        try await store.publish(.library, units: [.init(key: month, rows: rows)], lease: library.lease)
+        try await store.replaceStacks([], lease: library.lease)
+        try await store.saveCameraMatches(["photo", "clip"], scan: .all, lease: library.lease)
+        let changes: [(GridArrangement, [String])] = [
+            (.init(show: .favorites), ["photo"]),
+            (.init(show: .withCameraInfo), ["photo", "clip"]),
+            (.init(show: .withCameraInfo, mediaType: .videos), ["clip"]),
+            (.init(mediaType: .videos), ["clip"]),
+            (.init(mediaType: .photos), ["photo", "plain"]),
+            (.init(show: .withCameraInfo, mediaType: .photos), ["photo"]),
+            (.init(show: .withCameraInfo, sortBy: .dateAdded), ["photo", "clip"]),
+            (.init(), ids)
+        ]
+        for (options, expected) in changes {
+            PagingProtocol.expectedFeed.withLock { $0 = .timeline(options, videos: false) }
+            PagingProtocol.holdMonth.withLock { $0 = month }
+            window.browsing[.library] = options
+            let deadline = ContinuousClock.now + .seconds(5)
+            let change = Task {
+                let prepared = await grid.prepareViewOptions(options)!
+                grid.applyPreparedViewOptions(prepared)
+            }
+            while PagingProtocol.delayed.withLock({ $0 == nil }) {
+                guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            assert(grid.arrangement == options && grid.totalCount == expected.count)
+            assert(expected.allSatisfy { grid.item($0)?.provisional == true })
+            PagingProtocol.holdMonth.withLock { $0 = nil }
+            PagingProtocol.delayed.withLock { $0 }!.finishDelayed()
+            PagingProtocol.delayed.withLock { $0 = nil }
+            await change.value
+            while grid.item(expected[0])?.provisional == true {
+                guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            await grid.loadIfNeeded()
+            assert(grid.totalCount == expected.count && grid.canMutate(expected))
+        }
+        // An offline verification must keep the filtered preview browsable and read-only.
+        window.browsing[.library] = .init(show: .withCameraInfo, mediaType: .videos)
+        PagingProtocol.holdMonth.withLock { $0 = month }
+        let offline = await grid.prepareViewOptions(window.browsing[.library])!
+        grid.applyPreparedViewOptions(offline)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while PagingProtocol.delayed.withLock({ $0 == nil }) {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        let request = PagingProtocol.delayed.withLock { value in let result = value; value = nil; return result }!
+        PagingProtocol.holdMonth.withLock { $0 = nil }
+        request.client!.urlProtocol(request, didFailWithError: URLError(.notConnectedToInternet))
+        await grid.loadIfNeeded()
+        assert(grid.item("clip")?.provisional == true && grid.totalCount == 1)
+        window.browsing[.library] = .init()
+        let all = await grid.prepareViewOptions(window.browsing[.library])!
+        grid.applyPreparedViewOptions(all)
+        await grid.loadIfNeeded()
+        await grid.setFavorite(["plain"], true)
+        let saved = try await store.localRows(.init(favorites: true), month: month, lease: library.lease)
+        assert(saved.map(\.id) == ["photo", "plain"])
+        window.browsing[.library] = .init(show: .favorites, mediaType: .videos)
+        let empty = await grid.prepareViewOptions(window.browsing[.library])!
+        assert(empty.totalCount == 0 && empty.state == .loaded)
+    }
+
+    @MainActor static func checkCatalogSort(_ client: ImmichClient, _ user: User) async throws {
+        let name = UUID().uuidString
+        let root = FileManager.default.temporaryDirectory.appending(path: name)
+        let store = LibraryIndexStore(authorization: UUID(), account: name, owner: user.id, base: root)
+        let library = LibraryIndex(store: store, client: client, owner: user.id)
+        let services = AccountServices(client: client, user: user, cacheUserID: name, libraryIndex: library)
+        let window = LibrarySession(services: services)
+        let grid = window.gridModel(for: .library)
+        defer {
+            library.stop()
+            try? FileManager.default.removeItem(at: root)
+            for key in ["sortBy", "order"] {
+                UserDefaults.standard.removeObject(forKey: "browsing.\(client.apiURL.absoluteString)|\(name).\(GridPage.library.key(key))")
+            }
+            PagingProtocol.holdMonth.withLock { $0 = nil }
+            PagingProtocol.expectedFeed.withLock { $0 = nil }
+            PagingProtocol.indexIDs.withLock { $0 = nil }
+            PagingProtocol.monthRequests.withLock { $0 = [] }
+        }
+        PagingProtocol.expectedFeed.withLock { $0 = .photos }
+        PagingProtocol.indexIDs.withLock { $0 = ["live"] }
+        await services.resolveVersion()
+        await grid.reload()
+        let month = "2026-01-01"
+        // One upload month spans more than the initial local page.
+        let added = ImmichDate.parse("2026-01-20T12:00:00Z")!
+        let rows = (0...500).map { offset in
+            IndexedAsset(id: "item-\(offset)", owner: user.id, video: false, favorite: false, ratio: 1, projection: "unknown",
+                         taken: ImmichDate.parse(month), added: added.addingTimeInterval(Double(offset)))
+        }
+        try await store.publish(.library, units: [.init(key: month, rows: rows)], lease: library.lease)
+        try await store.replaceStacks([], lease: library.lease)
+        let orders: [(GridOrder, LibraryIndexStore.Feed, String)] = [
+            (.newestFirst, .added, "item-500"), (.oldestFirst, .addedOldest, "item-0")
+        ]
+        for (order, feed, first) in orders {
+            PagingProtocol.expectedFeed.withLock { $0 = feed }
+            PagingProtocol.holdMonth.withLock { $0 = month }
+            let options = GridArrangement(sortBy: .dateAdded, order: order)
+            window.browsing[.library] = options
+            let change = Task {
+                guard let candidate = await grid.prepareViewOptions(options) else { fatalError("Missing sort") }
+                grid.applyPreparedViewOptions(candidate)
+            }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while PagingProtocol.delayed.withLock({ $0 == nil }) {
+                guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            assert(grid.arrangement == options, "Sort still waiting on the server")
+            assert(grid.asset(0, 0)?.id == first && !grid.canMutate([first]))
+            while grid.totalCount < rows.count {
+                guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            assert(Set(grid.sections[0].assets!.map(\.id)).count == rows.count)
+            PagingProtocol.holdMonth.withLock { $0 = nil }
+            PagingProtocol.delayed.withLock { $0 }!.finishDelayed()
+            PagingProtocol.delayed.withLock { $0 = nil }
+            await change.value
+            await grid.loadIfNeeded()
+            assert(grid.item("live")?.provisional == false && grid.item(first) == nil)
+        }
+        // A new choice during the fade must discard the earlier candidate.
+        window.browsing[.library].sortBy = .dateTaken
+        let superseded = await grid.prepareViewOptions(window.browsing[.library])!
+        window.browsing[.library].sortBy = .dateAdded
+        grid.applyPreparedViewOptions(superseded)
+        assert(grid.arrangement == window.browsing[.library] && grid.item("live") != nil)
     }
 
     @MainActor static func checkIndexedTimeline(_ client: ImmichClient, _ user: User) async throws {

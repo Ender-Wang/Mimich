@@ -9,14 +9,20 @@ enum LibraryIndexLog {
         print("index \(message())")
         #endif
     }
+
+    static func camera(_ message: @autoclosure () -> String) {
+        #if DEBUG
+        event("camera \(message())")
+        #endif
+    }
 }
 
 /// Only these fields may cross the disk boundary. Never serialize a server response or an AssetItem.
-struct IndexedAsset: Codable, Equatable, Sendable {
+struct IndexedAsset: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let owner: String
     let video: Bool
-    let favorite: Bool
+    var favorite: Bool
     let ratio: Double
     var projection: String
     var taken: Date?
@@ -26,6 +32,19 @@ struct IndexedAsset: Codable, Equatable, Sendable {
     var stackCount: Int?
     var thumbhash: String?
     var serverRevision: String?
+    var latitude: Double?
+    var longitude: Double?
+    var city: String?
+    var country: String?
+}
+
+/// Collection order comes from the collection endpoint. Joining through the owned catalog
+/// on every read drops anything that has since left the visible timeline.
+struct IndexedCollection: Codable, Sendable {
+    var revision: String?
+    var months: [String: [String]] = [:]
+
+    static func key(_ id: String) -> String { "album:" + id }
 }
 
 /// A request captures its lease before going to the network. Revocation is synchronous across windows.
@@ -38,9 +57,25 @@ final class IndexLease: Sendable {
 
 actor LibraryIndexStore {
     enum Feed: String, Sendable {
-        case photos = "photos-taken-desc-v1", videos = "videos-desc-v1"
+        case photos = "photos-taken-desc-v1", photosOldest = "photos-taken-asc-v1"
+        case added = "photos-added-desc-v1", addedOldest = "photos-added-asc-v1"
+        case videos = "videos-desc-v1", videosOldest = "videos-asc-v1"
         // The account's ungrouped timeline has different membership from the shared Photos grid.
         case library = "owned-timeline-v1"
+
+        var ascending: Bool { self == .photosOldest || self == .addedOldest || self == .videosOldest }
+        var byUpload: Bool { self == .added || self == .addedOldest }
+        var isVideoPage: Bool { self == .videos || self == .videosOldest }
+
+        var reversedPhotos: Feed? {
+            switch self {
+            case .photos: .photosOldest
+            case .photosOldest: .photos
+            case .added: .addedOldest
+            case .addedOldest: .added
+            default: nil
+            }
+        }
     }
 
     struct Coverage: Sendable {
@@ -48,7 +83,11 @@ actor LibraryIndexStore {
         var videos = 0
         var bytes: Int64 = 0
         var checked: [String: Date] = [:]
+        var counts: [String: Int] = [:]
+        var locations = 0
+        var stacks = 0
         var knownMonths = 0
+        var uploadMonths = 0
         var lastSync: Date?
     }
 
@@ -116,8 +155,18 @@ actor LibraryIndexStore {
             result.knownMonths += 1
             guard let count = Int(row[1]), count > 0, let checked = Double(row[3]) else { continue }
             result.assets += count
+            result.counts[row[0]] = count
             result.videos += Int(row[2]) ?? 0
             result.checked[row[0]] = Date(timeIntervalSince1970: checked)
+        }
+        let stats = try db.query("""
+            SELECT (SELECT count(*) FROM coordinates), (SELECT count(*) FROM stackMembers WHERE asset=cover),
+                   (SELECT count(DISTINCT strftime('%Y-%m-01',added,'unixepoch')) FROM facets)
+            """, [])
+        if let row = stats.first {
+            result.locations = Int(row[0]) ?? 0
+            result.stacks = Int(row[1]) ?? 0
+            result.uploadMonths = Int(row[2]) ?? 0
         }
         if let last = try db.query("SELECT validated FROM generations WHERE feed='last-sync'", []).first,
            let seconds = Double(last[0]) {
@@ -131,6 +180,26 @@ actor LibraryIndexStore {
     func finishSync(lease: IndexLease) throws -> Coverage {
         let db = try open()
         try db.transaction(lease) {
+            // Build upload-month totals during the background pass. The launch
+            // path never needs to scan or decode the entire asset catalog.
+            // Replacing a capture month cascades to just its upload totals.
+            let missing = try db.query("""
+                SELECT bucket FROM coverage c WHERE feed=? AND count>0 AND NOT EXISTS
+                    (SELECT 1 FROM uploadMonths u WHERE u.feed=c.feed AND u.taken=c.bucket)
+                """, [Feed.library.rawValue])
+            let aggregate = try db.statement("""
+                INSERT INTO uploadMonths(feed,taken,bucket,count)
+                SELECT m.feed,m.bucket,coalesce(strftime('%Y-%m-01',
+                    json_extract(a.payload,'$.added') + \(Date.timeIntervalBetween1970AndReferenceDate), 'unixepoch'),''),COUNT(*)
+                FROM membership m JOIN assets a ON a.id=m.asset
+                WHERE m.feed=? AND m.bucket=? GROUP BY 1,2,3
+                """)
+            for month in missing {
+                guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+                try aggregate.execute([Feed.library.rawValue, month[0]])
+            }
+            try db.run("DELETE FROM metadata WHERE kind='detail' AND key NOT IN (SELECT asset FROM facets)")
+            try db.run("DELETE FROM stackMembers WHERE asset NOT IN (SELECT asset FROM facets)")
             try db.run("INSERT OR REPLACE INTO generations VALUES('last-sync','',?)",
                        [String(Date().timeIntervalSince1970)])
         }
@@ -142,23 +211,49 @@ actor LibraryIndexStore {
         let db = try open()
         try db.transaction(lease) {
             try db.run("UPDATE coverage SET checked=0 WHERE feed=?", [Feed.library.rawValue])
+            try db.run("UPDATE generations SET validated=0 WHERE feed='camera'")
         }
     }
 
-    func opening(_ feed: Feed, lease: IndexLease) throws -> [Opening] {
+    /// Only date destinations and layout weights. Owned totals can seed the rail
+    /// even before a particular Photos order has been opened, never grid membership.
+    func railDirectory(_ feed: Feed, lease: IndexLease) throws -> [(id: String, count: Int)] {
+        guard let reversed = feed.reversedPhotos, lease.valid, !Task.isCancelled else { return [] }
+        let db = try open()
+        let owned = feed.byUpload
+            ? try db.query("SELECT bucket,SUM(count) FROM uploadMonths WHERE bucket<>'' GROUP BY bucket", [])
+            : try db.query("SELECT bucket,count FROM coverage WHERE feed=? AND count>0", [Feed.library.rawValue])
+        let weights = Dictionary(uniqueKeysWithValues: owned.map { ($0[0], Int($0[1]) ?? 0) })
+        // A saved grid directory also includes stack and sharing decisions.
+        // Reversing it is safe for month keys but never for asset rows.
+        var rows = try db.query("SELECT bucket,count FROM coverage WHERE feed=?", [feed.rawValue])
+        if rows.isEmpty { rows = try db.query("SELECT bucket,count FROM coverage WHERE feed=?", [reversed.rawValue]) }
+        if rows.isEmpty { rows = owned }
+        guard lease.valid, !Task.isCancelled else { return [] }
+        return rows.sorted { feed.ascending ? $0[0] < $1[0] : $0[0] > $1[0] }.map { row in
+            let count = Int(row[1]) ?? 0
+            return (row[0], count > 0 ? count : max(1, weights[row[0]] ?? 0))
+        }
+    }
+
+    func opening(_ feed: Feed, lease: IndexLease, allowLayoutPrefix: Bool = false) throws -> [Opening] {
         guard lease.valid, !Task.isCancelled else { return [] }
         let db = try open()
         let units = try db.query("""
-            SELECT bucket, count, lease FROM coverage WHERE feed=? ORDER BY bucket DESC LIMIT 2
+            SELECT bucket, count, lease FROM coverage WHERE feed=? ORDER BY bucket \(feed.ascending ? "ASC" : "DESC") LIMIT 2
             """, [feed.rawValue])
-        var budget = feed == .photos ? 500 : 250
+        var budget = feed.isVideoPage ? 250 : 500
         var result: [Opening] = []
         for unit in units {
-            guard let count = Int(unit[1]), count > 0, count <= budget else { break }
+            guard budget > 0, let total = Int(unit[1]), total > 0 else { break }
+            // A prefix can establish layout, never complete membership or a paging cursor.
+            let partial = total > budget
+            guard !partial || (allowLayoutPrefix && !feed.isVideoPage) else { break }
+            let count = min(total, budget)
             let data = try db.query("""
                 SELECT a.payload, a.revision, m.taken FROM membership m JOIN assets a ON a.id=m.asset
                 WHERE m.feed=? AND m.bucket=? ORDER BY m.ordinal LIMIT ?
-                """, [feed.rawValue, unit[0], String(count + 1)])
+                """, [feed.rawValue, unit[0], String(partial ? count : count + 1)])
             let decoder = JSONDecoder()
             let rows = try data.map { row in
                 var item = try decoder.decode(IndexedAsset.self, from: Data(row[0].utf8))
@@ -171,10 +266,10 @@ actor LibraryIndexStore {
                 LibraryIndexLog.event("read source=\(feed) stop=invalid-rows")
                 break
             }
-            result.append(Opening(rows: rows, key: unit[0], verified: unit[2] == lease.id))
+            result.append(Opening(rows: rows, key: unit[0], verified: !partial && unit[2] == lease.id))
             budget -= count
         }
-        return lease.valid ? result : []
+        return lease.valid && !Task.isCancelled ? result : []
     }
 
     /// A complete directory authorizes removal of vanished months. A lazy month fetch never does.
@@ -197,7 +292,11 @@ actor LibraryIndexStore {
                 let existing = try db.query("SELECT bucket,count FROM coverage WHERE feed=?", [name])
                 var unchanged = Set<String>()
                 for pair in existing {
-                    if let count = directory[pair[0]], Int(pair[1]) == count || pair[1] == "0" {
+                    // A revised count schedules a refetch. Keep the last accepted month until it commits.
+                    if let target = directory[pair[0]] {
+                        if Int(pair[1]) != target {
+                            try db.run("UPDATE coverage SET checked=0,lease='' WHERE feed=? AND bucket=?", [name, pair[0]])
+                        }
                         unchanged.insert(pair[0])
                     } else {
                         try db.run("DELETE FROM coverage WHERE feed=? AND bucket=?", [name, pair[0]])
@@ -217,6 +316,8 @@ actor LibraryIndexStore {
                 WHERE assets.payload<>excluded.payload OR (excluded.revision<>'' AND assets.revision<>excluded.revision)
                 """)
             let member = try db.statement("INSERT INTO membership VALUES(?,?,?,?,?)")
+            let position = try db.statement("INSERT INTO coordinates VALUES(?,?,?,?,?,?)")
+            let facet = try db.statement("INSERT INTO facets VALUES(?,?,?,?,?,?,?)")
             let previous = try db.statement("SELECT bucket FROM membership WHERE feed=? AND asset=?")
             let richer = try db.statement("SELECT payload FROM assets WHERE id=?")
             var seen = Set<String>()
@@ -233,12 +334,16 @@ actor LibraryIndexStore {
                           seen.insert(row.id).inserted else { throw Catalog.Failure.invalid }
                     var summary = row
                     summary.serverRevision = nil
-                    if row.projection == "unknown" || row.added == nil || feed == .library {
-                        try richer.execute([row.id]) { fields in
-                            guard let old = try? JSONDecoder().decode(IndexedAsset.self, from: Data(fields[0].utf8)) else { return }
-                            if row.projection == "unknown" { summary.projection = old.projection }
-                            if row.added == nil { summary.added = old.added }
-                            if feed == .library { summary.stackCount = old.stackCount }
+                    try richer.execute([row.id]) { fields in
+                        guard let old = try? JSONDecoder().decode(IndexedAsset.self, from: Data(fields[0].utf8)) else { return }
+                        if row.projection == "unknown" { summary.projection = old.projection }
+                        if row.added == nil { summary.added = old.added }
+                        if feed == .library { summary.stackCount = old.stackCount }
+                        if feed != .library {
+                            summary.latitude = old.latitude
+                            summary.longitude = old.longitude
+                            summary.city = old.city
+                            summary.country = old.country
                         }
                     }
                     let payload = String(decoding: try encoder.encode(summary), as: UTF8.self)
@@ -250,6 +355,14 @@ actor LibraryIndexStore {
                     try save.execute([row.id, payload, row.serverRevision ?? ""])
                     let taken = row.taken.map { String($0.timeIntervalSinceReferenceDate) } ?? ""
                     try member.execute([name, unit.key, String(ordinal), row.id, taken])
+                    if feed == .library {
+                        try facet.execute([name, row.id, unit.key, String(ordinal),
+                                           summary.added.map { String($0.timeIntervalSince1970) } ?? "",
+                                           row.video ? "1" : "0", row.favorite ? "1" : "0"])
+                        if let lat = row.latitude, let lon = row.longitude, (-90...90).contains(lat), (-180...180).contains(lon) {
+                            try position.execute([name, row.id, String(lat), String(lon), row.city ?? "", row.country ?? ""])
+                        }
+                    }
                 }
             }
             try db.run("INSERT OR REPLACE INTO generations VALUES(?,?,?)",
@@ -258,19 +371,274 @@ actor LibraryIndexStore {
         if let started { lastOpening[feed] = started }
     }
 
+    struct Selection: Equatable, Sendable {
+        var feed: Feed = .photos
+        var favorites = false
+        var camera = false
+        var videos: Bool?
+        var missingLocation = false
+
+        fileprivate var bucket: String {
+            feed.byUpload ? "strftime('%Y-%m-01', f.added, 'unixepoch')" : "f.bucket"
+        }
+
+        fileprivate var filter: String {
+            var conditions = ["(s.cover IS NULL OR s.cover=f.asset)"]
+            if feed.byUpload { conditions.append("typeof(f.added) IN ('real','integer')") }
+            if favorites { conditions.append("f.favorite=1") }
+            if camera { conditions.append("f.asset IN (SELECT asset FROM cameraInfo WHERE present=1)") }
+            if let videos { conditions.append(videos ? "f.video=1" : "f.video=0") }
+            if missingLocation { conditions.append("NOT EXISTS (SELECT 1 FROM coordinates WHERE asset=f.asset)") }
+            return conditions.joined(separator: " AND ")
+        }
+    }
+
+    /// Keep one bit per owned asset. Rechecking a timeline month replaces its facets,
+    /// so camera membership follows the asset itself, independent of the month.
+    enum CameraScan: Sendable {
+        case all
+        case uploads(Range<Date>)
+    }
+
+    func cameraScan(lease: IndexLease) throws -> CameraScan? {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        let db = try open()
+        guard let last = try db.query("SELECT validated FROM generations WHERE feed='camera'", []).first,
+              let checked = Double(last[0]), checked > Date().timeIntervalSince1970 - 86400 else { return .all }
+        let gaps = try db.query("""
+            SELECT count(*),min(added),max(added) FROM facets f
+            WHERE NOT EXISTS (SELECT 1 FROM cameraInfo c WHERE c.asset=f.asset)
+            """, [])[0]
+        guard gaps[0] != "0" else { return nil }
+        guard let start = Double(gaps[1]), let end = Double(gaps[2]) else { return .all }
+        return .uploads(Date(timeIntervalSince1970: floor(start))..<Date(timeIntervalSince1970: floor(end) + 1))
+    }
+
+    func saveCameraMatches(_ ids: Set<String>, scan: CameraScan, lease: IndexLease) throws {
+        let db = try open()
+        let matches = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+        try db.transaction(lease) {
+            var args = [matches]
+            var filter = ""
+            if case .uploads(let range) = scan {
+                filter = "WHERE added>=? AND added<?"
+                args += [String(range.lowerBound.timeIntervalSince1970), String(range.upperBound.timeIntervalSince1970)]
+            } else {
+                try db.run("DELETE FROM cameraInfo")
+                try db.run("INSERT OR REPLACE INTO generations VALUES('camera','',?)", [String(Date().timeIntervalSince1970)])
+            }
+            try db.run("""
+                INSERT OR REPLACE INTO cameraInfo
+                SELECT asset,asset IN (SELECT value FROM json_each(?)) FROM facets \(filter)
+                """, args)
+        }
+    }
+
+    /// A confirmed edit must update both the filter and the hearts in saved tiles.
+    func updateFavorites(_ ids: [String], value: Bool) throws {
+        let db = try open()
+        let keys = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+        try db.transaction(nil) {
+            try db.run("UPDATE facets SET favorite=? WHERE asset IN (SELECT value FROM json_each(?))",
+                       [value ? "1" : "0", keys])
+            try db.run("""
+                UPDATE assets SET payload=json_set(payload,'$.favorite',json(?)),changes=changes+1
+                WHERE id IN (SELECT value FROM json_each(?))
+                """, [value ? "true" : "false", keys])
+        }
+    }
+
+    /// A failed replacement leaves the previous grouping intact.
+    struct Stack: Sendable {
+        let cover: String
+        let members: [String]
+    }
+
+    func replaceStacks(_ stacks: [Stack], lease: IndexLease) throws {
+        let db = try open()
+        try db.transaction(lease) {
+            try db.run("DELETE FROM stackMembers")
+            let save = try db.statement("""
+                INSERT INTO stackMembers SELECT asset,?,? FROM facets WHERE asset=?
+                AND EXISTS (SELECT 1 FROM facets WHERE asset=?)
+                """)
+            for stack in stacks {
+                guard !stack.cover.isEmpty, stack.members.contains(stack.cover) else { throw Catalog.Failure.invalid }
+                for member in stack.members {
+                    guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+                    try save.execute([stack.cover, String(stack.members.count), member, stack.cover])
+                }
+            }
+            try db.run("INSERT OR REPLACE INTO generations VALUES('stacks','',?)", [String(Date().timeIntervalSince1970)])
+        }
+    }
+
+    /// Only the owned facet table supplies local membership. A previously visited shared feed
+    /// cannot bring a removed item back into the library. Return nil until grouping is available.
+    func localDirectory(_ selection: Selection, lease: IndexLease) throws -> [(id: String, count: Int)]? {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        let db = try open()
+        guard try !db.query("SELECT 1 FROM generations WHERE feed='stacks'", []).isEmpty else { return nil }
+        if selection.camera, try db.query("SELECT 1 FROM generations WHERE feed='camera'", []).isEmpty { return nil }
+        if selection.camera || selection.favorites || selection.videos != nil {
+            // A missing month cannot establish a complete filtered rail or an empty result.
+            if try !db.query("SELECT 1 FROM coverage WHERE feed=? AND count=0 LIMIT 1", [Feed.library.rawValue]).isEmpty {
+                return nil
+            }
+        }
+        let rows = try db.query("""
+            SELECT \(selection.bucket),count(*) FROM facets f LEFT JOIN stackMembers s ON f.asset=s.asset
+            WHERE \(selection.filter) GROUP BY 1 ORDER BY 1 \(selection.feed.ascending ? "ASC" : "DESC")
+            """, [])
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        return rows.compactMap { row in
+            guard !row[0].isEmpty, let count = Int(row[1]) else { return nil }
+            return (row[0], count)
+        }
+    }
+
+    static let localPageSize = 500
+
+    func localRows(_ selection: Selection, month: String, offset: Int = 0, limit: Int = localPageSize,
+                   lease: IndexLease) throws -> [IndexedAsset] {
+        guard lease.valid, !Task.isCancelled, offset >= 0, (1...Self.localPageSize).contains(limit) else { throw CancellationError() }
+        let db = try open()
+        let direction = selection.feed.ascending ? "ASC" : "DESC"
+        let capture = selection.feed.ascending ? "f.bucket ASC,f.ordinal DESC" : "f.bucket DESC,f.ordinal ASC"
+        // Prefer the server's exact rank when upload and capture times collide.
+        let order = selection.feed.byUpload
+            ? "f.added \(direction), CAST(m.taken AS REAL) \(direction), exact.ordinal IS NULL, exact.ordinal, \(capture)"
+            : capture
+        let rows = try db.query("""
+            SELECT a.payload,m.taken,s.size,a.revision,f.favorite FROM facets f
+            JOIN membership m ON m.feed=f.feed AND m.asset=f.asset
+            JOIN assets a ON a.id=f.asset
+            LEFT JOIN stackMembers s ON f.asset=s.asset
+            LEFT JOIN membership exact ON exact.feed=? AND exact.asset=f.asset AND exact.bucket=?
+            WHERE \(selection.bucket)=? AND \(selection.filter)
+                AND EXISTS (SELECT 1 FROM generations WHERE feed='stacks')
+            ORDER BY \(order) LIMIT ? OFFSET ?
+            """, [selection.feed.rawValue, month, month, String(limit), String(offset)])
+        let decoder = JSONDecoder()
+        return try rows.map { fields in
+            guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+            var row = try decoder.decode(IndexedAsset.self, from: Data(fields[0].utf8))
+            guard row.owner == owner, !row.id.isEmpty, row.ratio > 0 else { throw Catalog.Failure.invalid }
+            row.taken = Double(fields[1]).map(Date.init(timeIntervalSinceReferenceDate:))
+            row.stackCount = Int(fields[2])
+            row.favorite = fields[4] == "1"
+            row.serverRevision = fields[3].isEmpty ? nil : fields[3]
+            return row
+        }
+    }
+
+    struct Location: Sendable {
+        let id: String
+        let latitude: Double
+        let longitude: Double
+        let city: String?
+        let country: String?
+    }
+
+    func locations(favorites: Bool, lease: IndexLease) throws -> [Location] {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        return try open().query("""
+            SELECT c.asset,lat,lon,city,country FROM coordinates c JOIN facets f ON f.asset=c.asset
+            WHERE (?='0' OR f.favorite=1) ORDER BY f.bucket DESC,f.ordinal
+            """, [favorites ? "1" : "0"]).compactMap { row in
+            guard let latitude = Double(row[1]), let longitude = Double(row[2]) else { return nil }
+            return Location(id: row[0], latitude: latitude, longitude: longitude,
+                            city: row[3].isEmpty ? nil : row[3], country: row[4].isEmpty ? nil : row[4])
+        }
+    }
+
+    enum Record: String, Sendable {
+        case albums, tags, folders, people, memories, detail, place, collection
+    }
+
+    func cached<T: Decodable & Sendable>(_ type: T.Type, kind: Record, key: String = "", lease: IndexLease) throws -> T? {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        let db = try open()
+        let rows = try db.query("""
+            SELECT payload FROM metadata WHERE kind=? AND key=? AND expires>?
+                AND (kind!='detail' OR EXISTS (SELECT 1 FROM facets WHERE asset=metadata.key))
+            """, [kind.rawValue, key, String(Date().timeIntervalSince1970)])
+        guard let payload = rows.first?.first, lease.valid else { return nil }
+        return try JSONDecoder().decode(type, from: Data(payload.utf8))
+    }
+
+    func save<T: Encodable & Sendable>(_ value: T, kind: Record, key: String = "", lease: IndexLease) throws {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        let db = try open()
+        let payload = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+        let now = Date().timeIntervalSince1970
+        let expiry = now + (kind == .place ? 30 : 7) * 86400
+        try db.transaction(lease) {
+            if kind == .detail, try db.query("SELECT 1 FROM facets WHERE asset=?", [key]).isEmpty { return }
+            try db.run("DELETE FROM metadata WHERE expires<=?", [String(now)])
+            try db.run("INSERT OR REPLACE INTO metadata VALUES(?,?,?,?)", [kind.rawValue, key, payload, String(expiry)])
+            try db.run("""
+                DELETE FROM metadata WHERE rowid IN
+                  (SELECT rowid FROM metadata WHERE kind=? ORDER BY expires DESC LIMIT -1 OFFSET ?)
+                """, [kind.rawValue, kind == .place ? "10000" : "2000"])
+        }
+    }
+
+    /// A collection can only reference the current owned timeline. Never persist copies of its assets.
+    func members(_ ids: [String], lease: IndexLease) throws -> [IndexedAsset] {
+        guard !ids.isEmpty, lease.valid, !Task.isCancelled else { return [] }
+        let ordered = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+        let rows = try open().query("""
+            SELECT a.payload,m.taken FROM json_each(?) j JOIN facets f ON f.asset=j.value
+            JOIN membership m ON m.feed=f.feed AND m.asset=f.asset JOIN assets a ON a.id=f.asset ORDER BY j.key
+            """, [ordered])
+        let decoder = JSONDecoder()
+        return try rows.map { fields in
+            guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+            var item = try decoder.decode(IndexedAsset.self, from: Data(fields[0].utf8))
+            guard item.owner == owner else { throw Catalog.Failure.invalid }
+            item.taken = Double(fields[1]).map(Date.init(timeIntervalSinceReferenceDate:))
+            return item
+        }
+    }
+
+    func updateCollection(key: String, month: String, ids: [String], lease: IndexLease) throws {
+        var collection = try cached(IndexedCollection.self, kind: .collection, key: key, lease: lease) ?? IndexedCollection()
+        collection.months[month] = ids
+        try save(collection, kind: .collection, key: key, lease: lease)
+    }
+
+    func clearMetadata() throws {
+        try open().run("DELETE FROM metadata WHERE kind IN ('detail','place')")
+    }
+
     func invalidate(_ ids: Set<String>?) throws {
         guard !retired else { return }
         let db = try open()
         try db.transaction(nil) {
             if let ids {
+                let clearUploads = try db.statement("""
+                    DELETE FROM uploadMonths WHERE taken IN
+                        (SELECT bucket FROM membership WHERE feed=? AND asset=?)
+                    """)
                 let dirty = try db.statement("""
                     UPDATE coverage SET count=0,lease='' WHERE (feed,bucket) IN
                     (SELECT feed,bucket FROM membership WHERE asset=?)
                     """)
-                for id in ids { try dirty.execute([id]) }
+                let clearDetails = try db.statement("DELETE FROM metadata WHERE kind='detail' AND key=?")
+                for id in ids {
+                    try clearDetails.execute([id])
+                    try clearUploads.execute([Feed.library.rawValue, id])
+                    try dirty.execute([id])
+                }
                 try db.run("DELETE FROM membership WHERE (feed,bucket) IN (SELECT feed,bucket FROM coverage WHERE count=0)")
+                // Keep ID-only collection memberships. Their join excludes removed rows immediately.
+                try db.run("DELETE FROM metadata WHERE kind IN ('albums','memories','place')")
             } else {
                 try db.run("DELETE FROM coverage")
+                try db.run("DELETE FROM cameraInfo")
+                try db.run("DELETE FROM generations WHERE feed IN ('camera','stacks','last-sync')")
+                try db.run("DELETE FROM metadata")
             }
             try db.run("UPDATE identity SET epoch=epoch+1")
         }
@@ -319,6 +687,46 @@ private final class Catalog {
                     try run("ALTER TABLE coverage ADD COLUMN checked REAL")
                     try run("PRAGMA user_version=2")
                 }
+            }
+        }
+        try run("""
+            CREATE TABLE IF NOT EXISTS uploadMonths(feed TEXT,taken TEXT,bucket TEXT,count INTEGER,
+                PRIMARY KEY(feed,taken,bucket), FOREIGN KEY(feed,taken) REFERENCES coverage(feed,bucket) ON DELETE CASCADE)
+            """)
+        try run("""
+            CREATE TABLE IF NOT EXISTS metadata(kind TEXT,key TEXT,payload TEXT,expires REAL,
+                PRIMARY KEY(kind,key))
+            """)
+        try run("""
+            CREATE INDEX IF NOT EXISTS metadata_expiry ON metadata(kind,expires)
+            """)
+        try run("""
+            CREATE TABLE IF NOT EXISTS coordinates(feed TEXT,asset TEXT PRIMARY KEY,lat REAL,lon REAL,city TEXT,country TEXT,
+                FOREIGN KEY(feed,asset) REFERENCES membership(feed,asset) ON DELETE CASCADE)
+            """)
+        try run("""
+            CREATE TABLE IF NOT EXISTS stackMembers(asset TEXT PRIMARY KEY,cover TEXT,size INTEGER)
+            """)
+        try run("""
+            CREATE TABLE IF NOT EXISTS facets(feed TEXT,asset TEXT PRIMARY KEY,bucket TEXT,ordinal INTEGER,added REAL,video INTEGER,favorite INTEGER,
+                FOREIGN KEY(feed,asset) REFERENCES membership(feed,asset) ON DELETE CASCADE)
+            """)
+        try run("""
+            CREATE TABLE IF NOT EXISTS cameraInfo(asset TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,present INTEGER)
+            """)
+        try run("CREATE INDEX IF NOT EXISTS byCapture ON facets(bucket,ordinal)")
+        try run("CREATE INDEX IF NOT EXISTS byUploadMonth ON facets(strftime('%Y-%m-01',added,'unixepoch'),added)")
+        // Upgrade existing checkpoints once. Missing GPS data is refreshed by the next background pass.
+        if try query("SELECT 1 FROM generations WHERE feed='facets-v1'", []).isEmpty {
+            try transaction(nil) {
+                try run("""
+                    INSERT INTO facets SELECT m.feed,m.asset,m.bucket,m.ordinal,
+                        coalesce(json_extract(a.payload,'$.added') + \(Date.timeIntervalBetween1970AndReferenceDate),''),
+                        json_extract(a.payload,'$.video'),json_extract(a.payload,'$.favorite')
+                    FROM membership m JOIN assets a ON a.id=m.asset WHERE m.feed=?
+                    """, [LibraryIndexStore.Feed.library.rawValue])
+                try run("UPDATE coverage SET checked=0 WHERE feed=?", [LibraryIndexStore.Feed.library.rawValue])
+                try run("INSERT INTO generations VALUES('facets-v1','',0)")
             }
         }
     }

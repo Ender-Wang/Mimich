@@ -14,7 +14,7 @@ struct ExploreMarker: Decodable, Identifiable, Sendable {
     var city: String?
 }
 
-struct ExploreTag: Decodable, Identifiable, Hashable, Sendable {
+struct ExploreTag: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let value: String

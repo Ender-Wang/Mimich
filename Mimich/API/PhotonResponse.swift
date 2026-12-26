@@ -12,7 +12,7 @@ struct PlaceCoordinate: Hashable, Sendable {
     }
 }
 
-struct PlaceLocation: Equatable, Sendable {
+struct PlaceLocation: Codable, Equatable, Sendable {
     let title: String
     let address: String
     let countryCode: String

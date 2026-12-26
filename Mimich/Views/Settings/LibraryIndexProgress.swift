@@ -8,7 +8,7 @@ private extension LibraryIndexSync {
         case .indexing: "Indexing…"
         case .paused: "Paused"
         case .current: "Up to date"
-        case .incomplete: "Some months skipped"
+        case .incomplete: collectionFailures > 0 ? "Some collections need a retry" : "Some months skipped"
         case .failed: "Couldn’t update the index"
         }
     }
@@ -30,6 +30,7 @@ struct LibraryIndexButton: View {
         Button { presented.toggle() } label: {
             Group {
                 switch sync.indicator {
+                case .waiting: Image(systemName: "circle.dashed")
                 case .paused: Image(systemName: "pause.circle")
                 case .warning: Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
                 case .complete: Image(systemName: "checkmark.circle").foregroundStyle(.green)
@@ -73,6 +74,7 @@ struct LibraryIndexButton: View {
 
 struct LibraryIndexSettings: View {
     let session: AccountServices
+    @State private var clearError: String?
 
     var body: some View {
         if let sync = session.libraryIndex?.background {
@@ -86,10 +88,18 @@ struct LibraryIndexSettings: View {
                     }
                 }
                 LibraryIndexAction(sync: sync).mimichLabelHover()
+                Button("Clear Cached Details and Places") {
+                    Task {
+                        clearError = nil
+                        do { try await session.clearCachedDetails() }
+                        catch { clearError = error.localizedDescription }
+                    }
+                }
+                if let clearError { Text(clearError).foregroundStyle(.secondary) }
             } header: {
                 SettingsHeading.libraryIndex
             } footer: {
-                Text("Mimich indexes metadata for your photos and videos on the timeline while the app is open. Filters and sort order don’t affect indexing. Offline Photos saves media separately.")
+                Text("Mimich automatically shows previously visible photos from this account, even offline. Photos hidden or locked on another device may remain visible until the next sync. Media availability depends on what’s saved on this Mac.")
             }
         }
     }
@@ -130,7 +140,13 @@ private struct LibraryIndexSummary: View {
             LabeledContent("Photos", value: (saved.assets - saved.videos).formatted())
                 .padding(.top, 4)
             LabeledContent("Videos", value: saved.videos.formatted())
-            LabeledContent("Months", value: "\(saved.checked.count.formatted()) / \(saved.knownMonths.formatted())")
+            LabeledContent("Months by Date Taken", value: "\(saved.checked.count.formatted()) / \(saved.knownMonths.formatted())")
+            LabeledContent("Months by Date Added", value: saved.uploadMonths.formatted())
+            if sync.albumsTotal > 0 {
+                LabeledContent("Private Albums", value: "\(sync.albumsIndexed.formatted()) / \(sync.albumsTotal.formatted())")
+            }
+            LabeledContent("With Location", value: saved.locations.formatted())
+            LabeledContent("Stacks", value: saved.stacks.formatted())
             LabeledContent("Database", value: ImmichByteCount.format(saved.bytes))
         }
         .monospacedDigit()
@@ -146,7 +162,8 @@ private struct LibraryIndexAction: View {
         case .checking, .indexing: Button("Pause") { sync.pause() }
         case .paused: Button("Resume") { sync.sync() }
         case .incomplete, .failed: Button("Retry") { sync.sync() }
-        case .current, .idle: Button("Check All Months") { sync.sync(recheckAll: true) }
+        case .idle: EmptyView()
+        case .current: Button("Check All Months") { sync.sync(recheckAll: true) }
         }
     }
 }

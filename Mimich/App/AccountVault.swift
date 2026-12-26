@@ -94,7 +94,11 @@ enum AccountVault {
     static func proxyProfile(for key: String) throws -> ProxyProfile? { try read().serverProxies?[key] }
 
     static func proxy(for key: String) throws -> ServerProxy? {
-        switch try proxyProfile(for: key) {
+        try resolve(proxyProfile(for: key))
+    }
+
+    static func resolve(_ profile: ProxyProfile?) throws -> ServerProxy? {
+        switch profile {
         case .some(.configured(let proxy)): proxy
         case .some(.invalid): throw ProxyError.invalidProfile
         case nil: nil
@@ -128,6 +132,14 @@ enum AccountVault {
     static func selectedEntry() throws -> Entry? {
         let contents = try read()
         return contents.entries.first { $0.id == contents.selected }
+    }
+
+    /// Read the selection, credential and proxy from one Keychain snapshot.
+    static func launchAccount() throws -> (entries: [Entry], selected: Entry?, profile: ProxyProfile?) {
+        let contents = try read()
+        let selected = contents.entries.first { $0.id == contents.selected }
+        let profile = selected.flatMap { contents.serverProxies?[ServerProxy.serverKey($0.account.serverURL)] }
+        return (contents.entries, selected, profile)
     }
     static func save(account: AccountStore.Account, user: User) throws {
         try save(account: account, user: user, in: read())

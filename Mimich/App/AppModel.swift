@@ -38,6 +38,54 @@ final class AppModel {
     private(set) var switching = false
     private(set) var currentAccountID: String?
     private(set) var offlineLaunch: OfflineLaunch?
+
+    /// Only exposes cached responses. No signed-in services or request fallback before verification.
+    struct CatalogLaunch {
+        let store: LibraryIndexStore
+        let lease: IndexLease
+        let selection: LibraryIndexStore.Selection
+        let directory: [(id: String, count: Int)]
+        let synced: Date?
+        private let client: ImmichClient
+
+        @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String) async throws {
+            let options = WindowBrowsing(account: account)
+            guard let query = LibraryIndexStore.Selection.browsing(options[.library]) else { throw CancellationError() }
+            let lease = IndexLease()
+            guard let months = try await store.localDirectory(query, lease: lease), !months.isEmpty else {
+                throw CancellationError()
+            }
+            self.lease = lease
+            self.store = store
+            self.client = client
+            selection = query
+            directory = months
+            synced = try await store.coverage().lastSync
+        }
+
+        @concurrent func artwork(_ id: String, preview: Bool) async -> CGImage? {
+            guard lease.valid, !Task.isCancelled, let cache = client.session.configuration.urlCache else { return nil }
+            let sizes: [ImmichClient.ThumbnailSize] = preview ? [.fullsize, .preview, .thumbnail] : [.thumbnail, .preview]
+            for size in sizes {
+                let request = client.thumbnailRequest(id, size: size)
+                if let hit = cache.cachedResponse(for: request), let http = hit.response as? HTTPURLResponse,
+                   http.statusCode == 200, let image = ImagePipeline.decode(hit.data, maxPixelSize: preview ? 1600 : 384) {
+                    return lease.valid && !Task.isCancelled ? image : nil
+                }
+            }
+            return nil
+        }
+    }
+
+    private(set) var catalogLaunch: CatalogLaunch? {
+        didSet { oldValue?.lease.cancel() }
+    }
+
+    private func clearLaunch() {
+        catalogLaunch = nil
+        offlineLaunch = nil
+    }
+
     var accountError: String?
 
     var services: AccountServices? {
@@ -48,7 +96,10 @@ final class AppModel {
     @ObservationIgnored private var offlineStores: [UUID: OfflinePhotoStore] = [:]
     @ObservationIgnored private var indexStores: [UUID: LibraryIndexStore] = [:]
 
-    init() { MacIntegrationRouter.shared.app = self }
+    init() {
+        LaunchTrace.mark("app-model")
+        MacIntegrationRouter.shared.app = self
+    }
 
     private func refreshEntries() throws {
         entries = try AccountVault.loadEntries()
@@ -64,7 +115,7 @@ final class AppModel {
     }
 
     func retryOfflineValidation() async {
-        guard case .signedOut = phase, offlineLaunch != nil, !switching else { return }
+        guard case .signedOut = phase, offlineLaunch != nil || catalogLaunch != nil, !switching else { return }
         phase = .launching
         await restore()
     }
@@ -109,28 +160,44 @@ final class AppModel {
 
     private func restoreAccount() async {
         do {
-            try refreshEntries()
+            LaunchTrace.mark("restore")
+            let snapshot = try AccountVault.launchAccount()
+            entries = snapshot.entries
             PhotonPlaceLookup.adoptLegacyPreferences(accounts: entries.map(\.id))
-            let selected = try AccountVault.selectedEntry()
+            let selected = snapshot.selected
             guard let account = selected?.account ?? AccountVault.legacyAccountForMigration else {
                 phase = .signedOut
                 return
             }
             currentAccountID = selected?.id
-            let client = try AccountVault.client(for: account)
+            // Keep saved accounts available for repair even if the selected proxy is invalid.
+            let client = try selected == nil
+                ? AccountVault.client(for: account)
+                : AccountVault.client(for: account, proxy: AccountVault.resolve(snapshot.profile))
+            LaunchTrace.mark("identity-request")
             // The cache and identity request run independently. The network result owns the decision to retain it.
             let cacheTask = Task {
-                if let selected, let store = offlineStore(selected) { await readOfflineLaunch(for: selected, from: store) }
+                guard let selected else { return }
+                if let store = indexStore(selected), let authorization = selected.offlineAuthorization,
+                   selected.account.apiURL == client.apiURL, currentAccountID == selected.id,
+                   let launch = try? await CatalogLaunch(store: store, client: client.accountIsolated(userID: authorization.uuidString),
+                                                        account: selected.id),
+                   !Task.isCancelled, currentAccountID == selected.id, case .launching = phase {
+                    catalogLaunch = launch
+                    LibraryIndexLog.event("launch source=\(launch.selection.feed) railMonths=\(launch.directory.count) mode=local")
+                }
+                if let store = offlineStore(selected) { await readOfflineLaunch(for: selected, from: store) }
             }
             let user: User?
             do {
                 let identity = try await client.currentUser()
                 if let selected, identity.id != selected.userID { throw ImmichError.unauthorized(nil) }
+                LaunchTrace.mark("identity-verified")
                 user = identity
             }
             catch ImmichError.unauthorized {
                 cacheTask.cancel()
-                offlineLaunch = nil
+                clearLaunch()
                 currentAccountID = nil
                 phase = .signedOut
                 if let selected {
@@ -152,7 +219,7 @@ final class AppModel {
                     return
                 }
                 cacheTask.cancel()
-                offlineLaunch = nil
+                clearLaunch()
                 if selected?.offlineAuthorization != nil {
                     accountError = error.localizedDescription
                     phase = .signedOut
@@ -164,15 +231,17 @@ final class AppModel {
             }
             cacheTask.cancel()
             if let user {
-                try AccountVault.save(account: account, user: user)
-                try refreshEntries()
+                if selected?.offlineAuthorization == nil || selected?.name != user.name || selected?.email != user.email {
+                    try AccountVault.save(account: account, user: user)
+                    try refreshEntries()
+                }
                 currentAccountID = account.apiURL.absoluteString + "|" + user.id
             }
             // Credential identity is stable even before a legacy user's ID is available.
-            let fallback = try JSONEncoder().encode(account.credential).base64EncodedString()
-            start(client: client, user: user, cacheUserID: user?.id ?? selected?.userID ?? "offline-" + fallback)
+            let cacheID = try user?.id ?? selected?.userID ?? "offline-" + JSONEncoder().encode(account.credential).base64EncodedString()
+            start(client: client, user: user, cacheUserID: cacheID)
         } catch {
-            offlineLaunch = nil
+            clearLaunch()
             accountError = error.localizedDescription
             phase = .signedOut
         }
@@ -228,7 +297,7 @@ final class AppModel {
     }
 
     private func finishCredentialCutover(id: String, replacing: Bool) {
-        offlineLaunch = nil
+        clearLaunch()
         guard replacing, currentAccountID == id, let services else { return }
         endSession(services)
         phase = .signedOut
@@ -324,7 +393,7 @@ final class AppModel {
         // Finder access: the account's location and its server key go too.
         Task { await FinderAccessModel.shared.accountRemoved(apiURL: entry.account.apiURL, userID: entry.userID, client: cleanupClient) }
         if currentAccountID == entry.id {
-            offlineLaunch = nil
+            clearLaunch()
             let old = services
             if let old { endSession(old) }
             phase = .signedOut
@@ -339,6 +408,7 @@ final class AppModel {
         services.libraryIndex?.stop()
         services.photon.retire()
         services.bootstrapTask?.cancel()
+        services.versionTask?.cancel()
         services.notificationTask?.cancel()
         services.upload.cancelAll()
         services.offline?.cancel()
@@ -369,7 +439,7 @@ final class AppModel {
     }
 
     private func start(client: ImmichClient, user: User?, cacheUserID: String, preservingCache: Bool = false) {
-        offlineLaunch = nil
+        clearLaunch()
         accountError = nil
         let entry = entries.first { $0.id == currentAccountID }
         let transportCacheID = entry?.offlineAuthorization?.uuidString ?? cacheUserID
@@ -427,7 +497,7 @@ final class AccountServices {
     var explorePreferences: ExplorePreferences?
     var exploreTags: [ExploreTag] = []
     var exploreTagsEnabled = false
-    @ObservationIgnored private var exploreTagsLoaded = false
+    @ObservationIgnored private(set) var exploreTagsLoaded = false
     @ObservationIgnored private var exploreTagsTask: Task<Void, Never>?
     @ObservationIgnored private var mapStyles: ExploreMapStyles?
     @ObservationIgnored private var mapStylesTask: Task<ExploreMapStyles, Error>?
@@ -447,12 +517,22 @@ final class AccountServices {
         if let task = exploreTagsTask { await task.value; if !refresh { return } }
         guard refresh || !exploreTagsLoaded else { return }
         let task = Task {
+            let ticket = libraryIndex?.lease
             do {
                 explorePreferences = try await client.explorePreferences()
                 exploreTagsEnabled = explorePreferences?.tags?.enabled == true
+                if exploreTagsEnabled, exploreTags.isEmpty, let libraryIndex,
+                   let local = await libraryIndex.read([ExploreTag].self, .tags) { exploreTags = local }
                 exploreTags = exploreTagsEnabled ? try await client.exploreTags().sorted { $0.value.localizedStandardCompare($1.value) == .orderedAscending } : []
+                if let ticket, let libraryIndex {
+                    await libraryIndex.write(exploreTags, .tags, lease: ticket)
+                    LibraryIndexLog.event("collections tagsFetched=\(exploreTags.count)")
+                }
                 exploreTagsLoaded = true
-            } catch { handle(error) }
+            } catch {
+                exploreTagsLoaded = false
+                handle(error)
+            }
         }
         exploreTagsTask = task
         await task.value
@@ -485,6 +565,7 @@ final class AccountServices {
         }
         self.upload.onError = { [weak self] in self?.handle($0) } // Upload
         self.user = user
+        self.photon.resultCache = libraryIndex
     }
 
     func invalidateOfflineForMutation(ids: Set<String>, changesVisibility: Bool = true, _ operation: () async throws -> Void) async throws {
@@ -505,6 +586,18 @@ final class AccountServices {
     }
 
     @ObservationIgnored var bootstrapTask: Task<Void, Never>?
+    @ObservationIgnored fileprivate var versionTask: Task<ServerVersion?, Never>?
+
+    func resolveVersion() async {
+        guard version == nil else { return }
+        let task = versionTask ?? Task { [client] in try? await client.serverVersion() }
+        versionTask = task
+        let result = await task.value
+        guard versionTask == task, !task.isCancelled else { return }
+        versionTask = nil
+        version = result
+        LaunchTrace.mark("version-response")
+    }
     var notifications: [AccountNotification] = []
     var notificationsAvailable = true
     var notificationError: String?
@@ -537,10 +630,9 @@ final class AccountServices {
         startNotifications()
         async let offlineMembership: Void = offline?.revalidateMembership(client: client, handle: handle) ?? ()
         async let features = try? client.serverFeatures()
-        async let version = try? client.serverVersion()
+        await resolveVersion()
         self.features = await features ?? ServerFeatures()
         guard !Task.isCancelled else { return }
-        self.version = await version
         if self.user == nil, let user = try? await client.currentUser(), !Task.isCancelled {
             if cacheUserID != user.id {
                 photon.retire()
@@ -609,16 +701,29 @@ final class AccountServices {
     }
 
     func reloadAlbums() async {
+        let ticket = libraryIndex?.lease
+        if albums.isEmpty, let libraryIndex, let local = await libraryIndex.read([IndexedAlbum].self, .albums),
+           albums.isEmpty { albums = local.map(\.album) }
         do {
             albums = try await client.albumCollections(legacy: (version?.major ?? 3) < 3).sorted { // Albums
                 ($0.lastModifiedAssetTimestamp ?? "") > ($1.lastModifiedAssetTimestamp ?? "")
             }
             albumsLoadError = nil
+            if let ticket, let owner = user?.id {
+                let local = albums.compactMap { IndexedAlbum($0, owner: owner) }
+                await libraryIndex?.write(local, .albums, lease: ticket)
+            }
         } catch {
             guard !Task.isCancelled else { return }
             albumsLoadError = error.localizedDescription
             handle(error)
         }
+    }
+
+    func clearCachedDetails() async throws {
+        guard let libraryIndex else { return }
+        photon.invalidateRequests()
+        try await libraryIndex.clearCachedDetails()
     }
 
     func invalidateGrids() {

@@ -62,6 +62,11 @@ struct Offline: Error {}
         // A loads: its own details, editable, with its albums.
         var task = loads.start("A")
         precondition(loads.state.phase(for: "A") == .loading && !loads.state.canEdit("A"))
+        await loads.waitForAsset("A")
+        loads.state.preview(asset("A", description: "cached"), for: "A")
+        loads.state.preview(asset("B"), for: "B")
+        precondition(loads.state.asset?.id == "A" && loads.state.phase(for: "A") == .stale)
+        precondition(!loads.state.canEdit("A"))
         await loads.answer("A", .success(asset("A")))
         await loads.answerAlbums("A", ["Trip"])
         await task.value

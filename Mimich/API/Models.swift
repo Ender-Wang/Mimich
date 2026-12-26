@@ -146,7 +146,7 @@ extension AssetResponse {
     }
 }
 
-struct Exif: Decodable, Sendable {
+struct Exif: Codable, Sendable {
     var projectionType: String? // Metadata: panoramas cannot be edited.
     var make: String?
     var model: String?
@@ -233,7 +233,7 @@ struct Album: Decodable, Sendable, Identifiable, Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
-struct Person: Decodable, Sendable, Identifiable, Hashable {
+struct Person: Codable, Sendable, Identifiable, Hashable {
     let id: String
     let name: String
     var isHidden: Bool

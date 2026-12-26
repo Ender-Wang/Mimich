@@ -90,6 +90,7 @@ struct AssetItem: Identifiable, Hashable, Sendable {
     var city: String? = nil
     var country: String? = nil
     var visibility: String? = nil
+    var provisional = false
     var hasLocation: Bool { latitude != nil && longitude != nil }
 
     init(_ r: AssetResponse) {
@@ -138,7 +139,17 @@ struct AssetItem: Identifiable, Hashable, Sendable {
                   date: row.taken, livePhotoVideoID: row.liveVideo, stackCount: row.stackCount)
         projection = PhotoProjection(rawValue: row.projection) ?? .unknown
         addedDate = row.added
+        latitude = row.latitude
+        longitude = row.longitude
+        city = row.city
+        country = row.country
         visibility = "timeline"
+    }
+
+    static func preview(_ row: IndexedAsset) -> AssetItem {
+        var item = AssetItem(indexed: row)
+        item.provisional = true
+        return item
     }
 
     private init(id: String, ownerId: String?, isVideo: Bool, isFavorite: Bool, isTrashed: Bool, thumbhash: String?, ratio: Double,
@@ -353,7 +364,10 @@ final class AssetGridModel {
         }
         PhotonLog.event("lookup source=viewer")
         do {
-            let location = try await session.services.photon.lookup(point, country: country, allowPublic: true)
+            let asset = item(request.id)
+            let cacheAllowed = asset?.ownerId == session.user?.id && asset?.visibility == "timeline"
+            let location = try await session.services.photon.lookup(point, country: country, allowPublic: true,
+                                                                   cacheAllowed: cacheAllowed)
             guard !Task.isCancelled, request == placeRequest else { return }
             viewerPlace = ViewerPlace(request: request, point: point, city: city, location: location)
             guard let location else {
@@ -398,6 +412,17 @@ final class AssetGridModel {
         private let ticket = UUID()
     }
     var timelineJump: TimelineJump?
+
+    private var openingMonths: [(id: String, count: Int)] = []
+
+    var timelineRailSections: [(id: String, count: Int)] {
+        if !openingMonths.isEmpty { return openingMonths }
+        return sections.map { ($0.id, shownCount($0)) }
+    }
+
+    func waitForRailDirectory() async {
+        if !openingMonths.isEmpty { await loadTask?.value }
+    }
 
     func changeTimelineMode(_ mode: LibraryMode) {
         guard source.supportsDateGrouping, mode != timelineMode else { return }
@@ -516,6 +541,23 @@ final class AssetGridModel {
     @ObservationIgnored private var loadGeneration = UUID()
     @ObservationIgnored private var visibleKeys = Set<String>()
     @ObservationIgnored private var refreshingIndex = false
+    @ObservationIgnored private var localSelection: LibraryIndexStore.Selection?
+    @ObservationIgnored private var preparedCatalogLease: IndexLease?
+    @ObservationIgnored private var localCollection: IndexedCollection?
+    private var showingCatalog: Bool { localSelection != nil || localCollection != nil }
+
+    private var collectionKey: String? {
+        guard !isPaged, arrangement?.isFiltered != true else { return nil }
+        switch source {
+        case .album(let id):
+            guard let album = session?.albums.first(where: { $0.id == id }), !album.shared else { return nil }
+            return IndexedCollection.key(id)
+        case .person(let id): return "person:" + id + ":" + (arrangement?.sortBy.rawValue ?? "")
+        case .explore(.tag(let id)): return "tag:" + id + ":" + (arrangement?.sortBy.rawValue ?? "")
+        default: return nil
+        }
+    }
+    @ObservationIgnored private var localTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var indexScrolling = false { didSet { resumeIndexRefresh() } }
     @ObservationIgnored var indexTransition = false { didSet { resumeIndexRefresh() } }
     @ObservationIgnored private var waitingRefresh: CheckedContinuation<Void, Never>?
@@ -533,8 +575,14 @@ final class AssetGridModel {
     private(set) var restoration: Restoration?
 
     private var libraryIndex: LibraryIndex? {
-        guard source.supportsDateGrouping, arrangement == GridArrangement() else { return nil }
+        guard source.supportsDateGrouping, let arrangement, !arrangement.isFiltered else { return nil }
         return session?.services.libraryIndex
+    }
+
+    private var indexFeed: LibraryIndexStore.Feed {
+        var options = arrangement ?? GridArrangement()
+        if !dateAdded { options.sortBy = .dateTaken }
+        return .timeline(options, videos: source == .videos)
     }
 
     private func resumeIndexRefresh(force: Bool = false) {
@@ -634,7 +682,15 @@ final class AssetGridModel {
 
     private var filtersByCameraMetadata: Bool { source == .recentlyTaken || arrangement?.show == .withCameraInfo }
 
-    var isPaged: Bool { source.timelineQuery == nil || searchesTimeline || filtersByCameraMetadata }
+    /// A filtered catalog already has every month. Keep its rail while checking visible
+    /// months instead of replacing it with the first page of a metadata search.
+    private var usesIndexedMonths: Bool {
+        guard let localSelection, !sections.isEmpty else { return false }
+        return (source == .library || source == .videos)
+            && (localSelection.camera || localSelection.favorites || localSelection.videos != nil)
+    }
+
+    var isPaged: Bool { !usesIndexedMonths && (source.timelineQuery == nil || searchesTimeline || filtersByCameraMetadata) }
     var showsSectionHeaders: Bool {
         switch source { case .search, .filteredSearch, .largeFiles: false; default: true }
     }
@@ -652,12 +708,12 @@ final class AssetGridModel {
 
     func canMutate(_ ids: [String]) -> Bool {
         guard !source.isPartner, source != .trash, !ids.isEmpty, let userID = session?.user?.id else { return false }
-        return ids.allSatisfy { item($0)?.ownerId == userID }
+        return ids.allSatisfy { item($0)?.ownerId == userID && item($0)?.provisional == false }
     }
 
     func canDelete(_ ids: [String]) -> Bool {
         guard !isTrashPreview, !source.isPartner, !ids.isEmpty, let userID = session?.user?.id else { return false }
-        return ids.allSatisfy { item($0)?.ownerId == userID }
+        return ids.allSatisfy { item($0)?.ownerId == userID && item($0)?.provisional == false }
     }
 
     var selectedItems: [AssetItem] { selection.compactMap(item) }
@@ -731,6 +787,11 @@ final class AssetGridModel {
         guard let session, source.supportsDateGrouping, arrangement != options else { return nil }
         let candidate = AssetGridModel(source: source, session: session)
         return await withTaskCancellationHandler {
+            if let library = session.services.libraryIndex,
+               await candidate.prepareCatalogOptions(options, library: library) {
+                return candidate
+            }
+            guard !Task.isCancelled else { return nil }
             await candidate.loadIfNeeded()
             // Videos arrive in pages. When clearing Favorites, fetch only as far
             // as the previous visit, even if the saved video has been deleted.
@@ -754,8 +815,37 @@ final class AssetGridModel {
         }
     }
 
+    /// Prepare a local page and the complete rail before fading the previous arrangement.
+    /// Zero matches is a valid result once the index is ready.
+    private func prepareCatalogOptions(_ options: GridArrangement, library: LibraryIndex) async -> Bool {
+        arrangement = options
+        let lease = library.lease
+        guard let query = catalogSelection, !query.feed.byUpload || dateAdded,
+              let months = try? await library.store.localDirectory(query, lease: lease),
+              lease.valid, !Task.isCancelled else { return false }
+        var preview = Self.catalogSections(months)
+        if let first = months.first {
+            guard let page = try? await library.store.localRows(query, month: first.id, lease: lease),
+                  !page.isEmpty, let session, lease.valid, !Task.isCancelled,
+                  !page.contains(where: { session.services.hiddenAssetIDs.contains($0.id) }) else { return false }
+            preview[0].assets = page.map(AssetItem.preview)
+            preview[0].count = page.count
+        }
+        sections = preview
+        rebuildIndex()
+        state = .loaded
+        localSelection = query
+        preparedCatalogLease = lease
+        return true
+    }
+
     func applyPreparedViewOptions(_ candidate: AssetGridModel) {
         guard let session, candidate.arrangement == requestedArrangement, candidate.arrangement != arrangement else { return }
+        if let lease = candidate.preparedCatalogLease, !lease.valid || session.services.libraryIndex?.lease !== lease {
+            // A mutation or account change revoked the snapshot during the fade.
+            session.browsing[source] = arrangement ?? GridArrangement()
+            return
+        }
         cancelLoading()
         pageTask = nil
         changeArrangement(to: candidate.arrangement)
@@ -773,6 +863,11 @@ final class AssetGridModel {
         isStale = false
         pageFailed = false
         revealArrangement()
+        if candidate.preparedCatalogLease != nil, let query = candidate.localSelection {
+            visibleKeys.removeAll()
+            localSelection = query
+            startReload()
+        }
     }
 
     // Explore: remove sensitive items immediately from every cached grid and viewer.
@@ -797,6 +892,8 @@ final class AssetGridModel {
     }
 
     func cancelLoading() {
+        endLocalRead()
+        openingMonths = []
         resumeIndexRefresh(force: true)
         refreshingIndex = false
         loadGeneration = UUID()
@@ -812,6 +909,7 @@ final class AssetGridModel {
 
     func reload() async {
         if case .memory = source { return }
+        openingMonths = []
         resumeIndexRefresh(force: true)
         refreshingIndex = false
         loadGeneration = UUID()
@@ -823,13 +921,126 @@ final class AssetGridModel {
             await previous.value
             guard generation == loadGeneration else { return }
         }
-        let task = Task { await performReload() }
-        loadTask = task
-        await task.value
-        if loadTask == task { loadTask = nil }
+        endLocalRead()
+        await startReload().value
     }
 
-    private func performReload() async {
+    @discardableResult
+    private func startReload() -> Task<Void, Never> {
+        let generation = loadGeneration
+        let options = requestedArrangement
+        let task = Task {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
+            await performReload(options: options)
+            if generation == loadGeneration { loadTask = nil }
+        }
+        loadTask = task
+        return task
+    }
+
+    private func endLocalRead() {
+        localSelection = nil
+        localCollection = nil
+        localTasks.values.forEach { $0.cancel() }
+        localTasks.removeAll()
+    }
+
+    private var catalogSelection: LibraryIndexStore.Selection? {
+        var options = arrangement ?? GridArrangement()
+        guard source != .recentlyTaken else { return nil }
+        switch source {
+        case .library, .favorites, .videos, .geolocation: break
+        case .recentlyAdded: options.sortBy = .dateAdded
+        default: return nil
+        }
+        return .browsing(options, videos: source == .videos, favorites: source == .favorites)
+    }
+
+    private static func catalogSections(_ directory: [(id: String, count: Int)]) -> [GridSection] {
+        directory.map { GridSection(id: $0.id, title: ImmichDate.monthTitle($0.id), count: $0.count) }
+    }
+
+    /// The complete directory and the viewport have different budgets. Never use a local count as
+    /// a live page cursor. Server results will replace the provisional sections under the same anchor.
+    private func restoreCatalog(_ library: LibraryIndex, generation: UUID) async {
+        guard sections.isEmpty, !showingCatalog else { return }
+        let lease = library.lease
+        let directory: [(id: String, count: Int)]
+        if let query = catalogSelection {
+            guard let months = try? await library.store.localDirectory(query, lease: lease),
+                  !months.isEmpty, generation == loadGeneration, lease.valid, !Task.isCancelled else { return }
+            localSelection = query
+            directory = months
+        } else if let key = collectionKey {
+            guard let collection = await library.read(IndexedCollection.self, .collection, key: key),
+                  generation == loadGeneration, lease.valid, !Task.isCancelled else { return }
+            let ascending = source.albumID != nil ? albumOrder == "asc" : arrangement?.order == .oldestFirst
+            directory = collection.months.filter { !$0.value.isEmpty }.map { (id: $0.key, count: $0.value.count) }
+                .sorted { ascending ? $0.id < $1.id : $0.id > $1.id }
+            guard !directory.isEmpty else { return }
+            localCollection = collection
+        } else { return }
+        sections = Self.catalogSections(directory)
+        rebuildIndex()
+        state = .loaded
+        LaunchTrace.mark("catalog-directory")
+        if let query = catalogSelection {
+            LibraryIndexLog.event("catalog source=\(query.feed) railMonths=\(directory.count) tiles=\(directory.reduce(0) { $0 + $1.count })")
+        } else {
+            LibraryIndexLog.event("catalog source=collection months=\(directory.count)")
+        }
+    }
+
+    @discardableResult
+    private func loadLocalSection(_ id: String, startingWith initial: [AssetItem] = []) -> Task<Void, Never> {
+        if let task = localTasks[id] { return task }
+        guard let library = session?.services.libraryIndex else { return Task {} }
+        let query = localSelection
+        let collection = localCollection
+        let ascending = source.albumID != nil ? albumOrder == "asc" : arrangement?.order == .oldestFirst
+        let generation = loadGeneration
+        let lease = library.lease
+        let task = Task { [weak self] in
+            guard let self else { return }
+            if let ids = collection?.months[id] {
+                guard let rows = try? await library.store.members(ascending ? Array(ids.reversed()) : ids, lease: lease),
+                      generation == loadGeneration, lease.valid, !Task.isCancelled,
+                      let session, let i = sections.firstIndex(where: { $0.id == id }) else { return }
+                let items = rows.filter { !session.services.hiddenAssetIDs.contains($0.id) }.map(AssetItem.preview)
+                sections[i].assets = items
+                sections[i].count = items.count
+                rebuildIndex()
+                return
+            }
+            guard let query else { return }
+            var rows = initial
+            var seen = Set(initial.map(\.id))
+            var needsPage = initial.isEmpty || initial.count == LibraryIndexStore.localPageSize
+            while needsPage {
+                guard let page = try? await library.store.localRows(query, month: id, offset: rows.count, lease: lease),
+                      generation == loadGeneration, localSelection == query, lease.valid, !Task.isCancelled,
+                      let session, let i = sections.firstIndex(where: { $0.id == id }) else { return }
+                // A month can be replaced between pages. Never publish duplicate tile identities.
+                guard page.allSatisfy({ seen.insert($0.id).inserted }) else { return }
+                rows.append(contentsOf: page.map(AssetItem.preview))
+                let lastPage = page.count < LibraryIndexStore.localPageSize
+                if rows.count == page.count || lastPage {
+                    let visible = rows.filter { !session.services.hiddenAssetIDs.contains($0.id) }
+                    sections[i].assets = visible
+                    sections[i].count = visible.count
+                    rebuildIndex()
+                }
+                needsPage = !lastPage
+            }
+            if usesIndexedMonths, generation == loadGeneration, localSelection == query, lease.valid, !Task.isCancelled {
+                await loadSection(id: id, verifying: query).value
+            }
+        }
+        localTasks[id] = task
+        return task
+    }
+
+    private func performReload(options: GridArrangement?) async {
         guard let session else { return }
         let generation = loadGeneration
         isStale = false
@@ -845,11 +1056,31 @@ final class AssetGridModel {
         loadAllTask?.cancel()
         loadAllTask = nil
         checkingLocations = false
-        if sections.isEmpty { state = .loading }
-        let changed = arrangement != nil && arrangement != requestedArrangement
-        changeArrangement(to: requestedArrangement)
+        if sections.isEmpty, !showingCatalog { state = .loading }
+        let changed = arrangement != nil && arrangement != options
+        changeArrangement(to: options)
         cameraUploadMonths = []
+        if changed, session.services.libraryIndex != nil, catalogSelection != nil {
+            sections = []
+            rebuildIndex()
+        }
+        if let library = session.services.libraryIndex { await restoreCatalog(library, generation: generation) }
+        guard generation == loadGeneration, !Task.isCancelled else { return }
+        if showingCatalog {
+            for section in sections.prefix(2) {
+                loadLocalSection(section.id, startingWith: section.assets ?? [])
+            }
+            if usesIndexedMonths {
+                nextPage = nil
+                if changed { revealArrangement() }
+                return
+            }
+        }
         do {
+            if arrangement?.sortBy == .dateAdded, libraryIndex == nil {
+                await session.services.resolveVersion()
+                guard generation == loadGeneration, !Task.isCancelled else { throw CancellationError() }
+            }
             if let libraryIndex {
                 try await reloadIndexed(libraryIndex, session: session, generation: generation)
             } else if let query = timelineQuery, !isPaged {
@@ -861,11 +1092,14 @@ final class AssetGridModel {
                 if case .explore(.map(let map)) = source {
                     buckets.removeAll { !map.includesMonth(start: ImmichDate.parse($0.timeBucket)) }
                 }
+                let replacingPreview = showingCatalog
+                endLocalRead()
                 sections = buckets.map {
                     GridSection(id: $0.timeBucket, title: ImmichDate.monthTitle($0.timeBucket), count: $0.count)
                 }
                 rebuildIndex()
                 state = .loaded
+                if replacingPreview { reconcileCatalogSelection() }
                 // Load the first screenful right away.
                 for i in sections.indices.prefix(2) { ensureLoaded(i) }
                 if arrangement?.hidesLocated == true { loadAllSections() }
@@ -877,9 +1111,11 @@ final class AssetGridModel {
                     guard generation == loadGeneration else { return }
                     cameraUploadMonths = months.map(\.timeBucket)[...]
                 }
-                sections = []
+                if !showingCatalog {
+                    sections = []
+                    rebuildIndex()
+                }
                 nextPage = .init(page: 1)
-                rebuildIndex()
                 try await fetchNextPage()
                 guard generation == loadGeneration else { return }
                 state = .loaded
@@ -892,12 +1128,25 @@ final class AssetGridModel {
                 return
             }
             session.handle(error)
+            if showingCatalog {
+                switch error {
+                case ImmichError.unauthorized, ImmichError.http(403, _), ImmichError.http(404, _):
+                    endLocalRead()
+                    sections = []
+                    rebuildIndex()
+                    endSelection()
+                    viewerID = nil
+                default:
+                    state = .loaded
+                    return
+                }
+            }
             state = .failed(error.localizedDescription)
         }
     }
 
     /// Only a lease validated in this account session can produce interactive cells.
-    private func restoreOpening(_ opening: [LibraryIndexStore.Opening], hidden: Set<String>) {
+    private func restoreOpening(_ opening: [LibraryIndexStore.Opening], feed: LibraryIndexStore.Feed, hidden: Set<String>) {
         var result: [GridSection] = []
         for unit in opening {
             guard !unit.rows.contains(where: { hidden.contains($0.id) }) else { break }
@@ -910,7 +1159,7 @@ final class AssetGridModel {
                 let i = result.count - 1
                 let item = AssetItem(indexed: row)
                 result[i].assets?.append(item)
-                result[i].placeholders?.append(.init(date: row.taken, ratio: item.gridRatio))
+                result[i].placeholders?.append(.init(date: feed.byUpload ? row.added : row.taken, ratio: item.gridRatio))
                 result[i].count += 1
             }
         }
@@ -918,7 +1167,8 @@ final class AssetGridModel {
         sections = result
         rebuildIndex()
         state = .loaded
-        LibraryIndexLog.event("restore source=\(source == .library ? "photos" : "videos") placeholders=\(totalCount - index.count) verified=\(index.count)")
+        LaunchTrace.mark("local-layout")
+        LibraryIndexLog.event("restore source=\(feed) placeholders=\(totalCount - index.count) verified=\(index.count) railMonths=\(timelineRailSections.count)")
     }
 
     private func reloadIndexed(_ library: LibraryIndex, session: LibrarySession, generation: UUID) async throws {
@@ -927,28 +1177,45 @@ final class AssetGridModel {
         try checkRefresh(generation, lease)
         refreshingIndex = true
         nextPage = nil
-        let feed: LibraryIndexStore.Feed = source == .library ? .photos : .videos
+        // Restore the saved order while capabilities are in flight. A server downgrade
+        // can change the live order, so never publish a late mismatched disk read.
+        let requested = LibraryIndexStore.Feed.timeline(arrangement ?? GridArrangement(), videos: source == .videos)
+        LaunchTrace.mark("opening-request")
         let disk = Task {
             guard sections.isEmpty else { return }
-            guard let opening = try? await library.store.opening(feed, lease: lease) else {
-                LibraryIndexLog.event("read source=\(feed) result=failed")
+            if source == .library, let directory = try? await library.store.railDirectory(requested, lease: lease) {
+                guard generation == loadGeneration, lease.valid, !Task.isCancelled, sections.isEmpty else { return }
+                openingMonths = directory
+                if !directory.isEmpty { LaunchTrace.mark("local-rail") }
+            }
+            guard let opening = try? await library.store.opening(requested, lease: lease, allowLayoutPrefix: true) else {
+                LibraryIndexLog.event("read source=\(requested) result=failed")
                 return
             }
             guard generation == loadGeneration, lease.valid, !Task.isCancelled, sections.isEmpty else { return }
-            restoreOpening(opening, hidden: session.services.hiddenAssetIDs)
+            LaunchTrace.mark(opening.isEmpty ? "local-miss" : "local-read")
+            restoreOpening(opening, feed: requested, hidden: session.services.hiddenAssetIDs)
         }
         defer {
             disk.cancel()
-            if generation == loadGeneration { refreshingIndex = false }
+            if generation == loadGeneration {
+                openingMonths = []
+                refreshingIndex = false
+            }
         }
+        if requested.byUpload { await session.services.resolveVersion() }
+        let feed = indexFeed
         do {
+            try checkRefresh(generation, lease)
+            if requested != feed { disk.cancel() }
             if source == .library {
                 var visible = visibleKeys
                 if let anchor = viewportAnchor { visible.insert(anchor.section) }
                 for id in selection.union([viewerID, cursorID].compactMap({ $0 })) {
                     if let position = index[id] { visible.insert(sections[position.section].id) }
                 }
-                let refresh = try await library.refresh(visible: visible, lease: lease)
+                let refresh = try await library.refresh(feed, visible: visible, lease: lease)
+                LaunchTrace.mark("opening-response")
                 disk.cancel()
                 try checkRefresh(generation, lease)
                 let hidden = session.services.hiddenAssetIDs
@@ -960,12 +1227,13 @@ final class AssetGridModel {
                     return GridSection(id: key, title: ImmichDate.monthTitle(key), count: items?.count ?? bucket.count, assets: items)
                 }
                 try await replaceOpening(updated, generation: generation, lease: lease)
+                LibraryIndexLog.event("refresh source=\(feed) railMonths=\(updated.count)")
                 let counts = Dictionary(uniqueKeysWithValues: refresh.buckets.map { ($0.timeBucket, $0.count) })
                 for i in sections.indices where i < 2 || visibleKeys.contains(sections[i].id) { ensureLoaded(i) }
-                try? await library.store.publish(.photos, units: refresh.units(excluding: hidden),
+                try? await library.store.publish(feed, units: refresh.units(excluding: hidden),
                                                  directory: refresh.complete ? counts : nil, started: started, lease: lease)
             } else {
-                let first = try await library.videoPage()
+                let first = try await library.videoPage(feed)
                 let hidden = session.services.hiddenAssetIDs
                 var page = first
                 var updated: [GridSection] = []
@@ -979,12 +1247,12 @@ final class AssetGridModel {
                     loaded += prepared.count
                     updated = prepared.sections
                     guard loaded == 0 || loaded < depth, let next = page.followingPage else { break }
-                    page = try await session.client.metadataSearch(type: .video, visibility: "timeline", page: next)
+                    page = try await session.client.metadataSearch(type: .video, visibility: "timeline", order: feed.videoOrder, page: next)
                 } while true
                 disk.cancel()
                 try await replaceOpening(updated, generation: generation, lease: lease)
                 nextPage = page.followingPage
-                await library.saveVideos(first.items, hidden: hidden, started: started, lease: lease)
+                await library.saveVideos(first.items, feed: feed, hidden: hidden, started: started, lease: lease)
             }
         } catch {
             if lease.valid, !error.isCancellation { LibraryIndexLog.event("refresh source=\(feed) phase=failed") }
@@ -1032,13 +1300,22 @@ final class AssetGridModel {
                 restoration = Restoration(asset: target, frame: measuredAnchor.frame)
             }
         }
+        endLocalRead()
+        openingMonths = []
         sections = updated
         rebuildIndex()
-        if !selection.isSubset(of: survivors) { selection.formIntersection(survivors) }
-        if let viewerID, !survivors.contains(viewerID) { self.viewerID = nil }
-        if let cursorID, !survivors.contains(cursorID) { self.cursorID = nil }
+        reconcileCatalogSelection()
         refreshingIndex = false
         state = .loaded
+        LaunchTrace.mark("live-layout")
+    }
+
+    /// A live month can replace an open cached photo even when its count has not changed.
+    private func reconcileCatalogSelection() {
+        if selection.contains(where: { index[$0] == nil }) { selection = selection.filter { index[$0] != nil } }
+        if let viewerID, index[viewerID] == nil { self.viewerID = nil }
+        if let cursorID, index[cursorID] == nil { self.cursorID = nil }
+        if let anchorID, index[anchorID] == nil { self.anchorID = nil }
     }
 
     private func hasConfirmedRemoval(in updated: [GridSection], survivors: Set<String>) -> Bool {
@@ -1066,6 +1343,11 @@ final class AssetGridModel {
 
     /// Called as cells scroll into view.
     func cellAppeared(section: Int, item: Int) {
+        if showingCatalog, sections.indices.contains(section) {
+            ensureLoaded(section)
+            if item >= sections[section].count - 30 { ensureLoaded(section + 1) }
+            return
+        }
         guard !refreshingIndex else { return }
         // The cell's section offset can outlive a month removed or reloaded since it was laid out.
         guard sections.indices.contains(section) else { return }
@@ -1083,29 +1365,68 @@ final class AssetGridModel {
     }
 
     @discardableResult
-    private func loadSection(id: String) -> Task<Void, Never> {
+    private func loadSection(id: String, verifying filter: LibraryIndexStore.Selection? = nil) -> Task<Void, Never> {
+        if showingCatalog, filter == nil { return loadLocalSection(id) }
         if refreshingIndex { return Task {} }
         if let task = sectionTasks[id] { return task }
         let generation = loadGeneration
         let task = Task { [weak self] in
-            guard let self, let session, let query = timelineQuery else { return }
+            guard let self, let session else { return }
+            let owned = filter.map { _ in
+                (self.arrangement ?? GridArrangement()).applied(to: TimelineQuery(withPartners: false), dateAdded: self.dateAdded)
+            }
+            guard let query = owned ?? timelineQuery else { return }
             do {
                 let includingLocked = source == .locked
                 let items: [AssetItem]
-                if let libraryIndex, let section = sections.first(where: { $0.id == id }) {
+                if let filter, let library = session.services.libraryIndex {
+                    let lease = library.lease
+                    let columns = try await session.client.timeBucket(id, query)
+                    let month = try await LibraryIndex.Month.decode(columns, key: id, owner: session.user?.id ?? "")
+                    try checkRefresh(generation, lease)
+                    guard localSelection == filter, let local = sections.first(where: { $0.id == id }) else { return }
+                    let cameraIDs = filter.camera ? Set(local.assets?.map(\.id) ?? []) : nil
+                    items = month.items.filter { item in
+                        item.ownerId == session.user?.id && item.visibility == "timeline"
+                            && (!filter.favorites || item.isFavorite)
+                            && (filter.videos == nil || filter.videos == item.isVideo)
+                            && (cameraIDs?.contains(item.id) ?? true)
+                    }
+                } else if let libraryIndex, let section = sections.first(where: { $0.id == id }) {
                     let lease = libraryIndex.lease
-                    let month = try await libraryIndex.visitedMonth(id, expected: section.count, lease: lease)
+                    let feed = indexFeed
+                    // Later scrolls can use the same catalog while the exact shared month is in flight.
+                    if let query = catalogSelection,
+                       let saved = try? await libraryIndex.store.localRows(query, month: id, lease: lease),
+                       saved.count == section.count, !saved.isEmpty, lease.valid, !Task.isCancelled,
+                       generation == loadGeneration, let i = sections.firstIndex(where: { $0.id == id }),
+                       !saved.contains(where: { session.services.hiddenAssetIDs.contains($0.id) }) {
+                        sections[i].assets = saved.map(AssetItem.preview)
+                        rebuildIndex()
+                    }
+                    let month = try await libraryIndex.visitedMonth(id, feed: feed, expected: section.count, lease: lease)
                     guard generation == loadGeneration, lease.valid, !Task.isCancelled else { throw CancellationError() }
                     items = month.items
                     let hidden = session.services.hiddenAssetIDs
                     let unit = items.contains { hidden.contains($0.id) } ? LibraryIndexStore.Unit(key: id, rows: nil) : month.unit
-                    try? await libraryIndex.store.publish(.photos, units: [unit], lease: lease)
+                    try? await libraryIndex.store.publish(feed, units: [unit], lease: lease)
                     guard lease.valid else { throw CancellationError() }
                 } else {
+                    let ticket = session.services.libraryIndex?.lease
                     let columns = try await source.albumID != nil
                         ? session.client.albumTimeBucket(id, query, order: albumOrder)
                         : session.client.timeBucket(id, query)
                     items = await Task.detached { AssetItem.from(columns, includingLocked: includingLocked) }.value
+                    if let key = collectionKey, source.albumID == nil, let library = session.services.libraryIndex,
+                       let ticket, ticket.valid, let owner = session.user?.id, generation == loadGeneration,
+                       !Task.isCancelled {
+                        let ids = items.filter {
+                            $0.ownerId == owner && $0.visibility == "timeline" && !$0.isTrashed &&
+                                !session.services.hiddenAssetIDs.contains($0.id)
+                        }.map(\.id)
+                        let descending = arrangement?.order == .oldestFirst ? Array(ids.reversed()) : ids
+                        try? await library.store.updateCollection(key: key, month: id, ids: descending, lease: ticket)
+                    }
                 }
                 try Task.checkCancellation()
                 guard generation == loadGeneration,
@@ -1124,12 +1445,23 @@ final class AssetGridModel {
                 }
                 if case .explore(.map(let query)) = source { assets.removeAll { !query.includes($0.date) } }
                 if arrangement?.hidesLocated == true { assets.removeAll(where: \.hasLocation) }
+                let replacingPreview = sections[i].assets?.first?.provisional == true
                 sections[i].assets = assets
                 sections[i].count = assets.count
                 rebuildIndex()
+                if replacingPreview { reconcileCatalogSelection() }
                 MimichPerformanceTrace.sectionCommitted(commit, items: assets.count)
             } catch {
                 guard generation == loadGeneration else { return }
+                if let i = sections.firstIndex(where: { $0.id == id }), sections[i].assets?.first?.provisional == true {
+                    switch error {
+                    case ImmichError.unauthorized, ImmichError.http(403, _), ImmichError.http(404, _):
+                        sections[i].assets = nil
+                        rebuildIndex()
+                        reconcileCatalogSelection()
+                    default: break
+                    }
+                }
                 sectionTasks[id] = nil // allow retry on next appearance or location check
                 if !error.isCancellation { session.handle(error) }
             }
@@ -1183,6 +1515,7 @@ final class AssetGridModel {
                 try Task.checkCancellation()
                 guard generation == loadGeneration, cameraUploadMonths.first == month else { return }
                 cameraUploadMonths.removeFirst()
+                if showingCatalog { endLocalRead() }
                 let visible = items.filter { !session.services.hiddenAssetIDs.contains($0.id) }
                 if !visible.isEmpty {
                     append(visible, byDateAdded: true)
@@ -1245,6 +1578,12 @@ final class AssetGridModel {
         }
         try Task.checkCancellation()
         guard generation == loadGeneration else { throw CancellationError() }
+        let replacingPreview = showingCatalog
+        if replacingPreview {
+            endLocalRead()
+            sections = []
+            rebuildIndex()
+        }
         let commit = MimichPerformanceTrace.startWork(in: session.macWindow)
         nextPage = result.followingPage
         // Search without a visibility also finds Live Photos' hidden video parts.
@@ -1259,6 +1598,7 @@ final class AssetGridModel {
             sortedSmartResults = visibleItems
         }
         append(visibleItems.map(AssetItem.init))
+        if replacingPreview { reconcileCatalogSelection() }
         MimichPerformanceTrace.sectionCommitted(commit, items: visibleItems.count)
         // Any fully filtered page must advance, since it has no cells to trigger pagination.
         if visibleItems.isEmpty, nextPage != nil {
@@ -1274,7 +1614,15 @@ final class AssetGridModel {
             // Live Photo motion components are hidden and have no standalone thumbnails.
             let result = try await session.client.metadataSearch(type: .video, visibility: "timeline", isFavorite: arrangement?.isFavorite,
                                                                  order: (arrangement?.order ?? .newestFirst).rawValue, page: requestPage)
+            let replacingPreview = showingCatalog
+            if replacingPreview {
+                guard generation == loadGeneration, !Task.isCancelled else { throw CancellationError() }
+                endLocalRead()
+                sections = []
+                rebuildIndex()
+            }
             let count = try await publishVideoPage(result, in: session, generation: generation)
+            if replacingPreview { reconcileCatalogSelection() }
             // A fully filtered page has no cells to request the next one.
             guard count == 0, let nextPage else { return }
             requestPage = nextPage
@@ -1805,6 +2153,10 @@ final class AssetGridModel {
                 memoryPlayback?.setFavorite(Set(ids), value)
             }
             session.invalidateGrids(except: self)
+            if let library = session.services.libraryIndex {
+                do { try await library.store.updateFavorites(ids, value: value) }
+                catch { LibraryIndexLog.event("favorites result=failed") }
+            }
         } catch { report(error) }
     }
 
@@ -1868,6 +2220,7 @@ final class AssetGridModel {
 
     /// Takes photos out of the album the grid shows; they stay in the library.
     func removeFromAlbum(_ ids: [String]) async throws {
+        guard !ids.contains(where: { item($0)?.provisional == true }) else { throw CancellationError() }
         guard let albumID = source.albumID, let session else { return }
         try await session.client.changeAlbumAssets(albumID, ids: ids, removing: true)
         remove(ids)

@@ -24,6 +24,12 @@ private actor PhotonStub {
     }
 }
 
+@MainActor private final class PlaceCacheStub: PhotonResultCache {
+    var places: [String: PlaceLocation] = [:]
+    func place(for key: String) async -> PlaceLocation? { places[key] }
+    func remember(_ location: PlaceLocation, for key: String) async { places[key] = location }
+}
+
 @main struct PhotonChecks {
     static let point = PlaceCoordinate(latitude: 31.12345678, longitude: 121.12345678)!
     static let road = #"{"properties":{"osm_key":"highway","name":"Road","district":"Pudong","city":"Shanghai","state":"Shanghai","country":"China","countrycode":"cn"}}"#
@@ -33,6 +39,20 @@ private actor PhotonStub {
     static func json(_ features: String...) -> String { "{\"features\":[\(features.joined(separator: ","))]}" }
 
     @MainActor static func main() async throws {
+        let cache = PlaceCacheStub()
+        let provider = PhotonStub([(200, json(road)), (200, json(road)), (200, json(road))])
+        let cached = PhotonPlaceLookup { try await provider.send($0) }
+        cached.resultCache = cache
+        cached.update { $0.enabled = true; $0.endpoint = "https://private.test"; $0.automatic = true }
+        let initial = try await cached.lookup(point, allowPublic: false)
+        let again = try await cached.lookup(point, allowPublic: false)
+        precondition(initial != nil && initial == again && cache.places.count == 1)
+        cached.update { $0.language = "fr" }
+        _ = try await cached.lookup(point, allowPublic: false)
+        precondition(cache.places.count == 2)
+        cached.update { $0.endpoint = PhotonEndpoint.standard }
+        _ = try await cached.lookup(point, allowPublic: true)
+        precondition(cache.places.count == 2)
         let privateURL = "https://example.invalid/reverse?lat=31.1234&lon=121.1234"
         let failure = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut,
                               userInfo: [NSLocalizedDescriptionKey: privateURL, NSURLErrorFailingURLStringErrorKey: privateURL])

@@ -17,6 +17,7 @@ struct AssetInspectorState {
     private(set) var requestedID: String?
     private(set) var asset: AssetResponse?
     private(set) var failed = false
+    private var provisional = false
     private var albumsAssetID: String?
     private var loadedAlbums: [Album] = []
 
@@ -26,7 +27,7 @@ struct AssetInspectorState {
         guard let id else { return .none }
         if failed, requestedID == id { return .failed }
         guard let asset else { return .loading }
-        return asset.id == id ? .current : .stale
+        return asset.id == id && !provisional ? .current : .stale
     }
 
     /// Writes are offered only for `id`'s own details.
@@ -42,9 +43,16 @@ struct AssetInspectorState {
         if id == nil { asset = nil }
     }
 
+    mutating func preview(_ cached: AssetResponse, for id: String) {
+        guard id == requestedID, cached.id == id else { return }
+        asset = cached
+        provisional = true
+    }
+
     mutating func loaded(_ loaded: AssetResponse, for id: String) {
         guard id == requestedID, loaded.id == id else { return }
         asset = loaded
+        provisional = false
         failed = false
     }
 

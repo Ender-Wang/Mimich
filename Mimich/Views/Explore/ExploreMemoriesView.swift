@@ -175,12 +175,28 @@ struct ExploreMemoriesView: View {
         do {
             let scope = BrowseScope(filter: saved ? "saved" : "")
             let through = session.browsing.memories.mark(for: scope).page
+            let library = session.services.libraryIndex
+            let ticket = library?.lease
+            if replace, let library {
+                let cached = await library.memoryPreviews(saved: saved, hidden: session.services.hiddenAssetIDs)
+                guard !Task.isCancelled, token == request, saved == savedOnly else { return }
+                if !cached.isEmpty {
+                    loadedSavedOnly = saved
+                    memories = cached.compactMap { $0.visible(excluding: session.services.hiddenAssetIDs) }
+                    loadState = .loaded
+                }
+            }
             var current = replace ? 1 : page
             var visible: [ExploreMemory] = []
             var more = false
             repeat {
                 let batch = try await session.client.exploreMemories(page: current, scope: saved ? .saved : .all)
                 guard !Task.isCancelled, token == request, saved == savedOnly else { return }
+                if current == 1, let ticket, let owner = session.user?.id {
+                    let cards = batch.compactMap { IndexedMemory($0, owner: owner, hidden: session.services.hiddenAssetIDs) }
+                    await library?.write(cards, .memories, key: saved ? "saved" : "all", lease: ticket)
+                    guard !Task.isCancelled, token == request, saved == savedOnly else { return }
+                }
                 if saved || batch.contains(where: { $0.isSaved != nil }) { showsSaved = true }
                 visible += batch.compactMap { $0.visible(excluding: session.services.hiddenAssetIDs) }
                 more = batch.count == MemoryScope.pageSize

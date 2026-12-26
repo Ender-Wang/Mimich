@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 #if DEBUG
@@ -78,10 +79,16 @@ extension PhotonPreferences {
     }
 }
 
-/// One service per signed-in account. Only preferences survive a session.
+/// The lookup service supplies only a scoped lookup key and a resolved place to the cache.
+@MainActor protocol PhotonResultCache: AnyObject {
+    func place(for key: String) async -> PlaceLocation?
+    func remember(_ location: PlaceLocation, for key: String) async
+}
+
 @MainActor @Observable
 final class PhotonPlaceLookup {
     typealias Transport = @Sendable (URL) async throws -> (Data, HTTPURLResponse)
+    @ObservationIgnored weak var resultCache: (any PhotonResultCache)?
     private let transport: Transport
     private let defaults: UserDefaults
     private let key: String?
@@ -161,6 +168,7 @@ final class PhotonPlaceLookup {
     private struct Request: Hashable {
         let point: PlaceCoordinate
         let country: String?
+        let cacheAllowed: Bool
     }
 
     private final class Flight {
@@ -170,7 +178,7 @@ final class PhotonPlaceLookup {
 
     @ObservationIgnored private var flights: [Request: Flight] = [:]
 
-    private func invalidateRequests() {
+    func invalidateRequests() {
         revision = UUID()
         for flight in flights.values {
             flight.task?.cancel()
@@ -179,14 +187,15 @@ final class PhotonPlaceLookup {
         flights.removeAll()
     }
 
-    func lookup(_ point: PlaceCoordinate, country: String? = nil, allowPublic: Bool) async throws -> PlaceLocation? {
+    func lookup(_ point: PlaceCoordinate, country: String? = nil, allowPublic: Bool,
+                cacheAllowed: Bool = true) async throws -> PlaceLocation? {
         try Task.checkCancellation()
         guard !retired else { throw CancellationError() }
         guard preferences.enabled else { return nil }
         let endpoint = try PhotonEndpoint(preferences.endpoint)
         guard allowPublic || (!endpoint.isPublic && preferences.automatic) else { return nil }
         let code = preferences.localCountries.isEmpty ? nil : PhotonPreferences.countryCode(country)
-        let request = Request(point: point, country: code)
+        let request = Request(point: point, country: code, cacheAllowed: cacheAllowed)
         let id = UUID()
         return try await withTaskCancellationHandler {
             let value: PlaceLocation? = try await withCheckedThrowingContinuation { continuation in
@@ -201,7 +210,20 @@ final class PhotonPlaceLookup {
                 flight.task = Task { [preferences, revision] in
                     let result: Result<PlaceLocation?, Error>
                     do {
-                        result = .success(try await self.resolve(request, endpoint, preferences, revision))
+                        let cache = endpoint.isPublic || !cacheAllowed ? nil : self.resultCache
+                        let context = ["v1", endpoint.base.absoluteString, String(point.latitude), String(point.longitude),
+                                       code ?? "", preferences.preferredLanguage] + preferences.localCountries.sorted()
+                        let key = Data(SHA256.hash(data: try JSONEncoder().encode(context))).base64EncodedString()
+                        if let value = await cache?.place(for: key) {
+                            result = .success(value)
+                        } else {
+                            try Task.checkCancellation()
+                            guard self.revision == revision else { throw CancellationError() }
+                            let value = try await self.resolve(request, endpoint, preferences, revision)
+                            try Task.checkCancellation()
+                            if let value, self.revision == revision { await cache?.remember(value, for: key) }
+                            result = .success(value)
+                        }
                     } catch { result = .failure(error) }
                     guard self.flights[request] === flight else { return }
                     self.flights[request] = nil

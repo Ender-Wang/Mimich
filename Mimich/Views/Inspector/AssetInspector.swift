@@ -188,7 +188,21 @@ private struct AssetInfoPopover: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { _ in peopleRevision += 1 }
         .task(id: "\(assetID ?? "")-\(session.metadata.revision)-\(attempt)") { // Metadata: reload after edits.
-            await AssetInspectorState.load(assetID, asset: { try await session.client.asset($0) },
+            let library = session.lockedFolder == nil ? session.services.libraryIndex : nil
+            let ticket = library?.detailLease
+            await AssetInspectorState.load(assetID, asset: { id in
+                if let saved = await library?.read(IndexedDetail.self, .detail, key: id),
+                   saved.row.owner == session.user?.id, !session.services.hiddenAssetIDs.contains(id) {
+                    state.preview(saved.asset, for: id)
+                }
+                try Task.checkCancellation()
+                let fresh = try await session.client.asset(id)
+                if let ticket, let owner = session.user?.id, !session.services.hiddenAssetIDs.contains(id),
+                   let detail = IndexedDetail(fresh, owner: owner), fresh.id == id {
+                    await library?.write(detail, .detail, key: id, lease: ticket)
+                }
+                return fresh
+            },
                                            albums: { (try? await session.client.albums(containing: $0)) ?? [] },
                                            update: { $0(&state) })
         }

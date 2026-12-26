@@ -21,6 +21,7 @@ extension ImmichClient {
 
         let supportsFilter = serverVersion.map { $0.major > 3 || ($0.major == 3 && $0.minor >= 2) } ?? false
         var current = page
+        var visited = Set<SearchPage>()
         while true {
             try Task.checkCancellation()
             let result: SearchResponse.Assets
@@ -42,7 +43,7 @@ extension ImmichClient {
                 return hasCameraMetadata && !asset.isTrashed && (asset.visibility == nil || asset.visibility == "timeline")
             }
             guard let next = result.followingPage else { return .init(items: matches) }
-            guard next != current else { throw ImmichError.http(502, String(localized: "Invalid search pagination")) }
+            guard next != current, visited.insert(current).inserted else { throw ImmichError.http(502, String(localized: "Invalid search pagination")) }
             if !matches.isEmpty { return .init(items: matches, nextPage: result.nextPage, nextCursor: result.nextCursor) }
             current = next
         }

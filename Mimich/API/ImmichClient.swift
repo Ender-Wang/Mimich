@@ -571,7 +571,7 @@ extension ImmichClient {
         try await get("people", query: ["page": String(page), "size": String(size), "withHidden": "false"])
     }
 
-    struct SearchPage: Equatable, Sendable {
+    struct SearchPage: Hashable, Sendable {
         var page: Int?
         var cursor: String?
     }

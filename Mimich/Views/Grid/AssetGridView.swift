@@ -207,8 +207,9 @@ struct AssetGridHost<Header: View>: View {
 
     private var stage: some View {
         // Keep the return target in place while the viewer temporarily hides the rail.
-        let hasRail = externalTileFrames == nil && model.showsSectionHeaders && model.sections.contains {
-            TimelineRailStops.sectionDate($0.id, count: model.shownCount($0)) != nil
+        let railSections = model.timelineRailSections
+        let hasRail = externalTileFrames == nil && model.showsSectionHeaders && railSections.contains {
+            TimelineRailStops.sectionDate($0.id, count: $0.count) != nil
         }
         return ZStack {
             GeometryReader { viewport in
@@ -276,7 +277,7 @@ struct AssetGridHost<Header: View>: View {
         .mimichSlidingPageContent(timelineChromeTop != nil || hasSearchHeader)
         .overlay(alignment: .trailing) {
             if model.viewerID == nil, hasRail {
-                MimichDateRail(sections: model.sections.map { ($0.id, model.shownCount($0)) },
+                MimichDateRail(sections: railSections,
                                 current: model.visibleSectionID,
                                 layout: timelineRail, dateControlMargin: timelineDateMargin) { stop in
                     model.timelineJump = .init(section: stop.section, atStart: stop.isStart)
@@ -1480,6 +1481,8 @@ struct AssetGridView: View {
     }
 
     private func prepareJump(_ jump: AssetGridModel.TimelineJump) async {
+        await model.waitForRailDirectory()
+        guard !Task.isCancelled, pendingJump == jump else { return }
         guard let index = model.sections.firstIndex(where: { $0.id == jump.section }) else {
             if pendingJump == jump { model.timelineJump = nil }
             return
@@ -1971,6 +1974,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
         if let cached = pipeline.cachedDisplayThumbnail(id, rendition: rendition) {
             let photos = backdropRoute == .library ? MimichPerformanceTrace.startPhotosWork(in: session.macWindow) : nil
             image = cached
+            if backdropRoute == .library { LaunchTrace.mark("first-thumbnail") }
             MimichPerformanceTrace.photosWorkFinished(photos, .imagePublish)
             MimichPerformanceTrace.thumbnailDelivered(work, fromMemory: true)
             return
@@ -1996,6 +2000,7 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
             let skipFade = backdropRoute == .library && MimichPerformanceTrace.skipsPhotosImageFade
             let fadeIn = image == nil && !reduceMotion && !skipFade
             withAnimation(fadeIn ? .easeOut(duration: 0.2) : nil) { image = loaded; placeholder = nil }
+            if backdropRoute == .library { LaunchTrace.mark("first-thumbnail") }
             MimichPerformanceTrace.photosWorkFinished(photos, .imagePublish)
             MimichPerformanceTrace.thumbnailDelivered(work, fromMemory: false)
         } else if image == nil {
