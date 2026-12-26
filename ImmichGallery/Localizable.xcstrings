@@ -12077,6 +12077,36 @@
         }
       }
     },
+    "Search Immich from macOS": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca in Immich da macOS"
+          }
+        }
+      }
+    },
+    "This shares macOS search terms with this account’s Immich server, even when you’re looking for other files. If Smart Search is off, Immich searches file names.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se attivi questa opzione, macOS invia i termini di ricerca al server Immich di questo account anche quando cerchi altri file. Se la ricerca intelligente è disattivata, Immich cerca nei nomi dei file."
+          }
+        }
+      }
+    },
+    "macOS couldn’t update search for this Finder location. Search is off. Try again in a moment.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS non ha potuto aggiornare la ricerca per questa posizione del Finder. La ricerca è disattivata. Riprova tra poco."
+          }
+        }
+      }
+    },
     "Show in Finder": {
       "localizations": {
         "it": {

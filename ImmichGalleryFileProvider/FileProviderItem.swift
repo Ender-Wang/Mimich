@@ -18,6 +18,7 @@ final class FileProviderItem: NSObject, NSFileProviderItem {
     var documentSize: NSNumber? { item.size.map { NSNumber(value: $0) } }
     var childItemCount: NSNumber? { item.childCount.map { NSNumber(value: $0) } }
     var creationDate: Date? { item.created }
+    var lastUsedDate: Date? { nil }
     var contentModificationDate: Date? { item.modified }
     /// Originals download when opened; Finder can remove the download again.
     var contentPolicy: NSFileProviderContentPolicy { .downloadLazily }

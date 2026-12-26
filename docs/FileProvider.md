@@ -13,6 +13,40 @@ Issue #23. An optional Finder location for each saved account, made by an `NSFil
 Photos are placeholders with Immich's thumbnails until opened; opening one downloads the unedited original
 (`GET /assets/{id}/original?edited=false`). Finder's Remove Download frees the space again (`.downloadLazily`).
 
+## Search from macOS
+
+On macOS 26 or later, turn on **Settings ▸ Finder ▸ Search Immich from macOS** for the account you want to
+search. In Finder or a supported Open or Attach dialog, select the Immich location and search for a subject
+such as “bird”. Select a result to open the original. macOS decides which searches reach File Provider and
+which results to show. Some apps use their own file picker. On macOS 15, browse the folders or search in
+Immich Gallery and drag a photo to the other app.
+
+**Privacy.** Search is off for each account until you opt in, including locations added before this option
+was available. macOS can send search terms to every enabled account's Immich server, even when you are
+looking for unrelated files. The File Provider request contains the text and a result count hint. It doesn't
+identify the app or the folder you meant to search. Use HTTPS to protect those terms in transit. The extension
+keeps no search history, sends the text in an uncached POST body and refuses redirects for that request.
+The server or its operator may keep logs. Turning search off cancels active searches and blocks later pages.
+It can't recall a request that already reached the server or clear macOS's own local search results.
+
+The app updates `supportsStringSearchRequest` on the existing domain and reads back the registration before
+saving consent. Each opt-in gets a fresh identifier. The extension checks that identifier, the account and
+the proxy route before sending a query and before reporting results. Revocation takes effect in the shared
+configuration before the app contacts the extension or updates the domain. The location, Finder key and
+downloads stay in place.
+
+`NSFileProviderSearching` uses the Finder client's existing API key and proxy. Both search endpoints need
+only `asset.read`. With Smart Search enabled, `POST /search/smart` returns matches in relevance order. With
+it disabled or the endpoint missing, `POST /search/metadata` matches the original filename. Immich 4 uses
+structured filters and cursors. Immich 2 and 3 use flat filters and numbered pages of a fixed size.
+Each search reads at most ten server pages of up to 50 items, one page at a time. The enumerator keeps any
+remaining matches in memory, checks each observer's limit and gives macOS an opaque continuation token.
+
+Only the account's own timeline photos and videos qualify. Duplicate IDs, archived, trashed, hidden and
+locked items, and partners' photos are excluded. Results use the same Library month identifiers as browsing,
+based on the asset's local date. Search never enumerates months or writes partial listings to the replica.
+Thumbnails and downloads check the individual asset's current visibility, owner and month on the server.
+
 ## What Finder can do
 
 Everything is a membership, never a file Immich doesn't have. Finder only offers what the item's capabilities
@@ -158,8 +192,8 @@ Sandbox: the extension has network client and the App Group only. Its Info.plist
 (`NSAllowsArbitraryLoads`), so it reaches the same plain-HTTP LAN and VPN servers; `scripts/dev-app.py` and
 `Tests/DevelopmentAppChecks.py` check that it matches the app's. Like the widget, it needs a team-prefixed App
 Group, so ad-hoc builds can't use it; `scripts/dev-app.py` signs Dev with the Developer ID team. `release.sh`
-signs, notarizes and staples it with the app. macOS 15 is the minimum: every API used is from macOS 11–13, and
-`NSXPCConnection.setCodeSigningRequirement` from 13.
+signs, notarizes and staples it with the app. The minimum is macOS 15. The system search protocols,
+domain capability and Settings toggle are available on macOS 26 and later.
 
 ## Verification
 
@@ -181,6 +215,10 @@ signs, notarizes and staples it with the app. macOS 15 is the minimum: every API
   process (three endpoint requests and a call over each; a requirement the peer fails; no requirement), errors built
   with the SDK (the item in a rejected deletion, the identifier of a missing item, the trash container), capabilities
   as the SDK's bits and never `allowsTrashing`, location names. Resuming the listener on every request traps there.
+- `Tests/FileProviderSearchChecks.swift` exercises the production search enumerator with a File Provider observer,
+  a simulated domain registry and local URLProtocol responses. It checks opt-in for existing accounts, registration
+  readback, cancellation, changing observer limits, filtering, order, duplicate IDs, Immich 2–4 paging, filename
+  fallback and opening a result from a month never listed. It registers no domains.
 - `python3 Tests/DevelopmentAppChecks.py`: Dev and Release extension IDs, the app each accepts, their App Groups
   and ATS, from Xcode's settings. `scripts/dev-app.py` checks the same in the built Dev bundle, and the extension's signed
   App Group.
@@ -207,6 +245,12 @@ manual pass:
    no original is downloaded to do it. Turn Allow Removing off and check a deletion is refused and the item returns.
 5. Move a photo to the Locked Folder in the app: it leaves Finder at the next check, its download with it.
 6. Reconnect, turn off, Sign Out: the location and key go away; pending dropped files are kept.
+7. On macOS 26 or later, start with an existing location on a private test server. Confirm search starts off.
+   Enable it for just one of two accounts. Check that the same location and downloads remain, then search
+   for a known subject in Finder and an Open or Attach dialog. Record which interfaces actually issue
+   provider requests. Check thumbnails, multiple selection, opening originals and filename search with
+   Smart Search disabled. Verify that only the opted-in account receives queries. Turn search off during
+   a search and confirm that no more pages or new queries reach the server.
 
 Known limits, not failures: each folder's listing is one JSON file rewritten whole when it changes (one write per
 item added from Finder), and listings stay in memory once read, so very large months or albums cost proportionally;

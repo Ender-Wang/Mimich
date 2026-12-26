@@ -21,7 +21,14 @@ final class FinderAccessModel {
     }
 
     private(set) var locations: [Location] = []
-    private(set) var busy: Set<String> = []
+    private(set) var busy: Set<String> = [] {
+        didSet {
+            for id in oldValue.subtracting(busy) {
+                for waiter in removalWaiters.removeValue(forKey: id) ?? [] { waiter.resume() }
+            }
+        }
+    }
+    @ObservationIgnored private var removalWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     var error: String?
     var notice: String?
 
@@ -147,6 +154,54 @@ final class FinderAccessModel {
 
     // MARK: Turning on and off
 
+    /// Update the installed domain in place, including locations created before search was supported.
+    /// A successful add alone doesn't tell us whether this system applied the new property.
+    @available(macOS 26, *)
+    static func registerSearch(_ enabled: Bool, for id: String,
+                               domains: @MainActor () async throws -> [NSFileProviderDomain] = { try await NSFileProviderManager.domains() },
+                               add: @MainActor (NSFileProviderDomain) async throws -> Void = { try await NSFileProviderManager.add($0) }) async throws {
+        guard let domain = try await domains().first(where: { $0.identifier.rawValue == id }) else {
+            throw FinderAccessError.noService
+        }
+        guard domain.supportsStringSearchRequest != enabled else { return }
+        domain.supportsStringSearchRequest = enabled
+        try await add(domain)
+        guard try await domains().first(where: { $0.identifier.rawValue == id })?.supportsStringSearchRequest == enabled else {
+            throw FinderAccessError.searchRegistration
+        }
+    }
+
+    private func revokeSearch(_ id: String) throws {
+        guard var current = FinderAccess.loadConfiguration(id), current.searchConsent != nil else { return }
+        current.searchConsent = nil
+        try FinderAccess.saveConfiguration(current, domain: id)
+        if let index = locations.firstIndex(where: { $0.id == id }) { locations[index].configuration = current }
+    }
+
+    @available(macOS 26, *)
+    func setSearch(_ enabled: Bool, for id: String) async {
+        guard !busy.contains(id), var configuration = FinderAccess.loadConfiguration(id),
+              FinderAccess.domainIdentifier(apiURL: configuration.apiURL, userID: configuration.userID) == id else { return }
+        busy.insert(id)
+        defer { busy.remove(id) }
+        error = nil
+        do {
+            if enabled {
+                try await Self.registerSearch(true, for: id)
+                guard removalWaiters[id] == nil else { return }
+                configuration.searchConsent = UUID()
+                try FinderAccess.saveConfiguration(configuration, domain: id)
+            } else {
+                // Revoke first, even if the extension is asleep or the system refuses the domain update.
+                try revokeSearch(id)
+                let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(id), displayName: id)
+                try? await call(domain) { service, reply in service.cancelSearches(reply: reply) }
+                try await Self.registerSearch(false, for: id)
+            }
+        } catch { self.error = error.localizedDescription }
+        await reload()
+    }
+
     func enable(_ entry: AccountVault.Entry) async {
         let domainID = FinderAccess.domainIdentifier(apiURL: entry.account.apiURL, userID: entry.userID)
         guard !busy.contains(domainID) else { return }
@@ -203,7 +258,7 @@ final class FinderAccessModel {
     /// Makes a new key and hands it over, then deletes the old one: for a location whose key was removed on the server.
     func reconnect(_ entry: AccountVault.Entry) async {
         let domainID = FinderAccess.domainIdentifier(apiURL: entry.account.apiURL, userID: entry.userID)
-        guard !busy.contains(domainID), var configuration = FinderAccess.loadConfiguration(domainID) else { return }
+        guard !busy.contains(domainID), FinderAccess.loadConfiguration(domainID) != nil else { return }
         busy.insert(domainID)
         defer { busy.remove(domainID) }
         error = nil
@@ -219,6 +274,7 @@ final class FinderAccessModel {
             // The configuration names the new key only once the extension uses it, so the old one is never orphaned.
             try await hand(credential, to: Self.domain(domainID, entry: entry))
             createdKey = nil
+            guard var configuration = FinderAccess.loadConfiguration(domainID) else { throw FinderAccessError.noService }
             let old = configuration.keyID
             configuration.keyID = keyID
             try FinderAccess.saveConfiguration(configuration, domain: domainID)
@@ -240,6 +296,8 @@ final class FinderAccessModel {
         let configuration = FinderAccess.loadConfiguration(domainID)
         let domain = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(domainID), displayName: domainID)
         var failed = false
+        do { try revokeSearch(domainID) }
+        catch { self.error = error.localizedDescription; failed = true }
         try? await forget(domain)
         do {
             if let preserved = try await NSFileProviderManager.remove(domain, mode: .preserveDirtyUserData) {
@@ -270,7 +328,14 @@ final class FinderAccessModel {
     /// Sign-out and Remove Account: the account's location goes with it.
     func accountRemoved(apiURL: URL, userID: String, client: ImmichClient?) async {
         let domainID = FinderAccess.domainIdentifier(apiURL: apiURL, userID: userID)
-        await reload()
+        // Sign-out can race a Settings change. Revoke before waiting and never drop the removal because
+        // the domain is busy. A pending opt-in also checks for this removal before publishing its grant.
+        do { try revokeSearch(domainID) }
+        catch { self.error = error.localizedDescription }
+        if FinderAccess.loadConfiguration(domainID) == nil { await reload() }
+        while busy.contains(domainID) {
+            await withCheckedContinuation { removalWaiters[domainID, default: []].append($0) }
+        }
         guard locations.contains(where: { $0.id == domainID }) || FinderAccess.loadConfiguration(domainID) != nil else { return }
         await disable(domainID, client: client)
     }
@@ -400,7 +465,7 @@ final class FinderAccessModel {
 }
 
 enum FinderAccessError: LocalizedError {
-    case unsigned, wrongAccount, noService, keyKept, busy
+    case unsigned, wrongAccount, noService, keyKept, busy, searchRegistration
     /// The server refused a key limited to `FinderAccessModel.permissions` (400), with its message.
     case permissionsRefused(String?)
 
@@ -409,6 +474,7 @@ enum FinderAccessError: LocalizedError {
         case .unsigned: String(localized: "Finder access needs a copy of Immich Gallery signed with its App Group.")
         case .wrongAccount: String(localized: "The server answered for another account. Finder access wasn't turned on.")
         case .noService: String(localized: "Finder didn't respond. Try again in a moment.")
+        case .searchRegistration: String(localized: "macOS couldn’t update search for this Finder location. Search is off. Try again in a moment.")
         case .keyKept: String(localized: "The Finder key couldn't be deleted from the server.")
         case .busy: String(localized: "Finder access is updating for this server. Try again in a moment.")
         case .permissionsRefused(let detail):

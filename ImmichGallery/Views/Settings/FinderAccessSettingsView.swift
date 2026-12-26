@@ -93,6 +93,17 @@ private struct FinderAccessAccountSection: View {
                 if busy { ProgressView().controlSize(.small) }
             }
             if let configuration {
+                if #available(macOS 26, *) {
+                    Toggle(isOn: Binding(get: { configuration.searchConsent != nil }, set: { enabled in
+                        Task { await model.setSearch(enabled, for: domainID) }
+                    })) {
+                        VStack(alignment: .leading) {
+                            Text("Search Immich from macOS")
+                            Text("This shares macOS search terms with this account’s Immich server, even when you’re looking for other files. If Smart Search is off, Immich searches file names.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.disabled(busy)
+                }
                 Toggle(isOn: Binding(get: { configuration.allowChanges }, set: { model.setOptions(domainID, allowChanges: $0) })) {
                     VStack(alignment: .leading) {
                         Text("Allow Changes")

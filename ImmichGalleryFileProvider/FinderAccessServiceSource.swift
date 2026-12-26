@@ -57,6 +57,11 @@ final class FinderAccessServiceSource: NSObject, NSFileProviderServiceSource, Fi
         }
     }
 
+    func cancelSearches(reply: @escaping @Sendable (NSError?) -> Void) {
+        owner?.searches.cancelAll()
+        reply(nil)
+    }
+
     func setProxyProfile(_ profile: Data, revision: String, reply: @escaping @Sendable (NSError?) -> Void) {
         guard let owner, let revision = UUID(uuidString: revision),
               FinderAccess.proxyRoute(for: owner.domainID) == .pending(revision),

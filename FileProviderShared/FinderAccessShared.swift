@@ -157,8 +157,15 @@ struct FinderAccessConfiguration: Codable, Sendable, Equatable {
     var keyID: String?
     /// Set by Refresh in Settings: the next check lists every folder again even if nothing seems to have changed.
     var refreshRequested: Date?
+    /// A fresh grant each time the user opts in. Missing in older configurations, which stay opted out.
+    var searchConsent: UUID?
 
     var accountID: String { apiURL.absoluteString + "|" + userID }
+
+    func searchConsent(for domain: String) -> UUID? {
+        guard FinderAccess.domainIdentifier(apiURL: apiURL, userID: userID) == domain else { return nil }
+        return searchConsent
+    }
 }
 
 /// The extension's XPC service, reachable only through `NSFileProviderManager` for the app's own domain and accepted
@@ -170,6 +177,8 @@ struct FinderAccessConfiguration: Codable, Sendable, Equatable {
     func forgetCredential(reply: @escaping @Sendable (NSError?) -> Void)
     /// Cancels in-flight requests after the app pauses this domain during a route change.
     func cancelDirectRequests(reply: @escaping @Sendable (NSError?) -> Void)
+    /// The app has revoked search consent. Leave other transfers alone.
+    func cancelSearches(reply: @escaping @Sendable (NSError?) -> Void)
     /// Stores a JSON-encoded ServerProxy in the extension's Keychain for the pending route revision.
     func setProxyProfile(_ profile: Data, revision: String, reply: @escaping @Sendable (NSError?) -> Void)
 }
