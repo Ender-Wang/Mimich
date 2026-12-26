@@ -31,7 +31,7 @@ extension ImmichClient {
         }
         var body = Request(isFavorite: query.isFavorite, takenAfter: added ? nil : after, takenBefore: added ? nil : before,
                            createdAfter: added ? after : nil, createdBefore: added ? before : nil, order: query.order ?? "desc")
-        var items: [AssetResponse] = []
+        var items: [(key: String, asset: AssetResponse)] = []
         var ids = Set<String>()
         // Bound work even if a server ignores the dates or repeats a page. An incomplete result
         // must never silently replace the advertised month.
@@ -46,16 +46,19 @@ extension ImmichClient {
                       asset.stack.map({ $0.primaryAssetId == asset.id }) ?? true,
                       (added ? asset.createdAt : asset.localDateTime)?.prefix(7) == month,
                       ids.insert(asset.id).inserted else { continue }
-                items.append(asset)
+                // Match the timeline's day, capture time, then filename order. Compute each
+                // key once instead of allocating strings for every sort comparison.
+                let key = added ? (asset.createdAt ?? "") : String(asset.localDateTime.prefix(10)) + asset.fileCreatedAt
+                items.append((key, asset))
+                if items.count > expected { return [] }
             }
             guard let next = page.nextPage else {
                 guard page.nextCursor == nil, items.count == expected else { return [] }
-                return items.sorted { lhs, rhs in
-                    let a = added ? (lhs.createdAt ?? "") : String(lhs.localDateTime.prefix(10)) + lhs.fileCreatedAt
-                    let b = added ? (rhs.createdAt ?? "") : String(rhs.localDateTime.prefix(10)) + rhs.fileCreatedAt
-                    if a == b { return lhs.originalFileName < rhs.originalFileName }
-                    return body.order == "asc" ? a < b : a > b
+                items.sort { lhs, rhs in
+                    if lhs.key == rhs.key { return lhs.asset.originalFileName < rhs.asset.originalFileName }
+                    return body.order == "asc" ? lhs.key < rhs.key : lhs.key > rhs.key
                 }
+                return items.map(\.asset)
             }
             guard !page.items.isEmpty, Int(next) == body.page + 1 else { return [] }
             body.page += 1

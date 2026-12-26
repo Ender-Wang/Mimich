@@ -598,8 +598,12 @@ struct AssetGridView: View {
                             cell(s, key.index)
                         }
                     } header: {
-                        if model.showsSectionHeaders, model.shownCount(section) > 0, let title = section.title {
-                            SectionHeader(title: title)
+                        // Keep a failed month in the scroll layout. Collapsing every failure to
+                        // zero height would bring the next month's cells on screen until the
+                        // entire timeline had been requested during an outage.
+                        if model.showsSectionHeaders, let title = section.title,
+                           model.shownCount(section) > 0 || (section.loadFailed && model.arrangement?.hidesLocated != true) {
+                            SectionHeader(title: title, loadFailed: section.loadFailed)
                         }
                     }
                 }
@@ -869,6 +873,7 @@ struct SectionHeader: View {
     enum Disclosure { case expanded, collapsed }
 
     let title: String
+    var loadFailed = false
     var disclosure: Disclosure?
     /// Albums and Places: how many items the group holds.
     var count: Int?
@@ -876,6 +881,10 @@ struct SectionHeader: View {
     var body: some View {
         HStack {
             HStack(spacing: 6) {
+                if loadFailed {
+                    Image(systemName: "exclamationmark.triangle")
+                        .accessibilityLabel("Couldn't Load Photos")
+                }
                 if let disclosure {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
