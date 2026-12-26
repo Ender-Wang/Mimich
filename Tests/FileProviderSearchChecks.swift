@@ -4,13 +4,7 @@ import Synchronization
 import UniformTypeIdentifiers
 
 // The production search enumerator, Immich client and item resolution, with no registered domains or live server.
-// In scripts/check-integration.py, after the cases dictionary:
-// cases['file-provider-search'] = cases['file-provider'][:-1] + [
-//     'ImmichGallery/API/ImmichClient+Account.swift', 'ImmichGallery/API/Models+Account.swift',
-//     app('AccountVault'), app('FinderAccessModel'), support('Keychain'),
-//     *sorted(str(p.relative_to(repo)) for p in (repo / 'ImmichGalleryFileProvider').glob('*.swift')),
-//     'Tests/FileProviderSearchChecks.swift',
-// ]
+
 private func check(_ condition: Bool, _ message: String, line: UInt = #line) {
     if !condition { print("FAIL \(line): \(message)"); exit(1) }
 }
