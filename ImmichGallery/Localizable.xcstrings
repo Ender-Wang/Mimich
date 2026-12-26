@@ -5653,6 +5653,106 @@
         }
       }
     },
+    "Prefer Original Video": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferisci il video originale"
+          }
+        }
+      }
+    },
+    "Original Video": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video originale"
+          }
+        }
+      }
+    },
+    "Server Playback": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riproduzione dal server"
+          }
+        }
+      }
+    },
+    "Server Playback (Fallback)": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riproduzione alternativa dal server"
+          }
+        }
+      }
+    },
+    "Video Track · %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traccia video · %@"
+          }
+        }
+      }
+    },
+    "Video range unknown": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gamma dinamica del video sconosciuta"
+          }
+        }
+      }
+    },
+    "Display · EDR": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schermo · EDR"
+          }
+        }
+      }
+    },
+    "Display · SDR": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schermo · SDR"
+          }
+        }
+      }
+    },
+    "Display range unknown": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gamma dinamica dello schermo sconosciuta"
+          }
+        }
+      }
+    },
+    "Couldn’t play this video.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile riprodurre questo video."
+          }
+        }
+      }
+    },
     "Loop Video": {
       "localizations": {
         "it": {

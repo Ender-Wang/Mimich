@@ -18,6 +18,18 @@ The inline viewer dedicates its viewport to the photo or video. The toolbar's In
 
 For the Info-inspector update in 0.7.1, all 39 offline integration checks, the viewer-state checks and localization checks passed. The isolated Dev app was built, installed and launched. Read-only demo UI checks confirmed the toolbar Info button opens the inspector, its details follow the next photo, Command-I closes it, and scrolling the photo no longer reveals embedded details. No server mutations were performed. Physical trackpad gestures and macOS 15 runtime behavior were not retested.
 
+## HDR video and original playback
+
+The viewer normally plays the stream Immich chooses, which can be a lower-bandwidth SDR transcode of an HDR video. Turn on **Video Options › Prefer Original Video** to try the unedited file first. The setting is off by default and persists across windows and launches. Changing it switches the current video and keeps the playback position and pause state. Live Photos continue to use server playback.
+
+Originals stream through authenticated byte ranges from `GET /assets/{id}/original?edited=false`. The loader uses the account's proxy settings, limits each request to 2 MiB and cancels outstanding requests when the item changes. Playback can begin without downloading the whole file. Originals can use more bandwidth and require download permission. If the server refuses the request, cannot serve ranges, or AVFoundation cannot play the video, the viewer tries `GET /assets/{id}/video/playback` once. The menu shows **Server Playback (Fallback)** and the preference stays on for the next video.
+
+**Video Options** reports the source, the enabled video track's dynamic range and the current display range separately. The track can show SDR, HDR, HLG, PQ or Dolby Vision when AVFoundation identifies the format. Missing or ambiguous signals can show as unknown. The display line follows the viewer window between screens. EDR means that macOS currently reports headroom above SDR white on that screen. These readings cannot measure the brightness of the rendered pixels or confirm how macOS tone maps them.
+
+The native AVKit player keeps its controls and Picture in Picture. On macOS 26 and later the view requests high dynamic range. On macOS 15 AVKit manages the display range automatically. Playback depends on codec, hardware and display support.
+
+`Tests/VideoPlaybackChecks.swift` uses a generated silent movie, AVPlayer and offline URLProtocol responses to exercise range requests, track changes, source switches, failure recovery, loop and teardown. It also checks synthetic Core Media format descriptions. Display changes and appearance on HDR hardware need a manual check.
+
 ## HDR photos
 
 Immich previews are SDR (the server tone maps HDR originals), so on a Mac with an EDR-capable display the viewer downloads the original and decodes it with `kCGImageSourceDecodeToHDR` (macOS 14+). That decode applies Apple and ISO 21496-1 gain maps (HEIC, JPEG, AVIF) and keeps HLG/PQ highlights. Only photos whose decoded image has a content headroom above 1 are shown in HDR; the others keep the SDR preview, and the pipeline remembers them for the session so their original isn't downloaded again. Before downloading, the viewer reads the asset's `originalMimeType` and skips RAW, GIF and other formats that can't carry HDR. On SDR-only displays, or with Settings › Show Photos in High Dynamic Range off, nothing changes.

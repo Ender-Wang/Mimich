@@ -1,4 +1,3 @@
-import AVKit
 import SwiftUI
 
 /// Single-asset viewer shown in place of the grid (like double-clicking in Photos).
@@ -69,12 +68,12 @@ struct AssetViewer: View {
                 Color(nsColor: .windowBackgroundColor)
             } else if item.isVideo {
                 AssetVideoPlayer(client: session.client, assetID: item.id,
+                                optionsVisible: !isPresentation || viewer?.controlsVisible != false,
                                 playing: viewer?.slideshow != true || viewer?.paused != true,
-                                onFinished: videoFinished,
+                                isCurrent: isCurrentVideo, onFinished: videoFinished,
                                 onProgress: { viewer?.videoStalledElapsed = 0 },
                                 onFailed: { if viewer?.slideshow == true && viewer?.paused != true { viewer?.step(1) } })
                     .id("\(item.id)-\(viewer?.playbackGeneration ?? 0)")
-                    .modifier(ViewerVideoOptionsPlacement(visible: !isPresentation || viewer?.controlsVisible != false))
                     .draggable(OriginalTransfer(id: item.id, isVideo: true, client: session.client))
             } else {
                 ZoomableImage(item: item, rotation: viewer?.rotation ?? 0, faces: faces, isZoomed: $isZoomed,
@@ -83,8 +82,8 @@ struct AssetViewer: View {
                 if playLive, let videoID = item.livePhotoVideoID {
                     AssetVideoPlayer(
                         client: session.client, assetID: videoID,
-                        showsControls: false,
-                        onFinished: { playLive = false })
+                        showsControls: false, isCurrent: isCurrentVideo,
+                        onFinished: { playLive = false }, onFailed: { playLive = false })
                         .id(videoID)
                         .allowsHitTesting(false)
                 }
@@ -105,6 +104,13 @@ struct AssetViewer: View {
             onNavigate: { delta in
                 if isPresentation { viewer?.stepWithoutWrapping(delta) } else { step(delta) }
             }))
+    }
+
+    // A previous slide may still be fading out, even for a repeat of the same video.
+    private var isCurrentVideo: @MainActor () -> Bool {
+        { [model, viewer, id = item.id, generation = viewer?.playbackGeneration, isPresentation] in
+            model.viewerID == id && viewer?.playbackGeneration == generation && (viewer?.window != nil) == isPresentation
+        }
     }
 
     private var videoFinished: (@MainActor @Sendable () -> Void)? {
@@ -336,172 +342,5 @@ private struct ZoomableImage: View {
         guard let asset = try? await session.client.asset(item.id), !Task.isCancelled else { return false }
         hdrCandidate = HDRPhotos.mayContainHDR(mimeType: asset.originalMimeType)
         return hdrCandidate ?? false
-    }
-}
-
-struct AssetVideoPlayer: View {
-    let client: ImmichClient
-    let assetID: String
-    var showsControls = true
-    var playing = true
-    var onFinished: (@MainActor @Sendable () -> Void)?
-    var onProgress: (@MainActor @Sendable () -> Void)?
-    var onFailed: (@MainActor @Sendable () -> Void)?
-    @State private var error: String?
-
-    var body: some View {
-        if let error {
-            Label(error, systemImage: "exclamationmark.triangle").padding()
-        } else {
-            VideoPlayerView(client: client, assetID: assetID, showsControls: showsControls, playing: playing,
-                            onFinished: onFinished, onProgress: onProgress, onFailed: { failure in
-                if client.proxy != nil { error = failure?.localizedDescription ?? String(localized: "Couldn’t stream this video through the proxy.") }
-                onFailed?()
-            })
-        }
-    }
-}
-
-/// Sound settings persist across assets and app launches.
-struct VideoPlayerView: NSViewRepresentable {
-    let client: ImmichClient
-    let assetID: String
-    var showsControls = true
-    var playing = true
-    var onFinished: (@MainActor @Sendable () -> Void)?
-    var onProgress: (@MainActor @Sendable () -> Void)?
-    var onFailed: (@MainActor @Sendable (Error?) -> Void)?
-    @AppStorage("viewer.videoLoop") private var loop = false
-    @AppStorage("viewer.videoSpeed") private var speed = 1.0
-
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
-        view.controlsStyle = showsControls ? .floating : .none
-        view.allowsPictureInPicturePlayback = showsControls
-        view.showsFullScreenToggleButton = false
-        view.videoGravity = .resizeAspect
-        let asset: AVURLAsset
-        if client.proxy != nil {
-            let loader = ProxyVideoResourceLoader(client: client, assetID: assetID)
-            asset = AVURLAsset(url: loader.url, options: [
-                AVURLAssetReferenceRestrictionsKey: NSNumber(value: AVAssetReferenceRestrictions.forbidAll.rawValue)
-            ])
-            asset.resourceLoader.setDelegate(loader, queue: .main)
-            context.coordinator.loader = loader
-        } else {
-            asset = AVURLAsset(url: client.videoURL(assetID), options: [
-                "AVURLAssetHTTPHeaderFieldsKey": client.credential?.headers ?? [:]
-            ])
-        }
-        let item = AVPlayerItem(asset: asset)
-        let player = AVPlayer(playerItem: item)
-        if client.proxy != nil { player.automaticallyWaitsToMinimizeStalling = false }
-        player.isMuted = UserDefaults.standard.bool(forKey: "viewer.videoMuted")
-        player.volume = UserDefaults.standard.object(forKey: "viewer.videoVolume") as? Float ?? 1
-        view.player = player
-        context.coordinator.onFailed = onFailed
-        context.coordinator.observe(player, item: item)
-        updateNSView(view, context: context)
-        return view
-    }
-
-    func updateNSView(_ view: AVPlayerView, context: Context) {
-        let coordinator = context.coordinator
-        coordinator.onFinished = onFinished
-        coordinator.onProgress = onProgress
-        coordinator.onFailed = onFailed
-        coordinator.loop = loop && showsControls
-        if coordinator.playing != playing || coordinator.speed != speed {
-            coordinator.playing = playing
-            coordinator.speed = speed
-            if playing { view.player?.playImmediately(atRate: Float(speed)) } else { view.player?.pause() }
-        }
-    }
-
-    static func dismantleNSView(_ view: AVPlayerView, coordinator: Coordinator) {
-        view.player?.pause()
-        coordinator.stop()
-        view.player = nil
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    @MainActor final class Coordinator {
-        var onFinished: (@MainActor @Sendable () -> Void)?
-        var onProgress: (@MainActor @Sendable () -> Void)?
-        var onFailed: (@MainActor @Sendable (Error?) -> Void)?
-        var loader: ProxyVideoResourceLoader?
-        private weak var player: AVPlayer?
-        private var progressToken: Any?
-        private var lastTime = CMTime.zero
-        var loop = false
-        var playing: Bool?
-        var speed = 0.0
-        private var token: NSObjectProtocol?
-        private var observations: [NSKeyValueObservation] = []
-
-        func observe(_ player: AVPlayer, item: AVPlayerItem) {
-            self.player = player
-            progressToken = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self] time in
-                MainActor.assumeIsolated {
-                    guard let self, time != self.lastTime else { return }
-                    self.lastTime = time
-                    self.onProgress?()
-                }
-            }
-            observations = [
-                item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-                    if item.status == .failed {
-                        let error = item.error
-                        Task { @MainActor [weak self] in self?.onFailed?(error) }
-                    }
-                },
-                player.observe(\.volume, options: [.new]) { player, _ in UserDefaults.standard.set(player.volume, forKey: "viewer.videoVolume") },
-                player.observe(\.isMuted, options: [.new]) { player, _ in UserDefaults.standard.set(player.isMuted, forKey: "viewer.videoMuted") }
-            ]
-            token = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self, weak player] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    if let onFinished = self.onFinished { onFinished() }
-                    else if self.loop {
-                        player?.seek(to: .zero)
-                        player?.playImmediately(atRate: Float(self.speed))
-                    }
-                }
-            }
-        }
-
-        func stop() {
-            loader?.stop()
-            loader = nil
-            if let token { NotificationCenter.default.removeObserver(token) }
-            token = nil
-            observations = []
-            if let progressToken { player?.removeTimeObserver(progressToken) }
-            progressToken = nil
-            player = nil
-        }
-    }
-}
-
-/// macOS 26 floats the video options over the player. On macOS 15 the AVPlayerView draws
-/// above SwiftUI overlays, hiding them, so the options sit in a strip above the video there.
-private struct ViewerVideoOptionsPlacement: ViewModifier {
-    let visible: Bool
-
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content.overlay(alignment: .topTrailing) { options.padding() }
-        } else {
-            content.safeAreaInset(edge: .top, spacing: 0) {
-                HStack { Spacer(); options }.padding(.horizontal, 12).padding(.vertical, 4)
-            }
-        }
-    }
-
-    private var options: some View {
-        ViewerVideoOptions()
-            .opacity(visible ? 1 : 0)
-            .allowsHitTesting(visible)
     }
 }

@@ -56,6 +56,8 @@ enum MacTransferCache {
     }
 }
 
+enum VideoSource: Sendable { case server, original }
+
 struct ProxiedVideoRange {
     static let maximumLength = 2 * 1024 * 1024
 
@@ -84,11 +86,14 @@ struct ProxiedVideoRange {
 }
 
 extension ImmichClient {
-    func videoRange(_ id: String, offset: Int64, length: Int, session: URLSession) async throws -> ProxiedVideoRange {
+    func videoRange(_ id: String, source: VideoSource, offset: Int64, length: Int, session: URLSession) async throws -> ProxiedVideoRange {
         guard offset >= 0, (1...ProxiedVideoRange.maximumLength).contains(length) else { throw URLError(.badURL) }
         let (last, overflow) = offset.addingReportingOverflow(Int64(length - 1))
         guard !overflow else { throw URLError(.badURL) }
-        var request = try request("assets/\(id)/video/playback")
+        var request = switch source {
+        case .original: originalRequest(id, edited: false)
+        case .server: try request("assets/\(id)/video/playback")
+        }
         request.setValue("bytes=\(offset)-\(last)", forHTTPHeaderField: "Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         let progress = VideoRangeLimit(length: length)
@@ -139,6 +144,16 @@ private final class VideoRangeLimit: NSObject, URLSessionDownloadDelegate, Senda
     let exceeded = Mutex(false)
 
     init(length: Int) { maximumLength = Int64(length) }
+
+    // A redirect must never forward an API key to another origin or lose our range limit.
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        guard let origin = task.originalRequest?.url, let url = request.url,
+              url.scheme?.lowercased() == origin.scheme?.lowercased(), url.host()?.lowercased() == origin.host()?.lowercased(),
+              url.port == origin.port, url.user == nil, url.password == nil, request.value(forHTTPHeaderField: "Range") != nil
+        else { completionHandler(nil); return }
+        completionHandler(request)
+    }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
