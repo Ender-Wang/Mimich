@@ -57,20 +57,21 @@ The app is signed with a Developer ID and notarized by Apple, so it opens withou
 
 From version 0.3.2 the app updates itself: it looks for a new version when it opens and once a day, and asks before installing it. Choose **Immich Gallery › Check for Updates…** to check now, or turn on automatic installs in **Settings › Updates**. Versions up to 0.3.1 need one last manual download.
 
-**Requirements:** macOS 15 Sequoia or later, and an Immich server v2.0 or later (tested with v3.3). The app is a universal binary for Apple silicon and Intel Macs.
+**Requirements:** macOS 15 Sequoia or later, and an Immich server v2.0 or later (library access checked with 3.4.3, 4.0.0 and 4.0.1). The app is a universal binary for Apple silicon and Intel Macs.
 
-On macOS 15 everything works, with a few differences from macOS 26 Tahoe:
+### Using Immich Gallery on macOS 15
 
 - Controls use the standard translucent material instead of Liquid Glass.
-- Dragging to the Finder exports only the photo you drag, named after its Immich ID, rather than the whole selection with original file names. Dragging a selection onto an album works on both.
+- Dragging to the Finder exports only the photo you drag, with its original file name. On macOS 26 you can drag the whole selection. Dragging a selection onto an album works on both.
 - On pages opened from a grid (a place, tag, album or person), the Import button is hidden until you go back. **File › Import…** stays available.
-- Video options sit in a strip above the video instead of over it.
+- Video Options sit in a strip above the video. AVKit manages HDR automatically.
+- To attach a photo, search in Immich Gallery and drag it to the other app, or add your selection to an album and open that album in the Finder location. System search through File Provider requires macOS 26 or later.
 
 ### Connect through a proxy
 
 On the server setup screen, choose **HTTP CONNECT** or **SOCKS5** under **Proxy** before clicking **Continue**. Enter the proxy host and port, plus its username and password if required. Use your Immich server's HTTPS hostname. You can edit or clear the proxy later under **Settings › Accounts › Proxy**. The setting applies to all accounts saved for that server address. SOCKS5 carries HTTPS over TCP.
 
-With a proxy enabled, videos and Live Photos stream through it using the server’s byte-range playback endpoint. Finder uses the same proxy for that server and keeps the credentials in the extension’s Keychain. If Finder is waiting for proxy settings, use **Reconnect Proxy** in **Settings › Finder**. Browser sign-in uses the system network settings, so use an API key or password if the browser cannot reach Immich.
+With a proxy enabled, videos, including originals and Live Photos, stream through it using byte-range requests. Finder uses the same proxy for that server and keeps the credentials in the extension’s Keychain. If Finder is waiting for proxy settings, use **Reconnect Proxy** in **Settings › Finder**. Browser sign-in uses the system network settings, so use an API key or password if the browser cannot reach Immich.
 
 If you also use ProxyBridge, check its connection log and make sure the connection to your configured proxy is direct. Redirecting that first hop back to the same proxy creates a loop.
 
@@ -94,6 +95,7 @@ The demo is shared with everyone and doesn't accept uploads.
 | Favorites, Videos, Archive, Recently Deleted                     | ✅ |
 | Viewer with zoom, video, Live Photos, slideshow and full screen  | ✅ |
 | HDR photos on HDR displays (gain-map HEIC/JPEG, HLG, PQ)        | ✅ |
+| Original video playback with native HDR on supported Macs and displays | ✅ |
 | Info inspector: camera, exposure, location map, people, albums   | ✅ |
 | Upload files and folders, with duplicate detection               | ✅ |
 | Download originals, or a selection or album as a ZIP             | ✅ |
@@ -166,7 +168,7 @@ When you sign in with an API key, you can create it in Immich (**Account Setting
 | Feature | Permissions |
 | :------ | :---------- |
 | **Sign in, browse the library and search** (required) | `user.read`, `asset.read`, `asset.view` |
-| Full-resolution and HDR photos in the viewer, copy, export, Quick Look and dragging to the Finder | `asset.download` |
+| Full-resolution and HDR photos, original videos, copy, export, Quick Look and dragging to the Finder | `asset.download` |
 | Avatars, and your preferences: ratings, the Memories, Tags and Folders sidebar items, shared links and download options | `userProfileImage.read`, `userPreference.read` |
 | Favorite, archive, and edit descriptions, dates, ratings and locations | `asset.update` |
 | Crop and rotate | `asset.edit.get`, `asset.edit.create`, `asset.edit.delete` |
@@ -202,6 +204,16 @@ The Locked Folder needs a password or single sign-on login: Immich doesn't open 
 
 When filtering Library to photos or videos only, results contain your own items. Partner photos remain available in the unfiltered Library and on partner pages. Date Added sorting is available for the unfiltered timeline on Immich v3.0 or later.
 
+### Find a photo to attach
+
+On macOS 26 and later, **Settings › Finder › Search Immich from macOS** lets compatible system searches query your Immich server. Enable it separately for each Finder location. Search for a subject like “bird” if your server has Smart Search enabled. Otherwise Immich matches file names.
+
+Some Open and Attach dialogs use only the local Spotlight index. If a search misses your photos, search in Immich Gallery with **⌘F** and drag the results into the receiving app. For apps that require a file picker, add the photos to an album in Immich Gallery, then select the Immich location under **Locations › Albums** in the dialog. Select the originals there with **⌘-click**. They download on demand.
+
+### Watch the original video
+
+Immich may stream an SDR copy of an HDR video. In **Video Options**, turn on **Prefer Original Video** to stream the source file. Original videos can use more bandwidth. If the file is unavailable or AVKit can’t play it, the viewer tries the server stream. The viewer reports the format of the playing track and the display’s HDR capability. Actual brightness depends on your Mac, display and current settings.
+
 ### Works with other Immich apps
 
 Immich Gallery takes part in [Immich Crosslink](https://jakob.hviid.phd/immich-crosslink/), an open protocol for links
@@ -233,6 +245,8 @@ app or for one.
 ## Privacy
 
 Immich Gallery talks only to the servers you sign in to. There is no analytics, no tracking and no third-party service. Credentials are stored in the macOS Keychain, and thumbnails are cached on disk separately for each account. Showing an account in Finder (Settings ▸ Finder, off by default) creates an API key on your server used only by Finder, which can't open the Locked Folder; turning it off deletes it. See [docs/FileProvider.md](docs/FileProvider.md).
+
+**Search Immich from macOS** is off by default. When you enable it, macOS can send search terms to that account’s server even when you’re looking for unrelated files. The extension keeps no search history. Your server may log requests.
 
 ## Build from source
 

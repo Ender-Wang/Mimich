@@ -16,10 +16,15 @@ Photos are placeholders with Immich's thumbnails until opened; opening one downl
 ## Search from macOS
 
 On macOS 26 or later, turn on **Settings ▸ Finder ▸ Search Immich from macOS** for the account you want to
-search. In Finder or a supported Open or Attach dialog, select the Immich location and search for a subject
-such as “bird”. Select a result to open the original. macOS decides which searches reach File Provider and
-which results to show. Some apps use their own file picker. On macOS 15, browse the folders or search in
-Immich Gallery and drag a photo to the other app.
+search. The [File Provider search protocol](https://developer.apple.com/documentation/fileprovider/nsfileprovidersearching)
+lets macOS request matches from Immich. macOS decides which searches reach the extension.
+An app cannot replace the search field in another app’s Open panel.
+
+In a standard Open panel on macOS 27.2, browsing the Dev location showed a photo and its preview.
+Searching that location for a known filename sent no search request to the test server.
+If the picker only searches locally, use **⌘F** in Immich Gallery, select the results and add them to
+an album. In the picker, open **Locations ▸ your Immich account ▸ Albums**, choose the album and select
+the files. This also works on macOS 15. Apps that accept drops can receive originals from the search grid.
 
 **Privacy.** Search is off for each account until you opt in, including locations added before this option
 was available. macOS can send search terms to every enabled account's Immich server, even when you are
