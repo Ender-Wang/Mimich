@@ -115,7 +115,7 @@ struct ExplorePlacesView: View {
             }
             .overlay {
                 if cities.isEmpty && loading {
-                    ProgressView().controlSize(.large)
+                    MimichCoverGrid.Loading().padding(.top, catalogTop)
                 } else if let error {
                     CatalogLoadFailure(title: "Places Unavailable", message: error) { retry += 1 }
                 } else if cities.isEmpty {

@@ -1,5 +1,10 @@
 import SwiftUI
 
+struct TimelineTilePlaceholder: View {
+    static let tint = Color.secondary.opacity(0.12)
+    var body: some View { Rectangle().fill(Self.tint) }
+}
+
 /// Square, cropped thumbnail for an asset id (album covers etc.).
 struct RemoteThumbnail: View {
     @Environment(\.mimichPagePerformanceRun) private var performanceRun
@@ -14,6 +19,7 @@ struct RemoteThumbnail: View {
     var sizedSurface: DisplayThumbnail.Surface?
     @AuditedBitmap(.remoteThumbnail) private var image: CGImage?
     @State private var loadedID: String?
+    @State private var failed = false
     @State private var measuredRendition: DisplayThumbnail?
 
     private struct LoadKey: Equatable {
@@ -32,12 +38,11 @@ struct RemoteThumbnail: View {
         case .timeline: .grid
         default: traceAlbumCover ? .albumCover : nil
         }
-        Rectangle()
-            .fill(.quaternary)
+        TimelineTilePlaceholder()
             .overlay {
                 if let image {
                     Image(decorative: image, scale: 1).resizable().scaledToFill()
-                } else if assetID == nil || placeholderSystemImage != nil {
+                } else if assetID == nil || failed {
                     Image(systemName: placeholderSystemImage ?? "photo.on.rectangle")
                         .font(placeholderSystemImage == nil ? .largeTitle : .body)
                         .foregroundStyle(.tertiary)
@@ -53,6 +58,7 @@ struct RemoteThumbnail: View {
             } action: { measuredRendition = $0 }
             .task(id: LoadKey(id: assetID, rendition: rendition)) {
                 if loadedID != assetID { image = nil; loadedID = assetID }
+                failed = false
                 guard let assetID, let rendition, !Task.isCancelled else { return }
                 let work = traceAlbumCover ? MimichPerformanceTrace.startAlbumCover(in: performanceRun) : nil
                 var result = MimichPerformanceTrace.CoverResult.incomplete
@@ -65,7 +71,7 @@ struct RemoteThumbnail: View {
                     guard !Task.isCancelled else { return }
                     // Fades in when it arrives; from the cache it is just there.
                     if let loaded { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { image = loaded } }
-                    if loaded != nil { result = .pipeline }
+                    if loaded != nil { result = .pipeline } else { failed = image == nil }
                 }
             }
             .onDisappear { image = nil }

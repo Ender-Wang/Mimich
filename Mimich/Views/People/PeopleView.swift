@@ -30,7 +30,7 @@ struct PeopleView: View {
         let displayedScope = loadedScope ?? browseScope
         Group {
             if people.isEmpty && (isLoading || (loadedScope == nil && error == nil)) {
-                ProgressView().controlSize(.large)
+                MimichCoverGrid.Loading(people: true)
             } else if people.isEmpty, let error {
                 CatalogLoadFailure(title: "Couldn’t Load People", message: error) { revision += 1 }
             } else if people.isEmpty && (arrangement.isFiltered || !search.term.isEmpty) {
@@ -250,13 +250,15 @@ struct PersonCell: View {
     /// Off in the person's own header, which shows the name itself.
     var showsName = true
     @State private var image: CGImage?
+    @State private var failed = false
 
     var body: some View {
         VStack(spacing: 8) {
             Circle()
-                .fill(.quaternary)
+                .fill(TimelineTilePlaceholder.tint)
                 .overlay {
                     if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+                    else if failed { Image(systemName: "person").font(.largeTitle).foregroundStyle(.secondary) }
                 }
                 .mimichHoverCover(in: Circle())
                 .aspectRatio(1, contentMode: .fit)
@@ -273,8 +275,13 @@ struct PersonCell: View {
         }
         .contentShape(Rectangle())
         .task(id: person.id) {
+            failed = false
             let loaded = await session.pipeline.personThumbnail(person.id)
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { image = loaded }
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                image = loaded
+                failed = loaded == nil
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .personThumbnailChanged, object: session.services)) { notification in
             guard notification.userInfo?["personID"] as? String == person.id else { return }

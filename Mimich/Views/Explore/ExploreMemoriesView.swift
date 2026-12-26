@@ -131,7 +131,7 @@ struct ExploreMemoriesView: View {
     @ViewBuilder private var emptyState: some View {
         switch loadState {
         case .loading:
-            ProgressView().controlSize(.large)
+            MimichCoverGrid.Loading()
         case .disabled:
             ContentUnavailableView("Memories are disabled in Immich Account Settings.", systemImage: "sparkles.rectangle.stack")
         case .failed(let message):

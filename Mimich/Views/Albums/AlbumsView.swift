@@ -90,7 +90,7 @@ struct AlbumsView: View {
             if !groups.isEmpty || !pending.isEmpty {
                 albumGrid(groups, pending: pending, active: active)
             } else if loading {
-                ProgressView().controlSize(.large)
+                MimichCoverGrid.Loading()
             } else if let error = session.services.albumsLoadError {
                 CatalogLoadFailure(title: "Couldn’t Load Albums", message: error) { retry += 1 }
             } else if !session.albums.isEmpty {

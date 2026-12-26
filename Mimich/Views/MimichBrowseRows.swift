@@ -112,6 +112,30 @@ enum MimichCoverGrid {
     static let spacing: CGFloat = 4
     static let rowSpacing: CGFloat = 20
 
+    struct Loading: View {
+        var people = false
+        @AppStorage(GridMetrics.thumbnailSizeKey) private var size = GridMetrics.defaultSize
+
+        var body: some View {
+            GeometryReader { geometry in
+                let count = GridMetrics.ColumnZoom(viewportWidth: geometry.size.width, spacing: MimichCoverGrid.spacing)
+                    .columns(at: size)
+                LazyVGrid(columns: MimichCoverGrid.columns(at: size), spacing: MimichCoverGrid.rowSpacing) {
+                    ForEach(0..<(count * 3), id: \.self) { _ in
+                        TimelineTilePlaceholder()
+                            .aspectRatio(people ? 1 : 4.0 / 3, contentMode: .fit)
+                            .clipShape(.rect(cornerRadius: people ? 1000 : 10))
+                            .padding(.bottom, 22)
+                    }
+                }.padding(.horizontal, GridMetrics.tileInset)
+            }
+            .mask(LinearGradient(colors: [.black, .black.opacity(0.65), .clear], startPoint: .top, endPoint: .bottom))
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Loading…")
+        }
+    }
+
     static func columns(at thumbnailSize: Double) -> [GridItem] {
         // Let wrapped titles grow down without shifting neighboring covers.
         var column = GridMetrics.tileColumn(size: thumbnailSize, spacing: spacing)

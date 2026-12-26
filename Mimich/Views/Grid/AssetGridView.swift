@@ -920,13 +920,9 @@ struct AssetGridView: View {
                 switch model.state {
                 case .idle, .loading:
                     VStack(spacing: 12) {
-                        if model.source.supportsDateGrouping {
-                            TimelineLoadingView()
-                                .padding(.top, MimichChromeMetrics.secondaryRowHeight)
-                                .transition(reduceMotion ? .identity : .opacity.animation(.easeOut(duration: 0.18)))
-                        } else {
-                            ProgressView().controlSize(.large)
-                        }
+                        TimelineLoadingView(withRail: timelineRail != nil)
+                            .padding(.top, model.source.supportsDateGrouping ? MimichChromeMetrics.secondaryRowHeight : 0)
+                            .transition(reduceMotion ? .identity : .opacity.animation(.easeOut(duration: 0.18)))
                         if model.searchResultsLoaded > 0 {
                             Text("Loaded \(model.searchResultsLoaded) search results")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -1526,8 +1522,8 @@ struct AssetGridView: View {
         let asset = model.asset(s, i)
         return gridCell {
             if asset == nil, let ratio = model.aspectRatio(s, i) {
-                RoundedRectangle(cornerRadius: shownFit ? 6 : 0)
-                    .fill(.secondary.opacity(0.12))
+                TimelineTilePlaceholder()
+                    .clipShape(.rect(cornerRadius: shownFit ? 6 : 0))
                     .aspectRatio(shownFit ? JustifiedGallery.aspect(ratio) : 1, contentMode: .fit)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -2012,12 +2008,13 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
 /// A neutral first frame shared by account restore and an empty timeline. No cells,
 /// image requests or invented dates. The real layout takes over as soon as it exists.
 struct TimelineLoadingView: View {
+    var withRail = true
     @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
     @AppStorage(GridMetrics.aspectRatioKey) private var natural = false
 
     var body: some View {
         Canvas { context, size in
-            let columns = GridMetrics.ColumnZoom(viewportWidth: size.width).layout(at: thumbnailSize, withRail: true)
+            let columns = GridMetrics.ColumnZoom(viewportWidth: size.width).layout(at: thumbnailSize, withRail: withRail)
             let side = columns.tileSide
             guard side > 0 else { return }
             let step = side + columns.spacing
@@ -2030,7 +2027,7 @@ struct TimelineLoadingView: View {
                     let width = column == columns.count - 1 ? remaining : min(remaining, step * factor - columns.spacing)
                     guard width > 0 else { break }
                     let rect = CGRect(x: x, y: CGFloat(row) * step, width: width, height: side)
-                    context.fill(Path(roundedRect: rect, cornerRadius: natural ? 6 : 0), with: .color(.secondary.opacity(0.12)))
+                    context.fill(Path(roundedRect: rect, cornerRadius: natural ? 6 : 0), with: .color(TimelineTilePlaceholder.tint))
                     x += width + columns.spacing
                 }
             }
@@ -2082,12 +2079,11 @@ struct ThumbnailPicture: View {
     }
 
     private var artwork: some View {
-        Rectangle()
-            .fill(.quaternary.opacity(0.5))
+        TimelineTilePlaceholder()
             .overlay {
                 if let image {
                     Image(decorative: image, scale: 1).resizable().scaledToFill()
-                } else if let placeholder {
+                } else if let placeholder, !failed {
                     Image(decorative: placeholder, scale: 1).resizable().scaledToFill()
                 } else if failed {
                     Image(systemName: asset?.isVideo == true ? "video.slash" : "photo")

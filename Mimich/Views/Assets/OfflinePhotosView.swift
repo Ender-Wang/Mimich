@@ -140,21 +140,27 @@ private struct OfflineArtwork: View {
     let maxPixelSize: Int
     let fills: Bool
     @State private var image: CGImage?
+    @State private var failed = false
 
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                Rectangle().fill(.quaternary)
+                TimelineTilePlaceholder()
                 if let image {
                     Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: fills ? .fill : .fit)
                         .frame(width: geometry.size.width, height: geometry.size.height)
-                } else { Image(systemName: "photo").foregroundStyle(.secondary) }
+                } else if failed || url == nil { Image(systemName: "photo").foregroundStyle(.secondary) }
             }
             .clipped()
         }
         .task(id: url) {
+            image = nil
+            failed = false
             guard let url else { return }
-            image = await OfflineArtworkDecoder.shared.image(at: url, maxPixelSize: maxPixelSize)
+            let loaded = await OfflineArtworkDecoder.shared.image(at: url, maxPixelSize: maxPixelSize)
+            guard !Task.isCancelled else { return }
+            image = loaded
+            failed = loaded == nil
         }
     }
 }
