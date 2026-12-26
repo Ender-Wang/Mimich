@@ -67,6 +67,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     static let indexCursor = Mutex(false)
     static let expectedFeed = Mutex<LibraryIndexStore.Feed?>(nil)
     static let checkingFilters = Mutex(false)
+    static let repeatMemoryPage = Mutex(false)
 
     func finishDelayed() {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
@@ -96,8 +97,40 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             finishDelayed()
             return
         }
+        if request.url!.path.hasSuffix("/memories"), Self.backgroundIndex.withLock({ $0 }) {
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            let first = query.contains { $0.name == "page" && $0.value == "1" } || Self.repeatMemoryPage.withLock { $0 }
+            let photo: [String: Any] = ["id": "photo", "type": "IMAGE", "ownerId": "owner", "visibility": "timeline",
+                                       "isFavorite": true, "isTrashed": false, "originalFileName": "a.jpg",
+                                       "fileCreatedAt": "2026-01-01", "localDateTime": "2026-01-01"]
+            let cards: [[String: Any]] = (first ? 0..<100 : 99..<101).map {
+                ["id": "memory-\($0)", "type": "on_this_day", "data": ["year": 2025],
+                 "assets": [photo], "isSaved": $0 == 100]
+            }
+            delayedData = try! JSONSerialization.data(withJSONObject: cards)
+            finishDelayed()
+            return
+        }
         if request.httpMethod == "GET", request.url!.path.contains("timeline/bucket") {
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            let trash = query.contains { $0.name == "isTrashed" && $0.value == "true" }
+            if Self.backgroundIndex.withLock({ $0 }), trash || query.contains(where: { $0.name == "visibility" && $0.value == "archive" }) {
+                if request.url!.path.hasSuffix("/buckets") {
+                    delayedData = Data(#"[{"timeBucket":"2026-01-01","count":3}]"#.utf8)
+                } else {
+                    let payload: [String: Any] = [
+                        "id": [trash ? "removed" : "archived", "locked", "other"], "ownerId": ["owner", "owner", "foreign"],
+                        "visibility": ["archive", "locked", "archive"], "isImage": [true, true, true],
+                        "isFavorite": [false, false, false], "isTrashed": [trash, trash, trash],
+                        "ratio": [1.0, 1.0, 1.0], "fileCreatedAt": Array(repeating: "2026-01-01", count: 3),
+                        "duration": [NSNull(), NSNull(), NSNull()], "thumbhash": ["hash", "hash", "hash"],
+                        "livePhotoVideoId": [NSNull(), NSNull(), NSNull()]
+                    ]
+                    delayedData = try! JSONSerialization.data(withJSONObject: payload)
+                }
+                finishDelayed()
+                return
+            }
             if let ids = Self.indexIDs.withLock({ $0 }) {
                 let background = Self.backgroundIndex.withLock { $0 }
                 if let feed = Self.expectedFeed.withLock({ $0 }) {
@@ -357,6 +390,24 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
 
 @main struct CheckSearchPaging {
     static func checkIndexMapping() async throws {
+        let buckets = (1...8).map { TimeBucket(timeBucket: String($0), count: 2) }
+        var saved = IndexedCardTimeline()
+        for bucket in buckets {
+            saved.months[bucket.timeBucket] = []
+            saved.counts[bucket.timeBucket] = bucket.count
+        }
+        saved.counts["8"] = 1
+        let first = try saved.plan(buckets, force: false)
+        assert(first.refresh == ["1", "2", "3", "4", "8"])
+        saved.cursor = first.cursor
+        let next = try saved.plan(buckets, force: false)
+        assert(next.refresh == ["1", "2", "5", "6", "8"])
+        let full = try saved.plan(buckets, force: true)
+        assert(full.refresh.count == buckets.count)
+        do {
+            _ = try saved.plan(buckets + buckets, force: false)
+            assertionFailure("Duplicate bucket keys")
+        } catch {}
         var columns = TimeBucketAssets(id: ["b", "a"], isImage: [true, true], isFavorite: [true, false],
             isTrashed: [false, false], thumbhash: ["hash", nil], ratio: [2, 1.5], projectionType: ["EQUIRECTANGULAR", nil],
             duration: [nil, nil], fileCreatedAt: ["2026-01-02T00:00:00Z", "2026-01-01T00:00:00Z"],
@@ -706,6 +757,10 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
 
         let next = LibraryIndex(store: store, client: client, owner: user.id)
         let account = AccountServices(client: client, user: user, cacheUserID: "background", libraryIndex: next)
+        account.explorePreferences = ExplorePreferences(memories: .init(enabled: true))
+        account.sharing.links = [SharedLink(id: "share", key: "secret-key", type: "INDIVIDUAL", password: "secret-password",
+                                           allowDownload: true, allowUpload: false, showMetadata: false, assets: [])]
+        account.sharing.receivedPartners = [SharingPartner(id: "partner", name: "Guest", email: "private@example.invalid")]
         let resumed = next.background
         resumed.start(services: account, lease: next.lease)
         await resumed.task?.value
@@ -717,6 +772,31 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         assert(resumed.coverage.assets == 5 && resumed.coverage.videos == 1 && resumed.coverage.bytes > 0)
         let camera = try await store.localRows(.init(camera: true), month: january, lease: next.lease)
         assert(camera.map(\.id) == ["photo"], "Skip blank EXIF and continue to the next page")
+        assert(resumed.cardsCompleted == resumed.cardsTotal && resumed.failedCards.isEmpty)
+        for (card, id) in [(LibraryCard.archive, "archived"), (.trash, "removed"), (.recentlyTaken, "photo"), (.favorites, "photo")] {
+            let local = await next.preview(card, limit: 12, hidden: [])
+            assert(local?.map(\.id) == [id] && local?.first?.provisional == true)
+            let filtered = await next.preview(card, limit: 12, hidden: [id])
+            assert(filtered?.isEmpty == true)
+        }
+        let outside = try await store.members(["removed", "archived", "locked", "other"], lease: next.lease)
+        assert(outside.isEmpty)
+        let shares = await next.read([IndexedShare].self, .sharedLinks)
+        let partners = await next.read([IndexedShare].self, .partners)
+        assert(shares?.first?.id == "share" && partners?.first?.title == "Guest")
+        let labels = String(decoding: try JSONEncoder().encode([shares, partners]), as: UTF8.self)
+        assert(!labels.contains("secret") && !labels.contains("private@example"))
+        let savedCards = await next.memoryPreviews(saved: true, hidden: [])
+        assert(savedCards.map(\.id) == ["memory-100"])
+        let memories = await next.memoryPreviews(saved: false, hidden: [])
+        assert(memories.count == 101)
+        PagingProtocol.repeatMemoryPage.withLock { $0 = true }
+        resumed.sync()
+        await resumed.task?.value
+        PagingProtocol.repeatMemoryPage.withLock { $0 = false }
+        assert(resumed.phase == .incomplete && resumed.failedCards == [.memories] && resumed.accepted.contains(.trash))
+        let retained = await next.memoryPreviews(saved: false, hidden: [])
+        assert(retained.count == 101, "A partial pass must preserve the last complete memory list")
         assert(resumed.coverage.lastSync != nil && resumed.coverage.checked.count == 4)
         assert(!PagingProtocol.monthRequests.withLock { $0.contains(newer.last!) })
         let opening = try await store.opening(.photos, lease: next.lease)

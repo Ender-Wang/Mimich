@@ -152,6 +152,15 @@ struct AssetItem: Identifiable, Hashable, Sendable {
         return item
     }
 
+    init(tile: IndexedCardTimeline.Tile, card: LibraryCard, owner: String) {
+        self.init(id: tile.id, ownerId: owner, isVideo: tile.video, isFavorite: tile.favorite,
+                  isTrashed: card == .trash, thumbhash: nil, ratio: tile.ratio, durationMS: nil,
+                  date: tile.date, livePhotoVideoID: nil, stackCount: nil)
+        visibility = card == .archive ? "archive" : "timeline"
+        projection = PhotoProjection(rawValue: tile.projection) ?? .unknown
+        provisional = true
+    }
+
     private init(id: String, ownerId: String?, isVideo: Bool, isFavorite: Bool, isTrashed: Bool, thumbhash: String?, ratio: Double,
                  durationMS: Int?, date: Date?, livePhotoVideoID: String?, stackCount: Int?) {
         self.ownerId = ownerId
@@ -544,15 +553,20 @@ final class AssetGridModel {
     @ObservationIgnored private var localSelection: LibraryIndexStore.Selection?
     @ObservationIgnored private var preparedCatalogLease: IndexLease?
     @ObservationIgnored private var localCollection: IndexedCollection?
-    private var showingCatalog: Bool { localSelection != nil || localCollection != nil }
+    @ObservationIgnored private var restricted: IndexedCardTimeline?
+    private var showingCatalog: Bool { localSelection != nil || localCollection != nil || restricted != nil }
 
     private var collectionKey: String? {
+        if case .explore(.folder(let path)) = source { return "folder:" + path }
         guard !isPaged, arrangement?.isFiltered != true else { return nil }
         switch source {
         case .album(let id):
-            guard let album = session?.albums.first(where: { $0.id == id }), !album.shared else { return nil }
-            return IndexedCollection.key(id)
+            guard let album = session?.albums.first(where: { $0.id == id }) else { return nil }
+            return album.shared ? "shared:" + id : IndexedCollection.key(id)
         case .person(let id): return "person:" + id + ":" + (arrangement?.sortBy.rawValue ?? "")
+        case .partner(let id):
+            guard session?.sharing.receivedPartners.contains(where: { $0.id == id }) == true else { return nil }
+            return "partner:" + id + ":" + (arrangement?.sortBy.rawValue ?? "")
         case .explore(.tag(let id)): return "tag:" + id + ":" + (arrangement?.sortBy.rawValue ?? "")
         default: return nil
         }
@@ -686,7 +700,7 @@ final class AssetGridModel {
     /// months instead of replacing it with the first page of a metadata search.
     private var usesIndexedMonths: Bool {
         guard let localSelection, !sections.isEmpty else { return false }
-        return (source == .library || source == .videos)
+        return (source == .library || source == .videos || source == .recentlyTaken)
             && (localSelection.camera || localSelection.favorites || localSelection.videos != nil)
     }
 
@@ -941,19 +955,19 @@ final class AssetGridModel {
     private func endLocalRead() {
         localSelection = nil
         localCollection = nil
+        restricted = nil
         localTasks.values.forEach { $0.cancel() }
         localTasks.removeAll()
     }
 
     private var catalogSelection: LibraryIndexStore.Selection? {
-        var options = arrangement ?? GridArrangement()
-        guard source != .recentlyTaken else { return nil }
+        let options = arrangement ?? GridArrangement()
+        if let card = LibraryCard(source: source) { return card.selection(options) }
         switch source {
-        case .library, .favorites, .videos, .geolocation: break
-        case .recentlyAdded: options.sortBy = .dateAdded
+        case .library, .videos, .geolocation: break
         default: return nil
         }
-        return .browsing(options, videos: source == .videos, favorites: source == .favorites)
+        return .browsing(options, videos: source == .videos)
     }
 
     private static func catalogSections(_ directory: [(id: String, count: Int)]) -> [GridSection] {
@@ -971,11 +985,26 @@ final class AssetGridModel {
                   !months.isEmpty, generation == loadGeneration, lease.valid, !Task.isCancelled else { return }
             localSelection = query
             directory = months
+        } else if let card = LibraryCard(source: source), card.restrictedQuery != nil,
+                  arrangement?.isFiltered != true, arrangement?.sortBy != .dateAdded {
+            guard let saved = await library.restrictedTimeline(card),
+                  generation == loadGeneration, lease.valid, !Task.isCancelled else { return }
+            let ascending = arrangement?.order == .oldestFirst
+            directory = saved.months.filter { !$0.value.isEmpty }.map { (id: $0.key, count: $0.value.count) }
+                .sorted { ascending ? $0.id < $1.id : $0.id > $1.id }
+            guard !directory.isEmpty else { return }
+            restricted = saved
         } else if let key = collectionKey {
             guard let collection = await library.read(IndexedCollection.self, .collection, key: key),
-                  generation == loadGeneration, lease.valid, !Task.isCancelled else { return }
+                  generation == loadGeneration, lease.valid, !Task.isCancelled, key == collectionKey else { return }
+            if let id = source.albumID {
+                guard let album = session?.albums.first(where: { $0.id == id }),
+                      !album.shared || (album.updatedAt != nil && collection.revision == IndexedCollection.revision(album))
+                else { return }
+            }
             let ascending = source.albumID != nil ? albumOrder == "asc" : arrangement?.order == .oldestFirst
-            directory = collection.months.filter { !$0.value.isEmpty }.map { (id: $0.key, count: $0.value.count) }
+            let counts = collection.directory ?? collection.months.mapValues(\.count)
+            directory = counts.filter { $0.value > 0 }.map { (id: $0.key, count: $0.value) }
                 .sorted { ascending ? $0.id < $1.id : $0.id > $1.id }
             guard !directory.isEmpty else { return }
             localCollection = collection
@@ -1002,11 +1031,24 @@ final class AssetGridModel {
         let lease = library.lease
         let task = Task { [weak self] in
             guard let self else { return }
-            if let ids = collection?.months[id] {
+            if let tiles = restricted?.months[id], let card = LibraryCard(source: source) {
+                guard generation == loadGeneration, lease.valid, !Task.isCancelled,
+                      let session, let i = sections.firstIndex(where: { $0.id == id }) else { return }
+                let visible = tiles.filter { !session.services.hiddenAssetIDs.contains($0.id) }
+                let items = (ascending ? Array(visible.reversed()) : visible).map {
+                    AssetItem(tile: $0, card: card, owner: library.owner)
+                }
+                sections[i].assets = items
+                sections[i].count = items.count
+                rebuildIndex()
+                return
+            }
+            if let ids = collection?.months[id], !ids.isEmpty {
                 guard let rows = try? await library.store.members(ascending ? Array(ids.reversed()) : ids, lease: lease),
                       generation == loadGeneration, lease.valid, !Task.isCancelled,
                       let session, let i = sections.firstIndex(where: { $0.id == id }) else { return }
                 let items = rows.filter { !session.services.hiddenAssetIDs.contains($0.id) }.map(AssetItem.preview)
+                guard !items.isEmpty else { return }
                 sections[i].assets = items
                 sections[i].count = items.count
                 rebuildIndex()
@@ -1084,6 +1126,7 @@ final class AssetGridModel {
             if let libraryIndex {
                 try await reloadIndexed(libraryIndex, session: session, generation: generation)
             } else if let query = timelineQuery, !isPaged {
+                let ticket = session.services.libraryIndex?.lease
                 var buckets = try await source.albumID != nil
                     ? session.client.albumTimeBuckets(query, order: albumOrder)
                     : session.client.timeBuckets(query)
@@ -1091,6 +1134,12 @@ final class AssetGridModel {
                 guard generation == loadGeneration else { return }
                 if case .explore(.map(let map)) = source {
                     buckets.removeAll { !map.includesMonth(start: ImmichDate.parse($0.timeBucket)) }
+                }
+                if let key = collectionKey, source.albumID == nil, let library = session.services.libraryIndex,
+                   let ticket, ticket.valid, Set(buckets.map(\.timeBucket)).count == buckets.count {
+                    let counts = Dictionary(uniqueKeysWithValues: buckets.map { ($0.timeBucket, $0.count) })
+                    try? await library.store.updateDirectory(key: key, counts: counts, lease: ticket)
+                    guard generation == loadGeneration, !Task.isCancelled, ticket.valid else { return }
                 }
                 let replacingPreview = showingCatalog
                 endLocalRead()
@@ -1508,6 +1557,7 @@ final class AssetGridModel {
         try Task.checkCancellation()
         guard let session, let page = nextPage else { return }
         let generation = loadGeneration
+        let ticket = session.services.libraryIndex?.lease
         if filtersByCameraMetadata, arrangement?.sortsByDateAdded(dateAdded) == true {
             while let month = cameraUploadMonths.first {
                 let items = try await Self.cameraUploads(in: month, client: session.client, version: session.version,
@@ -1600,6 +1650,13 @@ final class AssetGridModel {
         append(visibleItems.map(AssetItem.init))
         if replacingPreview { reconcileCatalogSelection() }
         MimichPerformanceTrace.sectionCommitted(commit, items: visibleItems.count)
+        if case .explore(.folder) = source, nextPage == nil, let key = collectionKey,
+           let library = session.services.libraryIndex, let ticket, ticket.valid {
+            let owned = visibleItems.filter { $0.ownerId == library.owner && $0.visibility == "timeline" && !$0.isTrashed }
+            let months = Dictionary(grouping: owned) { ImmichDate.parse($0.fileCreatedAt).map(ImmichDate.monthKey) ?? "unknown" }
+            await library.write(IndexedCollection(months: months.mapValues { $0.map(\.id) }), .collection,
+                                key: key, lease: ticket)
+        }
         // Any fully filtered page must advance, since it has no cells to trigger pagination.
         if visibleItems.isEmpty, nextPage != nil {
             try await fetchNextPage()

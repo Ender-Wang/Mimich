@@ -43,6 +43,8 @@ struct IndexedAsset: Codable, Identifiable, Equatable, Sendable {
 struct IndexedCollection: Codable, Sendable {
     var revision: String?
     var months: [String: [String]] = [:]
+    // The rail is complete even when only a few of its months have been visited.
+    var directory: [String: Int]?
 
     static func key(_ id: String) -> String { "album:" + id }
 }
@@ -554,6 +556,7 @@ actor LibraryIndexStore {
 
     enum Record: String, Sendable {
         case albums, tags, folders, people, memories, detail, place, collection
+        case restrictedTimeline, partners, sharedLinks, sharedAlbums
     }
 
     func cached<T: Decodable & Sendable>(_ type: T.Type, kind: Record, key: String = "", lease: IndexLease) throws -> T? {
@@ -577,6 +580,7 @@ actor LibraryIndexStore {
             if kind == .detail, try db.query("SELECT 1 FROM facets WHERE asset=?", [key]).isEmpty { return }
             try db.run("DELETE FROM metadata WHERE expires<=?", [String(now)])
             try db.run("INSERT OR REPLACE INTO metadata VALUES(?,?,?,?)", [kind.rawValue, key, payload, String(expiry)])
+            guard kind != .collection else { return }
             try db.run("""
                 DELETE FROM metadata WHERE rowid IN
                   (SELECT rowid FROM metadata WHERE kind=? ORDER BY expires DESC LIMIT -1 OFFSET ?)
@@ -602,8 +606,16 @@ actor LibraryIndexStore {
         }
     }
 
+    func updateDirectory(key: String, counts: [String: Int], lease: IndexLease) throws {
+        var collection = try cached(IndexedCollection.self, kind: .collection, key: key, lease: lease) ?? IndexedCollection()
+        collection.months = collection.months.filter { counts[$0.key] == $0.value.count }
+        collection.directory = counts
+        try save(collection, kind: .collection, key: key, lease: lease)
+    }
+
     func updateCollection(key: String, month: String, ids: [String], lease: IndexLease) throws {
         var collection = try cached(IndexedCollection.self, kind: .collection, key: key, lease: lease) ?? IndexedCollection()
+        if let directory = collection.directory, directory[month] == nil { return }
         collection.months[month] = ids
         try save(collection, kind: .collection, key: key, lease: lease)
     }
@@ -633,7 +645,7 @@ actor LibraryIndexStore {
                 }
                 try db.run("DELETE FROM membership WHERE (feed,bucket) IN (SELECT feed,bucket FROM coverage WHERE count=0)")
                 // Keep ID-only collection memberships. Their join excludes removed rows immediately.
-                try db.run("DELETE FROM metadata WHERE kind IN ('albums','memories','place')")
+                try db.run("DELETE FROM metadata WHERE kind IN ('albums','memories','place','restrictedTimeline','sharedAlbums')")
             } else {
                 try db.run("DELETE FROM coverage")
                 try db.run("DELETE FROM cameraInfo")

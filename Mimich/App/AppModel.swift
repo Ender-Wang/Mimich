@@ -492,6 +492,7 @@ final class AccountServices {
     private(set) var features = ServerFeatures()
     private(set) var version: ServerVersion?
     private(set) var albums: [Album] = []
+    private(set) var hasLiveAlbums = false
     private(set) var albumsLoadError: String?
     private(set) var preferences: AccountPreferences? // Account: loaded preferences for feature consumers.
     var explorePreferences: ExplorePreferences?
@@ -566,6 +567,17 @@ final class AccountServices {
         self.upload.onError = { [weak self] in self?.handle($0) } // Upload
         self.user = user
         self.photon.resultCache = libraryIndex
+        sharing.data.onReload = { [weak sharing, weak libraryIndex] in
+            guard let sharing, let libraryIndex else { return }
+            let ticket = libraryIndex.lease
+            let request = sharing.data.request
+            if sharing.data.partnersLoadError == nil {
+                await libraryIndex.write(sharing.summaries(.partners), .partners, lease: ticket)
+            }
+            if request == sharing.data.request, sharing.linksLoadError == nil || !sharing.linksAvailable {
+                await libraryIndex.write(sharing.summaries(.sharedLinks), .sharedLinks, lease: ticket)
+            }
+        }
     }
 
     func invalidateOfflineForMutation(ids: Set<String>, changesVisibility: Bool = true, _ operation: () async throws -> Void) async throws {
@@ -702,15 +714,20 @@ final class AccountServices {
 
     func reloadAlbums() async {
         let ticket = libraryIndex?.lease
-        if albums.isEmpty, let libraryIndex, let local = await libraryIndex.read([IndexedAlbum].self, .albums),
-           albums.isEmpty { albums = local.map(\.album) }
+        if !hasLiveAlbums, albums.isEmpty, let libraryIndex, let local = await libraryIndex.read([IndexedAlbum].self, .albums),
+           !hasLiveAlbums, albums.isEmpty { albums = local.map(\.album) }
         do {
-            albums = try await client.albumCollections(legacy: (version?.major ?? 3) < 3).sorted { // Albums
+            let fresh = try await client.albumCollections(legacy: (version?.major ?? 3) < 3).sorted { // Albums
                 ($0.lastModifiedAssetTimestamp ?? "") > ($1.lastModifiedAssetTimestamp ?? "")
             }
+            try Task.checkCancellation()
+            albums = fresh
+            hasLiveAlbums = true
             albumsLoadError = nil
             if let ticket, let owner = user?.id {
-                let local = albums.compactMap { IndexedAlbum($0, owner: owner) }
+                let local = fresh.compactMap { IndexedAlbum($0, owner: owner) }
+                let shared = fresh.filter(\.shared).map { IndexedShare(id: $0.id, title: $0.albumName) }
+                await libraryIndex?.write(shared, .sharedAlbums, lease: ticket)
                 await libraryIndex?.write(local, .albums, lease: ticket)
             }
         } catch {

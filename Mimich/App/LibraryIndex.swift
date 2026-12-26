@@ -44,14 +44,19 @@ extension IndexedAsset {
         let items: [AssetItem]
         let unit: LibraryIndexStore.Unit
 
-        @concurrent static func decode(_ columns: TimeBucketAssets, key: String, owner: String) async throws -> Month {
+        @concurrent static func validatedItems(_ columns: TimeBucketAssets) async throws -> [AssetItem] {
             let count = columns.id.count
             guard [columns.isImage.count, columns.isFavorite.count, columns.isTrashed.count, columns.thumbhash.count,
                    columns.ratio.count, columns.duration.count, columns.fileCreatedAt.count, columns.livePhotoVideoId.count]
                 .allSatisfy({ $0 == count }), Set(columns.id).count == count, !columns.id.contains("") else {
                 throw URLError(.cannotParseResponse)
             }
-            let items = AssetItem.from(columns).filter { !$0.isTrashed && $0.visibility != "hidden" && $0.visibility != "archive" }
+            return AssetItem.from(columns).filter { $0.visibility != "hidden" }
+        }
+
+        @concurrent static func decode(_ columns: TimeBucketAssets, key: String, owner: String) async throws -> Month {
+            let count = columns.id.count
+            let items = try await validatedItems(columns).filter { !$0.isTrashed && $0.visibility != "archive" }
             let rows = items.compactMap { IndexedAsset($0, owner: owner) }
             let complete = rows.count == count && columns.ownerId?.count == count && columns.visibility?.count == count
             return Month(count: count, items: items, unit: .init(key: key, rows: complete ? rows : nil))
@@ -59,7 +64,7 @@ extension IndexedAsset {
     }
 
     private let client: ImmichClient
-    private let owner: String
+    let owner: String
     let store: LibraryIndexStore
     let background: LibraryIndexSync
     private(set) var lease = IndexLease()
@@ -360,9 +365,20 @@ struct IndexedMemory: Codable, Sendable {
 }
 
 extension LibraryIndex {
-    func memoryPreviews(saved: Bool, hidden: Set<String>) async -> [ExploreMemory] {
+    func memoryPreviews(saved: Bool, hidden: Set<String>, limit: Int? = nil, day: String? = nil) async -> [ExploreMemory] {
         let ticket = lease
-        guard let cards = await read([IndexedMemory].self, .memories, key: saved ? "saved" : "all"),
+        let complete = await read([IndexedMemory].self, .memories, key: "complete")
+        var cards: [IndexedMemory]
+        if let complete, !saved || complete.contains(where: { $0.saved != nil }) {
+            cards = saved ? complete.filter { $0.saved == true } : complete
+        } else {
+            cards = await read([IndexedMemory].self, .memories, key: saved ? "saved" : "all") ?? []
+        }
+        if let day {
+            cards = cards.filter { $0.type == "on_this_day" && ($0.timestamp == nil || $0.timestamp?.prefix(10).suffix(5) == day.suffix(5)) }
+        }
+        if let limit { cards = Array(cards.prefix(limit)) }
+        guard ticket.valid, !Task.isCancelled,
               let rows = try? await store.members(Array(Set(cards.flatMap(\.ids))), lease: ticket),
               ticket.valid, !Task.isCancelled else { return [] }
         let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })

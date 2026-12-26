@@ -3196,6 +3196,9 @@
         }
       }
     },
+    "Checking" : {
+
+    },
     "Checking for updates…" : {
 
     },
@@ -6590,6 +6593,9 @@
         }
       }
     },
+    "Library Collections" : {
+
+    },
     "Library Index" : {
 
     },
@@ -9323,9 +9329,6 @@
         }
       }
     },
-    "Private Albums" : {
-
-    },
     "Profile" : {
       "localizations" : {
         "it" : {
@@ -10049,6 +10052,9 @@
           }
         }
       }
+    },
+    "Retry Needed" : {
+
     },
     "Revoke Access" : {
       "localizations" : {

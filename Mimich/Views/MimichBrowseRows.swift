@@ -312,7 +312,7 @@ struct MimichAssetBrowseRow: View {
             }
         }
         .reserveBrowseHeight(loading: loading)
-        .task(id: session.macGridRevision) {
+        .task(id: [session.macGridRevision, session.services.libraryIndex?.background.publication ?? 0]) {
             await load()
             if !Task.isCancelled { loading = false }
         }
@@ -323,6 +323,18 @@ struct MimichAssetBrowseRow: View {
         do {
             let client = session.client
             let limit = 12
+            if let card = LibraryCard(source: source), let library = session.services.libraryIndex,
+               let local = await library.preview(card, limit: limit, hidden: session.services.hiddenAssetIDs) {
+                guard !Task.isCancelled else { return }
+                items = local
+                loading = false
+                let ids = Set(local.map(\.id))
+                anchors.frames = anchors.frames.filter { ids.contains($0.key) }
+                LibraryIndexLog.event("collections preview=\(card.rawValue) source=local count=\(local.count)")
+                // The live Favorites and Date Added queries may include items outside the owned catalog.
+                if card != .favorites, card != .recentlyAdded, library.background.accepted.contains(card) { return }
+            }
+            try Task.checkCancellation()
             let result: [AssetItem]
             if source == .recentlyTaken {
                 result = try await loadRecentCameraPreview(limit: limit)
@@ -348,7 +360,14 @@ struct MimichAssetBrowseRow: View {
             let visible = Set(items.map(\.id))
             anchors.frames = anchors.frames.filter { visible.contains($0.key) }
         } catch {
-            if !Task.isCancelled { session.handle(error) }
+            guard !Task.isCancelled else { return }
+            switch error {
+            case ImmichError.unauthorized, ImmichError.http(403, _), ImmichError.http(404, _):
+                items = []
+                anchors.frames.removeAll()
+            default: break
+            }
+            session.handle(error)
         }
     }
 
@@ -403,9 +422,14 @@ struct MimichPeopleBrowseRow: View {
             }
         }
         .reserveBrowseHeight(loading: loading)
-        .task {
+        .task(id: session.services.libraryIndex?.background.publication) {
             defer { if !Task.isCancelled { loading = false } }
             guard session.features.facialRecognition else { return }
+            if let library = session.services.libraryIndex, let local = await library.read([Person].self, .people) {
+                people = Array(local.filter { !$0.isHidden }.prefix(14))
+                loading = false
+                if library.background.accepted.contains(.people) { return }
+            }
             if let response = try? await session.client.people(page: 1, size: 14), !Task.isCancelled {
                 people = response.people.filter { !$0.isHidden }
             }
@@ -513,6 +537,7 @@ struct MimichMemoriesRow: View {
     private struct Request: Equatable {
         let day: String
         let enabled: Bool?
+        let publication: Int?
     }
 
     private var selectedCoverID: String? {
@@ -544,7 +569,8 @@ struct MimichMemoriesRow: View {
             }
         }
         .reserveBrowseHeight(loading: loading)
-        .task(id: Request(day: day, enabled: timeline == nil ? nil : session.preferences?.memories?.enabled)) {
+        .task(id: Request(day: day, enabled: timeline == nil ? nil : session.preferences?.memories?.enabled,
+                          publication: session.services.libraryIndex?.background.publication)) {
             if let timeline {
                 if let cached = timeline.timelineMemories, cached.day != day { timeline.timelineMemories = nil }
                 if session.preferences?.memories?.enabled == false {
@@ -569,6 +595,22 @@ struct MimichMemoriesRow: View {
         loading = true
         defer { if !Task.isCancelled { loading = false } }
         if page == 1 {
+            if session.services.explorePreferences?.memories?.enabled == true,
+               let library = session.services.libraryIndex {
+                let cached = await library.memoryPreviews(saved: false, hidden: session.services.hiddenAssetIDs,
+                                                          limit: MemoryScope.pageSize, day: timeline == nil ? nil : day)
+                guard !Task.isCancelled, day == requestedDay else { return }
+                if !cached.isEmpty {
+                    duration = session.services.explorePreferences?.memories?.duration ?? 5
+                    if let timeline {
+                        let cards = cached.filter { $0.isAnniversary(on: day) }.sorted { $0.data.year > $1.data.year }
+                        timeline.timelineMemories = .init(day: day, duration: duration, cards: cards)
+                    } else if libraryMemories.isEmpty {
+                        libraryMemories = cached
+                    }
+                    loading = false
+                }
+            }
             // A failed refresh leaves today's row intact. A confirmed opt-out removes it.
             guard let preferences = try? await session.client.explorePreferences(),
                   !Task.isCancelled, day == requestedDay else { return }

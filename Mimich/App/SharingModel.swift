@@ -18,29 +18,46 @@ final class SharingModel {
     var busy: Bool { get { data.busy } set { data.busy = newValue } }
 
     func reload() async {
+        let revision = UUID()
+        data.request = revision
         var linksAvailable = self.linksAvailable
         var partnersAvailable = self.partnersAvailable
         var backgroundError: String?
         do {
-            links = try await client.sharedLinks()
+            let fresh = try await client.sharedLinks()
+            guard data.request == revision, !Task.isCancelled else { return }
+            links = fresh
             linksAvailable = true
             data.linksLoadError = nil
-        } catch ImmichError.http(404, _) {
+        } catch ImmichError.http(403, _), ImmichError.http(404, _) {
+            guard data.request == revision, !Task.isCancelled else { return }
+            links = []
             linksAvailable = false
             data.linksLoadError = nil
         } catch {
-            guard !Task.isCancelled else { return }
+            guard data.request == revision, !Task.isCancelled else { return }
             data.linksLoadError = error.localizedDescription
             backgroundError = error.localizedDescription
         }
         do {
             let received = try await client.sharingPartners(direction: "shared-with")
             let outgoing = try await client.sharingPartners(direction: "shared-by")
+            guard data.request == revision, !Task.isCancelled else { return }
             receivedPartners = received
             outgoingPartners = outgoing
             partnersAvailable = true
-        } catch ImmichError.http(404, _) { partnersAvailable = false }
-        catch { backgroundError = error.localizedDescription }
+            data.partnersLoadError = nil
+        } catch ImmichError.http(403, _), ImmichError.http(404, _) {
+            guard data.request == revision, !Task.isCancelled else { return }
+            receivedPartners = []
+            outgoingPartners = []
+            partnersAvailable = false
+            data.partnersLoadError = nil
+        } catch {
+            guard data.request == revision, !Task.isCancelled else { return }
+            data.partnersLoadError = error.localizedDescription
+            backgroundError = error.localizedDescription
+        }
         // Missing preference subtrees on older servers leave sharing available.
         struct Preferences: Decodable {
             struct Enabled: Decodable { var enabled: Bool? }
@@ -49,9 +66,12 @@ final class SharingModel {
         if let preferences: Preferences = try? await client.get("users/me/preferences") {
             if preferences.sharedLinks?.enabled == false { linksAvailable = false }
         }
+        guard data.request == revision, !Task.isCancelled else { return }
         self.linksAvailable = linksAvailable
         self.partnersAvailable = partnersAvailable
         self.backgroundError = backgroundError
+        data.finished = true
+        await data.onReload?()
     }
 
     @discardableResult
@@ -67,8 +87,12 @@ final class SharingModel {
 
 @MainActor @Observable
 final class SharingData {
+    @ObservationIgnored var request = UUID()
+    var finished = false
+    @ObservationIgnored var onReload: (() async -> Void)?
     var links: [SharedLink] = []
     var linksLoadError: String?
+    var partnersLoadError: String?
     var receivedPartners: [SharingPartner] = []
     var outgoingPartners: [SharingPartner] = []
     var linksAvailable = true

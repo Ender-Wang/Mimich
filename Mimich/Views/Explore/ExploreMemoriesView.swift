@@ -178,7 +178,8 @@ struct ExploreMemoriesView: View {
             let library = session.services.libraryIndex
             let ticket = library?.lease
             if replace, let library {
-                let cached = await library.memoryPreviews(saved: saved, hidden: session.services.hiddenAssetIDs)
+                let cached = await library.memoryPreviews(saved: saved, hidden: session.services.hiddenAssetIDs,
+                                                          limit: max(1, through) * MemoryScope.pageSize)
                 guard !Task.isCancelled, token == request, saved == savedOnly else { return }
                 if !cached.isEmpty {
                     loadedSavedOnly = saved
@@ -212,7 +213,7 @@ struct ExploreMemoriesView: View {
             session.browsing.memories.update(scope) { $0.page = current - 1 }
         } catch {
             guard !Task.isCancelled, token == request, saved == savedOnly else { return }
-            if replace { loadFailed(error) }
+            if replace, memories.isEmpty || saved != loadedSavedOnly { loadFailed(error) }
             else { self.error = error.localizedDescription }
         }
     }

@@ -20,6 +20,14 @@ struct SharingPresentation {}
         let partnersOnly = model("partner-failure")
         await partnersOnly.reload()
         precondition(partnersOnly.linksLoadError == nil && partnersOnly.backgroundError != nil)
+        precondition(partnersOnly.data.partnersLoadError != nil)
+
+        let revoked = model("revoked")
+        revoked.receivedPartners = [SharingPartner(id: "old", name: "Guest", email: "guest@example.invalid")]
+        var published = false
+        revoked.data.onReload = { published = true }
+        await revoked.reload()
+        precondition(published && revoked.data.finished && !revoked.partnersAvailable && revoked.receivedPartners.isEmpty)
 
         let sharing = model("success")
         sharing.linksAvailable = false
@@ -46,7 +54,8 @@ private final class SharingModelResponses: URLProtocol, @unchecked Sendable {
         let path = request.url!.path
         let fails = path.hasPrefix("/failure/") || path == "/partner-failure/partners"
         let body = path.hasSuffix("preferences") ? #"{"sharedLinks":{"enabled":false}}"# : "[]"
-        let response = HTTPURLResponse(url: request.url!, statusCode: fails ? 503 : 200, httpVersion: nil, headerFields: nil)!
+        let status = path == "/revoked/partners" ? 403 : (fails ? 503 : 200)
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)

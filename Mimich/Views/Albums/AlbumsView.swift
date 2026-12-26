@@ -20,6 +20,7 @@ struct AlbumsView: View {
     @WindowValue(\.collapsedGroups) private var collapsedGroups
     @Binding var search: CatalogSearch
     @State private var loading = true
+    @State private var savedShared: [IndexedShare] = []
     @State private var retry = 0
     @FocusState private var focusedAlbum: String?
 
@@ -59,7 +60,13 @@ struct AlbumsView: View {
         }
         .task(id: retry) {
             loading = true
+            if !session.services.hasLiveAlbums, let library = session.services.libraryIndex {
+                savedShared = await library.read([IndexedShare].self, .sharedAlbums) ?? []
+            }
+            guard !Task.isCancelled else { return }
             await session.reloadAlbums()
+            guard !Task.isCancelled else { return }
+            savedShared = []
             loading = false
         }
     }
@@ -77,12 +84,16 @@ struct AlbumsView: View {
         let term = search.term
         let matches = session.albums.filter { term.isEmpty || $0.albumName.localizedCaseInsensitiveContains(term) }
         let groups = arrangement.groups(matches, userID: session.user?.id)
+        let pending = loading && !session.services.hasLiveAlbums && filter != .owned
+            ? savedShared.filter { term.isEmpty || $0.title.localizedCaseInsensitiveContains(term) } : []
         return Group {
-            if groups.isEmpty && loading {
+            if !groups.isEmpty || !pending.isEmpty {
+                albumGrid(groups, pending: pending, active: active)
+            } else if loading {
                 ProgressView().controlSize(.large)
-            } else if groups.isEmpty, let error = session.services.albumsLoadError {
+            } else if let error = session.services.albumsLoadError {
                 CatalogLoadFailure(title: "Couldn’t Load Albums", message: error) { retry += 1 }
-            } else if groups.isEmpty && !session.albums.isEmpty {
+            } else if !session.albums.isEmpty {
                 ContentUnavailableView {
                     Label("No Matching Albums", systemImage: "line.3.horizontal.decrease.circle")
                 } description: {
@@ -90,18 +101,16 @@ struct AlbumsView: View {
                 } actions: {
                     Button("Show All Albums") { search = CatalogSearch(); filter = .all }
                 }
-            } else if groups.isEmpty {
+            } else {
                 ContentUnavailableView("No Albums", systemImage: "rectangle.stack",
                                        description: Text("Albums you create or that are shared with you appear here."))
-            } else {
-                albumGrid(groups, active: active)
             }
         }
     }
 
     private var collapsed: CollapsedGroups { CollapsedGroups(stored: collapsedGroups) }
 
-    private func albumGrid(_ groups: [AlbumsGroup], active: Bool) -> some View {
+    private func albumGrid(_ groups: [AlbumsGroup], pending: [IndexedShare], active: Bool) -> some View {
         let groupBy = arrangement.effectiveGroupBy
         let collapsed = collapsed
         let ids = groups.flatMap { group in
@@ -146,12 +155,15 @@ struct AlbumsView: View {
                         }
                     }
                 }
+                ForEach(pending) { album in
+                    MimichBrowseCard(title: album.title, icon: "rectangle.stack")
+                }
             }
             .scrollTargetLayout()
             .padding(.horizontal, MimichChromeMetrics.catalogSideInset)
             .padding(.top, MimichChromeMetrics.catalogTopInset)
             .padding(.bottom, 20)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: groups.flatMap { $0.albums.map(\.id) })
+            .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: groups.flatMap { $0.albums.map(\.id) } + pending.map(\.id))
         }
         .rememberPosition(session.browsing.albums, ids: ids, scope: scope, thumbnailSize: groupBy == .none ? thumbnailSize : nil)
         .suppressHoverWhileScrolling()

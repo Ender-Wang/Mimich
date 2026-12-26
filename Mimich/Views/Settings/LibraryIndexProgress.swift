@@ -143,7 +143,16 @@ private struct LibraryIndexSummary: View {
             LabeledContent("Months by Date Taken", value: "\(saved.checked.count.formatted()) / \(saved.knownMonths.formatted())")
             LabeledContent("Months by Date Added", value: saved.uploadMonths.formatted())
             if sync.albumsTotal > 0 {
-                LabeledContent("Private Albums", value: "\(sync.albumsIndexed.formatted()) / \(sync.albumsTotal.formatted())")
+                LabeledContent("Albums", value: "\(sync.albumsIndexed.formatted()) / \(sync.albumsTotal.formatted())")
+            }
+            if sync.cardsTotal > 0 {
+                LabeledContent("Library Collections", value: "\(sync.cardsCompleted.formatted()) / \(sync.cardsTotal.formatted())")
+            }
+            if let card = sync.checkingCard {
+                LabeledContent("Checking", value: String(localized: card.title))
+            }
+            if !sync.failedCards.isEmpty {
+                LabeledContent("Retry Needed", value: sync.failedCards.map { String(localized: $0.title) }.sorted().formatted())
             }
             LabeledContent("With Location", value: saved.locations.formatted())
             LabeledContent("Stacks", value: saved.stacks.formatted())

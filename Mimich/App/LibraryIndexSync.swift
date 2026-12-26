@@ -13,6 +13,12 @@ final class LibraryIndexSync {
     private(set) var skipped = 0
     private(set) var albumsIndexed = 0
     private(set) var albumsTotal = 0
+    private(set) var cardsTotal = 0
+    private(set) var cardsCompleted = 0
+    private(set) var accepted: Set<LibraryCard> = []
+    private(set) var checkingCard: LibraryCard?
+    private(set) var failedCards: Set<LibraryCard> = []
+    private(set) var publication = 0
     private(set) var collectionFailures = 0
 
     private let store: LibraryIndexStore
@@ -50,6 +56,8 @@ final class LibraryIndexSync {
         task?.cancel()
         task = nil
         lease = nil
+        accepted.removeAll()
+        checkingCard = nil
     }
 
     func restart(_ lease: IndexLease) {
@@ -72,6 +80,7 @@ final class LibraryIndexSync {
         task?.cancel()
         task = nil
         phase = .paused
+        checkingCard = nil
         LibraryIndexLog.event("background phase=paused")
     }
 
@@ -83,6 +92,10 @@ final class LibraryIndexSync {
         skipped = 0
         albumsIndexed = 0
         albumsTotal = 0
+        cardsTotal = 0
+        cardsCompleted = 0
+        failedCards.removeAll()
+        checkingCard = nil
         collectionFailures = 0
         total = nil
         task = Task(priority: .utility) {
@@ -91,6 +104,7 @@ final class LibraryIndexSync {
             } catch {
                 guard !Task.isCancelled, lease.valid else { return }
                 phase = .failed
+                checkingCard = nil
                 LibraryIndexLog.event("background phase=failed")
                 services?.handle(error)
             }
@@ -104,41 +118,159 @@ final class LibraryIndexSync {
         coverage = saved
     }
 
-    /// Each feature has its own capabilities and checkpoint. An unsupported collection must
-    /// never discard the successfully indexed timeline or prevent the other collections from syncing.
-    private func syncCollections(_ services: AccountServices, lease: IndexLease, force: Bool) async {
+    private func syncCollections(_ services: AccountServices, lease: IndexLease, force: Bool) async throws {
         if let bootstrap = services.bootstrapTask {
             await bootstrap.value
-            guard lease.valid, !Task.isCancelled else { return }
+            try Task.checkCancellation()
             if force || services.albumsLoadError != nil { await services.reloadAlbums() }
-            guard lease.valid, !Task.isCancelled else { return }
+            try Task.checkCancellation()
             if force || !services.exploreTagsLoaded { await services.loadExploreTags(refresh: true) }
-            guard lease.valid, !Task.isCancelled else { return }
-            if services.albumsLoadError != nil { collectionFailures += 1 }
-            if !services.exploreTagsLoaded { collectionFailures += 1 }
+            try Task.checkCancellation()
+            if force || !services.sharing.data.finished || services.sharing.backgroundError != nil {
+                await services.sharing.reload()
+            }
         }
-        guard lease.valid, !Task.isCancelled else { return }
-        func attempt(_ work: () async throws -> Void) async {
-            guard lease.valid, !Task.isCancelled else { return }
-            do { try await work() }
-            catch {
-                guard lease.valid, !Task.isCancelled else { return }
+        try Task.checkCancellation()
+        guard lease.valid else { throw CancellationError() }
+        if services.bootstrapTask != nil, !services.exploreTagsLoaded, !services.exploreTagsEnabled {
+            collectionFailures += 1
+            LibraryIndexLog.event("collections preferences=unavailable")
+        }
+        let cards = LibraryCard.enabled(in: services)
+        cardsTotal = cards.count
+        accepted.formIntersection(cards)
+        defer { if !Task.isCancelled { checkingCard = nil } }
+        for card in cards {
+            guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+            checkingCard = card
+            do {
+                let count = try await sync(card, services: services, lease: lease, force: force)
+                guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+                accepted.insert(card)
+                cardsCompleted += 1
+                LibraryIndexLog.event("collections card=\(card.rawValue) count=\(count) completed=\(cardsCompleted)/\(cards.count)")
+            } catch {
+                guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+                accepted.remove(card)
+                failedCards.insert(card)
                 collectionFailures += 1
+                LibraryIndexLog.event("collections card=\(card.rawValue) result=failed")
                 services.handle(error)
             }
         }
-        let albums = services.albums.filter { !$0.shared && ($0.albumOwner?.id ?? $0.ownerId) == owner }
+        publication += 1
+        LibraryIndexLog.event("collections albums=\(albumsIndexed) total=\(albumsTotal) cards=\(cardsCompleted)/\(cards.count) failures=\(collectionFailures)")
+    }
+
+    private func sync(_ card: LibraryCard, services: AccountServices, lease: IndexLease, force: Bool) async throws -> Int {
+        switch card {
+        case .recentlyTaken:
+            try await syncCameraInfo(lease, version: services.version)
+            fallthrough
+        case .favorites, .recentlyAdded:
+            guard let query = card.selection(GridArrangement()),
+                  let directory = try await store.localDirectory(query, lease: lease) else {
+                throw URLError(.cannotParseResponse)
+            }
+            return directory.reduce(0) { $0 + $1.count }
+        case .places: return coverage.locations
+        case .albums: return try await syncAlbums(services, lease: lease, force: force)
+        case .archive, .trash:
+            return try await syncRestricted(card, services: services, lease: lease, force: force)
+        case .people:
+            var page = 1
+            var people: [Person] = []
+            var seen = Set<String>()
+            while true {
+                try Task.checkCancellation()
+                let batch = try await client.people(page: page)
+                let fresh = batch.people.filter { seen.insert($0.id).inserted }
+                people += fresh.filter { !$0.isHidden }
+                guard batch.hasNextPage ?? (page * 500 < batch.total) else { break }
+                guard !fresh.isEmpty else { throw URLError(.cannotParseResponse) }
+                page += 1
+            }
+            try await store.save(people, kind: .people, lease: lease)
+            return people.count
+        case .folders:
+            let paths = try await client.explorePaths()
+            try await store.save(paths, kind: .folders, lease: lease)
+            return paths.count
+        case .tags:
+            guard services.exploreTagsLoaded else { throw URLError(.cannotLoadFromNetwork) }
+            try await store.save(services.exploreTags, kind: .tags, lease: lease)
+            return services.exploreTags.count
+        case .memories:
+            var cards: [IndexedMemory] = []
+            var page = 1
+            var seen = Set<String>()
+            while true {
+                try Task.checkCancellation()
+                let batch = try await client.exploreMemories(page: page, scope: .all)
+                let fresh = batch.filter { seen.insert($0.id).inserted }
+                cards += fresh.compactMap { IndexedMemory($0, owner: owner, hidden: services.hiddenAssetIDs) }
+                if batch.count < MemoryScope.pageSize { break }
+                guard !fresh.isEmpty else { throw URLError(.cannotParseResponse) }
+                page += 1
+            }
+            // A short foreground page must never replace this complete snapshot.
+            try await store.save(cards, kind: .memories, key: "complete", lease: lease)
+            return cards.count
+        case .partners, .sharedLinks:
+            let error = card == .partners ? services.sharing.data.partnersLoadError : services.sharing.linksLoadError
+            guard error == nil else { throw URLError(.cannotLoadFromNetwork) }
+            let summaries = services.sharing.summaries(card)
+            try await store.save(summaries, kind: card == .partners ? .partners : .sharedLinks, lease: lease)
+            return summaries.count
+        }
+    }
+
+    private func syncRestricted(_ card: LibraryCard, services: AccountServices, lease: IndexLease,
+                                force: Bool) async throws -> Int {
+        guard let query = card.restrictedQuery else { throw URLError(.badURL) }
+        let buckets = try await client.timeBuckets(query)
+        let saved = try await store.cached(IndexedCardTimeline.self, kind: .restrictedTimeline, key: card.rawValue,
+                                           lease: lease) ?? IndexedCardTimeline()
+        let plan = try saved.plan(buckets, force: force)
+        var result = IndexedCardTimeline()
+        result.cursor = plan.cursor
+        var seen = Set<String>()
+        for bucket in buckets {
+            try Task.checkCancellation()
+            let key = bucket.timeBucket
+            var tiles = saved.months[key] ?? []
+            if plan.refresh.contains(key) {
+                let columns = try await client.timeBucket(key, query)
+                guard columns.id.count == bucket.count, columns.ownerId?.count == bucket.count,
+                      columns.visibility?.count == bucket.count else { throw URLError(.cannotParseResponse) }
+                let items = try await LibraryIndex.Month.validatedItems(columns)
+                tiles = items.compactMap { IndexedCardTimeline.Tile($0, card: card, owner: owner) }
+            }
+            result.counts[key] = bucket.count
+            result.months[key] = tiles.filter { !services.hiddenAssetIDs.contains($0.id) && seen.insert($0.id).inserted }
+        }
+        try await store.save(result, kind: .restrictedTimeline, key: card.rawValue, lease: lease)
+        LibraryIndexLog.event("collections card=\(card.rawValue) months=\(buckets.count) refreshed=\(plan.refresh.count)")
+        return seen.count
+    }
+
+    private func syncAlbums(_ services: AccountServices, lease: IndexLease, force: Bool) async throws -> Int {
+        guard services.albumsLoadError == nil else { throw URLError(.cannotLoadFromNetwork) }
+        let albums = services.albums.filter { $0.shared || ($0.albumOwner?.id ?? $0.ownerId) == owner }
         albumsTotal = albums.count
+        let shared = albums.filter(\.shared).map { IndexedShare(id: $0.id, title: $0.albumName) }
+        try await store.save(shared, kind: .sharedAlbums, lease: lease)
+        var failure: Error?
         for album in albums {
-            guard lease.valid, !Task.isCancelled else { return }
-            await attempt {
-                let key = IndexedCollection.key(album.id)
+            guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+            do {
+                let key = album.shared ? "shared:" + album.id : IndexedCollection.key(album.id)
                 let revision = IndexedCollection.revision(album)
                 if !force, album.updatedAt != nil,
                    let existing = try? await store.cached(IndexedCollection.self, kind: .collection, key: key, lease: lease),
                    existing.revision == revision {
                     albumsIndexed += 1
-                    return
+                    continue
                 }
                 let query = TimelineQuery(visibility: nil, albumId: album.id)
                 let directory = try await client.albumTimeBuckets(query, order: "desc")
@@ -152,51 +284,24 @@ final class LibraryIndexSync {
                         throw URLError(.cannotParseResponse)
                     }
                     result.months[bucket.timeBucket] = month.items.compactMap { item in
-                        guard item.ownerId == owner, item.visibility == "timeline", !services.hiddenAssetIDs.contains(item.id),
-                              seen.insert(item.id).inserted else { return nil }
+                        guard item.visibility == "timeline", (album.shared || item.ownerId == owner),
+                              !services.hiddenAssetIDs.contains(item.id), seen.insert(item.id).inserted else { return nil }
                         return item.id
                     }
                 }
-                guard services.albums.contains(where: { $0.id == album.id && !$0.shared && IndexedCollection.revision($0) == revision })
-                else { return }
+                guard services.albums.contains(where: {
+                    $0.id == album.id && $0.shared == album.shared && IndexedCollection.revision($0) == revision
+                }) else { throw CancellationError() }
+                result.directory = result.months.mapValues(\.count)
                 try await store.save(result, kind: .collection, key: key, lease: lease)
                 albumsIndexed += 1
+            } catch {
+                try Task.checkCancellation()
+                failure = error
             }
         }
-        if services.features.facialRecognition {
-            await attempt {
-                var page = 1
-                var people: [Person] = []
-                var seen = Set<String>()
-                while true {
-                    try Task.checkCancellation()
-                    let batch = try await client.people(page: page)
-                    let fresh = batch.people.filter { seen.insert($0.id).inserted }
-                    people += fresh.filter { !$0.isHidden }
-                    guard batch.hasNextPage ?? (page * 500 < batch.total) else { break }
-                    guard !fresh.isEmpty else { throw URLError(.cannotParseResponse) }
-                    page += 1
-                }
-                try await store.save(people, kind: .people, lease: lease)
-                LibraryIndexLog.event("collections people=\(people.count)")
-            }
-        }
-        if services.explorePreferences?.folders?.enabled == true {
-            await attempt {
-                let paths = try await client.explorePaths()
-                try await store.save(paths, kind: .folders, lease: lease)
-                LibraryIndexLog.event("collections folders=\(paths.count)")
-            }
-        }
-        if services.explorePreferences?.memories?.enabled == true {
-            await attempt {
-                let batch = try await client.exploreMemories(page: 1, scope: .all)
-                let cards = batch.compactMap { IndexedMemory($0, owner: owner, hidden: services.hiddenAssetIDs) }
-                try await store.save(cards, kind: .memories, key: "all", lease: lease)
-                LibraryIndexLog.event("collections memoryPreviews=\(cards.count)")
-            }
-        }
-        LibraryIndexLog.event("collections albums=\(albumsIndexed) total=\(albumsTotal) failures=\(collectionFailures)")
+        if let failure { throw failure }
+        return albumsIndexed
     }
 
     /// Publish only complete search results. Interruption or a failed page leaves the
@@ -304,16 +409,7 @@ final class LibraryIndexSync {
             }
             try await store.replaceStacks(groups, lease: lease)
             phase = .checking
-            do {
-                try await syncCameraInfo(lease, version: services.version)
-            } catch {
-                try Task.checkCancellation()
-                guard lease.valid else { throw CancellationError() }
-                collectionFailures += 1
-                LibraryIndexLog.camera("result=failed")
-                services.handle(error)
-            }
-            await syncCollections(services, lease: lease, force: recheckAll)
+            try await syncCollections(services, lease: lease, force: recheckAll)
             try Task.checkCancellation()
             let saved = try await store.finishSync(lease: lease)
             try Task.checkCancellation()

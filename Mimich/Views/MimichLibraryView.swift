@@ -6,6 +6,8 @@ struct MimichLibraryView: View {
     @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
     @Environment(\.mimichSecondaryBarOffset) private var secondaryBarOffset
     @State private var preview: MimichBrowsePreview?
+    @State private var savedPartners: [IndexedShare] = []
+    @State private var savedLinks: [IndexedShare] = []
 
     var body: some View {
         let position = session.browsing.library
@@ -28,8 +30,12 @@ struct MimichLibraryView: View {
                 assetRow(.archive, title: "Archive", icon: "archivebox") { navigation.select(.archive) }
                     .browseSection("archive", in: position)
                 if session.sharing.partnersAvailable {
+                    let pending = session.sharing.data.finished || !session.sharing.receivedPartners.isEmpty ? [] : savedPartners
                     MimichBrowseRow(title: "Partner Sharing", symbol: "person.2.badge.plus", open: { navigation.select(.partners) },
-                                     ids: session.sharing.receivedPartners.map(\.id)) {
+                                     ids: pending.map(\.id) + session.sharing.receivedPartners.map(\.id)) {
+                        ForEach(pending) { partner in
+                            MimichBrowseCard(title: partner.title, icon: "person.2").browseItem(partner.id)
+                        }
                         ForEach(session.sharing.receivedPartners) { partner in
                             Button { navigation.select(.partner(partner.id)) } label: {
                                 MimichBrowseCard(title: partner.name, subtitle: partner.email, icon: "person.2")
@@ -41,8 +47,12 @@ struct MimichLibraryView: View {
                     .browseSection("partners", in: position)
                 }
                 if session.sharing.linksAvailable {
+                    let pending = session.sharing.data.finished || !session.sharing.links.isEmpty ? [] : savedLinks
                     MimichBrowseRow(title: "Public Links", symbol: "link", open: { navigation.select(.sharedLinks) },
-                                     ids: session.sharing.links.map(\.id)) {
+                                     ids: pending.map(\.id) + session.sharing.links.map(\.id)) {
+                        ForEach(pending) { link in
+                            MimichBrowseCard(title: link.title, icon: "link").browseItem(link.id)
+                        }
                         ForEach(session.sharing.links) { link in
                             Button {
                                 navigation.select(.sharedLinks)
@@ -72,6 +82,11 @@ struct MimichLibraryView: View {
         .modifier(MimichNavigationInset(fadesControls: false) { utilitiesBar })
         .mimichSlidingPageContent()
         .modifier(MimichBrowsePresentation(preview: $preview))
+        .task {
+            guard !session.sharing.data.finished, let library = session.services.libraryIndex else { return }
+            savedPartners = await library.read([IndexedShare].self, .partners) ?? []
+            savedLinks = await library.read([IndexedShare].self, .sharedLinks) ?? []
+        }
         .task(id: session.version?.description) {
             guard let version = session.version, version.major >= 3 else { return }
             do {
