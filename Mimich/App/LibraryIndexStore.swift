@@ -47,6 +47,9 @@ struct IndexedCollection: Codable, Sendable {
     var directory: [String: Int]?
 
     static func key(_ id: String) -> String { "album:" + id }
+    static func person(_ id: String, sort: String) -> String { "person:" + id + ":" + sort }
+    static func tag(_ id: String, sort: String) -> String { "tag:" + id + ":" + sort }
+    static func folder(_ path: String) -> String { "folder:" + path }
 }
 
 /// A request captures its lease before going to the network. Revocation is synchronous across windows.
@@ -560,7 +563,7 @@ actor LibraryIndexStore {
 
     enum Record: String, Sendable {
         case albums, tags, folders, people, memories, detail, place, collection
-        case restrictedTimeline, partners, sharedLinks, sharedAlbums
+        case restrictedTimeline, partners, sharedLinks, sharedAlbums, enabledCards
     }
 
     func cached<T: Decodable & Sendable>(_ type: T.Type, kind: Record, key: String = "", lease: IndexLease) throws -> T? {

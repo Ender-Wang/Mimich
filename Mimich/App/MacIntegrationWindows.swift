@@ -21,10 +21,13 @@ struct MacWindowRoot: View {
 struct MacSignedInWindow: View {
     let services: AccountServices
     @State private var session: LibrarySession?
+    private var destination: SidebarItem {
+        MacIntegrationRouter.shared.destination?.page ?? services.openingPage?.liveDestination ?? .library
+    }
     var body: some View {
         Group {
             if let session {
-                MainView(initialPage: MacIntegrationRouter.shared.destination?.page ?? .library)
+                MainView(initialPage: destination)
                     .environment(session)
                     .background(LibraryWindowReader { [weak session] in session?.macWindow = $0 })
             } else { LibraryLaunchView() }
@@ -32,7 +35,6 @@ struct MacSignedInWindow: View {
         .task {
             guard session == nil else { return }
             let window = LibrarySession(services: services)
-            let destination = MacIntegrationRouter.shared.destination?.page ?? .library
             session = window
             // Give the opening Photos grid first use of the connection before indexing.
             if destination == .library {
@@ -45,21 +47,29 @@ struct MacSignedInWindow: View {
     }
 }
 
-/// The native titlebar keeps the same height while the account and window session resolve.
-/// Never read a previous account's titles, dates, avatar or media here.
+/// The same titlebar spans cold launch, the local catalog and verification.
 struct LibraryLaunchView: View {
+    var launch: AppModel.CatalogLaunch? = nil
     @AppStorage(MimichTabStyle.key) private var style = MimichTabStyle.iconAndText
     @State private var width: CGFloat = 780
+    @State private var savedOnly = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var destination: MimichTab { MimichTab(item: MacIntegrationRouter.shared.destination?.page ?? .library) }
+    private var destination: MimichTab {
+        MimichTab(item: launch?.browser.root.liveDestination ?? MacIntegrationRouter.shared.destination?.page ?? .library)
+    }
 
     var body: some View {
         let layout = MimichChromeMetrics.ToolbarLayout(windowWidth: width, preferredTabWidth: style.tabWidth,
                                                        count: CGFloat(MimichTab.allCases.count), gaps: MimichTabStyle.gaps,
                                                        hasIndex: true, needsBackAndTools: false)
         MimichWindowSurface(sharesNativeTitlebar: true) { top in
-            TimelineLoadingView()
-                .padding(.top, top + style.rowHeight + MimichChromeMetrics.secondaryRowHeight)
+            if let launch {
+                OfflineCatalogView(launch: launch, controlsTop: top + style.rowHeight, savedOnly: $savedOnly)
+            } else {
+                TimelineLoadingView()
+                    .padding(.top, top + style.rowHeight + MimichChromeMetrics.secondaryRowHeight)
+            }
         } controls: {
             EmptyView()
         }
@@ -69,23 +79,100 @@ struct LibraryLaunchView: View {
         .toolbar(id: mimichWindowToolbarID) {
             mimichWindowToolbarItem(id: "windowTabs", placement: .principal) {
                 MimichTabStrip(options: MimichTab.allCases, selection: destination, spacing: MimichTabStyle.tabSpacing) { tab in
-                    tab.label(for: style)
-                        .frame(width: layout.tabWidth, height: MimichChromeMetrics.primaryControlHeight)
+                    Button {
+                        savedOnly = false
+                        launch?.browser.select(tab.localRoot)
+                    } label: {
+                        tab.label(for: style)
+                            .frame(width: layout.tabWidth, height: MimichChromeMetrics.primaryControlHeight)
+                    }
+                    .buttonStyle(MimichControlStyle(selected: destination == tab))
+                    .accessibilityLabel(Text(tab.title))
+                    .help(Text(tab.title))
                 }
                 .mimichTabCapsule(height: MimichChromeMetrics.primaryPillHeight)
                 .frame(width: layout.collapsedWidth)
                 .padding(.leading, layout.placement(expanded: false).leading)
                 .frame(width: layout.slotWidth, height: 47, alignment: .leading)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                .allowsHitTesting(launch != nil)
+                .accessibilityHidden(launch == nil)
             }
-            // Match the live toolbar's native slots without presenting inactive actions.
             mimichWindowToolbarItem(id: "pageLeading", placement: .navigation) {
-                Color.clear.frame(width: layout.leadingExtra, height: 1)
+                ZStack(alignment: .leading) {
+                    if let browser = launch?.browser, savedOnly || browser.path.count > 1 {
+                        Button {
+                            if savedOnly { savedOnly = false } else { browser.back() }
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .frame(width: MimichChromeMetrics.primaryControlHeight, height: MimichChromeMetrics.primaryControlHeight)
+                        }
+                        .buttonStyle(MimichControlStyle())
+                        .mimichTabCapsule(height: MimichChromeMetrics.primaryPillHeight)
+                        .accessibilityLabel("Back")
+                        .keyboardShortcut("[", modifiers: .command)
+                    } else if let browser = launch?.browser, browser.page == .photos {
+                        MimichPhotosScope(height: MimichChromeMetrics.primaryPillHeight, supportsDateAdded: true,
+                                          browsing: browser.options)
+                            .environment(\.mimichLeadingToolWidth, layout.leadingExtra)
+                    }
+                }
+                .frame(width: layout.leadingExtra, height: MimichChromeMetrics.primaryPillHeight, alignment: .leading)
+                .animation(reduceMotion ? nil : MimichChromeMetrics.backAnimation, value: launch?.browser.page)
+                .animation(reduceMotion ? nil : MimichChromeMetrics.backAnimation, value: savedOnly)
             }
             mimichWindowToolbarItem(id: "pageActions", placement: .primaryAction) {
-                Color.clear.frame(width: layout.trailingWidth, height: 1)
-                    .padding(.trailing, MimichChromeMetrics.toolbarTrailingPadding)
+                HStack(spacing: MimichChromeMetrics.pillClusterInset) {
+                    if let launch {
+                        CatalogToolbarActions(launch: launch, width: width, savedOnly: $savedOnly)
+                    }
+                }
+                .frame(width: layout.trailingWidth, height: MimichChromeMetrics.primaryPillHeight, alignment: .trailing)
+                .padding(.trailing, MimichChromeMetrics.toolbarTrailingPadding)
+            }
+        }
+    }
+}
+
+private extension MimichTab {
+    var localRoot: CatalogBrowser.Page {
+        switch self {
+        case .photos: .photos
+        case .videos: .videos
+        case .albums: .card(.albums)
+        case .map: .card(.places)
+        case .library: .library
+        case .search: .search
+        }
+    }
+}
+
+private extension CatalogBrowser.Page {
+    var liveDestination: SidebarItem {
+        switch self {
+        case .photos: .library
+        case .videos: .videos
+        case .library: .discovery
+        case .search: .search
+        case .card(let card):
+            switch card {
+            case .albums: .albums
+            case .favorites: .favorites
+            case .people: .people
+            case .places: .explore(.places)
+            case .tags: .explore(.tags)
+            case .folders: .explore(.folders)
+            case .memories: .explore(.memories)
+            case .recentlyAdded, .recentlyTaken:
+                .scopedTimeline(.library, GridRoute(source: card == .recentlyAdded ? .recentlyAdded : .recentlyTaken,
+                                                   title: String(localized: card.title)))
+            default: .discovery
+            }
+        case .detail(let entry):
+            switch entry.source {
+            case .album(let id): .album(id)
+            case .person, .explore(.tag), .explore(.folder):
+                .scopedTimeline(.library, GridRoute(source: entry.source, title: entry.title))
+            default: Self.card(entry.card).liveDestination
             }
         }
     }

@@ -401,7 +401,7 @@ final class AssetGridModel {
     @ObservationIgnored var viewportAnchor: (asset: String?, section: String, item: Int)?
     @ObservationIgnored private var unrestrictedAnchor: (asset: String?, section: String, item: Int, loaded: Int)?
     @ObservationIgnored var timelineViewport: TimelineViewport?
-    private(set) var timelineMode = LibraryMode.days
+    var timelineMode: LibraryMode { session?.browsing.timelineModes[source] ?? .days }
     // A page push can render two modes at once. Keep their grouping work independent.
     @ObservationIgnored private var cachedGroups: [LibraryMode: (firstWeekday: Int, columns: Int, gallery: JustifiedGallery?, groups: [TimelineGrouping.Group])] = [:]
     @ObservationIgnored private var cachedRuns: [LibraryMode: [String: CachedRuns]] = [:]
@@ -438,7 +438,7 @@ final class AssetGridModel {
         // Header counts and row breaks change. Restore the anchor asset, never the old pixel offset.
         if let timelineViewport, timelineViewport.offset == nil { viewportAnchor = nil }
         timelineViewport = nil
-        timelineMode = mode
+        session?.browsing.timelineModes[source] = mode
     }
 
     func dateGroups(for mode: LibraryMode, columns: Int = 1, gallery: JustifiedGallery? = nil) -> [TimelineGrouping.Group] {
@@ -557,17 +557,17 @@ final class AssetGridModel {
     private var showingCatalog: Bool { localSelection != nil || localCollection != nil || restricted != nil }
 
     private var collectionKey: String? {
-        if case .explore(.folder(let path)) = source { return "folder:" + path }
+        if case .explore(.folder(let path)) = source { return IndexedCollection.folder(path) }
         guard !isPaged, arrangement?.isFiltered != true else { return nil }
         switch source {
         case .album(let id):
             guard let album = session?.albums.first(where: { $0.id == id }) else { return nil }
             return album.shared ? "shared:" + id : IndexedCollection.key(id)
-        case .person(let id): return "person:" + id + ":" + (arrangement?.sortBy.rawValue ?? "")
+        case .person(let id): return IndexedCollection.person(id, sort: arrangement?.sortBy.rawValue ?? "")
         case .partner(let id):
             guard session?.sharing.receivedPartners.contains(where: { $0.id == id }) == true else { return nil }
             return "partner:" + id + ":" + (arrangement?.sortBy.rawValue ?? "")
-        case .explore(.tag(let id)): return "tag:" + id + ":" + (arrangement?.sortBy.rawValue ?? "")
+        case .explore(.tag(let id)): return IndexedCollection.tag(id, sort: arrangement?.sortBy.rawValue ?? "")
         default: return nil
         }
     }

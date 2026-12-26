@@ -719,6 +719,92 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         print("Offline paging, concurrent restore, shared services, local presentation, ownership, locked visibility and location scan checks passed")
     }
 
+    @MainActor static func checkOfflineCollections(_ store: LibraryIndexStore, account: AccountServices) async throws {
+        let lease = IndexLease()
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let options = WindowBrowsing(account: suite, defaults: defaults)
+        let browser = CatalogBrowser(store: store, lease: lease, options: options)
+        let enabled: [LibraryCard] = [.albums, .people, .memories, .favorites, .places, .folders, .trash, .partners]
+        try await store.save(enabled.map(\.rawValue), kind: .enabledCards, lease: lease)
+        let people = [Person(id: "p", name: "Visible", isHidden: false), Person(id: "h", name: "Hidden", isHidden: true)]
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directoryOnly = LibraryIndexStore(authorization: UUID(), account: suite, owner: "owner", base: root)
+        try await directoryOnly.save(people, kind: .people, lease: lease)
+        let incomplete = CatalogBrowser(store: directoryOnly, lease: lease, options: options)
+        try await incomplete.prepare()
+        let missingPhotos = try await incomplete.sections(for: .photos)
+        assert(missingPhotos == nil && incomplete.directories[.people]?.count == 1)
+        try await store.save(people, kind: .people, lease: lease)
+        let album = Album(id: "a", albumName: "Test", assetCount: 3, shared: false, ownerId: "owner")
+        try await store.save([IndexedAlbum(album, owner: "owner")!], kind: .albums, lease: lease)
+        let january = "2026-01-01"
+        let partial = IndexedCollection(months: [january: ["photo", "removed", "foreign"]],
+                                        directory: [january: 3, "2025-12-01": 2])
+        try await store.save(partial, kind: .collection, key: IndexedCollection.key("a"), lease: lease)
+        try await store.save(partial, kind: .collection,
+                             key: IndexedCollection.person("p", sort: GridSortBy.dateTaken.rawValue), lease: lease)
+        try await browser.prepare()
+        assert(browser.opening.count == 4 && browser.opening.map(\.count).reduce(0, +) == 5)
+        await browser.preload()
+        assert(browser.directories[.people]?.map(\.title) == ["Visible"])
+        assert(browser.directories[.memories]?.count == 101)
+        assert(browser.directories[.places] == nil)
+        assert(Set(browser.shortcuts) == [.albums, .people, .memories, .favorites, .places, .folders])
+        let restricted = try await browser.sections(for: .card(.trash))
+        assert(restricted == nil)
+        let videos = try await browser.sections(for: .videos)
+        assert(videos?.map(\.count).reduce(0, +) == 1)
+        options[.library].show = .favorites
+        let scoped = try await browser.sections(for: .photos)
+        assert(scoped?.map(\.count) == [1] && scoped?.first?.selection?.favorites == true)
+        options[.library].show = .withCameraInfo
+        let camera = try await browser.sections(for: .photos)
+        assert(camera?.first?.selection?.camera == true)
+        options[.library] = GridArrangement(mediaType: .videos)
+        let filtered = try await browser.sections(for: .photos)
+        assert(filtered?.map(\.count) == [1] && filtered?.first?.selection?.videos == true)
+        options[.library] = GridArrangement(order: .oldestFirst)
+        let reversed = try await browser.sections(for: .photos)
+        assert(reversed?.first?.id == january && reversed?.count == 4)
+        options[.library] = GridArrangement(sortBy: .dateAdded)
+        let added = try await browser.sections(for: .photos)
+        assert(added?.first?.selection?.feed == .added && added?.map(\.count) == [5])
+        options[.library] = GridArrangement()
+        let restored = try await browser.sections(for: .photos)
+        assert(restored?.last?.id == january && restored?.count == 4)
+        let favorites = try await browser.sections(for: .card(.favorites))
+        let favoriteRows = try await browser.rows(favorites!.first!, offset: 0, limit: 120)
+        assert(favoriteRows.map(\.id) == ["photo"])
+        for card in [LibraryCard.albums, .people] {
+            browser.select(.card(card))
+            browser.open(.detail(browser.directories[card]!.first!))
+            let sections = try await browser.sections(for: browser.page)
+            assert(sections?.count == 2 && sections?.last?.members.isEmpty == true)
+            let owned = try await browser.rows(sections!.first!, offset: 0, limit: 120)
+            assert(owned.map(\.id) == ["photo"])
+            browser.back()
+            assert(browser.page == .card(card))
+        }
+        browser.select(.photos)
+        options[.library].show = .favorites
+        options.timelineModes[.library] = .weeks
+        account.resumeCatalog(incomplete)
+        assert(account.openingPage == nil, "Another catalog cannot supply the opening window")
+        lease.cancel()
+        account.resumeCatalog(browser)
+        let window = LibrarySession(services: account)
+        assert(account.openingPage == .photos && window.browsing[.library].show == .favorites)
+        assert(window.gridModel(for: .library).timelineMode == .weeks)
+        assert(LibrarySession(services: account).browsing !== options, "Only the opening window inherits local state")
+        do {
+            _ = try await browser.sections(for: .photos)
+            assertionFailure("Revocation must also block previously loaded feeds")
+        } catch is CancellationError {}
+    }
+
     @MainActor static func checkBackgroundIndex(_ client: ImmichClient, _ user: User) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let store = LibraryIndexStore(authorization: UUID(), account: "test", owner: user.id, base: root)
@@ -790,6 +876,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         assert(savedCards.map(\.id) == ["memory-100"])
         let memories = await next.memoryPreviews(saved: false, hidden: [])
         assert(memories.count == 101)
+        try await checkOfflineCollections(store, account: account)
         PagingProtocol.repeatMemoryPage.withLock { $0 = true }
         resumed.sync()
         await resumed.task?.value

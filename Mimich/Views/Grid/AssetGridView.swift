@@ -335,7 +335,8 @@ struct AssetGridHost<Header: View>: View {
         .frame(height: MimichChromeMetrics.compactPillHeight)
         .overlay(alignment: .leading) {
             if model.source == .library && !usesTitlebarTimelineControls {
-                MimichPhotosScope(height: MimichChromeMetrics.compactPillHeight, supportsDateAdded: supportsDateAdded)
+                MimichPhotosScope(height: MimichChromeMetrics.compactPillHeight, supportsDateAdded: supportsDateAdded,
+                                  browsing: session.browsing)
             }
         }
         .overlay(alignment: .trailing) {
@@ -367,7 +368,8 @@ struct AssetGridHost<Header: View>: View {
                                     actionAppearance: showsSelectionActions || model.currentAssetID != nil ? nil : .timelineOptions,
                                     catalogTitle: fixedToolbarTitle) {
                     if model.source == .library {
-                        MimichPhotosScope(height: MimichChromeMetrics.primaryPillHeight, supportsDateAdded: supportsDateAdded)
+                        MimichPhotosScope(height: MimichChromeMetrics.primaryPillHeight, supportsDateAdded: supportsDateAdded,
+                                          browsing: session.browsing)
                     } else {
                         timelineSelectionTools
                             .traceMimichFrame("timelineSelection", duringPush: true)
@@ -1083,8 +1085,7 @@ struct AssetGridView: View {
     private var grid: some View {
         ScrollViewReader { proxy in
         ScrollView { gridContent.reportMimichScrollDistance() }
-        .contentMargins(.top, topContentMargin, for: .scrollContent)
-        .insetTimelineScrollbar(below: topContentMargin, rail: timelineRail)
+        .timelineScrollMargins(top: topContentMargin, rail: timelineRail)
         .scrollPosition($scrollPosition)
         .traceMimichFrame("timelineViewport")
         .trackMimichNavigationScroll(canDockNavigation, onScroll: updateTimelineViewport)
@@ -1660,7 +1661,7 @@ private enum GridReflowAnchors: PreferenceKey {
 
 /// Keep the grid's column count and lazy scroll targets. Share the cost of the
 /// extra gaps equally across all tiles so every thumbnail in a row stays square.
-private struct TimelineDayRow {
+struct TimelineDayRow {
     let days: [TimelineGrouping.Day]
     private let gap = TimelineGrouping.Day.extraSpacing
     var isShared: Bool { days.count > 1 }

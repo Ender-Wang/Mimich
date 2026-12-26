@@ -137,11 +137,7 @@ private struct LibraryIndexSummary: View {
             }
             .font(.callout)
             .foregroundStyle(.secondary)
-            LabeledContent("Photos", value: (saved.assets - saved.videos).formatted())
-                .padding(.top, 4)
-            LabeledContent("Videos", value: saved.videos.formatted())
-            LabeledContent("Months by Date Taken", value: "\(saved.checked.count.formatted()) / \(saved.knownMonths.formatted())")
-            LabeledContent("Months by Date Added", value: saved.uploadMonths.formatted())
+            LibraryIndexCoverageRows(saved: saved)
             if sync.albumsTotal > 0 {
                 LabeledContent("Albums", value: "\(sync.albumsIndexed.formatted()) / \(sync.albumsTotal.formatted())")
             }
@@ -160,6 +156,20 @@ private struct LibraryIndexSummary: View {
         }
         .monospacedDigit()
         .frame(maxWidth: .infinity)
+    }
+}
+
+struct LibraryIndexCoverageRows: View {
+    let saved: LibraryIndexStore.Coverage
+
+    var body: some View {
+        Group {
+            LabeledContent("Photos", value: (saved.assets - saved.videos).formatted())
+                .padding(.top, 4)
+            LabeledContent("Videos", value: saved.videos.formatted())
+            LabeledContent("Months by Date Taken", value: "\(saved.checked.count.formatted()) / \(saved.knownMonths.formatted())")
+            LabeledContent("Months by Date Added", value: saved.uploadMonths.formatted())
+        }
     }
 }
 

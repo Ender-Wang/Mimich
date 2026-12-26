@@ -43,34 +43,37 @@ final class AppModel {
     struct CatalogLaunch {
         let store: LibraryIndexStore
         let lease: IndexLease
-        let selection: LibraryIndexStore.Selection
-        let directory: [(id: String, count: Int)]
-        let synced: Date?
+        let browser: CatalogBrowser
+        let coverage: LibraryIndexStore.Coverage
         private let client: ImmichClient
 
         @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String) async throws {
-            let options = WindowBrowsing(account: account)
-            guard let query = LibraryIndexStore.Selection.browsing(options[.library]) else { throw CancellationError() }
             let lease = IndexLease()
-            guard let months = try await store.localDirectory(query, lease: lease), !months.isEmpty else {
-                throw CancellationError()
-            }
+            let browser = CatalogBrowser(store: store, lease: lease, options: WindowBrowsing(account: account))
+            try await browser.prepare()
             self.lease = lease
             self.store = store
             self.client = client
-            selection = query
-            directory = months
-            synced = try await store.coverage().lastSync
+            self.browser = browser
+            coverage = try await store.coverage()
         }
 
-        @concurrent func artwork(_ id: String, preview: Bool) async -> CGImage? {
+        @concurrent func artwork(_ id: String, preview: Bool, person: Bool = false, globe: Bool = false,
+                                 saved: URL? = nil) async -> CGImage? {
+            guard lease.valid, !Task.isCancelled else { return nil }
+            let pixels = preview ? 1600 : 384
+            if let saved, let data = try? Data(contentsOf: saved, options: .mappedIfSafe),
+               let image = ImagePipeline.decode(data, maxPixelSize: pixels) {
+                return globe ? GlobeThumbnail.project(image) : image
+            }
             guard lease.valid, !Task.isCancelled, let cache = client.session.configuration.urlCache else { return nil }
             let sizes: [ImmichClient.ThumbnailSize] = preview ? [.fullsize, .preview, .thumbnail] : [.thumbnail, .preview]
-            for size in sizes {
-                let request = client.thumbnailRequest(id, size: size)
+            let requests = person ? [client.personThumbnailRequest(id)] : sizes.map { client.thumbnailRequest(id, size: $0) }
+            for request in requests {
                 if let hit = cache.cachedResponse(for: request), let http = hit.response as? HTTPURLResponse,
-                   http.statusCode == 200, let image = ImagePipeline.decode(hit.data, maxPixelSize: preview ? 1600 : 384) {
-                    return lease.valid && !Task.isCancelled ? image : nil
+                   http.statusCode == 200, let image = ImagePipeline.decode(hit.data, maxPixelSize: pixels) {
+                    guard lease.valid, !Task.isCancelled else { return nil }
+                    return globe ? GlobeThumbnail.project(image) : image
                 }
             }
             return nil
@@ -165,6 +168,11 @@ final class AppModel {
             entries = snapshot.entries
             PhotonPlaceLookup.adoptLegacyPreferences(accounts: entries.map(\.id))
             let selected = snapshot.selected
+            if currentAccountID != selected?.id || selected?.offlineAuthorization == nil {
+                clearLaunch()
+            } else if let selected, let launch = catalogLaunch, launch.store !== indexStore(selected) {
+                clearLaunch()
+            }
             guard let account = selected?.account ?? AccountVault.legacyAccountForMigration else {
                 phase = .signedOut
                 return
@@ -180,11 +188,13 @@ final class AppModel {
                 guard let selected else { return }
                 if let store = indexStore(selected), let authorization = selected.offlineAuthorization,
                    selected.account.apiURL == client.apiURL, currentAccountID == selected.id,
+                   catalogLaunch?.store !== store,
                    let launch = try? await CatalogLaunch(store: store, client: client.accountIsolated(userID: authorization.uuidString),
                                                         account: selected.id),
                    !Task.isCancelled, currentAccountID == selected.id, case .launching = phase {
                     catalogLaunch = launch
-                    LibraryIndexLog.event("launch source=\(launch.selection.feed) railMonths=\(launch.directory.count) mode=local")
+                    let feed = launch.browser.opening.first?.selection?.feed ?? .photos
+                    LibraryIndexLog.event("launch source=\(feed) railMonths=\(launch.browser.opening.count) mode=local")
                 }
                 if let store = offlineStore(selected) { await readOfflineLaunch(for: selected, from: store) }
             }
@@ -214,7 +224,7 @@ final class AppModel {
             } catch {
                 if Self.permitsOffline(error), selected?.offlineAuthorization != nil {
                     await cacheTask.value
-                    accountError = error.localizedDescription
+                    accountError = catalogLaunch == nil && offlineLaunch == nil ? error.localizedDescription : nil
                     phase = .signedOut
                     return
                 }
@@ -439,6 +449,7 @@ final class AppModel {
     }
 
     private func start(client: ImmichClient, user: User?, cacheUserID: String, preservingCache: Bool = false) {
+        let local = catalogLaunch
         clearLaunch()
         accountError = nil
         let entry = entries.first { $0.id == currentAccountID }
@@ -453,6 +464,7 @@ final class AppModel {
         let services = AccountServices(client: isolated, user: user, cacheUserID: cacheUserID,
                                        transportCacheID: transportCacheID, offline: offlineStore(entry).map(OfflineLibrary.init),
                                        libraryIndex: libraryIndex)
+        if let local { services.resumeCatalog(local.browser) }
         let legacyCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ImageCache", isDirectory: true)
         do {
@@ -483,6 +495,15 @@ final class AppModel {
 /// Everything that belongs to one signed-in server/user.
 @MainActor @Observable
 final class AccountServices {
+    private(set) var openingPage: CatalogBrowser.Page?
+    fileprivate var openingBrowsing: WindowBrowsing?
+
+    func resumeCatalog(_ browser: CatalogBrowser) {
+        guard browser.store === libraryIndex?.store else { return }
+        openingPage = browser.page
+        openingBrowsing = browser.options
+    }
+
     let client: ImmichClient
     let sharing: SharingModel // Sharing
     let upload: UploadQueue // Upload
@@ -809,7 +830,12 @@ final class LibrarySession {
     var cacheUserID: String { services.cacheUserID }
     init(services: AccountServices, lockedFolder: LockedFolderMedia? = nil) {
         self.services = services
-        browsing = WindowBrowsing(account: services.client.apiURL.absoluteString + "|" + services.cacheUserID)
+        if lockedFolder == nil, let opening = services.openingBrowsing {
+            browsing = opening
+            services.openingBrowsing = nil
+        } else {
+            browsing = WindowBrowsing(account: services.client.apiURL.absoluteString + "|" + services.cacheUserID)
+        }
         self.lockedFolder = lockedFolder
         metadata = MetadataState(shared: services.metadata)
         sharing = SharingModel(client: services.client, data: services.sharing.data)

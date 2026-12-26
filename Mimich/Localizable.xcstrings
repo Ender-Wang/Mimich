@@ -6407,9 +6407,6 @@
         }
       }
     },
-    "Jump to Month" : {
-
-    },
     "Jump to the start of the timeline" : {
 
     },
@@ -6711,9 +6708,6 @@
           }
         }
       }
-    },
-    "Local Library" : {
-
     },
     "Local Storage" : {
 
@@ -7327,6 +7321,9 @@
         }
       }
     },
+    "Mimich automatically shows previously visible photos from this account, even offline. Photos hidden or locked on another device may remain visible until the next sync. Media availability depends on what’s saved on this Mac." : {
+
+    },
     "Mimich cannot show what this link from another app names." : {
       "localizations" : {
         "it" : {
@@ -7336,9 +7333,6 @@
           }
         }
       }
-    },
-    "Mimich automatically shows previously visible photos from this account, even offline. Photos hidden or locked on another device may remain visible until the next sync. Media availability depends on what’s saved on this Mac." : {
-
     },
     "Mimich checks when it opens and once a day. Automatic updates install the next time you quit the app." : {
 
@@ -7873,6 +7867,16 @@
         }
       }
     },
+    "No Items" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun elemento"
+          }
+        }
+      }
+    },
     "No items match the selected filters." : {
       "localizations" : {
         "it" : {
@@ -8159,6 +8163,16 @@
         }
       }
     },
+    "No Saved Collections" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna raccolta salvata"
+          }
+        }
+      }
+    },
     "No Saved Items in This View" : {
 
     },
@@ -8316,6 +8330,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Avvisa al termine delle attività in background"
+          }
+        }
+      }
+    },
+    "Offline" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non in linea"
           }
         }
       }
@@ -8534,6 +8558,16 @@
         }
       }
     },
+    "Open this collection while connected to save its contents." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri questa raccolta mentre sei online per salvarne il contenuto."
+          }
+        }
+      }
+    },
     "Open Trash" : {
 
     },
@@ -8606,6 +8640,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Altre app"
+          }
+        }
+      }
+    },
+    "Other Locations" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altre posizioni"
           }
         }
       }
@@ -10377,6 +10421,16 @@
     "Search Places" : {
 
     },
+    "Search saved collections" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca nelle raccolte salvate"
+          }
+        }
+      }
+    },
     "Search Tags" : {
       "localizations" : {
         "en" : {
@@ -11377,6 +11431,16 @@
     },
     "Some collections need a retry" : {
 
+    },
+    "Some items are unavailable offline" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alcuni elementi non sono disponibili offline"
+          }
+        }
+      }
     },
     "Some items could not be updated. Refresh and try again." : {
       "localizations" : {
@@ -12615,6 +12679,16 @@
     },
     "Unavailable offline" : {
 
+    },
+    "Unavailable Offline" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non disponibile offline"
+          }
+        }
+      }
     },
     "Unavailable on This Server" : {
       "localizations" : {

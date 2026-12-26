@@ -23,7 +23,7 @@ cases = {
     'admin-refresh': models + ['Mimich/API/Models+Admin.swift', 'Mimich/API/ImmichClient+Admin.swift', app('AdminModel'), 'scripts/check-admin-refresh.swift'],
     'browse-position': hover + ['Mimich/Views/BrowsePosition.swift', 'Mimich/Views/BrowseList.swift', 'Tests/BrowsePositionChecks.swift'],
     'collection-crossfade': ['Mimich/Views/MimichCollectionCrossfade.swift', 'Tests/CollectionCrossfadeChecks.swift'],
-    'paging-and-services': api + ['Mimich/Views/BrowsePosition.swift', app('LibraryIndex'), app('LibraryIndexStore'), app('LibraryIndexSync'), app('LibraryCollections')] + [app(s) for s in [
+    'paging-and-services': api + ['Mimich/Views/BrowsePosition.swift', app('LibraryIndex'), app('LibraryIndexStore'), app('LibraryIndexSync'), app('LibraryCollections'), app('CatalogBrowser')] + [app(s) for s in [
         'WindowBrowsing', 'AlbumsArrangement', 'PeopleArrangement', 'PlacesArrangement', 'SharedLinksArrangement', 'GridShow',
         'DuplicatesArrangement', 'ExploreClustering', 'AppModel', 'AssetGridModel', 'MemoryPlayback', 'GridArrangement', 'TimelineGrouping', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel', 'OfflinePhotoStore', 'OfflineLibrary']] + [support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'Mimich/Views/MimichPerformanceTrace.swift', 'scripts/check-search-paging.swift'],
     'offline-photos': [app('OfflinePhotoStore'), 'Tests/OfflinePhotoStoreChecks.swift'],

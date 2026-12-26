@@ -5,7 +5,8 @@ struct MimichPhotosScope: View {
     @Environment(\.mimichNavigationScroll) private var navigationScroll
     let height: CGFloat
     let supportsDateAdded: Bool
-    @WindowValue(\.[GridSource.library]) private var options
+    let browsing: WindowBrowsing
+    private var options: GridArrangement { browsing[.library] }
     @State private var showingScopes = false
 
     var body: some View {
@@ -62,7 +63,7 @@ struct MimichPhotosScope: View {
         showingScopes = false
         guard options.show != choice else { return }
         MimichUITrace.action(.photosScope, "change")
-        options.show = choice
+        browsing[.library].show = choice
     }
 }
 
@@ -129,6 +130,27 @@ struct MimichTimelineViewOptions: View {
             if model.source.gridPage == nil && scope.isFiltered {
                 Text(verbatim: scope.value).font(.callout).foregroundStyle(.secondary)
             }
+            TimelineDisplayOptions(columnZoom: columnZoom, browsing: session.browsing, source: model.source,
+                                   supportsDateAdded: supportsDateAdded)
+            if showsUtilities, AssetsUtilitiesMenu.hasItems(for: model.source) {
+                Divider()
+                AssetsUtilitiesMenu(model: model, utilities: utilities, inline: true) { showingOptions = false }
+            }
+        }
+    }
+}
+
+/// Presentation controls work with the window's local preferences before a session exists.
+struct TimelineDisplayOptions: View {
+    let columnZoom: GridMetrics.ColumnZoom
+    @Bindable var browsing: WindowBrowsing
+    let source: GridSource?
+    let supportsDateAdded: Bool
+    @AppStorage(GridMetrics.thumbnailSizeKey) private var thumbnailSize = GridMetrics.defaultSize
+    @AppStorage(GridMetrics.aspectRatioKey) private var aspect = false
+
+    var body: some View {
+        Group {
             TimelineThumbnailSizeControl(thumbnailSize: $thumbnailSize, columnZoom: columnZoom, naturalAspect: aspect)
             Picker("Crop", selection: $aspect) {
                 Label("Square", systemImage: "square").tag(false)
@@ -138,19 +160,14 @@ struct MimichTimelineViewOptions: View {
             .labelsHidden()
             .mimichPickerHover()
             .traceMimichElement(.thumbnailCrop)
-            if let page = model.source.gridPage {
-                @Bindable var browsing = session.browsing
-                GridViewOptions(page: page, dateAddedAvailable: supportsDateAdded, options: $browsing[model.source])
-            }
-            if showsUtilities, AssetsUtilitiesMenu.hasItems(for: model.source) {
-                Divider()
-                AssetsUtilitiesMenu(model: model, utilities: utilities, inline: true) { showingOptions = false }
+            if let source, let page = source.gridPage {
+                GridViewOptions(page: page, dateAddedAvailable: supportsDateAdded, options: $browsing[source])
             }
         }
     }
 }
 
-private struct TimelineThumbnailSizeControl: View {
+struct TimelineThumbnailSizeControl: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var thumbnailSize: Double
     let columnZoom: GridMetrics.ColumnZoom
@@ -255,7 +272,8 @@ struct MimichTimelineGrouping: View {
 }
 
 extension View {
-    @MainActor func insetTimelineScrollbar(below top: CGFloat, rail: MimichTimelineRailLayout?) -> some View {
+    /// Keep the viewport full-height. Only the resting content and scrollbar clear the floating controls.
+    @MainActor func timelineScrollMargins(top: CGFloat, rail: MimichTimelineRailLayout?) -> some View {
         let inset = MimichChromeMetrics.dateRowInset
         let bottomInset: CGFloat
         if #available(macOS 27, *), rail?.scrollerStyle == .overlay {
@@ -264,7 +282,8 @@ extension View {
         } else {
             bottomInset = inset
         }
-        return contentMargins(.top, rail.map { _ in top + inset }, for: .scrollIndicators)
+        return contentMargins(.top, top, for: .scrollContent)
+            .contentMargins(.top, rail.map { _ in top + inset }, for: .scrollIndicators)
             .contentMargins(.bottom, rail.map { _ in bottomInset }, for: .scrollIndicators)
     }
 

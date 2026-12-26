@@ -79,7 +79,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if let launch = app.catalogLaunch {
-                OfflineCatalogView(launch: launch)
+                LibraryLaunchView(launch: launch)
                     .id(launch.lease.id)
             } else if let offline = app.offlineLaunch {
                 OfflinePhotosView(launch: offline)

@@ -137,6 +137,7 @@ final class LibraryIndexSync {
             LibraryIndexLog.event("collections preferences=unavailable")
         }
         let cards = LibraryCard.enabled(in: services)
+        try await store.save(cards.map(\.rawValue), kind: .enabledCards, lease: lease)
         cardsTotal = cards.count
         accepted.formIntersection(cards)
         defer { if !Task.isCancelled { checkingCard = nil } }

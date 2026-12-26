@@ -62,6 +62,7 @@ final class WindowBrowsing {
     var albumOrder: AlbumsSortOrder { didSet { preferences.save("albums.sortOrder", albumOrder) } }
     private let timelineDefaults: [GridPage: GridArrangement]
     private var timelines: [GridSource: GridArrangement] = [:]
+    var timelineModes: [GridSource: LibraryMode] = [:]
 
     init(account: String, defaults: UserDefaults = .standard) {
         let preferences = BrowsePreferences(account: account, defaults: defaults)
