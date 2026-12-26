@@ -137,9 +137,13 @@ actor LibraryIndexStore {
         do {
             var folder = directory
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try folder.setResourceValues(values)
+            // Even writing the same backup flag posts a filesystem notification on each catalog read.
+            folder.removeCachedResourceValue(forKey: .isExcludedFromBackupKey)
+            if try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup != true {
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try folder.setResourceValues(values)
+            }
             return try Catalog(url: folder.appending(path: "catalog.sqlite"), binding: binding)
         } catch Catalog.Failure.incompatible {
             // Remove only this rebuildable catalog. Offline Photos has a separate authorization directory.

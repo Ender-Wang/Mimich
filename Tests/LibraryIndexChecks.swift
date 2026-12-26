@@ -21,8 +21,23 @@ import SQLite3
         try await store.publish(.photos, units: [first, second], directory: months, lease: lease)
         let live = try await store.opening(.photos, lease: lease)
         precondition(live.count == 2 && live.allSatisfy(\.verified))
-        // Recreate the pre-background coverage schema with both saved months still present.
         let catalog = root.appending(path: "Mimich/LibraryIndex/\(authorization.uuidString)/catalog.sqlite")
+        var folder = catalog.deletingLastPathComponent()
+        func isExcluded() throws -> Bool {
+            try catalog.deletingLastPathComponent().resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true
+        }
+        let initiallyExcluded = try isExcluded()
+        precondition(initiallyExcluded)
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = false
+        try folder.setResourceValues(flags)
+        let clearedFlag = try isExcluded()
+        precondition(!clearedFlag)
+        _ = try await store.coverage()
+        let repairedFlag = try isExcluded()
+        precondition(repairedFlag, "Reopening an existing catalog must restore missing backup exclusion")
+
+        // Recreate the pre-background coverage schema with both saved months still present.
         var handle: OpaquePointer?
         precondition(sqlite3_open(catalog.path, &handle) == SQLITE_OK)
         let downgrade = "ALTER TABLE coverage DROP COLUMN videos; ALTER TABLE coverage DROP COLUMN checked; PRAGMA user_version=1"
