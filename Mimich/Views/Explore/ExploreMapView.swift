@@ -28,6 +28,7 @@ private final class ExploreMapWindowState {
     var histogram = MapTimeline()
     var places: [ExploreMapPlace] = []
     var markerKey: String?
+    var localMarkerKey: String?
     var histogramKey: String?
     let filters = ExploreMapFilters()
     var labels: [String: String] = [:]
@@ -162,6 +163,7 @@ struct ExploreMapView: View {
             onOpen: { open(bbox: $0.bbox) },
             onLookup: photon.preferences.enabled ? { cluster in Task { await resolve(cluster, userInitiated: true) } } : nil,
             onCamera: { region, zoomLevel, movedByUser in
+                session.services.maps?.center = MapArea(latitude: region.center.latitude, longitude: region.center.longitude)
                 state.region = region
                 state.zoomLevel = zoomLevel
                 state.cameraMovedByUser = state.cameraMovedByUser || movedByUser
@@ -203,7 +205,7 @@ struct ExploreMapView: View {
             } else if let styleError {
                 ContentUnavailableView("Map Unavailable", systemImage: "map", description: Text(styleError))
                     .allowsHitTesting(false)
-            } else if state.markerKey != filterKey {
+            } else if state.markerKey != filterKey && state.localMarkerKey != filterKey {
                 ProgressView().controlSize(.small).allowsHitTesting(false)
             } else if state.markers.isEmpty {
                 VStack(spacing: 8) {
@@ -318,7 +320,7 @@ struct ExploreMapView: View {
         guard state.markerKey != key else { return }
         do {
             try await Task.sleep(for: .milliseconds(120))
-            if state.markers.isEmpty, !filters.archived, filters.afterDay == nil, filters.beforeDay == nil,
+            if state.localMarkerKey != key, !filters.archived, filters.afterDay == nil, filters.beforeDay == nil,
                let index = session.services.libraryIndex {
                 let local = await index.localLocations(favorites: filters.favorites)
                 guard !Task.isCancelled, filterKey == key else { return }
@@ -330,7 +332,10 @@ struct ExploreMapView: View {
                 let places = await Task.detached { ExploreMapPlace.group(markers) }.value
                 guard !Task.isCancelled, filterKey == key, hidden == session.services.hiddenAssetIDs else { return }
                 state.markers = markers
+                state.markerKey = nil
+                state.localMarkerKey = key
                 state.places = places.sorted(by: placeSort.precedes)
+                fitInitialMarkers()
                 recluster()
             }
             let loaded = try await session.client.exploreMarkers(favorites: filters.favorites, archived: filters.archived,
@@ -351,19 +356,25 @@ struct ExploreMapView: View {
                 state.places = sort == placeSort ? places : places.sorted(by: placeSort.precedes)
             }
             state.markerKey = key
-            if !state.didFitMarkers, let bounds = ExploreMapCluster.initialBounds(state.markers) {
-                state.didFitMarkers = true
-                if !state.cameraMovedByUser {
-                    state.region = MKCoordinateRegion(bounds)
-                    state.zoomLevel = nil
-                    state.cameraRevision += 1
-                }
-            }
+            state.localMarkerKey = nil
+            fitInitialMarkers()
             traceMapCanvas("markersPublished")
             recluster()
         } catch is CancellationError {
         } catch {
-            if !Task.isCancelled { self.error = error.localizedDescription }
+            guard !Task.isCancelled, filterKey == key else { return }
+            if state.localMarkerKey == key, session.services.catalogRefreshFailed(error) { return }
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func fitInitialMarkers() {
+        guard !state.didFitMarkers, let bounds = ExploreMapCluster.initialBounds(state.markers) else { return }
+        state.didFitMarkers = true
+        if !state.cameraMovedByUser {
+            state.region = MKCoordinateRegion(bounds)
+            state.zoomLevel = nil
+            state.cameraRevision += 1
         }
     }
 
@@ -400,7 +411,7 @@ struct ExploreMapView: View {
         }
     }
 
-    @concurrent private static func prepareClusters(_ markers: [ExploreMarker], latitude: Double, longitude: Double,
+    @concurrent static func prepareClusters(_ markers: [ExploreMarker], latitude: Double, longitude: Double,
                                                     latSpan: Double, lonSpan: Double) async -> [ExploreMapCluster] {
         guard !Task.isCancelled else { return [] }
         return ExploreMapCluster.make(markers, latitude: latitude, longitude: longitude, latSpan: latSpan, lonSpan: lonSpan)

@@ -1,5 +1,6 @@
 import MapKit
 import MapLibre
+import Network
 import SwiftUI
 
 /// Both maps use the account's configured tiles and theme. Only the main map loads library data.
@@ -7,6 +8,9 @@ struct ExploreMapSurface: View {
     @Environment(LibrarySession.self) private var session
     @Environment(\.colorScheme) private var colorScheme
     @State private var styles: ExploreMapStyles?
+    @State private var useLocal = false
+    @State private var disconnected = false
+    @State private var skipDownload = false
 
     struct Library {
         let region: MKCoordinateRegion
@@ -36,23 +40,48 @@ struct ExploreMapSurface: View {
 
     var body: some View {
         let background = Self.background(for: colorScheme)
+        let online = colorScheme == .dark ? styles?.dark ?? styles?.light : styles?.light ?? styles?.dark
+        let downloaded = skipDownload ? nil : session.services.maps?.style
+        let fallback = downloaded ?? Bundle.main.url(forResource: "OfflineMap", withExtension: "json")
         Group {
-            if let styles, let url = colorScheme == .dark ? styles.dark ?? styles.light : styles.light ?? styles.dark {
+            if let url = useLocal ? fallback : online {
                 ExploreMapCanvas(styleURL: url, placesBackground: background, content: content,
-                                 onRenderer: onRenderer, onFailure: { styleError = $0?.localizedDescription })
+                                 onRenderer: onRenderer, onFailure: { error in
+                                     guard let error else { styleError = nil; return }
+                                     if !useLocal { useLocal = true }
+                                     else if downloaded != nil { skipDownload = true }
+                                     else { styleError = error.localizedDescription }
+                                 })
+                    .overlay(alignment: .bottomLeading) {
+                        if useLocal, downloaded != nil { MapAttribution().padding(5).background(.regularMaterial) }
+                    }
             } else {
                 background
             }
         }
         .task {
             guard !MimichPerformanceTrace.usesMapPlaceholder else { return }
+            for await path in NWPathMonitor() {
+                guard !Task.isCancelled else { return }
+                disconnected = path.status == .unsatisfied
+            }
+        }
+        .task(id: disconnected) {
+            guard !MimichPerformanceTrace.usesMapPlaceholder else { return }
+            styleError = nil
+            skipDownload = false
+            await session.services.maps?.reload()
+            guard !Task.isCancelled else { return }
+            if disconnected { useLocal = true; return }
             do {
                 let styles = try await session.services.exploreMapStyles()
                 guard !Task.isCancelled else { return }
                 self.styles = styles
-                if styles.light == nil, styles.dark == nil { styleError = String(localized: "No map style is available on this server.") }
+                useLocal = styles.light == nil && styles.dark == nil
             } catch {
-                if !Task.isCancelled { styleError = error.localizedDescription }
+                guard !Task.isCancelled else { return }
+                if ImmichClient.permitsOffline(error) { useLocal = true }
+                else { styleError = error.localizedDescription }
             }
         }
     }

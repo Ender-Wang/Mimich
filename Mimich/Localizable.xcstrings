@@ -57,6 +57,16 @@
         }
       }
     },
+    "[OpenFreeMap](https://openfreemap.org) · © [OpenMapTiles](https://openmaptiles.org) · © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[OpenFreeMap](https://openfreemap.org) · © [OpenMapTiles](https://openmaptiles.org) · © [collaboratori di OpenStreetMap](https://www.openstreetmap.org/copyright)"
+          }
+        }
+      }
+    },
     "%@" : {
 
     },
@@ -1638,6 +1648,16 @@
         }
       }
     },
+    "A basic world map is included. Download detailed areas before going offline." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È inclusa una mappa di base del mondo. Scarica le aree dettagliate prima di passare offline."
+          }
+        }
+      }
+    },
     "A signed Mimich update feed hasn’t been configured." : {
 
     },
@@ -2571,6 +2591,16 @@
         }
       }
     },
+    "Already downloaded" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Già scaricata"
+          }
+        }
+      }
+    },
     "Already in Album" : {
 
     },
@@ -2813,6 +2843,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Archiviati"
+          }
+        }
+      }
+    },
+    "Area" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Area"
+          }
+        }
+      }
+    },
+    "Area Center" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Centro dell’area"
           }
         }
       }
@@ -3600,6 +3650,16 @@
         }
       }
     },
+    "Connect to download detailed maps. The basic world map is available offline." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connettiti per scaricare mappe dettagliate. La mappa di base del mondo è disponibile offline."
+          }
+        }
+      }
+    },
     "Connected. Settings saved." : {
       "localizations" : {
         "it" : {
@@ -3632,6 +3692,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Continua"
+          }
+        }
+      }
+    },
+    "Coordinates" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coordinate"
           }
         }
       }
@@ -4585,6 +4655,16 @@
     "Destination" : {
 
     },
+    "Detail" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dettaglio"
+          }
+        }
+      }
+    },
     "Details…" : {
 
     },
@@ -4675,6 +4755,16 @@
     "Display Options" : {
 
     },
+    "Districts" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quartieri"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "it" : {
@@ -4735,12 +4825,32 @@
         }
       }
     },
+    "Download Map" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scarica mappa"
+          }
+        }
+      }
+    },
     "Download ZIP" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Scarica ZIP"
+          }
+        }
+      }
+    },
+    "Downloaded Maps" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mappe scaricate"
           }
         }
       }
@@ -4922,6 +5032,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Durata"
+          }
+        }
+      }
+    },
+    "Each area covers up to 10 km per side. Downloads send tile coordinates to OpenFreeMap. Photos and account details stay on this Mac." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni area copre fino a 10 km per lato. Durante il download vengono inviate a OpenFreeMap le coordinate delle tessere della mappa. Le foto e i dati dell’account restano su questo Mac."
           }
         }
       }
@@ -5206,6 +5326,16 @@
         }
       }
     },
+    "Enter latitude between −85 and 85 and longitude between −180 and 180." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci una latitudine tra −85 e 85 e una longitudine tra −180 e 180."
+          }
+        }
+      }
+    },
     "Enter latitude from -90 to 90 and longitude from -180 to 180." : {
       "localizations" : {
         "it" : {
@@ -5233,6 +5363,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Inserisci l'indirizzo del tuo server Immich."
+          }
+        }
+      }
+    },
+    "Estimated Size" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dimensione stimata"
           }
         }
       }
@@ -6567,6 +6707,16 @@
     "Last Year" : {
 
     },
+    "Latitude" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latitudine"
+          }
+        }
+      }
+    },
     "Learn more…" : {
       "localizations" : {
         "it" : {
@@ -6893,6 +7043,16 @@
         }
       }
     },
+    "Longitude" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longitudine"
+          }
+        }
+      }
+    },
     "Look Down" : {
       "localizations" : {
         "it" : {
@@ -7125,6 +7285,16 @@
         }
       }
     },
+    "Manage…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestisci…"
+          }
+        }
+      }
+    },
     "Map" : {
       "localizations" : {
         "it" : {
@@ -7161,6 +7331,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mappa non disponibile"
+          }
+        }
+      }
+    },
+    "Maps" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mappe"
           }
         }
       }
@@ -7944,9 +8124,6 @@
         }
       }
     },
-    "No map style is available on this server." : {
-
-    },
     "No Matching Albums" : {
       "localizations" : {
         "it" : {
@@ -8367,6 +8544,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Non in linea"
+          }
+        }
+      }
+    },
+    "Offline Access" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accesso offline"
+          }
+        }
+      }
+    },
+    "Offline Maps" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mappe offline"
           }
         }
       }
@@ -9115,6 +9312,16 @@
         }
       }
     },
+    "Photo Locations" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luoghi delle foto"
+          }
+        }
+      }
+    },
     "Photo Previews" : {
 
     },
@@ -9687,6 +9894,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Remove downloaded map?" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuovere la mappa scaricata?"
           }
         }
       }
@@ -10548,12 +10765,52 @@
         }
       }
     },
+    "Select All" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleziona tutto"
+          }
+        }
+      }
+    },
     "Select All Photos" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seleziona tutte le foto"
+          }
+        }
+      }
+    },
+    "Select an area to see its estimated size." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleziona un’area per vederne la dimensione stimata."
+          }
+        }
+      }
+    },
+    "Select fewer areas or lower the detail level to stay within 50 MB." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seleziona meno aree o riduci il livello di dettaglio per restare entro 50 MB."
+          }
+        }
+      }
+    },
+    "Selected Areas" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aree selezionate"
           }
         }
       }
@@ -11868,6 +12125,16 @@
         }
       }
     },
+    "Streets" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strade"
+          }
+        }
+      }
+    },
     "Strict" : {
       "localizations" : {
         "it" : {
@@ -12392,6 +12659,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Questo account non è più salvato."
+          }
+        }
+      }
+    },
+    "This area exceeds 50 MB. Select fewer areas or a lower detail level." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quest’area supera 50 MB. Seleziona meno aree o un livello di dettaglio inferiore."
           }
         }
       }

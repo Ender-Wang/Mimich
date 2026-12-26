@@ -105,6 +105,9 @@ struct SettingsView: View {
             .onChange(of: ObjectIdentifier(session), initial: true) {
                 cacheSize = Int64(session.client.session.configuration.urlCache?.currentDiskUsage ?? 0)
             }
+            if let maps = session.maps {
+                OfflineMapSettings(maps: maps, index: session.libraryIndex).id(ObjectIdentifier(maps))
+            }
             if let offline = session.offline, let user = session.user {
                 Section {
                     Picker("Photo Quality", selection: $offlineQuality) {
@@ -143,6 +146,8 @@ struct SettingsView: View {
                 }
                 .task { await offline.load() }
             }
+        } else if let maps = app.catalogLaunch?.maps {
+            OfflineMapSettings(maps: maps, index: nil).id(ObjectIdentifier(maps))
         }
     }
 }

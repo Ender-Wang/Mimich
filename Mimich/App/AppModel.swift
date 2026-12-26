@@ -44,10 +44,11 @@ final class AppModel {
         let store: LibraryIndexStore
         let lease: IndexLease
         let browser: CatalogBrowser
+        let maps: OfflineMaps
         let coverage: LibraryIndexStore.Coverage
         private let client: ImmichClient
 
-        @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String) async throws {
+        @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String, maps: OfflineMaps) async throws {
             let lease = IndexLease()
             let browser = CatalogBrowser(store: store, lease: lease, options: WindowBrowsing(account: account))
             try await browser.prepare()
@@ -55,6 +56,7 @@ final class AppModel {
             self.store = store
             self.client = client
             self.browser = browser
+            self.maps = maps
             coverage = try await store.coverage()
         }
 
@@ -98,6 +100,14 @@ final class AppModel {
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
     @ObservationIgnored private var offlineStores: [UUID: OfflinePhotoStore] = [:]
     @ObservationIgnored private var indexStores: [UUID: LibraryIndexStore] = [:]
+    @ObservationIgnored private var mapStores: [UUID: OfflineMaps] = [:]
+
+    private func maps(for id: UUID) -> OfflineMaps {
+        if let existing = mapStores[id] { return existing }
+        let maps = OfflineMaps(authorization: id)
+        mapStores[id] = maps
+        return maps
+    }
 
     init() {
         LaunchTrace.mark("app-model")
@@ -149,6 +159,9 @@ final class AppModel {
         do { try await indexStore(entry)?.retire() }
         catch { accountError = error.localizedDescription }
         if let id = entry.offlineAuthorization {
+            do { try await maps(for: id).retire() }
+            catch { accountError = error.localizedDescription }
+            mapStores.removeValue(forKey: id)
             offlineStores.removeValue(forKey: id)
             indexStores.removeValue(forKey: id)
         }
@@ -190,7 +203,7 @@ final class AppModel {
                    selected.account.apiURL == client.apiURL, currentAccountID == selected.id,
                    catalogLaunch?.store !== store,
                    let launch = try? await CatalogLaunch(store: store, client: client.accountIsolated(userID: authorization.uuidString),
-                                                        account: selected.id),
+                                                        account: selected.id, maps: maps(for: authorization)),
                    !Task.isCancelled, currentAccountID == selected.id, case .launching = phase {
                     catalogLaunch = launch
                     let feed = launch.browser.opening.first?.selection?.feed ?? .photos
@@ -409,6 +422,7 @@ final class AppModel {
         services.notificationTask?.cancel()
         services.upload.cancelAll()
         services.offline?.cancel()
+        services.maps?.cancel()
         for window in services.windows.allObjects { window.endSession() }
         if clearingCache { services.pipeline.removeAll() }
         MacIntegrationRouter.shared.destination = nil
@@ -451,6 +465,7 @@ final class AppModel {
         let services = AccountServices(client: isolated, user: user, cacheUserID: cacheUserID,
                                        transportCacheID: transportCacheID, offline: offlineStore(entry).map(OfflineLibrary.init),
                                        libraryIndex: libraryIndex)
+        if libraryIndex != nil, let id = entry?.offlineAuthorization { services.maps = maps(for: id) }
         if let local { services.resumeCatalog(local.browser) }
         let legacyCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ImageCache", isDirectory: true)
@@ -551,6 +566,7 @@ final class AccountServices {
     let cacheUserID: String
     let transportCacheID: String
     let offline: OfflineLibrary?
+    fileprivate(set) var maps: OfflineMaps?
     let libraryIndex: LibraryIndex?
     private(set) var photon: PhotonPlaceLookup
     @ObservationIgnored var onUserLoaded: (User) -> Void = { _ in }
