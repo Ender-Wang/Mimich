@@ -80,7 +80,7 @@ struct AssetGridHost<Header: View>: View {
     var body: some View {
         ZStack {
             Group {
-                if let overview {
+                if let overview, model.hasGridContent {
                     LibraryOverviewView(model: model, mode: overview, startMonth: overviewStart, openYear: { year in
                         overviewStart = year.months.first
                         withAnimation(.smooth(duration: 0.35)) { libraryMode = .months }
@@ -95,6 +95,10 @@ struct AssetGridHost<Header: View>: View {
                         tagRequest = ExploreTagRequest(ids: ids, removing: removing)
                     }, onRemove: requestRemoval, scrollHeader: headerScrolls ? AnyView(header) : nil)
                 }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                // A failed month can leave gaps in Years and Months as well as All Photos.
+                if model.hasGridContent { GridLoadWarning(model: model) }
             }
             // Switching between Years, Months and All Photos replaces the view with a transition, as in Photos.
             .id(overview ?? .all)
@@ -403,6 +407,34 @@ struct AssetGridHost<Header: View>: View {
     }
 }
 
+private struct GridLoadWarning: View {
+    let model: AssetGridModel
+
+    var body: some View {
+        if case .failed(let message) = model.state, !model.isPaged {
+            warning(Text(message)) { Task { await model.reload() } }
+        } else if model.uncheckedLocationMonths > 0 {
+            warning(Text("\(model.uncheckedLocationMonths) months couldn't be loaded, so items without a location may be missing.")) {
+                model.retryLocationCheck()
+            }
+        } else if model.hasFailedMonths {
+            warning(Text("Couldn't load photos for one or more months.")) { model.retryFailedMonths() }
+        }
+    }
+
+    private func warning(_ message: Text, retry: @escaping () -> Void) -> some View {
+        HStack {
+            Label { message } icon: { Image(systemName: "exclamationmark.triangle") }
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Try Again", action: retry)
+        }
+        .font(.callout)
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(.bar)
+    }
+}
+
 struct AssetGridView: View {
     @Environment(LibrarySession.self) private var session
     @Bindable var model: AssetGridModel
@@ -430,7 +462,7 @@ struct AssetGridView: View {
     var body: some View {
         Group {
             // Months a filter emptied still count as empty (Assign Location).
-            if model.sections.allSatisfy({ model.shownCount($0) == 0 }) {
+            if !model.hasGridContent {
                 if let scrollHeader {
                     // The header stays at the top and scrolls when it is taller than the window (a folder with many
                     // subfolders); the message fills the space left below it.
@@ -484,6 +516,12 @@ struct AssetGridView: View {
                         Text("\(model.uncheckedLocationMonths) months couldn't be loaded, so items without a location may be missing.")
                     } actions: {
                         Button("Try Again") { model.retryLocationCheck() }
+                    }
+                case .loaded where model.hasFailedMonths:
+                    ContentUnavailableView {
+                        Label("Couldn't Load Photos", systemImage: "exclamationmark.triangle")
+                    } actions: {
+                        Button("Try Again") { model.retryFailedMonths() }
                     }
                 case .loaded:
                     if let page = model.source.gridPage, model.arrangement?.hidesLocated == true {
@@ -560,8 +598,12 @@ struct AssetGridView: View {
                             cell(s, key.index)
                         }
                     } header: {
-                        if model.showsSectionHeaders, model.shownCount(section) > 0, let title = section.title {
-                            SectionHeader(title: title)
+                        // Keep a failed month in the scroll layout. Collapsing every failure to
+                        // zero height would bring the next month's cells on screen until the
+                        // entire timeline had been requested during an outage.
+                        if model.showsSectionHeaders, let title = section.title,
+                           model.shownCount(section) > 0 || (section.loadFailed && model.arrangement?.hidesLocated != true) {
+                            SectionHeader(title: title, loadFailed: section.loadFailed)
                         }
                     }
                 }
@@ -594,21 +636,6 @@ struct AssetGridView: View {
         }
         .onChange(of: GridColumns(width: gridWidth, size: shownSize).page(height: gridHeight), initial: true) { _, page in
             model.page = page
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            // Assign Location: the list leaves out months whose check failed.
-            if model.uncheckedLocationMonths > 0 {
-                HStack {
-                    Label("\(model.uncheckedLocationMonths) months couldn't be loaded, so items without a location may be missing.",
-                          systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Try Again") { model.retryLocationCheck() }
-                }
-                .font(.callout)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(.bar)
-            }
         }
         .onAppear { scrollToViewerTarget(proxy) }
         .onChange(of: model.viewerScrollTarget) { scrollToViewerTarget(proxy) }
@@ -846,6 +873,7 @@ struct SectionHeader: View {
     enum Disclosure { case expanded, collapsed }
 
     let title: String
+    var loadFailed = false
     var disclosure: Disclosure?
     /// Albums and Places: how many items the group holds.
     var count: Int?
@@ -853,6 +881,10 @@ struct SectionHeader: View {
     var body: some View {
         HStack {
             HStack(spacing: 6) {
+                if loadFailed {
+                    Image(systemName: "exclamationmark.triangle")
+                        .accessibilityLabel("Couldn't Load Photos")
+                }
                 if let disclosure {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))

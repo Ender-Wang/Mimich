@@ -32,6 +32,18 @@ New stack summaries and suggestedKeepAssetIds are optional for older responses. 
 
 There is no "without location" filter in the v3.3.5 web utility: its geolocation page shows the timeline and assigns locations. This app adds one (issue #42). No duplicate auto-resolve-all, automatic stacking of kept duplicates, or metadata synchronization is implemented locally; the dedicated resolve endpoint supplies the server's merge semantics.
 
+## Timeline and album months
+
+For [issue #78](https://github.com/IGOLz/ImmichGallery/issues/78), the grid keeps the month keys from `GET /timeline/buckets`. Only the `timeBucket` query on `GET /timeline/bucket` expands a short date such as `2026-03-01` to `2026-03-01T00:00:00.000Z`. The explicit UTC offset avoids a database time zone shifting the month boundary ([Immich #31421](https://github.com/immich-app/immich/pull/31421)). Existing timestamps, the album's sort order and timeline filters pass through.
+
+A month can still return no rows despite a positive count. For example, Immich 3.4.3 and 4.0.1 join assets to `asset_exif` when reading the month, so an asset without that row can be missing. The grid checks the raw IDs before applying Locked Folder, ownership, map date or GPS filters. Those filters can legitimately leave no visible photos. Each column in the response must have one entry per ID, including any optional column the server supplies.
+
+When a Library month reports a positive count and returns zero raw IDs, the app requests that month from `search/metadata` without EXIF. A one-day margin covers local dates near UTC month boundaries. The app checks the month, owner, favorites filter, timeline visibility, trash and stack membership locally. It accepts a recovery only when the number of unique results matches the announced count. Search cannot recover a partner's files. A healthy month needs no extra requests.
+
+If a request fails, columns disagree or recovery is incomplete, the grid keeps successful months and offers **Try Again** for the missing ones. When no months can be shown, the error replaces the empty library message. A key lacking `asset.read` gets a specific permission hint. Assign Location's **Without Location** scan tracks incomplete months separately, as described below.
+
+`scripts/check-search-paging.swift` exercises both request paths, partial and complete failures, retry, mismatched columns, legitimate empty results and session expiry using offline URLProtocol fixtures.
+
 ## Assign Location view options
 
 View Options has its own saved settings for Assign Location:

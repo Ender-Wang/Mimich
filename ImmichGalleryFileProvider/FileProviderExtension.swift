@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, NSFileProviderThumbnailing,
                                    NSFileProviderServicing, @unchecked Sendable {
     let domain: NSFileProviderDomain
+    let searches = ProviderSearchRegistry()
     private let state = Mutex(State())
 
     private struct State {
@@ -41,6 +42,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     }
 
     private func replaceScope() -> ImmichSessionScope {
+        searches.cancelAll()
         let (tasks, scope) = state.withLock { state in
             defer {
                 state.tasks.removeAll(); state.engine = nil; state.engineKey = nil; state.session = nil
@@ -110,7 +112,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                 let current = FinderAccess.loadConfiguration(domainID)
                 // Removing is offered only together with changes, as in Settings.
                 let changes = current?.allowChanges ?? false
-                return (ProviderOptions(allowChanges: changes, allowRemoving: changes && current?.allowRemoving == true),
+                return (ProviderOptions(allowChanges: changes, allowRemoving: changes && current?.allowRemoving == true,
+                                        searchEnabled: current?.searchConsent != nil),
                         current?.refreshRequested)
             },
             signal: { manager.value?.signalEnumerator(for: .workingSet) { _ in } })
@@ -133,6 +136,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     }
 
     func credentialChanged() {
+        searches.cancelAll()
         let (session, scope) = state.withLock { state in
             defer { state.engine = nil; state.engineKey = nil; state.session = nil }
             return (state.session, state.sessionScope)

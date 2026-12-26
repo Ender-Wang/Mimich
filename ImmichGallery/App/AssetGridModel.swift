@@ -102,15 +102,15 @@ struct AssetItem: Identifiable, Hashable, Sendable {
     }
 
     static func from(_ c: TimeBucketAssets, includingLocked: Bool = false) -> [AssetItem] {
-        c.id.indices.filter { includingLocked || c.visibility?.indices.contains($0) != true || c.visibility?[$0] != "locked" }.map { i in
+        c.id.indices.filter { includingLocked || c.visibility?[$0] != "locked" }.map { i in
             var item = AssetItem(
-                id: c.id[i], ownerId: c.ownerId.flatMap { $0.indices.contains(i) ? $0[i] : nil }, isVideo: !c.isImage[i], isFavorite: c.isFavorite[i], isTrashed: c.isTrashed[i],
+                id: c.id[i], ownerId: c.ownerId?[i], isVideo: !c.isImage[i], isFavorite: c.isFavorite[i], isTrashed: c.isTrashed[i],
                 thumbhash: c.thumbhash[i], ratio: c.ratio[i] ?? 1, durationMS: c.duration[i]?.milliseconds,
                 date: ImmichDate.parse(c.fileCreatedAt[i]), livePhotoVideoID: c.livePhotoVideoId[i],
                 stackCount: c.stack?[i].flatMap { $0.count > 1 ? Int($0[1]) : nil })
-            item.latitude = c.latitude.flatMap { $0.indices.contains(i) ? $0[i] : nil }
-            item.longitude = c.longitude.flatMap { $0.indices.contains(i) ? $0[i] : nil }
-            item.city = c.city.flatMap { $0.indices.contains(i) ? $0[i] : nil }
+            item.latitude = c.latitude?[i]
+            item.longitude = c.longitude?[i]
+            item.city = c.city?[i]
             return item
         }
     }
@@ -130,6 +130,7 @@ struct GridSection: Identifiable {
     var count: Int
     /// `nil` until the bucket has been fetched.
     var assets: [AssetItem]?
+    var loadFailed = false
 }
 
 @MainActor @Observable
@@ -217,9 +218,29 @@ final class AssetGridModel {
 
     var totalCount: Int { sections.reduce(0) { $0 + shownCount($1) } }
 
-    /// Assign Location: a month shows once it has been checked for items without a location, instead of
-    /// placeholders for items that are mostly located.
-    func shownCount(_ section: GridSection) -> Int { arrangement?.hidesLocated == true && section.assets == nil ? 0 : section.count }
+    /// Keep a failed month's announced count for retry, but don't show a wall of placeholders.
+    /// Assign Location shows a month only once it has been checked.
+    func shownCount(_ section: GridSection) -> Int {
+        if section.loadFailed || (arrangement?.hidesLocated == true && section.assets == nil) { return 0 }
+        return section.count
+    }
+
+    var hasGridContent: Bool { sections.contains { shownCount($0) > 0 } }
+    var hasFailedMonths: Bool { arrangement?.hidesLocated != true && sections.contains(where: \.loadFailed) }
+
+    // Keyboard navigation still has to load failed months before crossing them.
+    private func needsLoadForNavigation(_ section: GridSection) -> Bool {
+        section.assets == nil && section.count > 0 && arrangement?.hidesLocated != true
+    }
+
+    func retryFailedMonths() {
+        guard hasFailedMonths, state == .loaded, loadTask == nil else { return }
+        for i in sections.indices where sections[i].loadFailed {
+            sections[i].loadFailed = false
+            ensureLoaded(i)
+        }
+    }
+
     /// Assign Location: still loading months to find the items without a location.
     private(set) var checkingLocations = false
     /// Assign Location: months whose check failed once the scan ended. Their items without a location are
@@ -341,6 +362,10 @@ final class AssetGridModel {
                 var buckets = try await source.albumID != nil
                     ? session.client.albumTimeBuckets(query, order: albumOrder)
                     : session.client.timeBuckets(query)
+                try Task.checkCancellation()
+                guard buckets.allSatisfy({ $0.count >= 0 }), Set(buckets.map(\.timeBucket)).count == buckets.count else {
+                    throw URLError(.cannotParseResponse)
+                }
                 if case .explore(.map(let map)) = source {
                     buckets.removeAll { !map.includesMonth(start: ImmichDate.parse($0.timeBucket)) }
                 }
@@ -365,7 +390,12 @@ final class AssetGridModel {
                 return
             }
             session.handle(error)
-            state = .failed(error.localizedDescription)
+            if case ImmichError.http(403, let message) = error, message?.contains("asset.read") == true,
+               case .apiKey = session.client.credential {
+                state = .failed(String(localized: "This API key needs the asset.read permission to show your photos."))
+            } else {
+                state = .failed(isPaged ? error.localizedDescription : String(localized: "Couldn't load the list of months."))
+            }
         }
     }
 
@@ -382,7 +412,7 @@ final class AssetGridModel {
     }
 
     func ensureLoaded(_ section: Int) {
-        guard sections.indices.contains(section), sections[section].assets == nil else { return }
+        guard sections.indices.contains(section), sections[section].assets == nil, !sections[section].loadFailed else { return }
         _ = loadSection(id: sections[section].id)
     }
 
@@ -396,12 +426,28 @@ final class AssetGridModel {
                 let columns = try await source.albumID != nil
                     ? session.client.albumTimeBucket(id, query, order: albumOrder)
                     : session.client.timeBucket(id, query)
-                // A month can hold tens of thousands of items: convert them off the main actor.
-                let includingLocked = source == .locked
-                let items = await Task.detached { AssetItem.from(columns, includingLocked: includingLocked) }.value
+                try Task.checkCancellation()
+                guard generation == loadGeneration else { return }
+                // Only recover a genuinely empty response. Filters applied below can legitimately
+                // hide every row. Never widen a restricted timeline into a Library search.
+                let items: [AssetItem]
+                if columns.id.isEmpty, source == .library, let owner = session.user?.id,
+                   let expected = sections.first(where: { $0.id == id })?.count, expected > 0 {
+                    let recovered = try await session.client.recoverLibraryMonth(id, expected: expected, owner: owner, query: query)
+                    try Task.checkCancellation()
+                    items = await Task.detached { recovered.map(AssetItem.init) }.value
+                } else {
+                    let includingLocked = source == .locked
+                    items = await Task.detached { AssetItem.from(columns, includingLocked: includingLocked) }.value
+                }
                 try Task.checkCancellation()
                 guard generation == loadGeneration,
                       let i = sections.firstIndex(where: { $0.id == id }) else { return }
+                if columns.id.isEmpty, items.isEmpty, sections[i].count > 0 {
+                    sections[i].loadFailed = true
+                    sectionTasks[id] = nil
+                    return
+                }
                 var assets = items.filter { self.source != .geolocation || (session.user?.id != nil && $0.ownerId == session.user?.id) }
                 // Another window may have assigned a location after this request began.
                 for i in assets.indices {
@@ -413,13 +459,16 @@ final class AssetGridModel {
                 }
                 if case .explore(.map(let query)) = source { assets.removeAll { !query.includes($0.date) } }
                 if arrangement?.hidesLocated == true { assets.removeAll(where: \.hasLocation) }
+                sections[i].loadFailed = false
                 sections[i].assets = assets
                 sections[i].count = assets.count
                 rebuildIndex()
             } catch {
-                guard generation == loadGeneration else { return }
-                sectionTasks[id] = nil // allow retry on next appearance or location check
-                if !error.isCancellation { session.handle(error) }
+                guard generation == loadGeneration, !Task.isCancelled else { return }
+                sectionTasks[id] = nil
+                guard !error.isCancellation else { return }
+                if let i = sections.firstIndex(where: { $0.id == id }) { sections[i].loadFailed = true }
+                session.handle(error)
             }
         }
         sectionTasks[id] = task
@@ -431,7 +480,7 @@ final class AssetGridModel {
     /// stays unloaded and is counted by `uncheckedLocationMonths` instead of passing as checked.
     private func loadAllSections() {
         let generation = loadGeneration
-        let ids = sections.map(\.id)
+        let ids = sections.filter { $0.assets == nil }.map(\.id)
         checkingLocations = true
         loadAllTask = Task { [weak self] in
             for id in ids {
@@ -718,7 +767,7 @@ final class AssetGridModel {
         let generation = loadGeneration
         while let pa = index[a], let pb = index[b] {
             let span = min(pa.section, pb.section)...max(pa.section, pb.section)
-            guard let s = span.first(where: { sections[$0].assets == nil && shownCount(sections[$0]) > 0 }) else { return true }
+            guard let s = span.first(where: { needsLoadForNavigation(sections[$0]) }) else { return true }
             let sectionID = sections[s].id
             await loadSection(id: sectionID).value
             guard generation == loadGeneration, request == keyboardMoveGeneration, !Task.isCancelled,
@@ -823,7 +872,7 @@ final class AssetGridModel {
         while sections.indices.contains(s) {
             let sectionID = sections[s].id
             // Months a filter hides until they load (Assign Location) aren't in the grid.
-            if sections[s].assets == nil, shownCount(sections[s]) > 0 {
+            if needsLoadForNavigation(sections[s]) {
                 await loadSection(id: sectionID).value
                 guard current(), let i = sections.firstIndex(where: { $0.id == sectionID }) else { return nil }
                 // A month that failed to load: don't skip past it to the wrong end.

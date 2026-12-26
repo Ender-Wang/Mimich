@@ -49,6 +49,11 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     static let delayPage = Mutex(false)
     static let delayed = Mutex<PagingProtocol?>(nil)
     private var delayedData: Data?
+    // Timeline and album reads keyed by the exact outgoing timestamp, or "buckets" for the list.
+    static let timelineResponses = Mutex<[String: (status: Int, json: String)]>([:])
+    static let timelineQueries = Mutex<[[String: String]]>([])
+    static let recoveryResponse = Mutex<String?>(nil)
+    static let emptyMonth = #"{"id":[],"isImage":[],"isFavorite":[],"isTrashed":[],"thumbhash":[],"ratio":[],"duration":[],"fileCreatedAt":[],"livePhotoVideoId":[]}"#
     // Assign Location: months that fail, months requested, and one month held until released.
     static let failingMonths = Mutex<Set<String>>([])
     static let monthRequests = Mutex<[String]>([])
@@ -67,10 +72,23 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         if request.httpMethod == "GET", request.url!.path.contains("timeline/bucket") {
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems ?? []
+            let parameters = Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value!) })
+            let bucket = parameters["timeBucket"]
+            assert(request.url!.lastPathComponent == (bucket == nil ? "buckets" : "bucket"))
+            let responses = Self.timelineResponses.withLock { $0 }
+            if !responses.isEmpty {
+                Self.timelineQueries.withLock { $0.append(parameters) }
+                guard let response = responses[bucket ?? "buckets"] else { fatalError("Unexpected timeline query") }
+                client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: response.status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+                client!.urlProtocol(self, didLoad: Data(response.json.utf8))
+                client!.urlProtocolDidFinishLoading(self)
+                return
+            }
             assert(query.contains { $0.name == "withCoordinates" && $0.value == "true" }, "Assign Location needs coordinates")
-            let month = query.first { $0.name == "timeBucket" }?.value
             let data: Data
-            if let month {
+            if let bucket {
+                let month = String(bucket.prefix(10))
+                assert(bucket == month + "T00:00:00.000Z", "Short dates must be sent at UTC midnight")
                 Self.monthRequests.withLock { $0.append(month) }
                 if Self.cancelledMonths.withLock({ $0.contains(month) }) {
                     client!.urlProtocol(self, didFailWithError: URLError(.cancelled))
@@ -143,6 +161,14 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             }
         }
         let body = try! JSONSerialization.jsonObject(with: requestData) as! [String: Any]
+        if body["takenAfter"] != nil, !Self.timelineResponses.withLock({ $0.isEmpty }) {
+            assert(request.url!.path.hasSuffix("/search/metadata") && body["withExif"] as? Bool == false)
+            let json = Self.recoveryResponse.withLock { $0 } ?? #"{"assets":{"items":[]}}"#
+            client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client!.urlProtocol(self, didLoad: Data(json.utf8))
+            client!.urlProtocolDidFinishLoading(self)
+            return
+        }
         if Self.filteredLibrary.withLock({ $0 }) {
             assert(body["type"] as? String == "IMAGE")
             assert(body["visibility"] as? String == "timeline")
@@ -334,6 +360,8 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         UserDefaults.standard.set(savedShow, forKey: showKey)
         PagingProtocol.delayPage.withLock { $0 = false }
         PagingProtocol.filteredLibrary.withLock { $0 = false }
+        UserDefaults.standard.set(GridMediaType.all.rawValue, forKey: mediaKey)
+        try await checkTimelineMonths(session)
         UserDefaults.standard.set(savedMedia, forKey: mediaKey)
         try await checkAssignLocation(session)
         let largeFavorites = try await client.assetsLargeFiles(type: "IMAGE", isFavorite: true)
@@ -404,7 +432,138 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         } catch is CancellationError {}
         assert(!FileManager.default.fileExists(atPath: lockedRoot.path))
         try await checkKeyboardNavigation(session)
-        print("Offline paging, concurrent restore, shared services, local presentation, ownership, locked visibility and location scan checks passed")
+        print("Offline timeline, album, paging, concurrent restore, shared services, local presentation, ownership, locked visibility and location scan checks passed")
+    }
+
+    @MainActor static func checkTimelineMonths(_ session: LibrarySession) async throws {
+        let march = "2026-03-01T00:00:00.000Z", february = "2026-02-01T03:04:05.123+01:00"
+        let list = #"[{"timeBucket":"2026-03-01","count":1},{"timeBucket":"2026-02-01T03:04:05.123+01:00","count":1}]"#
+        let empty = PagingProtocol.emptyMonth
+        let photo = #"{"id":["photo"],"isImage":[true],"isFavorite":[false],"isTrashed":[false],"thumbhash":[null],"ratio":[1],"duration":[null],"fileCreatedAt":["2026-03-01"],"livePhotoVideoId":[null]}"#
+        let other = photo.replacingOccurrences(of: "photo", with: "other").replacingOccurrences(of: "2026-03", with: "2026-02")
+        let locked = String(photo.dropLast()) + #","visibility":["locked"]}"#
+        let malformed = String(photo.dropLast()) + #","visibility":[]}"#
+        let failure = #"{"message":"Private server details"}"#
+        let previousUnauthorized = session.services.onUnauthorized
+        defer {
+            PagingProtocol.timelineResponses.withLock { $0 = [:] }
+            PagingProtocol.timelineQueries.withLock { $0 = [] }
+            session.services.onUnauthorized = previousUnauthorized
+        }
+
+        // All present columns must describe exactly the IDs received, including ownership and visibility.
+        let row = try JSONSerialization.jsonObject(with: Data(photo.utf8)) as! [String: Any]
+        for key in Array(row.keys) + ["visibility", "ownerId", "latitude", "longitude", "city", "country", "stack"] {
+            var broken = row
+            broken[key] = [String]()
+            do {
+                _ = try JSONDecoder().decode(TimeBucketAssets.self, from: JSONSerialization.data(withJSONObject: broken))
+                assertionFailure("Misaligned column accepted: \(key)")
+            } catch DecodingError.dataCorrupted(let context) {
+                assert(!context.debugDescription.contains("photo"))
+            }
+        }
+        let longDuration = photo.replacingOccurrences(of: #""duration":[null]"#, with: #""duration":[null,"1e999"]"#)
+        let invalid = try? JSONDecoder().decode(TimeBucketAssets.self, from: Data(longDuration.utf8))
+        assert(invalid == nil, "An oversized duration column must be rejected without trapping")
+
+        PagingProtocol.timelineResponses.withLock {
+            $0 = ["buckets": (200, list), march: (200, empty), february: (200, other), "2026/01/01": (200, empty)]
+        }
+        let query = TimelineQuery(visibility: nil, isFavorite: true, personId: "person", order: "asc", orderBy: "createdAt")
+        _ = try await session.client.with(credential: .apiKey("test")).timeBucket("2026-03-01", query)
+        _ = try await session.client.with(credential: .accessToken("test")).timeBucket(february, query)
+        _ = try await session.client.timeBucket("2026/01/01", query)
+        let requests = PagingProtocol.timelineQueries.withLock { value in defer { value = [] }; return value }
+        assert(requests.map { $0["timeBucket"] } == [march, february, "2026/01/01"])
+        assert(requests.allSatisfy { $0["orderBy"] == "createdAt" && $0["order"] == "asc" && $0["isFavorite"] == "true"
+            && $0["personId"] == "person" && $0["visibility"] == nil && $0["withStacked"] == "true" })
+
+        func settled(_ model: AssetGridModel) async throws {
+            for _ in 0..<300 where model.sections.contains(where: { $0.assets == nil && !$0.loadFailed }) {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            assert(model.sections.allSatisfy { $0.assets != nil || $0.loadFailed })
+        }
+        let album = session.gridModel(for: .album("album"))
+        album.albumOrder = "asc"
+        PagingProtocol.timelineResponses.withLock { $0[february] = (500, failure) }
+        await album.reload()
+        try await settled(album)
+        assert(album.sections.map(\.id) == ["2026-03-01", february], "Query formatting must leave section IDs alone")
+        assert(album.hasFailedMonths && !album.hasGridContent && album.totalCount == 0 && album.lastError == nil)
+        assert(album.sections.allSatisfy { $0.loadFailed && $0.count == 1 && $0.assets == nil })
+        let albumQueries = PagingProtocol.timelineQueries.withLock { value in defer { value = [] }; return value }
+        assert(albumQueries.count == 3 && albumQueries.first?["timeBucket"] == nil)
+        assert(albumQueries.allSatisfy { $0["order"] == "asc" && $0["albumId"] == "album" && $0["visibility"] == nil })
+        for _ in 0..<10 { album.cellAppeared(section: 0, item: 0) }
+        await Task.yield()
+        assert(PagingProtocol.timelineQueries.withLock { $0.isEmpty }, "Failed months must wait for an explicit retry")
+
+        PagingProtocol.timelineResponses.withLock { $0[march] = (200, photo); $0[february] = (200, malformed) }
+        album.retryFailedMonths()
+        try await settled(album)
+        assert(album.hasGridContent && album.hasFailedMonths && album.totalCount == 1 && album.item("photo") != nil)
+        album.selection = ["photo"]
+        PagingProtocol.timelineQueries.withLock { $0 = [] }
+        PagingProtocol.timelineResponses.withLock { $0[february] = (200, other) }
+        album.retryFailedMonths()
+        try await settled(album)
+        assert(PagingProtocol.timelineQueries.withLock { $0.map { $0["timeBucket"] } } == [february])
+        assert(!album.hasFailedMonths && album.totalCount == 2 && album.selection == ["photo"])
+
+        let library = session.gridModel(for: .library)
+        PagingProtocol.timelineResponses.withLock { $0[march] = (200, empty) }
+        await library.reload()
+        try await settled(library)
+        assert(library.hasFailedMonths && library.hasGridContent && library.item("other") != nil)
+        PagingProtocol.recoveryResponse.withLock {
+            $0 = #"{"assets":{"items":[{"id":"recovered","ownerId":"owner","type":"IMAGE","originalFileName":"test.jpg","visibility":"timeline","localDateTime":"2026-03-15","fileCreatedAt":"2026-03-15","isFavorite":false,"isTrashed":false}]}}"#
+        }
+        library.retryFailedMonths()
+        try await settled(library)
+        assert(!library.hasFailedMonths && library.totalCount == 2 && library.item("recovered") != nil)
+        PagingProtocol.recoveryResponse.withLock { $0 = nil }
+        PagingProtocol.timelineResponses.withLock { $0[march] = (200, locked); $0[february] = (200, locked) }
+        await library.reload()
+        try await settled(library)
+        assert(!library.hasGridContent && !library.hasFailedMonths && library.item("photo") == nil)
+
+        PagingProtocol.timelineResponses.withLock {
+            $0["buckets"] = (200, #"[{"timeBucket":"2026-03-01","count":1}]"#)
+            $0[march] = (200, photo)
+        }
+        let map = ExploreMapQuery(bbox: "box", favorites: false, archived: false, partners: true,
+                                  after: ImmichDate.parse("2026-03-10"), before: nil)
+        let filtered = session.gridModel(for: .explore(.map(map)))
+        await filtered.reload()
+        try await settled(filtered)
+        assert(filtered.sections.count == 1 && !filtered.hasGridContent && !filtered.hasFailedMonths)
+
+        PagingProtocol.timelineResponses.withLock {
+            $0["buckets"] = (200, #"[{"timeBucket":"2026-03-01","count":0}]"#)
+            $0[march] = (200, empty)
+        }
+        await library.reload()
+        try await settled(library)
+        assert(!library.hasGridContent && !library.hasFailedMonths)
+
+        var unauthorized = 0
+        session.services.onUnauthorized = { unauthorized += 1 }
+        PagingProtocol.timelineResponses.withLock {
+            $0["buckets"] = (200, #"[{"timeBucket":"2026-03-01","count":1}]"#)
+            $0[march] = (401, failure)
+        }
+        await library.reload()
+        try await settled(library)
+        assert(unauthorized == 1 && library.lastError == nil)
+        PagingProtocol.timelineResponses.withLock { $0["buckets"] = (500, failure) }
+        await library.reload()
+        guard case .failed(let message) = library.state else { fatalError("Missing timeline list failure") }
+        assert(!message.contains("Private server details"))
+        PagingProtocol.timelineResponses.withLock { $0["buckets"] = (200, "[]") }
+        await library.reload()
+        assert(library.state == .loaded && !library.hasGridContent && !library.hasFailedMonths)
     }
 
     /// Assign Location: a month that fails isn't counted as checked, and only failed months are retried.
@@ -419,6 +578,19 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             assert(!model.checkingLocations, "The location scan must finish")
         }
         let months = ["2026-03-01", "2026-02-01", "2026-01-01"]
+
+        // A server-side empty month is unchecked. A month fully removed by the GPS filter is checked.
+        PagingProtocol.timelineResponses.withLock {
+            $0 = ["buckets": (200, #"[{"timeBucket":"2026-03-01","count":3}]"#),
+                  "2026-03-01T00:00:00.000Z": (200, PagingProtocol.emptyMonth)]
+        }
+        await model.reload()
+        try await scanned()
+        assert(model.uncheckedLocationMonths == 1 && !model.hasFailedMonths && !model.hasGridContent)
+        PagingProtocol.timelineResponses.withLock { $0 = [:] }
+        model.retryLocationCheck()
+        try await scanned()
+        assert(model.uncheckedLocationMonths == 0 && !model.hasGridContent)
 
         // Every month fails: nothing is shown, and the scan is incomplete rather than "all located".
         PagingProtocol.failingMonths.withLock { $0 = Set(months) }

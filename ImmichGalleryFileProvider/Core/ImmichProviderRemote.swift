@@ -24,12 +24,14 @@ final class ImmichProviderRemote: ProviderRemote {
         self.userID = userID
     }
 
-    private func legacy() async throws -> Bool {
-        if let version = cache.withLock({ $0.version }) { return version.major < 3 }
+    func serverVersion() async throws -> ServerVersion {
+        if let version = cache.withLock({ $0.version }) { return version }
         let version = try await client.serverVersion()
         cache.withLock { $0.version = version }
-        return version.major < 3
+        return version
     }
+
+    private func legacy() async throws -> Bool { try await serverVersion().major < 3 }
 
     // MARK: Albums
 
@@ -164,7 +166,11 @@ final class ImmichProviderRemote: ProviderRemote {
 
     func asset(_ id: String) async throws -> RemoteAsset? {
         do {
-            let dto: AssetDTO = try await client.get("assets/\(id)")
+            // A cached visibility or owner cannot authorize a thumbnail or an original.
+            var request = try client.request("assets/\(id)")
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let dto = try JSONDecoder().decode(AssetDTO.self, from: await client.data(for: request))
+            guard dto.id == id, dto.isTrashed != nil else { return nil }
             return dto.asset
         } catch ImmichError.http(let code, _) where [400, 403, 404].contains(code) { return nil }
     }
@@ -306,7 +312,7 @@ final class ImmichProviderRemote: ProviderRemote {
 }
 
 /// The fields of Immich's `AssetResponseDto` the File Provider uses.
-private struct AssetDTO: Decodable {
+struct AssetDTO: Decodable {
     let id: String
     var type: String?
     let originalFileName: String
@@ -327,12 +333,13 @@ private struct AssetDTO: Decodable {
 
     var asset: RemoteAsset {
         let local = localDateTime.map { $0.prefix(7).split(separator: "-") }
+        let archived = isArchived == true && (visibility ?? "timeline") == "timeline"
         return RemoteAsset(id: id, name: originalFileName, size: exifInfo?.fileSizeInByte,
                            created: ImmichProviderRemote.date(fileCreatedAt), modified: ImmichProviderRemote.date(fileModifiedAt),
                            localYear: local.flatMap { $0.count == 2 ? Int($0[0]) : nil },
                            localMonth: local.flatMap { $0.count == 2 ? Int($0[1]) : nil },
                            isVideo: type == "VIDEO", mimeType: originalMimeType, ownerID: ownerId,
-                           external: libraryId != nil, visibility: visibility ?? (isArchived == true ? "archive" : nil),
+                           external: libraryId != nil, visibility: archived ? "archive" : visibility,
                            trashed: isTrashed ?? false, favorite: isFavorite ?? false, checksum: checksum)
     }
 }

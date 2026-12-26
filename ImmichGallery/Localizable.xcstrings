@@ -3513,6 +3513,36 @@
         }
       }
     },
+    "Couldn't load photos for one or more months.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare le foto di uno o più mesi."
+          }
+        }
+      }
+    },
+    "This API key needs the asset.read permission to show your photos.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per mostrare le tue foto, questa chiave API richiede il permesso asset.read."
+          }
+        }
+      }
+    },
+    "Couldn't load the list of months.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare l'elenco dei mesi."
+          }
+        }
+      }
+    },
     "Couldn't download an original.": {
       "localizations": {
         "it": {
@@ -5619,6 +5649,106 @@
           "stringUnit": {
             "state": "translated",
             "value": "Disconnetti gli altri dispositivi"
+          }
+        }
+      }
+    },
+    "Prefer Original Video": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preferisci il video originale"
+          }
+        }
+      }
+    },
+    "Original Video": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video originale"
+          }
+        }
+      }
+    },
+    "Server Playback": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riproduzione dal server"
+          }
+        }
+      }
+    },
+    "Server Playback (Fallback)": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riproduzione alternativa dal server"
+          }
+        }
+      }
+    },
+    "Video Track · %@": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traccia video · %@"
+          }
+        }
+      }
+    },
+    "Video range unknown": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gamma dinamica del video sconosciuta"
+          }
+        }
+      }
+    },
+    "Display · EDR": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schermo · EDR"
+          }
+        }
+      }
+    },
+    "Display · SDR": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schermo · SDR"
+          }
+        }
+      }
+    },
+    "Display range unknown": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gamma dinamica dello schermo sconosciuta"
+          }
+        }
+      }
+    },
+    "Couldn’t play this video.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile riprodurre questo video."
           }
         }
       }
@@ -11943,6 +12073,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rimuovere una posizione elimina da questo Mac i file scaricati. La sua chiave si potrà poi eliminare solo in Impostazioni account ▸ Chiavi API sul server."
+          }
+        }
+      }
+    },
+    "Search Immich from macOS": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca in Immich da macOS"
+          }
+        }
+      }
+    },
+    "This shares macOS search terms with this account’s Immich server, even when you’re looking for other files. If Smart Search is off, Immich searches file names.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se attivi questa opzione, macOS invia i termini di ricerca al server Immich di questo account anche quando cerchi altri file. Se la ricerca intelligente è disattivata, Immich cerca nei nomi dei file."
+          }
+        }
+      }
+    },
+    "macOS couldn’t update search for this Finder location. Search is off. Try again in a moment.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS non ha potuto aggiornare la ricerca per questa posizione del Finder. La ricerca è disattivata. Riprova tra poco."
           }
         }
       }

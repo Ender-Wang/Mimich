@@ -14,12 +14,17 @@ func check(_ condition: Bool, _ message: String, line: UInt = #line) {
 final class RecordingService: NSObject, FinderAccessService, @unchecked Sendable {
     let received = Mutex<[Data]>([])
     let proxyProfiles = Mutex<[String: Data]>([:])
+    let searchCancellations = Mutex(0)
     func setCredential(_ credential: Data, reply: @escaping @Sendable (NSError?) -> Void) {
         received.withLock { $0.append(credential) }
         reply(nil)
     }
     func forgetCredential(reply: @escaping @Sendable (NSError?) -> Void) { reply(nil) }
     func cancelDirectRequests(reply: @escaping @Sendable (NSError?) -> Void) { reply(nil) }
+    func cancelSearches(reply: @escaping @Sendable (NSError?) -> Void) {
+        searchCancellations.withLock { $0 += 1 }
+        reply(nil)
+    }
     func setProxyProfile(_ profile: Data, revision: String, reply: @escaping @Sendable (NSError?) -> Void) {
         proxyProfiles.withLock { $0[revision] = profile }
         reply(nil)
@@ -29,7 +34,7 @@ final class RecordingService: NSObject, FinderAccessService, @unchecked Sendable
 struct Timeout: Error {}
 
 /// One call over a new connection to `endpoint`, as the app makes it after `getService`.
-func send(_ data: Data, proxyRevision: String? = nil, to endpoint: NSXPCListenerEndpoint) async -> Error? {
+func send(_ data: Data, proxyRevision: String? = nil, cancelSearches: Bool = false, to endpoint: NSXPCListenerEndpoint) async -> Error? {
     let connection = NSXPCConnection(listenerEndpoint: endpoint)
     connection.remoteObjectInterface = NSXPCInterface(with: FinderAccessService.self)
     connection.resume()
@@ -44,7 +49,8 @@ func send(_ data: Data, proxyRevision: String? = nil, to endpoint: NSXPCListener
             finish(Timeout())
             return
         }
-        if let proxyRevision { proxy.setProxyProfile(data, revision: proxyRevision) { finish($0) } }
+        if cancelSearches { proxy.cancelSearches { finish($0) } }
+        else if let proxyRevision { proxy.setProxyProfile(data, revision: proxyRevision) { finish($0) } }
         else { proxy.setCredential(data) { finish($0) } }
         Task {
             try? await Task.sleep(for: .seconds(5))
@@ -79,6 +85,8 @@ func send(_ data: Data, proxyRevision: String? = nil, to endpoint: NSXPCListener
         let profile = Data(#"{"transport":"socks5","host":"127.0.0.1","port":1080}"#.utf8)
         check(await send(profile, proxyRevision: revision, to: accepting.endpoint) == nil, "accepted proxy handoff")
         check(service.proxyProfiles.withLock { $0[revision] } == profile, "proxy profile arrived with its revision")
+        check(await send(Data(), cancelSearches: true, to: accepting.endpoint) == nil, "accepted search revocation")
+        check(service.searchCancellations.withLock { $0 } == 1, "search cancellation reached the extension")
 
         // A peer that doesn't satisfy the code-signing requirement never reaches the service.
         let refused = RecordingService()

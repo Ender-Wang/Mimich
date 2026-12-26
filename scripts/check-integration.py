@@ -26,6 +26,7 @@ cases = {
     'people-cache': api + [support('ImagePipeline'), 'scripts/checks/people-network.swift'],
     'search': api + ['scripts/check-search.swift'],
     'oauth': api + ['Tests/OAuthChecks.swift'],
+    'library-recovery': api + ['Tests/LibraryRecoveryChecks.swift'],
     'cookie-isolation': api + ['Tests/CookieIsolationChecks.swift'],
     'server-proxy': api + [app('AccountVault'), support('Keychain'), 'FileProviderShared/FinderAccessShared.swift', 'Tests/ServerProxyChecks.swift'],
     'locked-folder-touch-id': api + [app('LockedFolderTouchID'), 'Tests/LockedFolderTouchIDChecks.swift'],
@@ -33,6 +34,9 @@ cases = {
     'grid-context-menu': ['ImmichGallery/Views/Grid/DeferredContextMenu.swift', 'Tests/GridContextMenuChecks.swift'],
     'grid-scroll-anchor': ['ImmichGallery/Views/Grid/GridCell.swift', 'Tests/GridScrollAnchorChecks.swift'],
     'viewer-scroll-pan': ['ImmichGallery/Views/Viewer/ViewerScrollPan.swift', 'Tests/ViewerScrollPanChecks.swift'],
+    'video-playback': api + [f'ImmichGallery/Views/Viewer/{name}.swift' for name in
+                             ['VideoDynamicRange', 'VideoPlayback', 'VideoResourceLoader', 'ViewerVideoPlayer']]
+                      + ['Tests/VideoPlaybackChecks.swift'],
     'viewer-swipe': ['ImmichGallery/Views/Viewer/ViewerSwipeNavigation.swift', 'ImmichGallery/Views/Viewer/ViewerScrollPan.swift', 'Tests/ViewerSwipeNavigationChecks.swift'],
     'sidebar-layout': [app('SidebarLayout'), 'Tests/SidebarLayoutChecks.swift'],
     'library-overview': [app('LibraryOverviewArrangement'), 'Tests/LibraryOverviewChecks.swift'],
@@ -65,6 +69,13 @@ cases = {
     'similar-photos': api + [app('SimilarPhotos'), app('SimilarPhotosAnalyzer'), app('SimilarPhotosModel'), app('AssetsStackMutation'), support('ImagePipeline'), support('Formatters'), 'Tests/SimilarPhotosChecks.swift'],
     'crosslink-page-navigation': [app('Crosslink'), app('CrosslinkNavigation'), 'ImmichGallery/Views/PageNavigation.swift', 'ImmichGallery/Views/PageNavigation+Crosslink.swift', 'Tests/CrosslinkPageNavigationChecks.swift'],
 }
+
+cases['file-provider-search'] = cases['file-provider'][:-1] + [
+    'ImmichGallery/API/ImmichClient+Account.swift', 'ImmichGallery/API/Models+Account.swift',
+    app('AccountVault'), app('FinderAccessModel'), support('Keychain'),
+    *sorted(str(p.relative_to(repo)) for p in (repo / 'ImmichGalleryFileProvider').glob('*.swift')),
+    'Tests/FileProviderSearchChecks.swift',
+]
 
 def check(item):
     name, sources = item

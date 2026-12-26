@@ -131,6 +131,7 @@ struct ProviderCapabilities: OptionSet, Codable, Hashable, Sendable {
 struct ProviderOptions: Equatable, Sendable {
     var allowChanges = true
     var allowRemoving = false
+    var searchEnabled = false
 }
 
 /// An Immich asset as the File Provider needs it.

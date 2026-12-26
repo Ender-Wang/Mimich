@@ -204,6 +204,14 @@ final class ProviderEngine: Sendable {
         let (options, refreshRequested) = settings()
         let lastFull = await store.lastFullRefresh
         let force = requested || refreshRequested.map { requested in lastFull.map { requested > $0 } ?? true } ?? false
+        // A materialized search result can outlive its enumerator, the extension and the
+        // search preference. Recheck just these files until their folders have been listed.
+        for opened in await store.openedItems {
+            try Task.checkCancellation()
+            guard let node = opened.node else { continue }
+            do { _ = try await checkedAsset(node) }
+            catch ProviderFailure.noSuchItem { try await store.revokeOpened(opened) }
+        }
         // Capabilities follow the Settings options even without a server change.
         for container in await store.containers {
             try await store.rerender(container: container) { ProviderRendering.rerender($0, options: options, userID: self.userID) }
@@ -265,11 +273,30 @@ final class ProviderEngine: Sendable {
 
     // MARK: Items
 
+    /// Search can hand the system a month item before its folder has ever been enumerated. Resolve just
+    /// that asset and enforce the same membership as the Library listing, even for an old search result.
+    private func checkedAsset(_ node: ProviderNode) async throws -> RemoteAsset {
+        guard case .asset(let container, let id) = node, let asset = try await remote.asset(id),
+              asset.id == id, asset.isListable else { throw ProviderFailure.noSuchItem }
+        if case .month(let year, let month) = container {
+            guard asset.ownerID == userID, asset.visibility == "timeline",
+                  asset.localYear == year, asset.localMonth == month else { throw ProviderFailure.noSuchItem }
+        }
+        return asset
+    }
+
     func item(_ identifier: String) async throws -> ProviderItem {
+        try await item(identifier, verified: nil)
+    }
+
+    private func item(_ identifier: String, verified: RemoteAsset?) async throws -> ProviderItem {
         guard let node = ProviderNode(identifier: identifier) else { throw ProviderFailure.noSuchItem }
         let options = options
-        if let stored = await store.item(identifier) { return ProviderRendering.rerender(stored, options: options, userID: userID) }
         do {
+            if let stored = await store.item(identifier) {
+                if options.searchEnabled, case .asset(.month, _) = node, verified == nil { _ = try await checkedAsset(node) }
+                return ProviderRendering.rerender(stored, options: options, userID: userID)
+            }
             switch node {
             case .root, .albums, .library, .favorites, .year, .month:
                 let name: String = switch node {
@@ -287,8 +314,10 @@ final class ProviderEngine: Sendable {
                 guard let album = try await remote.album(id) else { throw ProviderFailure.noSuchItem }
                 return ProviderRendering.folder(node, name: ProviderNaming.sanitize(album.name, fallback: "Untitled"),
                                                 options: options, album: album, childCount: album.assetCount)
-            case .asset(let container, let id):
-                guard let asset = try await remote.asset(id), asset.isListable else { throw ProviderFailure.noSuchItem }
+            case .asset(let container, _):
+                let asset: RemoteAsset
+                if let verified { asset = verified }
+                else { asset = try await checkedAsset(node) }
                 var album: RemoteAlbum?
                 if case .album(let albumID) = container {
                     album = await store.item(container.identifier)?.album
@@ -304,17 +333,35 @@ final class ProviderEngine: Sendable {
     func download(_ identifier: String, into directory: URL, progress: Progress) async throws -> (URL, ProviderItem) {
         guard let node = ProviderNode(identifier: identifier), let id = node.assetID else { throw ProviderFailure.noSuchItem }
         do {
-            guard let asset = try await remote.asset(id), asset.isListable else { throw ProviderFailure.noSuchItem }
+            let asset = try await checkedAsset(node)
+            let resolved = try await item(identifier, verified: asset)
             let url = try await remote.downloadOriginal(id, into: directory, progress: progress)
-            let item = try await item(identifier)
-            return (url, item)
+            do {
+                try Task.checkCancellation()
+                if case .asset(.month, _) = node, await store.item(identifier) == nil {
+                    // A long download can finish after the photo was moved or locked.
+                    _ = try await checkedAsset(node)
+                    return (url, try await store.trackOpened(resolved))
+                }
+                return (url, resolved)
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                throw error
+            }
         } catch { throw Self.failure(error) }
     }
 
     func thumbnail(_ identifier: String, large: Bool) async throws -> Data? {
-        guard let id = ProviderNode(identifier: identifier)?.assetID else { return nil }
-        do { return try await remote.thumbnail(id, large: large) }
-        catch { throw Self.failure(error) }
+        guard let node = ProviderNode(identifier: identifier), let id = node.assetID else { return nil }
+        do {
+            if case .asset(.month, _) = node {
+                // Browsing an already listed folder with search off needs no extra server requests.
+                // An unlisted result can still be selected just after search was turned off.
+                let needsCheck = options.searchEnabled ? true : await store.item(identifier) == nil
+                if needsCheck { _ = try await checkedAsset(node) }
+            }
+            return try await remote.thumbnail(id, large: large)
+        } catch { throw Self.failure(error) }
     }
 
     // MARK: Changes from Finder

@@ -1,26 +1,25 @@
 import AVFoundation
 import Foundation
 
-/// Feeds Immich's HTTP byte ranges to AVFoundation through the account's proxy.
+/// Authenticated byte ranges for originals and for playback through the account's proxy.
 @MainActor
-final class ProxyVideoResourceLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegate {
+final class VideoResourceLoader: NSObject, @preconcurrency AVAssetResourceLoaderDelegate {
     let url: URL
     private let client: ImmichClient
     private let assetID: String
+    private let source: VideoSource
     private let session: URLSession
+    var onFailure: ((Error) -> Void)?
     private var requests: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var metadata: (length: Int64, type: String)?
     private var stopped = false
 
-    init(client: ImmichClient, assetID: String) {
+    init(client: ImmichClient, assetID: String, source: VideoSource, configuration: URLSessionConfiguration = .ephemeral) {
         self.client = client
         self.assetID = assetID
-        var components = URLComponents()
-        components.scheme = "immich-video"
-        components.host = "asset"
-        components.path = "/" + assetID
-        url = components.url!
-        let configuration = URLSessionConfiguration.ephemeral
+        self.source = source
+        // Never share an AVFoundation resource identifier across sources or accounts.
+        url = URL(string: "immich-video://asset/\(UUID().uuidString)")!
         configuration.urlCache = nil
         configuration.timeoutIntervalForResource = 60
         configuration.httpAdditionalHeaders = ["User-Agent": ImmichClient.userAgent]
@@ -39,7 +38,9 @@ final class ProxyVideoResourceLoader: NSObject, @preconcurrency AVAssetResourceL
                 try Task.checkCancellation()
                 request.finishLoading()
             } catch {
-                if !Task.isCancelled { request.finishLoading(with: error) }
+                guard !Task.isCancelled, !request.isCancelled, !stopped else { return }
+                request.finishLoading(with: error)
+                onFailure?(error)
             }
         }
         return true
@@ -51,6 +52,7 @@ final class ProxyVideoResourceLoader: NSObject, @preconcurrency AVAssetResourceL
 
     func stop() {
         stopped = true
+        onFailure = nil
         for request in requests.values { request.cancel() }
         requests.removeAll()
         client.invalidateSession(session)
@@ -81,7 +83,7 @@ final class ProxyVideoResourceLoader: NSObject, @preconcurrency AVAssetResourceL
     }
 
     private func fetch(offset: Int64, length: Int) async throws -> ProxiedVideoRange {
-        let chunk = try await client.videoRange(assetID, offset: offset, length: length, session: session)
+        let chunk = try await client.videoRange(assetID, source: source, offset: offset, length: length, session: session)
         try Task.checkCancellation()
         if let metadata, metadata.length != chunk.totalLength || metadata.type != chunk.contentType {
             throw URLError(.badServerResponse)
