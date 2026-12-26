@@ -43,6 +43,7 @@ struct TimelineRailStops {
     let labels: [Stop]
     let anchors: [Stop]
     let active: String?
+    let showsMonthsDirectly: Bool
     private let months: [String: [Stop]]
     let bounds: ClosedRange<CGFloat>
 
@@ -73,14 +74,23 @@ struct TimelineRailStops {
                 months[year, default: []].append(Stop(id: month, section: section, date: date, count: count))
             }
         }
-        self.months = months
-        active = current == nil || current == years.first?.section ? years.first?.id : current.map { String($0.prefix(4)) }
+        // A single year has no other years to navigate between. The start
+        // pill already represents the first month, so offer it only once.
+        showsMonthsDirectly = months.count == 1
+        if showsMonthsDirectly, let dates = months.values.first {
+            years = Array(years.prefix(1)) + dates.dropFirst()
+        }
+        self.months = showsMonthsDirectly ? [:] : months
+        let length = showsMonthsDirectly ? 7 : 4
+        active = current == nil || current == years.first?.section ? years.first?.id : current.map { String($0.prefix(length)) }
         let height = bounds.upperBound - bounds.lowerBound
         let limit = Int((height + Self.minimumStopGap) / Self.pitch)
         let indices = Self.visibleIndices(years, limit: max(1, limit), active: active)
-        // Carry the volume of omitted years into the next visible interval.
+        // Single-year months keep stable spacing as counts refresh. On a
+        // year rail, carry omitted years' volume into the next interval.
         let weights = zip(indices, [0] + indices).map { index, previous in
-            years[(previous + 1)..<(index + 1)].reduce(0) { $0 + $1.count }
+            if months.count == 1 { return index - previous }
+            return years[(previous + 1)..<(index + 1)].reduce(0) { $0 + $1.count }
         }
         let centers = Self.positions(weights, height: height)
         for (index, center) in zip(indices, centers) { years[index].y = bounds.lowerBound + center }
@@ -100,7 +110,8 @@ struct TimelineRailStops {
     // which labels fit or have finished animating under the pointer.
     func destination(_ id: String?) -> Stop? {
         if let id {
-            if id == "start" { return anchors.first }
+            if let direct = anchors.first(where: { $0.id == id }) { return direct }
+            if showsMonthsDirectly, let first = anchors.first, first.section.prefix(7) == id { return first }
             let year = String(id.prefix(4))
             if let month = months[year]?.first(where: { $0.id == id }) { return month }
             if let parent = anchors.first(where: { $0.id == year }) { return parent }
@@ -113,7 +124,7 @@ struct TimelineRailStops {
            let index = dates.firstIndex(where: { $0.id == stop.id }), dates.indices.contains(index + step) {
             return dates[index + step]
         }
-        let id = stop.isMonth ? stop.year : stop.id
+        let id = stop.isMonth && !showsMonthsDirectly ? stop.year : stop.id
         guard let index = anchors.firstIndex(where: { $0.id == id }), anchors.indices.contains(index + step) else { return nil }
         return anchors[index + step]
     }
@@ -132,6 +143,7 @@ struct TimelineRailStops {
     }
 
     func year(near y: CGFloat, in stops: [Stop]) -> Stop? {
+        guard !showsMonthsDirectly else { return nil }
         guard bounds.contains(y), let closest = stops.min(by: { abs($0.y - y) < abs($1.y - y) }) else { return nil }
         // Between compressed year labels a short pause can reveal an omitted year.
         // Once expanded, track the displayed positions so months never trigger another expansion.

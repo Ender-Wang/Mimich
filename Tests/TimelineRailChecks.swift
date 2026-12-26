@@ -3,6 +3,7 @@ import Foundation
 @main struct TimelineRailChecks {
     static func main() {
         checkGridWidths()
+        checkSingleYear()
         let bounds: ClosedRange<CGFloat> = 60...660
         let first = "2026-11-01T00:00:00.000Z"
         let sections = [(first, 7), ("2026-08-01", 0), ("2026-05-01", 3), ("unknown", 5), ("2024-01-01", 10)]
@@ -113,6 +114,31 @@ import Foundation
             }
         }
         print("Timeline rail checks passed")
+    }
+
+    static func checkSingleYear() {
+        let months = (4...12).map { (String(format: "2026-%02d-01", $0), $0 * 100) }
+        for order in [months, Array(months.reversed())] {
+            for height: CGFloat in [140, 740] {
+                let rail = TimelineRailStops(sections: order, current: "2026-07-01", bounds: 0...height)
+                precondition(rail.showsMonthsDirectly && rail.anchors.map(\.section) == order.map(\.0))
+                precondition(rail.active == "2026-07" && rail.destination(nil)?.section == "2026-07-01")
+                precondition(rail.labels.first?.isStart == true && rail.labels.last?.section == order.last?.0)
+                if height == 740 { precondition(rail.labels.count == 9) }
+                checkSpacing(rail.labels, bounds: rail.bounds)
+                for (i, stop) in rail.anchors.enumerated() {
+                    precondition(rail.destination(stop.id) == stop && rail.expansion(at: stop) == nil)
+                    precondition(rail.year(near: stop.y, in: rail.labels) == nil)
+                    precondition(rail.labels(including: stop).contains { $0.id == stop.id })
+                    if i > 0 {
+                        precondition(rail.adjacent(to: stop, by: -1) == rail.anchors[i - 1])
+                        precondition(rail.adjacent(to: rail.anchors[i - 1], by: 1) == stop)
+                    }
+                }
+            }
+        }
+        let one = TimelineRailStops(sections: [months[0]], current: nil, bounds: 0...700)
+        precondition(one.labels.count == 1 && one.labels.first?.isStart == true)
     }
 
     static func checkNavigation(_ rail: TimelineRailStops, ascending: Bool) {

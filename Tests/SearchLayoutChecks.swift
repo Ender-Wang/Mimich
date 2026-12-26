@@ -219,9 +219,15 @@ private struct SearchLayoutProbe: View {
                                                       hasIndex: true, needsBackAndTools: false)
         let root = MimichChromeMetrics.ToolbarLayout(windowWidth: 900, preferredTabWidth: 64, count: 6, gaps: 23,
                                                     hasIndex: true, needsBackAndTools: false)
-        for scope in GridShow.allCases {
-            let label = MimichToolbarPickerLabel(choices: GridShow.allCases, selection: scope, height: 38,
-                                                 symbol: \.symbol, title: \.title)
+        let choices = PhotosScopeLabel.choices
+        precondition(Set(choices.map(\.id)).count == GridShow.allCases.count * 2,
+                     "Each scope must animate between distinct capture and upload labels")
+        for choice in choices {
+            let scope = String(localized: choice.scope.title)
+            let expected = choice.dateAdded ? "\(scope) · \(String(localized: "Date Added"))" : scope
+            precondition(String(localized: choice.title) == expected)
+            let label = MimichToolbarPickerLabel(choices: choices, selection: choice, height: 38,
+                                                 symbol: \.scope.symbol, title: \.title)
             let host = NSHostingController(rootView: Button {} label: { label }.buttonStyle(MimichControlStyle()))
             func width(_ proposal: CGFloat) -> CGFloat {
                 host.sizeThatFits(in: CGSize(width: proposal, height: 38)).width

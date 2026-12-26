@@ -335,7 +335,7 @@ struct AssetGridHost<Header: View>: View {
         .frame(height: MimichChromeMetrics.compactPillHeight)
         .overlay(alignment: .leading) {
             if model.source == .library && !usesTitlebarTimelineControls {
-                MimichPhotosScope(height: MimichChromeMetrics.compactPillHeight)
+                MimichPhotosScope(height: MimichChromeMetrics.compactPillHeight, supportsDateAdded: supportsDateAdded)
             }
         }
         .overlay(alignment: .trailing) {
@@ -367,7 +367,7 @@ struct AssetGridHost<Header: View>: View {
                                     actionAppearance: showsSelectionActions || model.currentAssetID != nil ? nil : .timelineOptions,
                                     catalogTitle: fixedToolbarTitle) {
                     if model.source == .library {
-                        MimichPhotosScope(height: MimichChromeMetrics.primaryPillHeight)
+                        MimichPhotosScope(height: MimichChromeMetrics.primaryPillHeight, supportsDateAdded: supportsDateAdded)
                     } else {
                         timelineSelectionTools
                             .traceMimichFrame("timelineSelection", duringPush: true)

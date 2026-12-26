@@ -4,18 +4,21 @@ import SwiftUI
 struct MimichPhotosScope: View {
     @Environment(\.mimichNavigationScroll) private var navigationScroll
     let height: CGFloat
+    let supportsDateAdded: Bool
     @WindowValue(\.[GridSource.library]) private var options
     @State private var showingScopes = false
 
     var body: some View {
+        let label = PhotosScopeLabel(scope: options.show, dateAdded: options.sortsByDateAdded(supportsDateAdded))
         Button { showingScopes.toggle() } label: {
-            MimichToolbarPickerLabel(choices: GridShow.allCases, selection: options.show, height: height,
-                                     symbol: \.symbol, title: \.title)
+            MimichToolbarPickerLabel(choices: PhotosScopeLabel.choices, selection: label, height: height,
+                                     symbol: \.scope.symbol, title: \.title)
         }
         .buttonStyle(MimichControlStyle())
         .frame(height: height)
         .mimichPageToolGlass(interactive: true)
-        .accessibilityLabel(Text(options.show.title))
+        .accessibilityLabel(Text(label.title))
+        .help(Text(label.title))
         .traceMimichFrame("photosScope", duringPush: true)
         .traceMimichElement(.photosScope)
         .popover(isPresented: $showingScopes, arrowEdge: .top) { scopeOptions }
@@ -532,9 +535,9 @@ private struct RailPills: View {
                 }
                 .accessibilityAction { activate(date) }
                 .accessibilityActions {
-                    if date.isMonth {
+                    if date.isMonth && !rail.showsMonthsDirectly {
                         Button("Collapse year") { focus(date.year) }
-                    } else if !date.isStart {
+                    } else if !date.isMonth && !date.isStart {
                         Button("Jump to this year") { jump(date) }
                     }
                 }
@@ -550,7 +553,7 @@ private struct RailPills: View {
 
     private func content(focused: Stop?) -> some View {
         let target = focused == nil && exitMonth == nil ? request.flatMap { rail.expansion(at: $0.year, in: $0.stops) } : nil
-        let displayed = reduceMotion ? target : presented
+        let displayed = rail.showsMonthsDirectly ? nil : (reduceMotion ? target : presented)
         return RailFold(animatableData: reduceMotion ? 0 : progress) { phase in
             // Resolve keyboard targets immediately, even halfway through a hover animation.
             if let focused {
@@ -751,6 +754,7 @@ private struct RailPills: View {
 
     private func value(for date: Stop) -> Text {
         if date.isStart { return Text("Start, \(ImmichDate.monthTitle(date.section))") }
+        if rail.showsMonthsDirectly { return Text(ImmichDate.monthTitle(date.section)) }
         if date.isMonth { return Text("\(ImmichDate.monthTitle(date.section)), expanded") }
         let title = current.flatMap { $0.hasPrefix(date.year) ? ImmichDate.monthTitle($0) : nil }
         return Text("\(title ?? date.year), year collapsed")
@@ -758,6 +762,7 @@ private struct RailPills: View {
 
     private func hint(for date: Stop) -> Text {
         if date.isStart { return Text("Jump to the start of the timeline") }
+        if rail.showsMonthsDirectly { return Text("Jump to this month.") }
         if date.isMonth { return Text("Jump to this month. Escape returns to the year.") }
         return Text("Use Up and Down to browse dates. Activate to show months.")
     }
@@ -788,7 +793,7 @@ private struct RailPills: View {
         case .downArrow: move(from: date, by: 1)
         case .leftArrow where !date.isStart && !date.isMonth: activate(date)
         case .rightArrow, .escape:
-            guard date.isMonth else { return .ignored }
+            guard date.isMonth, !rail.showsMonthsDirectly else { return .ignored }
             focus(date.year)
         case .return, .space:
             if press.phase == .down { activate(date) }
