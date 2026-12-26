@@ -51,6 +51,9 @@ Only the account's own timeline photos and videos qualify. Duplicate IDs, archiv
 locked items, and partners' photos are excluded. Results use the same Library month identifiers as browsing,
 based on the asset's local date. Search never enumerates months or writes partial listings to the replica.
 Thumbnails and downloads check the individual asset's current visibility, owner and month on the server.
+If an original is opened before its month is listed, the replica keeps that file in the working set
+and rechecks its membership on refresh, including after a restart or disabling search. Moving it to the
+Locked Folder queues a deletion for File Provider. The first complete month listing takes over tracking.
 
 ## What Finder can do
 

@@ -52,6 +52,9 @@ actor ProviderStore {
         var generation: Int?
         /// Folders to list at the next check even within the minimum interval (e.g. an album a photo was just added to).
         var stale: [String]?
+        /// Originals opened from search before their Library folder was listed. Never store
+        /// a query, unselected matches or a partial month as a complete folder listing.
+        var opened: [String: ProviderItem]?
     }
 
     let directory: URL
@@ -124,7 +127,32 @@ actor ProviderStore {
         return snapshot(parent)?.items.first { $0.identifier == identifier }
     }
 
-    func allItems() -> [ProviderItem] { meta.containers.flatMap { items(in: $0) } }
+    var openedItems: [ProviderItem] { meta.opened.map { Array($0.values) } ?? [] }
+
+    func allItems() -> [ProviderItem] { meta.containers.flatMap { items(in: $0) } + openedItems }
+
+    /// Persist before giving File Provider the file. The first regular listing takes over tracking.
+    func trackOpened(_ item: ProviderItem) throws -> ProviderItem {
+        guard case .asset(.month, _) = item.node else { return item }
+        if let listed = self.item(item.identifier) { return listed }
+        let siblings = items(in: item.parent) + openedItems.filter { $0.parent == item.parent && $0.identifier != item.identifier }
+        var named = item
+        if siblings.contains(where: { ProviderNaming.key($0.name) == ProviderNaming.key(item.name) }) {
+            let previous = Dictionary(siblings.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+            named = ProviderNaming.assign(siblings + [item], previous: previous).last!
+        }
+        if meta.opened == nil { meta.opened = [:] }
+        meta.opened?[item.identifier] = named
+        try saveMeta()
+        return named
+    }
+
+    func revokeOpened(_ item: ProviderItem) throws {
+        guard meta.opened?[item.identifier] == item else { return }
+        meta.opened?[item.identifier] = nil
+        queue(ProviderChanges(deleted: [item.identifier]))
+        try saveMeta()
+    }
 
     /// Everything queued and not acknowledged yet, with updated items as the replica now has them.
     func pending() -> Pending {
@@ -149,7 +177,9 @@ actor ProviderStore {
     @discardableResult
     func apply(container: String, items incoming: [ProviderItem], signature: String?, now: Date,
                report: Report = .all) throws -> ProviderChanges {
-        let previousItems = snapshot(container)?.items ?? []
+        let opened = openedItems.filter { $0.parent == container }
+        let previousItems = (snapshot(container)?.items ?? []) + opened
+        for item in opened { meta.opened?[item.identifier] = nil }
         let previous = Dictionary(previousItems.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<String>()
         let unique = incoming.filter { seen.insert($0.identifier).inserted }
@@ -199,7 +229,8 @@ actor ProviderStore {
         snapshot.items = others + [named]
         let added = !meta.containers.contains(container)
         try store(snapshot, for: container)
-        if added { try saveMeta() }
+        let previouslyOpened = meta.opened?.removeValue(forKey: item.identifier)
+        if added || previouslyOpened != nil { try saveMeta() }
         return named
     }
 
@@ -251,6 +282,13 @@ actor ProviderStore {
     /// Forgets a folder's listing and those below it, in memory and on disk. The caller saves `meta`.
     private func removeTree(_ identifier: String) -> [String] {
         var removed = [identifier]
+        meta.opened?[identifier] = nil
+        if case .month = ProviderNode(identifier: identifier) {
+            for item in openedItems where item.parent == identifier {
+                meta.opened?[item.identifier] = nil
+                removed.append(item.identifier)
+            }
+        }
         if let snapshot = snapshot(identifier) {
             for child in snapshot.items { removed += removeTree(child.identifier) }
         }

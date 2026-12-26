@@ -204,6 +204,14 @@ final class ProviderEngine: Sendable {
         let (options, refreshRequested) = settings()
         let lastFull = await store.lastFullRefresh
         let force = requested || refreshRequested.map { requested in lastFull.map { requested > $0 } ?? true } ?? false
+        // A materialized search result can outlive its enumerator, the extension and the
+        // search preference. Recheck just these files until their folders have been listed.
+        for opened in await store.openedItems {
+            try Task.checkCancellation()
+            guard let node = opened.node else { continue }
+            do { _ = try await checkedAsset(node) }
+            catch ProviderFailure.noSuchItem { try await store.revokeOpened(opened) }
+        }
         // Capabilities follow the Settings options even without a server change.
         for container in await store.containers {
             try await store.rerender(container: container) { ProviderRendering.rerender($0, options: options, userID: self.userID) }
@@ -328,7 +336,18 @@ final class ProviderEngine: Sendable {
             let asset = try await checkedAsset(node)
             let resolved = try await item(identifier, verified: asset)
             let url = try await remote.downloadOriginal(id, into: directory, progress: progress)
-            return (url, resolved)
+            do {
+                try Task.checkCancellation()
+                if case .asset(.month, _) = node, await store.item(identifier) == nil {
+                    // A long download can finish after the photo was moved or locked.
+                    _ = try await checkedAsset(node)
+                    return (url, try await store.trackOpened(resolved))
+                }
+                return (url, resolved)
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                throw error
+            }
         } catch { throw Self.failure(error) }
     }
 
