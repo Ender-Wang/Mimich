@@ -1039,9 +1039,9 @@ struct AssetGridView: View {
                     gridDateGroup(group, sections: sections, gallery: layout)
                 }
             }
-            // Changing the number of grid columns from many cells to one HStack per row
-            // invalidates SwiftUI's cached scroll positions, even at the same viewport width.
-            .id(shownFit)
+            // Two scopes can both start at section 0, item 0 but have different tiles.
+            // Replace the lazy rows at the swap, keeping the scroll view and its anchor alive.
+            .id(GridContentID(arrangement: model.arrangement, naturalAspect: shownFit))
             .backgroundPreferenceValue(MimichGridWashAnchors.self) { anchors in
                 GeometryReader { proxy in
                     ForEach(Array(anchors.keys), id: \.self) { key in

@@ -2,8 +2,23 @@ import Foundation
 
 /// Grid pages: view options become server filters with independent presentation choices.
 @main struct GridArrangementChecks {
+    private static func checkGridContentIdentity() {
+        let options: [GridArrangement] = [
+            .init(), .init(show: .favorites), .init(show: .withCameraInfo),
+            .init(mediaType: .photos), .init(mediaType: .videos),
+            .init(sortBy: .dateAdded), .init(order: .oldestFirst), .init(location: .missing)
+        ]
+        let grids = options.flatMap { arrangement in
+            [false, true].map { GridContentID(arrangement: arrangement, naturalAspect: $0) }
+        }
+        precondition(Set(grids).count == grids.count, "Different result sets cannot reuse positional rows")
+        precondition(grids[1] == GridContentID(arrangement: .init(), naturalAspect: true),
+                     "Reapplying the same options must preserve the grid")
+    }
+
     static func main() throws {
         let library = TimelineQuery(withPartners: true)
+        checkGridContentIdentity()
         let v2 = ServerVersion(major: 2, minor: 7, patch: 5), v3 = ServerVersion(major: 3, minor: 0, patch: 0)
         precondition(!GridArrangement.supportsDateAdded(v2) && GridArrangement.supportsDateAdded(v3))
         precondition(!GridArrangement.supportsDateAdded(nil))

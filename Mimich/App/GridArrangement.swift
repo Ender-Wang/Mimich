@@ -59,7 +59,13 @@ enum GridOrder: String, CaseIterable, Identifiable {
     var title: LocalizedStringResource { self == .newestFirst ? "Newest First" : "Oldest First" }
 }
 
-struct GridArrangement: Equatable {
+/// Row offsets identify cells only within one applied result set and layout.
+struct GridContentID: Hashable {
+    let arrangement: GridArrangement?
+    let naturalAspect: Bool
+}
+
+struct GridArrangement: Hashable {
     var show = GridShow.all
     var mediaType = GridMediaType.all
     var sortBy = GridSortBy.dateTaken
