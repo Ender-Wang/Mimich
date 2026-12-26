@@ -38,7 +38,9 @@ For [issue #78](https://github.com/IGOLz/ImmichGallery/issues/78), the grid keep
 
 A month can still return no rows despite a positive count. For example, Immich 3.4.3 and 4.0.1 join assets to `asset_exif` when reading the month, so an asset without that row can be missing. The grid checks the raw IDs before applying Locked Folder, ownership, map date or GPS filters. Those filters can legitimately leave no visible photos. Each column in the response must have one entry per ID, including any optional column the server supplies.
 
-If a request fails, columns disagree or a nonempty month returns no rows, the grid keeps successful months and offers **Try Again** for the missing ones. When no months can be shown, the error replaces the empty library message. The warning omits server messages and asset details. Assign Location's **Without Location** scan tracks incomplete months separately, as described below.
+When a Library month reports a positive count and returns zero raw IDs, the app requests that month from `search/metadata` without EXIF. A one-day margin covers local dates near UTC month boundaries. The app checks the month, owner, favorites filter, timeline visibility, trash and stack membership locally. It accepts a recovery only when the number of unique results matches the announced count. Search cannot recover a partner's files. A healthy month needs no extra requests.
+
+If a request fails, columns disagree or recovery is incomplete, the grid keeps successful months and offers **Try Again** for the missing ones. When no months can be shown, the error replaces the empty library message. A key lacking `asset.read` gets a specific permission hint. Assign Location's **Without Location** scan tracks incomplete months separately, as described below.
 
 `scripts/check-search-paging.swift` exercises both request paths, partial and complete failures, retry, mismatched columns, legitimate empty results and session expiry using offline URLProtocol fixtures.
 

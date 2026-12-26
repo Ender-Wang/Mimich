@@ -3523,6 +3523,16 @@
         }
       }
     },
+    "This API key needs the asset.read permission to show your photos.": {
+      "localizations": {
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per mostrare le tue foto, questa chiave API richiede il permesso asset.read."
+          }
+        }
+      }
+    },
     "Couldn't load the list of months.": {
       "localizations": {
         "it": {

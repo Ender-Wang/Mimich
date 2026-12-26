@@ -52,6 +52,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     // Timeline and album reads keyed by the exact outgoing timestamp, or "buckets" for the list.
     static let timelineResponses = Mutex<[String: (status: Int, json: String)]>([:])
     static let timelineQueries = Mutex<[[String: String]]>([])
+    static let recoveryResponse = Mutex<String?>(nil)
     static let emptyMonth = #"{"id":[],"isImage":[],"isFavorite":[],"isTrashed":[],"thumbhash":[],"ratio":[],"duration":[],"fileCreatedAt":[],"livePhotoVideoId":[]}"#
     // Assign Location: months that fail, months requested, and one month held until released.
     static let failingMonths = Mutex<Set<String>>([])
@@ -160,6 +161,14 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             }
         }
         let body = try! JSONSerialization.jsonObject(with: requestData) as! [String: Any]
+        if body["takenAfter"] != nil, !Self.timelineResponses.withLock({ $0.isEmpty }) {
+            assert(request.url!.path.hasSuffix("/search/metadata") && body["withExif"] as? Bool == false)
+            let json = Self.recoveryResponse.withLock { $0 } ?? #"{"assets":{"items":[]}}"#
+            client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client!.urlProtocol(self, didLoad: Data(json.utf8))
+            client!.urlProtocolDidFinishLoading(self)
+            return
+        }
         if Self.filteredLibrary.withLock({ $0 }) {
             assert(body["type"] as? String == "IMAGE")
             assert(body["visibility"] as? String == "timeline")
@@ -508,6 +517,13 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         await library.reload()
         try await settled(library)
         assert(library.hasFailedMonths && library.hasGridContent && library.item("other") != nil)
+        PagingProtocol.recoveryResponse.withLock {
+            $0 = #"{"assets":{"items":[{"id":"recovered","ownerId":"owner","type":"IMAGE","originalFileName":"test.jpg","visibility":"timeline","localDateTime":"2026-03-15","fileCreatedAt":"2026-03-15","isFavorite":false,"isTrashed":false}]}}"#
+        }
+        library.retryFailedMonths()
+        try await settled(library)
+        assert(!library.hasFailedMonths && library.totalCount == 2 && library.item("recovered") != nil)
+        PagingProtocol.recoveryResponse.withLock { $0 = nil }
         PagingProtocol.timelineResponses.withLock { $0[march] = (200, locked); $0[february] = (200, locked) }
         await library.reload()
         try await settled(library)

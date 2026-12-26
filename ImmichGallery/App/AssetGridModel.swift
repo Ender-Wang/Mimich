@@ -363,6 +363,9 @@ final class AssetGridModel {
                     ? session.client.albumTimeBuckets(query, order: albumOrder)
                     : session.client.timeBuckets(query)
                 try Task.checkCancellation()
+                guard buckets.allSatisfy({ $0.count >= 0 }), Set(buckets.map(\.timeBucket)).count == buckets.count else {
+                    throw URLError(.cannotParseResponse)
+                }
                 if case .explore(.map(let map)) = source {
                     buckets.removeAll { !map.includesMonth(start: ImmichDate.parse($0.timeBucket)) }
                 }
@@ -387,7 +390,12 @@ final class AssetGridModel {
                 return
             }
             session.handle(error)
-            state = .failed(isPaged ? error.localizedDescription : String(localized: "Couldn't load the list of months."))
+            if case ImmichError.http(403, let message) = error, message?.contains("asset.read") == true,
+               case .apiKey = session.client.credential {
+                state = .failed(String(localized: "This API key needs the asset.read permission to show your photos."))
+            } else {
+                state = .failed(isPaged ? error.localizedDescription : String(localized: "Couldn't load the list of months."))
+            }
         }
     }
 
@@ -418,14 +426,24 @@ final class AssetGridModel {
                 let columns = try await source.albumID != nil
                     ? session.client.albumTimeBucket(id, query, order: albumOrder)
                     : session.client.timeBucket(id, query)
-                // A month can hold tens of thousands of items: convert them off the main actor.
-                let includingLocked = source == .locked
-                let items = await Task.detached { AssetItem.from(columns, includingLocked: includingLocked) }.value
+                try Task.checkCancellation()
+                guard generation == loadGeneration else { return }
+                // Only recover a genuinely empty response. Filters applied below can legitimately
+                // hide every row. Never widen a restricted timeline into a Library search.
+                let items: [AssetItem]
+                if columns.id.isEmpty, source == .library, let owner = session.user?.id,
+                   let expected = sections.first(where: { $0.id == id })?.count, expected > 0 {
+                    let recovered = try await session.client.recoverLibraryMonth(id, expected: expected, owner: owner, query: query)
+                    try Task.checkCancellation()
+                    items = await Task.detached { recovered.map(AssetItem.init) }.value
+                } else {
+                    let includingLocked = source == .locked
+                    items = await Task.detached { AssetItem.from(columns, includingLocked: includingLocked) }.value
+                }
                 try Task.checkCancellation()
                 guard generation == loadGeneration,
                       let i = sections.firstIndex(where: { $0.id == id }) else { return }
-                // Check the raw rows. Locked visibility, date and location filters can legitimately hide every item.
-                if columns.id.isEmpty, sections[i].count > 0 {
+                if columns.id.isEmpty, items.isEmpty, sections[i].count > 0 {
                     sections[i].loadFailed = true
                     sectionTasks[id] = nil
                     return
