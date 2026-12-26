@@ -507,6 +507,8 @@ struct AssetGridHost<Header: View>: View {
             }
         }
         .onChange(of: movingAssetID, initial: true) { _, id in externalFlightDidChange?(id) }
+        .onChange(of: flight != nil) { _, moving in model.indexTransition = moving }
+        .onDisappear { model.indexTransition = false }
         .onDisappear { clearPreview(); model.infoAnchor = nil; preparingReturn?.cancel(); externalFlightDidChange?(nil) }
         .modifier(ViewerIntegration(model: model, active: !coveredByPreview))
     }
@@ -1111,6 +1113,23 @@ struct AssetGridView: View {
                 Color.clear
                     .onChange(of: thumbnailSize, updateLayout)
                     .onChange(of: aspectRatio, updateLayout)
+                if isCurrentMode, model.source.supportsDateGrouping {
+                    let sample = visibleCells.first(in: model.sections)?.asset.flatMap { id in
+                        anchors.tiles[id].map { AssetGridModel.AnchorSample(asset: id, frame: geometry[$0]) }
+                    }
+                    Color.clear
+                        .onChange(of: sample, initial: true) { _, value in model.measuredAnchor = value }
+                        .onChange(of: model.restoration) { _, request in
+                            guard let request, let position = model.position(of: request.asset),
+                                  isActiveRoute, !model.indexScrolling else { return }
+                            let key = GridCellKey(section: position.section, index: position.item, asset: request.asset)
+                            let top = visibleCells.topInset ?? topContentMargin
+                            let viewport = CGRect(x: 0, y: top, width: geometry.size.width, height: max(0, geometry.size.height - top))
+                            let change = GridReflow(origins: [request.asset: request.frame], viewport: viewport)
+                            let point = change.alignment(for: key, rowHeight: galleryRow(for: key)?.height ?? gridColumns.tileSide)
+                            withAnimation(nil) { proxy.scrollTo(scrollTarget(key), anchor: point) }
+                        }
+                }
                 if let change = activeReflow, reflowAnchor == nil {
                     let frames = anchors.resolve(in: geometry)
                     // Sample again after each scroll, even if the offset was clamped.
@@ -1202,6 +1221,7 @@ struct AssetGridView: View {
             jumpToSection(jump, proxy: proxy)
         }
         .onScrollPhaseChange { _, phase in
+            if isCurrentMode { model.indexScrolling = phase != .idle }
             if phase == .interacting, pendingJump != nil { model.timelineJump = nil }
         }
         .onChange(of: model.viewerScrollTarget) { if isCurrentMode { scrollToViewerTarget(proxy) } }
@@ -1243,7 +1263,11 @@ struct AssetGridView: View {
         .onChange(of: session.services.hiddenAssetIDs) { viewportPrefetch.cancel() }
         .onDisappear {
             viewportPrefetch.cancel()
-            if isCurrentMode { model.timelineJump = nil }
+            if isCurrentMode {
+                model.timelineJump = nil
+                model.indexScrolling = false
+                model.measuredAnchor = nil
+            }
         }
         }
         .macOriginalDragContainer(model: model, client: session.client)
@@ -1493,8 +1517,16 @@ struct AssetGridView: View {
         let i = key.index
         let asset = model.asset(s, i)
         return gridCell {
-            AssetGridTile(model: model, asset: asset, rendition: thumbnailRendition(for: asset, frame: frame), fit: shownFit,
-                          onDelete: onDelete, onTags: onTags)
+            if asset == nil, let ratio = model.aspectRatio(s, i) {
+                RoundedRectangle(cornerRadius: shownFit ? 6 : 0)
+                    .fill(.secondary.opacity(0.12))
+                    .aspectRatio(shownFit ? JustifiedGallery.aspect(ratio) : 1, contentMode: .fit)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            } else {
+                AssetGridTile(model: model, asset: asset, rendition: thumbnailRendition(for: asset, frame: frame), fit: shownFit,
+                              onDelete: onDelete, onTags: onTags)
+            }
         }
         .opacity(activeReflow != nil && !reduceMotion && asset != nil ? 0 : 1)
         .modifier(GridCellVisibility(key: key))

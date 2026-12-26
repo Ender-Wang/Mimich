@@ -42,7 +42,8 @@ enum ImmichError: Error { case http(Int, String) }
     let user: User? = User(id: "me", email: "", name: "")
     var services: LibrarySession { self }
     var offlineInvalidations = 0
-    func invalidateOfflineForMutation(_ work: () async throws -> Void) async throws {
+    func invalidateOfflineForMutation(ids: Set<String>, changesVisibility: Bool, _ work: () async throws -> Void) async throws {
+        assert(ids.count == 1 && !changesVisibility)
         offlineInvalidations += 1
         try await work()
     }

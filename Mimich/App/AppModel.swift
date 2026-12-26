@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Observation
 
 @MainActor @Observable
@@ -29,6 +30,7 @@ final class AppModel {
 
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
     @ObservationIgnored private var offlineStores: [UUID: OfflinePhotoStore] = [:]
+    @ObservationIgnored private var indexStores: [UUID: LibraryIndexStore] = [:]
 
     init() { MacIntegrationRouter.shared.app = self }
 
@@ -59,13 +61,27 @@ final class AppModel {
         return store
     }
 
+    private func indexStore(_ entry: AccountVault.Entry) -> LibraryIndexStore? {
+        guard let id = entry.offlineAuthorization else { return nil }
+        if let existing = indexStores[id] { return existing }
+        let identity = Data(SHA256.hash(data: Data(entry.id.utf8))).base64EncodedString()
+        let store = LibraryIndexStore(authorization: id, account: identity, owner: entry.userID)
+        indexStores[id] = store
+        return store
+    }
+
     private func retireOffline(for entry: AccountVault.Entry) async {
         guard let store = offlineStore(entry) else { return }
         do { try AccountVault.revokeOfflineAuthorization(entry) }
         catch { accountError = error.localizedDescription }
         do { try await store.retire() }
         catch { accountError = error.localizedDescription }
-        if let id = entry.offlineAuthorization { offlineStores.removeValue(forKey: id) }
+        do { try await indexStore(entry)?.retire() }
+        catch { accountError = error.localizedDescription }
+        if let id = entry.offlineAuthorization {
+            offlineStores.removeValue(forKey: id)
+            indexStores.removeValue(forKey: id)
+        }
     }
 
     private func readOfflineLaunch(for selected: AccountVault.Entry, from store: OfflinePhotoStore) async {
@@ -150,11 +166,12 @@ final class AppModel {
         switch error {
         case ImmichError.proxyConnection, ImmichError.serverUnreachable:
             return true
-        case let error as URLError:
-            return [.notConnectedToInternet, .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
-                    .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed].contains(error.code)
         default:
-            return false
+            // URLSession can return NSURLError without bridging it to Swift's URLError.
+            let failure = error as NSError
+            guard failure.domain == NSURLErrorDomain else { return false }
+            return [URLError.Code.notConnectedToInternet, .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+                    .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed].contains { $0.rawValue == failure.code }
         }
     }
 
@@ -267,8 +284,11 @@ final class AppModel {
         let previous = services
         let account = entry.account
         let client = try AccountVault.client(for: account)
-        let user = try await client.currentUser()
-        guard user.id == entry.userID else {
+        let user: User
+        do {
+            user = try await client.currentUser()
+            guard user.id == entry.userID else { throw ImmichError.unauthorized(nil) }
+        } catch ImmichError.unauthorized {
             await retireOffline(for: entry)
             throw ImmichError.unauthorized(nil)
         }
@@ -300,6 +320,7 @@ final class AppModel {
     }
 
     private func endSession(_ services: AccountServices, clearingCache: Bool = true) {
+        services.libraryIndex?.stop()
         services.photon.retire()
         services.bootstrapTask?.cancel()
         services.notificationTask?.cancel()
@@ -338,8 +359,15 @@ final class AppModel {
         let entry = entries.first { $0.id == currentAccountID }
         let transportCacheID = entry?.offlineAuthorization?.uuidString ?? cacheUserID
         let isolated = client.accountIsolated(userID: transportCacheID)
+        var libraryIndex: LibraryIndex?
+        if let entry, let user, !user.id.isEmpty, user.id == entry.userID,
+           entry.account.apiURL == isolated.apiURL, let store = indexStore(entry) {
+            libraryIndex = LibraryIndex(store: store, client: isolated, owner: user.id)
+        }
+        LibraryIndexLog.event("session binding=\(libraryIndex == nil ? "unavailable" : "verified")")
         let services = AccountServices(client: isolated, user: user, cacheUserID: cacheUserID,
-                                       transportCacheID: transportCacheID, offline: offlineStore(entry).map(OfflineLibrary.init))
+                                       transportCacheID: transportCacheID, offline: offlineStore(entry).map(OfflineLibrary.init),
+                                       libraryIndex: libraryIndex)
         let legacyCache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ImageCache", isDirectory: true)
         do {
@@ -362,6 +390,9 @@ final class AppModel {
         if let previous = self.services { endSession(previous, clearingCache: !preservingCache) }
         MacIntegrationRouter.shared.pending.removeAll()
         phase = .signedIn(services)
+        if let libraryIndex {
+            libraryIndex.background.start(services: services, lease: libraryIndex.lease)
+        }
         services.bootstrapTask = Task { await services.bootstrap() }
         FinderAccessModel.shared.start() // Finder access: keeps enabled locations current while the app runs.
     }
@@ -419,13 +450,15 @@ final class AccountServices {
     let cacheUserID: String
     let transportCacheID: String
     let offline: OfflineLibrary?
+    let libraryIndex: LibraryIndex?
     private(set) var photon: PhotonPlaceLookup
     @ObservationIgnored var onUserLoaded: (User) -> Void = { _ in }
     @ObservationIgnored var onUnauthorized: () -> Void = {}
     @ObservationIgnored let windows = NSHashTable<LibrarySession>.weakObjects()
 
     init(client: ImmichClient, user: User?, cacheUserID: String, transportCacheID: String? = nil,
-         offline: OfflineLibrary? = nil, photon: PhotonPlaceLookup? = nil) {
+         offline: OfflineLibrary? = nil, photon: PhotonPlaceLookup? = nil, libraryIndex: LibraryIndex? = nil) {
+        self.libraryIndex = libraryIndex
         self.cacheUserID = cacheUserID
         self.transportCacheID = transportCacheID ?? cacheUserID
         self.offline = offline
@@ -442,9 +475,21 @@ final class AccountServices {
         self.user = user
     }
 
-    func invalidateOfflineForMutation(_ operation: () async throws -> Void) async throws {
-        if let offline { try await offline.invalidateForMutation(operation) }
-        else { try await operation() }
+    func invalidateOfflineForMutation(ids: Set<String>, changesVisibility: Bool = true, _ operation: () async throws -> Void) async throws {
+        try await libraryIndex?.beforeMutation(ids)
+        do {
+            if let offline { try await offline.invalidateForMutation(operation) }
+            else { try await operation() }
+            libraryIndex?.afterMutation()
+        } catch {
+            libraryIndex?.afterMutation()
+            // A failed response does not establish whether the server applied the visibility change.
+            if libraryIndex != nil, changesVisibility {
+                for window in windows.allObjects { window.removeFromGrids(ids) }
+                invalidateGrids()
+            }
+            throw error
+        }
     }
 
     @ObservationIgnored var bootstrapTask: Task<Void, Never>?
@@ -522,7 +567,13 @@ final class AccountServices {
     }
 
     func refreshAccountUser() async throws {
-        user = try await client.currentUser()
+        let refreshed = try await client.currentUser()
+        if let user, user.id != refreshed.id {
+            libraryIndex?.stop()
+            onUnauthorized()
+            throw ImmichError.unauthorized(nil)
+        }
+        user = refreshed
         await loadProfilePicture()
     }
 
@@ -559,6 +610,7 @@ final class AccountServices {
     }
 
     func invalidateGrids() {
+        libraryIndex?.invalidate()
         for window in windows.allObjects { window.invalidateMacWindowGrids() }
         FinderAccessModel.shared.signalSoon() // Finder access
     }
@@ -742,6 +794,7 @@ final class LibrarySession {
 
     /// Mutations affect cached grids in every window for this account.
     func invalidateGrids(except keep: AssetGridModel? = nil) {
+        services.libraryIndex?.invalidate()
         for model in gridModels.values where model !== keep { model.markStale() }
         macGridRevision += 1
         for window in services.windows.allObjects where window !== self { window.invalidateMacWindowGrids() }

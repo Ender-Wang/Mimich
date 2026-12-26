@@ -109,8 +109,10 @@ struct AssetsStackBrowser: View {
     /// Reads the stack again and moves only members that are still in it, still yours and still not the cover.
     private func trashOthersThanCover() async throws {
         guard let shown = stack, let userID = session.user?.id, !userID.isEmpty else { return }
-        try await AssetsStackMutation.trashOthers(client: session.client, stackID: stackID, shown: shown,
-                                                  userID: userID, isCurrent: { canMutate })
+        try await session.services.invalidateOfflineForMutation(ids: Set(shown.assets.map(\.id))) {
+            try await AssetsStackMutation.trashOthers(client: session.client, stackID: stackID, shown: shown,
+                                                      userID: userID, isCurrent: { canMutate })
+        }
         guard canMutate else { return }
         await session.reloadAlbums()
         guard canMutate else { return }

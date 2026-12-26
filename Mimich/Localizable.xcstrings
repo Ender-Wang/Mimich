@@ -150,6 +150,9 @@
         }
       }
     },
+    "%@ assets indexed" : {
+
+    },
     "%@ is no longer installed." : {
       "localizations" : {
         "it" : {
@@ -166,6 +169,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ di %@"
+          }
+        }
+      }
+    },
+    "%@ of %@ assets indexed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@ assets indexed"
           }
         }
       }
@@ -3050,6 +3063,9 @@
         }
       }
     },
+    "Check All Months" : {
+
+    },
     "Check every folder in Finder against the server again" : {
       "localizations" : {
         "it" : {
@@ -3179,6 +3195,9 @@
           }
         }
       }
+    },
+    "Checking for updates…" : {
+
     },
     "Choose a folder for %lld original files." : {
       "localizations" : {
@@ -3896,6 +3915,9 @@
         }
       }
     },
+    "Couldn’t update the index" : {
+
+    },
     "Countries" : {
       "localizations" : {
         "it" : {
@@ -4103,6 +4125,9 @@
       }
     },
     "Dark" : {
+
+    },
+    "Database" : {
 
     },
     "Date Added" : {
@@ -4522,6 +4547,9 @@
       }
     },
     "Destination" : {
+
+    },
+    "Details…" : {
 
     },
     "Development builds update automatically from the local source code." : {
@@ -6227,6 +6255,9 @@
         }
       }
     },
+    "Indexing…" : {
+
+    },
     "Individual Shares" : {
       "localizations" : {
         "it" : {
@@ -6488,6 +6519,9 @@
     "Last Refreshed" : {
 
     },
+    "Last Synced" : {
+
+    },
     "Last Week" : {
 
     },
@@ -6546,6 +6580,12 @@
           }
         }
       }
+    },
+    "Library Index" : {
+
+    },
+    "Library indexing progress" : {
+
     },
     "Library scan queued. Progress is shown in Jobs." : {
       "localizations" : {
@@ -7289,6 +7329,9 @@
         }
       }
     },
+    "Mimich indexes metadata for your photos and videos on the timeline while the app is open. Filters and sort order don’t affect indexing. Offline Photos saves media separately." : {
+
+    },
     "Mimich is not signed in to %@ with this account." : {
       "localizations" : {
         "it" : {
@@ -7582,6 +7625,9 @@
       }
     },
     "Natural Aspect" : {
+
+    },
+    "Never" : {
 
     },
     "Never expires" : {
@@ -9086,16 +9132,6 @@
     "Place" : {
 
     },
-    "Place-name Language" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lingua dei nomi dei luoghi"
-          }
-        }
-      }
-    },
     "Place names by [Photon](https://photon.komoot.io) · © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)" : {
       "localizations" : {
         "it" : {
@@ -9112,6 +9148,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "I nomi dei luoghi provengono da Immich. Mimich non invia coordinate a Photon."
+          }
+        }
+      }
+    },
+    "Place-name Language" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lingua dei nomi dei luoghi"
           }
         }
       }
@@ -11310,6 +11356,9 @@
         }
       }
     },
+    "Skipped Months" : {
+
+    },
     "Skipped: photos changed since the scan" : {
       "localizations" : {
         "it" : {
@@ -11349,6 +11398,9 @@
           }
         }
       }
+    },
+    "Some months skipped" : {
+
     },
     "Something Went Wrong" : {
       "localizations" : {
@@ -12723,6 +12775,9 @@
       }
     },
     "Untitled Workflow" : {
+
+    },
+    "Up to date" : {
 
     },
     "Updated %lld items. Skipped %lld items you do not own." : {

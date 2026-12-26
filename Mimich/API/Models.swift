@@ -116,7 +116,7 @@ enum AssetType: String, Decodable, Sendable {
     case image = "IMAGE", video = "VIDEO", audio = "AUDIO", other = "OTHER"
 }
 
-enum PhotoProjection: Sendable {
+enum PhotoProjection: String, Sendable {
     case unknown, flat, equirectangular, insp
 
     init(isImage: Bool, type: String?, filename: String? = nil) {

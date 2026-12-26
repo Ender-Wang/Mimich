@@ -186,6 +186,8 @@ struct AccountSettingsTabs: View {
                                     AccountSettingsView(session: session)
                                     AccountSecurityView(session: session)
                                     AccountUsageView(session: session)
+                                } else {
+                                    LibraryIndexSettings(session: session)
                                 }
                                 AccountPreferencesView(session: session, notificationsOnly: pane == .account)
                             }
@@ -228,14 +230,14 @@ private struct SettingsHeadings: PreferenceKey {
 enum SettingsHeading: String, View {
     case appearance = "general", playback, input, storage
     case profile = "account", security, usage, notifications
-    case features = "preferences", downloads, sharing
+    case libraryIndex, features = "preferences", downloads, sharing
     case servers = "accounts", maps, finder, crosslink, updates
 
     fileprivate var pane: SettingsPane {
         switch self {
         case .appearance, .playback, .input, .storage: .general
         case .profile, .security, .usage, .notifications: .account
-        case .features, .downloads, .sharing: .library
+        case .libraryIndex, .features, .downloads, .sharing: .library
         case .servers, .maps, .finder, .crosslink: .connections
         case .updates: .updates
         }
@@ -251,6 +253,7 @@ enum SettingsHeading: String, View {
         case .security: "Security"
         case .usage: "Usage"
         case .notifications: "Notifications"
+        case .libraryIndex: "Library Index"
         case .features: "Features"
         case .downloads: "Downloads"
         case .sharing: "Sharing"

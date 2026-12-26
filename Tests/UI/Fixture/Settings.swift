@@ -71,6 +71,12 @@ struct FixtureStorage: View {
 struct MacNotificationPreference: View {
     var body: some View { Toggle("System Notifications", isOn: .constant(true)) }
 }
+// This fixture has no authenticated account or local catalog.
+struct LibraryIndexSettings: View {
+    let session: AccountServices
+    var body: some View { EmptyView() }
+}
+
 struct AccountSettingsView: View {
     let session: AccountServices
     var body: some View { Section { Text("Test profile") } header: { SettingsHeading.profile } }
