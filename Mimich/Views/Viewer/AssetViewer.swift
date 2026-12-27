@@ -22,9 +22,13 @@ struct AssetViewer: View {
     @Environment(\.mimichPageRoute) private var page
     @Environment(\.mimichCardToolbarRoute) private var cardRoute
     @Environment(\.mimichPrimaryChromeHeight) private var primaryChromeHeight
-    @Environment(LibrarySession.self) private var session
+    @Environment(LibrarySession.self) private var window
+    private var session: LibrarySession? { catalog == nil ? window : nil }
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
-    @Bindable var model: AssetGridModel
+    let model: AssetGridModel
+    private var grid: AssetGridModel? { catalog == nil ? model : nil }
+    private var catalog: CatalogMedia? { window.services.catalog }
+    private var imageRevision: Int { session?.metadata.imageRevision ?? 0 }
     let item: AssetItem
     @Binding var playLive: Bool
     @Binding var sphereID: String?
@@ -74,16 +78,21 @@ struct AssetViewer: View {
         guard !returning, let playback else { return false }
         return pageFraction == 0 && pull.wrappedValue.distance == 0 && model.infoSwipeProgress == 0 &&
             playback.status == .playing && !playback.editing && viewer?.window == nil &&
-            session.sharing.presentation == nil && session.metadata.presentation == nil &&
+            window.sharing.presentation == nil && window.metadata.presentation == nil &&
             model.infoAnchor == nil && model.lastError == nil && !isZoomed && !playLive && stackID == nil
     }
 
-    private var timedSlide: String? { memoryPlaying && !item.isVideo ? item.id : nil }
+    private var timedSlide: String? {
+        guard memoryPlaying else { return nil }
+        // Poster-only videos advance on the same timer as still images.
+        if item.isVideo, catalog == nil || catalog?.playback(item.id) != nil { return nil }
+        return item.id
+    }
 
     private var controlsOpacity: Double { showsControls ? 1 - pull.wrappedValue.progress : 0 }
 
     var body: some View {
-        let placeRequest = !isPresentation && viewer?.window == nil && model.viewerID == item.id ? model.placeRequest : nil
+        let placeRequest = !isPresentation && viewer?.window == nil && model.viewerID == item.id ? grid?.placeRequest : nil
         media.anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
             isPresentation ? [:] : [ViewerFrameAnchors.stageKey: anchor]
         }
@@ -118,14 +127,14 @@ struct AssetViewer: View {
                 Button("Copy as File") { viewer.copy(asFile: true) }
                 Divider()
             }
-            if isPresentation {
+            if isPresentation, let model = grid {
                 Button { model.infoAnchor = .fullScreen } label: { Label("Info", systemImage: "info.circle") }
                 if model.source != .locked { Button("Show in All Photos") { viewer?.showInLibrary() } }
                 AssetsExportMenu(ids: [item.id])
                 if model.canMutate([item.id]), model.source != .locked {
                     Button("Move to Locked Folder") { Task { await model.moveToLockedFolder([item.id]) } }
                 }
-            } else {
+            } else if let model = grid {
                 AssetActionsMenu(model: model, asset: item, ids: [item.id], onDelete: onDelete, onTags: onTags)
             }
         }
@@ -136,20 +145,20 @@ struct AssetViewer: View {
         .focusEffectDisabled()
         .onAppear {
             isFocused = true
-            MimichPerformanceTrace.memoryCheckpoint("viewerOpened", session: session)
+            if let session { MimichPerformanceTrace.memoryCheckpoint("viewerOpened", session: session) }
         }
         .onDisappear {
             endLiveHold()
             cancelSteps()
             resetSwipe()
-            MimichPerformanceTrace.memoryCheckpoint("viewerClosed", session: session)
+            if let session { MimichPerformanceTrace.memoryCheckpoint("viewerClosed", session: session) }
         }
         .onChange(of: item.id) {
             endLiveHold()
             if let landing, landing.id == item.id { settleSwipe(landing.spring.animation) } else { resetSwipe() }
             isZoomed = false
             MimichUITrace.changed("viewer.asset")
-            MimichPerformanceTrace.memoryCheckpoint("viewerAssetChanged", session: session)
+            if let session { MimichPerformanceTrace.memoryCheckpoint("viewerAssetChanged", session: session) }
         }
         .onChange(of: swipeEnabled) { if !swipeEnabled && !returning { resetSwipe() } }
         .onChange(of: reduceMotion) { resetSwipe() }
@@ -161,7 +170,7 @@ struct AssetViewer: View {
         .onDeleteCommand { delete(command: false) }
         .onExitCommand { dismissAsset() }
         .sheet(isPresented: Binding(get: { stackID != nil }, set: { if !$0 { stackID = nil } })) {
-            if let stackID { AssetsStackBrowser(stackID: stackID, model: model) }
+            if let stackID, let model = grid { AssetsStackBrowser(stackID: stackID, model: model) }
         }
         .task(id: item.id) { await prefetchNeighbours() }
         .task(id: timedSlide) {
@@ -170,19 +179,20 @@ struct AssetViewer: View {
                 try await Task.sleep(for: .seconds(playback.duration))
                 // Hold the current photo while a slow preview finishes loading.
                 if let next = await model.neighbor(of: id, delta: 1), !next.isVideo {
-                    _ = await session.pipeline.thumbnail(next.id, size: .preview)
+                    _ = await window.pipeline.thumbnail(next.id, size: .preview)
                 }
                 try Task.checkCancellation()
                 playback.advance(from: id, in: model)
             } catch {}
         }
         .task(id: placeRequest) {
-            if let placeRequest { await model.resolveViewerPlace(placeRequest) }
+            if let placeRequest { await grid?.resolveViewerPlace(placeRequest) }
         }
     }
 
     /// As in Photos: ⌘⌫ deletes; ⌫ takes the photo out of an album, and deletes it elsewhere.
     private func delete(command: Bool) {
+        guard let model = grid else { return }
         if command || model.source.albumID == nil { onDelete([item.id]) } else { onRemove([item.id]) }
     }
 
@@ -197,7 +207,7 @@ struct AssetViewer: View {
                 ViewerPageTrack(animatableData: pageFraction) { fraction in
                     let step = fraction < 0 ? -1 : 1
                     mediaItem
-                        .id("\(item.id)-\(session.metadata.imageRevision)")
+                        .id("\(item.id)-\(imageRevision)")
                         .transition(mediaTransition)
                         .frame(width: width, height: geometry.size.height)
                         .offset(x: -fraction * travel)
@@ -242,11 +252,10 @@ struct AssetViewer: View {
 
     /// A peek uses a still, including for video. Only the committed asset owns playback and HDR work.
     @ViewBuilder private func preview(_ asset: AssetItem) -> some View {
-        let pipeline = session.pipeline
-        if let image = pipeline.viewerPreview(asset.id) {
+        if let image = window.pipeline.viewerPreview(asset.id) {
             Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
         } else {
-            RemoteThumbnail(pipeline: pipeline, assetID: asset.id)
+            RemoteThumbnail(pipeline: window.pipeline, assetID: asset.id)
                 .aspectRatio(max(0.2, min(5, asset.ratio)), contentMode: .fit)
         }
     }
@@ -351,7 +360,9 @@ struct AssetViewer: View {
         ZStack {
             if (returning && !flyingSphere) || (viewer?.window != nil && !isPresentation) {
                 Color.clear
-            } else if item.isVideo {
+            } else if let catalog, item.isVideo, let url = catalog.playback(item.id) {
+                OfflinePlayback(file: url, autoplay: videoPlaying, toggle: videoToggle, finished: videoFinished)
+            } else if item.isVideo, let session, let model = grid {
                 AssetVideoPlayer(client: session.client, assetID: item.id,
                                 sourceGrid: isPresentation ? nil : model,
                                 showsFullScreenToggle: !isPresentation,
@@ -368,7 +379,7 @@ struct AssetViewer: View {
                     .modifier(ViewerVideoOptionsPlacement(visible: !isPresentation || viewer?.controlsVisible != false))
                     .draggable(OriginalTransfer(id: item.id, isVideo: true, client: session.client))
             } else {
-                ZoomableImage(item: item, model: model, rotation: viewer?.rotation ?? 0, faces: faces,
+                ZoomableImage(item: item, model: grid, catalog: catalog, rotation: viewer?.rotation ?? 0, faces: faces,
                               canvasHeight: canvasHeight, settled: showsMedia && landing == nil && turnID == nil &&
                                 pageFraction == 0 && pull.wrappedValue.distance == 0 && model.viewerID == item.id,
                               flyingSphere: flyingSphere, sphereID: $sphereID, isZoomed: $isZoomed,
@@ -377,7 +388,7 @@ struct AssetViewer: View {
                     if pressed { beginLiveHold(.pointer) } else { endLiveHold(.pointer) }
                 }
                     .id(item.id)
-                if playLive, let videoID = item.livePhotoVideoID {
+                if playLive, let session, let videoID = item.livePhotoVideoID {
                     AssetVideoPlayer(
                         client: session.client, assetID: videoID,
                         showsControls: false, muteOverride: !livePhotoSound,
@@ -386,7 +397,10 @@ struct AssetViewer: View {
                         .id(videoID)
                         .allowsHitTesting(false)
                 }
-                if item.livePhotoVideoID != nil, !isZoomed {
+                if item.isVideo {
+                    Text("Video poster only").font(.callout).padding(8).background(.regularMaterial, in: Capsule())
+                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 12)
+                } else if item.livePhotoVideoID != nil, !isZoomed, grid != nil {
                     let rotated = abs((viewer?.rotation ?? 0) % 180) == 90
                     Color.clear
                         .aspectRatio(rotated ? 1 / item.ratio : item.ratio, contentMode: .fit)
@@ -435,11 +449,11 @@ struct AssetViewer: View {
     }
 
     private var viewerTools: MimichViewerTools {
-        MimichViewerTools(item: item, place: playback?.memory.title ?? placeTitle, isPrivate: model.source == .locked,
+        MimichViewerTools(item: item, place: playback?.memory.title ?? placeTitle, isPrivate: grid?.source == .locked,
                           back: AnyView(viewerBack),
                           leading: hasLeadingTools ? AnyView(viewerLeading) : nil,
                           title: item.date == nil && playback == nil && placeTitle == nil ? nil : AnyView(viewerTitle),
-                          actions: AnyView(viewerActions.environment(session)))
+                          actions: AnyView(viewerActions.environment(window)))
     }
 
     private var viewerBack: some View {
@@ -447,7 +461,7 @@ struct AssetViewer: View {
             .traceMimichElement(.viewerBack)
     }
 
-    private var hasLeadingTools: Bool { !item.isVideo || model.source == .locked && timelineLeadingControl != nil }
+    private var hasLeadingTools: Bool { !item.isVideo || grid?.source == .locked && timelineLeadingControl != nil }
 
     private var viewerLeading: some View {
         MimichToolbarButtonGroup {
@@ -455,14 +469,14 @@ struct AssetViewer: View {
                 zoomButton("Zoom Out", symbol: "minus", zoom: .zoomOut)
                 zoomButton("Zoom In", symbol: "plus", zoom: .zoomIn)
             }
-            if model.source == .locked, let timelineLeadingControl { timelineLeadingControl }
+            if grid?.source == .locked, let timelineLeadingControl { timelineLeadingControl }
         }
         .traceMimichFrame("viewerLeading", duringPush: true)
     }
 
     @ViewBuilder private var viewerTitle: some View {
         if item.date != nil || playback != nil || placeTitle != nil {
-            let place = model.isTrashPreview ? nil : placeTitle
+            let place = grid?.isTrashPreview == true ? nil : placeTitle
             let dateOnly = place == nil && playback == nil
             VStack(spacing: 1) {
                 if let playback {
@@ -489,8 +503,8 @@ struct AssetViewer: View {
     }
 
     private func viewerPlaceRow(_ place: String) -> some View {
-        let settled = !isPresentation && viewer?.window == nil && model.placeRequest != nil
-            && !model.isResolvingPlace(for: item.id)
+        let settled = !isPresentation && viewer?.window == nil && grid?.placeRequest != nil
+            && grid?.isResolvingPlace(for: item.id) == false
         // Only the text moves. Give the pin and date fixed positions even for long names.
         return ZStack {
             Text(verbatim: place)
@@ -510,9 +524,11 @@ struct AssetViewer: View {
     }
 
     @ViewBuilder private var viewerActions: some View {
-        if model.isTrashPreview, let navigation {
+        if catalog != nil {
+            AssetInfoButton(model: model, anchor: .viewer, step: step)
+        } else if model.isTrashPreview, let navigation {
             HStack(spacing: 2) {
-                infoButton
+                AssetInfoButton(model: model, anchor: .viewer, step: step)
                 Button { navigation.select(.trash) } label: {
                     Label("Open Trash", systemImage: "trash")
                         .lineLimit(1)
@@ -522,18 +538,14 @@ struct AssetViewer: View {
                 }
                 .buttonStyle(MimichControlStyle())
             }
-        } else {
-            viewerActionButtons
+        } else if let model = grid {
+            viewerActionButtons(model)
         }
     }
 
-    private var infoButton: some View {
-        AssetInfoButton(model: model, anchor: .viewer, step: step)
-    }
-
-    private var viewerActionButtons: some View {
+    private func viewerActionButtons(_ model: AssetGridModel) -> some View {
         MimichToolbarButtonGroup(spacing: MimichChromeMetrics.viewerToolSpacing(windowWidth: windowWidth)) {
-            infoButton
+            AssetInfoButton(model: model, anchor: .viewer, step: step)
             if model.source != .locked, model.source != .trash {
                 SharingMenu(assetIDs: [item.id], allowPublicLinks: model.canMutate([item.id]))
                     .labelStyle(ViewerShareLabel())
@@ -577,6 +589,7 @@ struct AssetViewer: View {
     }
 
     private func openStack() {
+        guard let model = grid, let session else { return }
         let id = item.id
         Task {
             do {
@@ -591,7 +604,7 @@ struct AssetViewer: View {
     }
 
     private var placeTitle: String? {
-        let title = isPresentation || viewer?.window != nil ? item.city : model.viewerPlaceTitle(for: item)
+        let title = isPresentation || viewer?.window != nil || grid == nil ? item.city : grid?.viewerPlaceTitle(for: item)
         return title.flatMap { $0.isEmpty ? nil : $0 }
     }
 
@@ -626,8 +639,12 @@ struct AssetViewer: View {
         }
     }
 
+    @ViewBuilder private func stripImage(_ asset: AssetItem) -> some View {
+        RemoteThumbnail(pipeline: window.pipeline, assetID: asset.id)
+    }
+
     private var filmstrip: some View {
-        let items = model.filmstrip(around: item.id)
+        let items = model.filmstrip(around: item.id, radius: 12)
         let peekID = pageFraction == 0 ? nil : landing?.outgoing.id ?? neighbour(pageFraction < 0 ? -1 : 1)?.id
         let width: CGFloat = 56
         let spacing: CGFloat = 6
@@ -643,7 +660,7 @@ struct AssetViewer: View {
                                 cancelSteps()
                                 if asset.id != item.id { model.open(asset.id) }
                             } label: {
-                                RemoteThumbnail(pipeline: session.pipeline, assetID: asset.id)
+                                stripImage(asset)
                                     .frame(width: width, height: 42)
                                     .mimichMediaZoom()
                                     .clipped()
@@ -752,13 +769,13 @@ struct AssetViewer: View {
     private func prefetchNeighbours() async {
         for delta in [1, -1] {
             if let next = await (isPresentation ? viewer?.neighbor(of: item.id, delta: delta) : model.neighbor(of: item.id, delta: delta)), !next.isVideo {
-                _ = await session.pipeline.thumbnail(next.id, size: .preview)
+                _ = await session?.pipeline.thumbnail(next.id, size: .preview)
             }
         }
     }
 
     private func beginLiveHold(_ source: LiveHold) {
-        guard item.livePhotoVideoID != nil, !playLive else { return }
+        guard grid != nil, item.livePhotoVideoID != nil, !playLive else { return }
         liveHold = source
         playLive = true
     }
@@ -795,7 +812,8 @@ struct AssetViewer: View {
         switch press.key {
         case .leftArrow: step(-1)
         case .rightArrow: step(1)
-        case .space where !isPresentation && model.memoryPlayback != nil: model.memoryPlayback?.toggle(in: model)
+        case .space where !isPresentation && model.memoryPlayback != nil:
+            model.memoryPlayback?.toggle(in: model)
         case .space where item.isVideo: videoToggle.toggle()
         case .space: beginLiveHold(.keyboard)
         case .escape, .return: dismissAsset()
@@ -805,7 +823,7 @@ struct AssetViewer: View {
         default:
             if press.characters == "z", press.modifiers.isEmpty, !item.isVideo {
                 onZoom(.toggle) // Photos' Z
-            } else if press.characters == "." {
+            } else if press.characters == ".", let model = grid {
                 Task { await model.toggleFavorite([item.id]) }
             } else {
                 return .ignored
@@ -815,7 +833,7 @@ struct AssetViewer: View {
     }
 
     private func dismissAsset() {
-        if model.infoAnchor != nil { model.infoAnchor = nil; return }
+        if let model = grid, model.infoAnchor != nil { model.infoAnchor = nil; return }
         cancelSteps()
         if isPresentation { viewer?.close() }
         else if let closeAction { closeAction() }
@@ -862,15 +880,24 @@ extension ImagePipeline {
     }
 }
 
+private extension View {
+    @ViewBuilder func viewerOriginalDrag(_ session: LibrarySession?, id: String, enabled: Bool) -> some View {
+        if let session, session.services.catalog == nil { macOriginalDraggable(OriginalTransfer(id: id, client: session.client), isEnabled: enabled) }
+        else { self }
+    }
+}
+
 /// Shows the cached thumbnail instantly, then the preview, and fetches the original once the
 /// user zooms in past 1×. Pinch or double-click to zoom, drag or scroll to pan. On an HDR display, HDR
 /// originals are drawn in extended dynamic range over the SDR preview.
 private struct ZoomableImage: View {
     @Environment(\.sphereFlightTile) private var sphereFlightTile
-    @Environment(LibrarySession.self) private var session
+    @Environment(LibrarySession.self) private var session: LibrarySession?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: AssetItem
-    let model: AssetGridModel
+    let model: AssetGridModel?
+    let catalog: CatalogMedia?
+    @State private var unavailable = false
     let rotation: Int
     var faces: [PeopleFace] = []
     let canvasHeight: CGFloat
@@ -899,9 +926,10 @@ private struct ZoomableImage: View {
     @State private var spherePreview: (image: CGImage, metadata: SphereMetadata)?
     @State private var opening = SphereOpening.waiting
 
+    private var localPreview: CGImage? { catalog == nil ? nil : session?.pipeline.cachedDisplayThumbnailForTransition(item.id) }
     private var inSphere: Bool { opening == .ready && sphereID == item.id && rotation % 360 == 0 }
     private var waitingForSphere: Bool {
-        item.projection.isCandidate && opening == .waiting && rotation % 360 == 0 && !interacted
+        catalog == nil && item.projection.isCandidate && opening == .waiting && rotation % 360 == 0 && !interacted
     }
 
     private var displayedScale: CGFloat { min(8, max(1, scale * (pinch?.magnification ?? 1))) }
@@ -909,7 +937,7 @@ private struct ZoomableImage: View {
     var body: some View {
         GeometryReader { geo in
             let swapsAxes = abs(rotation % 180) == 90
-            let bitmap = image ?? session.pipeline.viewerPreview(item.id)
+            let bitmap = image ?? localPreview ?? session?.pipeline.viewerPreview(item.id)
             let aspect = bitmap.map { Double($0.width) / Double($0.height) } ?? (item.ratio > 0 ? item.ratio : 1)
             let ratio = swapsAxes ? 1 / aspect : aspect
             let fit = AVMakeRect(aspectRatio: CGSize(width: ratio, height: 1), insideRect: CGRect(origin: .zero, size: geo.size))
@@ -933,9 +961,10 @@ private struct ZoomableImage: View {
                             }
                             .animation(.easeInOut(duration: 0.2), value: faces.isEmpty)
                         }
-                        .macOriginalDraggable(OriginalTransfer(id: item.id, client: session.client),
-                                              isEnabled: displayedScale <= 1)
+                        .viewerOriginalDrag(session, id: item.id, enabled: displayedScale <= 1)
                         .simultaneousGesture(livePress, isEnabled: item.livePhotoVideoID != nil && displayedScale <= 1)
+                } else if unavailable {
+                    ContentUnavailableView("Unavailable Offline", systemImage: "icloud.slash")
                 } else if let hash = item.thumbhash, let placeholder = ThumbHash.image(base64: hash) {
                     Image(decorative: placeholder, scale: 1)
                         .resizable()
@@ -1016,7 +1045,7 @@ private struct ZoomableImage: View {
     }
 
     @ViewBuilder private func panoramaControls(_ fill: PanoramaFill?) -> some View {
-        if let spherePreview, rotation % 360 == 0, item.projection != .flat {
+        if let spherePreview, let model, rotation % 360 == 0, item.projection != .flat {
             SpherePhoto(item: item, model: model, preview: spherePreview.image, metadata: spherePreview.metadata,
                         settled: settled, canOpen: !interacted && !holdingPhoto, flatZoomed: displayedScale > 1,
                         zoomRequest: zoomRequest, sphereID: $sphereID, isZoomed: $isZoomed, opening: $opening)
@@ -1114,7 +1143,15 @@ private struct ZoomableImage: View {
     }
 
     private func load() async {
-        let pipeline = session.pipeline
+        if let catalog {
+            let bitmap = await catalog.launch.artwork(item.id, preview: true, saved: catalog.saved(item.id))
+            guard !Task.isCancelled, catalog.launch.lease.valid else { return }
+            if let bitmap {
+                image = bitmap
+            } else { unavailable = true }
+            return
+        }
+        guard let pipeline = session?.pipeline else { return }
         image = pipeline.viewerPreview(item.id)
         let result = await pipeline.viewerPhoto(item.id)
         guard !Task.isCancelled else { return }
@@ -1131,6 +1168,7 @@ private struct ZoomableImage: View {
     /// otherwise the SDR original once zoomed. One task, restarted when either input changes,
     /// so a zoom during the HDR load doesn't download the original twice.
     private func loadDetail() async {
+        guard let session, catalog == nil else { return }
         var hdr: CGImage?
         if showHDR, HDRPhotos.displaySupportsHDR, await isHDRCandidate() {
             let size = hasOriginal ? Self.zoomedHDRPixelSize : HDRPhotos.screenPixelSize
@@ -1151,7 +1189,7 @@ private struct ZoomableImage: View {
     private func isHDRCandidate() async -> Bool {
         if let hdrCandidate { return hdrCandidate }
         if item.projection.isCandidate && !hasOriginal { return false }
-        guard let asset = await model.viewerAsset(item.id), !Task.isCancelled else { return false }
+        guard let asset = await model?.viewerAsset(item.id), !Task.isCancelled else { return false }
         if asset.photoProjection.isCandidate && !hasOriginal { return false }
         hdrCandidate = HDRPhotos.mayContainHDR(mimeType: asset.originalMimeType)
         return hdrCandidate ?? false

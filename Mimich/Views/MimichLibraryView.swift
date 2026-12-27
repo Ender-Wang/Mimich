@@ -19,7 +19,7 @@ struct MimichLibraryView: View {
                     navigation.openTimeline(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
                 }
                 .browseSection("taken", in: position)
-                if GridArrangement.supportsDateAdded(session.version) {
+                if session.services.catalog != nil || GridArrangement.supportsDateAdded(session.version) {
                     assetRow(.recentlyAdded, title: "Recently Added", icon: MimichSymbol.recentlyAdded) {
                         navigation.openTimeline(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
                     }
@@ -81,9 +81,9 @@ struct MimichLibraryView: View {
         .mimichSlidingPageContent()
         .modifier(MimichBrowsePresentation(preview: $preview))
         .task {
-            guard !session.sharing.data.finished, let library = session.services.libraryIndex else { return }
-            savedPartners = await library.read([IndexedShare].self, .partners) ?? []
-            savedLinks = await library.read([IndexedShare].self, .sharedLinks) ?? []
+            guard !session.sharing.data.finished, let library = session.services.catalogReader else { return }
+            savedPartners = await library.read([IndexedShare].self, .partners, key: "") ?? []
+            savedLinks = await library.read([IndexedShare].self, .sharedLinks, key: "") ?? []
         }
         .task(id: session.version?.description) {
             guard !session.services.deferringCatalogRefresh, let version = session.version, version.major >= 3 else { return }
@@ -100,7 +100,7 @@ struct MimichLibraryView: View {
         var ids = ["favorites", "memories"]
         if session.features.facialRecognition { ids.append("people") }
         ids.append("taken")
-        if GridArrangement.supportsDateAdded(session.version) { ids.append("added") }
+        if session.services.catalog != nil || GridArrangement.supportsDateAdded(session.version) { ids.append("added") }
         ids.append("archive")
         if session.sharing.partnersAvailable { ids.append("partners") }
         if session.sharing.linksAvailable { ids.append("links") }
@@ -111,8 +111,8 @@ struct MimichLibraryView: View {
     private var utilitiesBar: some View {
         MimichLibraryUtilities(showsTags: session.exploreTagsEnabled,
                                showsFolders: session.services.explorePreferences?.folders?.enabled == true,
-                               showsWorkflows: session.libraryWorkflows != nil,
-                               showsLockedFolder: session.client.exploreSupportsLockedFolder) { item, _ in
+                               showsWorkflows: session.services.catalog != nil || session.libraryWorkflows != nil,
+                               showsLockedFolder: session.services.catalog?.launch.supportsLockedFolder ?? session.client.exploreSupportsLockedFolder) { item, _ in
             if item == .workflows { navigation.openPage(item) }
             else { navigation.select(item) }
         }

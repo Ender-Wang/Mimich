@@ -79,6 +79,8 @@ def browsing():
     yield section(grid[grid.index("struct ThumbnailCell<"):], "        Color.clear\n            .aspectRatio(",
                   "            .onScrollVisibilityChange")
     yield "} }"
+    thumbnails = (views / "Albums/RemoteThumbnail.swift").read_text()
+    yield section(thumbnails, "struct TimelineTilePlaceholder:", "/// Square, cropped thumbnail")
     cards = (views / "MimichBrowseRows.swift").read_text()
     yield cards[:cards.index("@MainActor\nstruct MimichBrowsePreview")]
     yield section(cards, "private struct MimichPersonCard", "struct MimichMemoriesRow")

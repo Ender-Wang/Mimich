@@ -220,7 +220,7 @@ struct MimichPageToolbarHost: View, Animatable {
         let tools = controls[pageHandoff.target ?? pageHandoff.current]
         return .init(windowWidth: windowWidth, preferredTabWidth: tabStyle.tabWidth,
                      count: CGFloat(MimichTab.allCases.count), gaps: MimichTabStyle.gaps,
-                     hasIndex: session.services.libraryIndex != nil,
+                     hasIndex: session.services.libraryIndex != nil || session.services.catalog != nil,
                      needsBackAndTools: navigation.canGoBack && tools?.leading != nil)
     }
     private var pageBackInset: CGFloat {
@@ -261,13 +261,17 @@ struct MimichPageToolbarHost: View, Animatable {
                     ZStack(alignment: .trailing) {
                         slot(leading: false, width: layout.trailingWidth, trailingInset: layout.inset)
                         HStack(spacing: MimichChromeMetrics.pillClusterInset) {
-                            if let sync = session.services.libraryIndex?.background {
-                                LibraryIndexButton(sync: sync, presented: $showingIndex)
-                                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                            if let catalog = session.services.catalog {
+                                CatalogToolbarActions(launch: catalog.launch)
+                            } else {
+                                if let sync = session.services.libraryIndex?.background {
+                                    LibraryIndexButton(sync: sync, presented: $showingIndex)
+                                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                                }
+                                AccountMenu(services: session.services, compact: true)
+                                    .adaptiveGlass(in: Circle(), interactive: true)
+                                    .traceMimichFrame("windowAccount", immediately: true, duringPush: true)
                             }
-                            AccountMenu(services: session.services, compact: true)
-                                .adaptiveGlass(in: Circle(), interactive: true)
-                                .traceMimichFrame("windowAccount", immediately: true, duringPush: true)
                         }
                         .modifier(MimichToolbarItemMorph(progress: shownProgress, arriving: false, hasBoth: false))
                         .allowsHitTesting(!switchingViewer && shownProgress == 0)
@@ -753,8 +757,12 @@ struct MimichNavigationBar<History: View, Promoted: View>: View {
             HStack {
                 history()
                 Spacer(minLength: 0)
-                AccountMenu(services: session.services, compact: true)
-                    .adaptiveGlass(in: Circle())
+                if let catalog = session.services.catalog {
+                    CatalogToolbarActions(launch: catalog.launch)
+                } else {
+                    AccountMenu(services: session.services, compact: true)
+                        .adaptiveGlass(in: Circle())
+                }
             }
         }
     }

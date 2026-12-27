@@ -15,6 +15,14 @@ enum SidebarItem: Hashable {
     case workflows
     case placeCard(PlaceCard)
 
+    fileprivate var requiresVerifiedAccount: Bool {
+        switch self {
+        case .duplicates, .largeFiles, .geolocation, .workflows, .explore(.locked),
+             .archive, .trash, .sharedLinkAssets, .sharedLinks, .partners, .partner: true
+        default: false
+        }
+    }
+
     fileprivate var primaryTimelineSource: GridSource? {
         switch self {
         case .library: .library
@@ -80,7 +88,7 @@ struct MainView: View {
         .environment(\.toolbarCompact, toolbarCompact)
         .environment(\.showsToolbarSearch, false)
         .environment(navigation)
-        .modifier(UploadDropModifier(queue: session.upload)) // Upload
+        .modifier(UploadDropModifier(queue: session.services.catalog == nil ? session.upload : nil)) // Upload
         .modifier(AlbumPresentation()) // Albums
         .onChange(of: session.albumActions.navigationAlbumID) { _, id in
             if let id {
@@ -89,9 +97,9 @@ struct MainView: View {
             }
         }
         .task(id: MacIntegrationRouter.shared.libraryRequestID) {
-            await openLibraryDestination()
+            if session.services.catalog == nil { await openLibraryDestination() }
         }
-        .focusedSceneValue(\.librarySession, session)
+        .focusedSceneValue(\.librarySession, session.services.catalog == nil ? session : nil)
         .focusedSceneValue(\.pageNavigation, navigation)
         .focusedSceneValue(\.searchActions, SearchActions(
             find: { revealSearchControls(); navigation.selectRoot(.search); search.focus() },
@@ -141,6 +149,9 @@ struct MainView: View {
         .onChange(of: displayedPage, initial: true) { old, page in
             if old != page { session.endSelection() }
             navigationScroll.changeRoute(page)
+        }
+        .onChange(of: navigation.activeDestination, initial: true) { _, destination in
+            session.services.catalog?.launch.browser.page = destination
         }
         .onChange(of: navigation.card(for: navigation.item)) { session.endSelection() }
         .onChange(of: search.expanded) { _, expanded in
@@ -336,6 +347,14 @@ private struct WindowDestinationView: View {
     @Binding var catalogSearch: CatalogSearch
 
     var body: some View {
+        if session.services.catalog != nil, item.requiresVerifiedAccount {
+            ContentUnavailableView("Reconnect to continue", systemImage: "wifi.slash")
+        } else {
+            destination
+        }
+    }
+
+    @ViewBuilder private var destination: some View {
         switch item {
         case .library:
             AssetGridContainer(source: .library, title: String(localized: "Photos"))

@@ -48,7 +48,6 @@ struct ExploreMapView: View {
     @Environment(\.pageSwipePreview) private var pagePreview
     @Environment(LibrarySession.self) private var session
     @Environment(PageNavigation.self) private var navigation
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.mimichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
     @WindowValue(\.heatmap) private var heatmap
@@ -58,14 +57,10 @@ struct ExploreMapView: View {
     @State private var retry = 0
     @State private var styleError: String?
     @State private var placeError: String?
-    @State private var scrollOffset: CGFloat = 0
     @State private var clusterTask: Task<Void, Never>?
-    @FocusState private var focusedPlace: SidebarItem?
 
     private var state: ExploreMapWindowState { ExploreMapWindowState.forWindow(session) }
     private var filters: ExploreMapFilters { state.filters }
-    // Give white streets contrast against the same neutral surface used behind the cards.
-    private var placesBackground: Color { ExploreMapSurface.background(for: colorScheme) }
     private var railTopInset: CGFloat {
         primaryChromeHeight + (usesNativeToolbar ? MimichChromeMetrics.secondaryPillTopInset : MimichChromeMetrics.secondaryRowHeight)
     }
@@ -78,11 +73,20 @@ struct ExploreMapView: View {
     }
 
     var body: some View {
-        MimichCardReveal(destination: placeCard, cover: placeCover, onReturn: { focusedPlace = $0 }) { phase in
-            catalog(phase)
-                .mimichPageToolbar { mapZoomControls } actions: { mapFiltersControl }
-        } detail: { card in
-            if case .placeCard(.city(_, let city)) = card { ExplorePlaceTimeline(city: city) }
+        MapCatalog(position: session.browsing.map, sort: placeSort,
+                   places: state.places.filter { !session.services.hiddenAssetIDs.contains($0.id) },
+                   destination: placeCard, cover: placeCover,
+                   openPlaces: { navigation.select(.explore(.places)) }, openCard: { navigation.openCard($0) }) {
+            map
+        } thumbnail: { id in
+            RemoteThumbnail(pipeline: session.pipeline, assetID: id, size: .preview,
+                            placeholderSystemImage: MimichSymbol.location, sizedSurface: .mapPlace)
+        } leading: {
+            mapZoomControls
+        } actions: {
+            mapFiltersControl
+        } detail: { _, city in
+            ExplorePlaceTimeline(city: city)
         }
         .task(id: "\(filterKey)-\(retry)") { await loadMarkers() }
         .task(id: histogramKey) { await loadHistogram() }
@@ -106,49 +110,6 @@ struct ExploreMapView: View {
         } message: { Text(placeError ?? "") }
     }
 
-    private func catalog(_ phase: MimichCardCatalogPhase) -> some View {
-        GeometryReader { geometry in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Group {
-                        // Keep the list's scroll position while releasing the renderer behind a settled timeline.
-                        if phase == .covered { Color.clear }
-                        else { map }
-                    }
-                    .frame(height: max(380, geometry.size.height - 86))
-                    .browseItem("map")
-                    placesList.padding(.bottom, 18)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .suppressHoverWhileScrolling()
-            .rememberPosition(session.browsing.map, ids: ["map"] + state.places.map { "city." + $0.city },
-                              scope: BrowseScope(order: placeSort.rawValue))
-            .background(placesBackground)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
-                if !usesNativeToolbar { scrollOffset = offset }
-            }
-            // Move the scroll host so a native map mounted mid-push shares its position.
-            .mimichSlidingPageContent()
-            .overlay(alignment: .top) {
-                if !usesNativeToolbar {
-                    HStack {
-                        mapZoomControls
-                        Spacer()
-                        mapFiltersControl
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: MimichChromeMetrics.secondaryRowHeight)
-                    .padding(.top, primaryChromeHeight)
-                    .offset(y: -scrollOffset)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .clipped()
-                    .mimichPageControlsHandoff()
-                }
-            }
-        }
-    }
-
     private func placeCover(_ route: SidebarItem) -> CGImage? {
         guard case .placeCard(.city(let id, _)) = route else { return nil }
         return session.pipeline.cachedDisplayThumbnailForTransition(id, surface: .mapPlace)
@@ -161,7 +122,7 @@ struct ExploreMapView: View {
             labels: photon.preferences.enabled ? state.labels : [:],
             heatmap: heatmap, pipeline: session.pipeline,
             onOpen: { open(bbox: $0.bbox) },
-            onLookup: photon.preferences.enabled ? { cluster in Task { await resolve(cluster, userInitiated: true) } } : nil,
+            onLookup: session.services.catalog == nil && photon.preferences.enabled ? { cluster in Task { await resolve(cluster, userInitiated: true) } } : nil,
             onCamera: { region, zoomLevel, movedByUser in
                 session.services.maps?.center = MapArea(latitude: region.center.latitude, longitude: region.center.longitude)
                 state.region = region
@@ -244,39 +205,6 @@ struct ExploreMapView: View {
             .traceMimichFrame("mapFilters", duringPush: true)
     }
 
-    private var placesList: some View {
-        MimichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: { navigation.select(.explore(.places)) }, showsCoverGrid: true) {
-            ForEach(state.places.filter { !session.services.hiddenAssetIDs.contains($0.id) }) { place in
-                placeCard(id: place.id, city: place.city)
-            }
-        }
-    }
-
-    private func placeCard(id: String, city: String) -> some View {
-        let card = SidebarItem.placeCard(.city(id: id, name: city))
-        return Button {
-            navigation.openCard(card)
-        } label: {
-            VStack(spacing: 6) {
-                MimichCatalogCover(route: card) {
-                    RemoteThumbnail(pipeline: session.pipeline, assetID: id, size: .preview,
-                                    placeholderSystemImage: MimichSymbol.location, sizedSurface: .mapPlace)
-                }
-                .accessibilityHidden(true)
-                Text(verbatim: city)
-                    .font(.callout.weight(.medium))
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .mimichMediaTarget()
-        .traceMimichElement(.libraryCard)
-        .focused($focusedPlace, equals: card)
-        .browseItem("city." + city)
-    }
-
     private func mapButton(_ symbol: String, title: LocalizedStringKey, element: MimichUIElement,
                            action: @escaping () -> Void) -> some View {
         Button {
@@ -338,8 +266,13 @@ struct ExploreMapView: View {
                 fitInitialMarkers()
                 recluster()
             }
-            let loaded = try await session.client.exploreMarkers(favorites: filters.favorites, archived: filters.archived,
-                partners: filters.partners, after: filters.afterDay, before: filters.beforeDay)
+            let loaded: [ExploreMarker]
+            if let catalog = session.services.catalog {
+                loaded = try await catalog.launch.browser.mapMarkers(filters.query(bbox: "-180,-90,180,90"))
+            } else {
+                loaded = try await session.client.exploreMarkers(favorites: filters.favorites, archived: filters.archived,
+                    partners: filters.partners, after: filters.afterDay, before: filters.beforeDay)
+            }
             guard !Task.isCancelled, filterKey == key else { return }
             let hidden = session.services.hiddenAssetIDs
             let sort = placeSort
@@ -381,6 +314,13 @@ struct ExploreMapView: View {
     private func loadHistogram() async {
         let key = histogramKey
         guard state.histogramKey != key else { return }
+        if let launch = session.services.catalog?.launch {
+            guard let months = try? await launch.store.locationMonths(favorites: filters.favorites, lease: launch.lease),
+                  launch.lease.valid, !Task.isCancelled, histogramKey == key else { return }
+            state.histogram = MapTimeline(months.map { TimeBucket(timeBucket: $0.0, count: $0.1) })
+            state.histogramKey = key
+            return
+        }
         let query = ExploreMapQuery(bbox: "-180,-90,180,90", favorites: filters.favorites, archived: filters.archived,
                                    partners: filters.partners, after: nil, before: nil).timeline
         if let buckets = try? await session.client.timeBuckets(query), !Task.isCancelled, histogramKey == key {
@@ -401,7 +341,7 @@ struct ExploreMapView: View {
                 state.clusters = result
                 traceMapCanvas("clustersPublished")
             }
-            if photon.preferences.enabled && photon.preferences.automatic {
+            if session.services.catalog == nil && photon.preferences.enabled && photon.preferences.automatic {
                 for cluster in result.prefix(3) {
                     guard !Task.isCancelled else { return }
                     await resolve(cluster, userInitiated: false)

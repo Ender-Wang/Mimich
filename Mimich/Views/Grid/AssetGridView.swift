@@ -181,7 +181,7 @@ struct AssetGridHost<Header: View>: View {
     private var usesAlbumToolbar: Bool { usesNativeToolbar && model.source.albumID != nil }
     private var usesToolbarViewOptions: Bool { usesTitlebarTimelineControls || usesAlbumToolbar }
 
-    private var supportsDateAdded: Bool { GridArrangement.supportsDateAdded(session.version) }
+    private var supportsDateAdded: Bool { session.services.catalog != nil || GridArrangement.supportsDateAdded(session.version) }
 
     private var timelineControlsTop: CGFloat? { timelineChromeTop.map { $0 + primaryChromeHeight } }
 
@@ -348,7 +348,7 @@ struct AssetGridHost<Header: View>: View {
 
     private func timelineOptions(height: CGFloat, width: CGFloat? = nil) -> some View {
         MimichTimelineViewOptions(model: model, scope: .timeline(model, in: session), supportsDateAdded: supportsDateAdded,
-                                   showsUtilities: usesTitlebarTimelineControls, utilities: utilities,
+                                   showsUtilities: usesTitlebarTimelineControls && session.services.catalog == nil, utilities: utilities,
                                    onDelete: requestDelete, onTags: requestTagChange,
                                    height: height, width: width, columnZoom: columnZoom)
             .modifier(GridInfoTool(model: model, width: width ?? height, height: height))
@@ -662,7 +662,7 @@ struct AssetGridHost<Header: View>: View {
 
     /// Face names and Manage Faces, for an open photo, as Photos has them.
     private var canShowFaces: Bool {
-        viewerItem?.isVideo == false && session.features.facialRecognition && photoFaces.supported
+        session.services.catalog == nil && viewerItem?.isVideo == false && session.features.facialRecognition && photoFaces.supported
     }
 
     private var removalTitle: String {
@@ -777,7 +777,7 @@ struct AssetGridHost<Header: View>: View {
         Button { Exporter.exportOriginals(ids, session: session) } label: {
             toolbarActionLabel("Download", symbol: "arrow.down.to.line", compact: compact)
         }
-        .disabled(ids.isEmpty)
+        .disabled(ids.isEmpty || session.services.catalog != nil)
         .help("Export Unmodified Original…")
     }
 
@@ -1463,6 +1463,7 @@ struct AssetGridView: View {
 
     /// As in Photos: ⌘⌫ deletes; ⌫ takes the photos out of an album, and deletes them elsewhere.
     private func delete(_ ids: [String], command: Bool) {
+        guard session.services.catalog == nil else { return }
         guard !ids.isEmpty else { return }
         if command || model.source.albumID == nil { onDelete(ids) } else { onRemove(ids) }
     }
@@ -1886,7 +1887,7 @@ private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
                     if let preview {
                         Button { preview.wrappedValue = asset.id } label: { Label("Preview", systemImage: "eye") }
                     }
-                    menu(asset)
+                    if model.session?.services.catalog == nil { menu(asset) }
                 }
         } else {
             content.allowsHitTesting(false)
@@ -1894,7 +1895,9 @@ private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
     }
 
     @ViewBuilder private func dragSource(_ content: Content, for asset: AssetItem) -> some View {
-        if #available(macOS 26, *) {
+        if model.session?.services.catalog != nil {
+            content
+        } else if #available(macOS 26, *) {
             content.macOriginalContainerItem(model.macOriginalTransfer(asset.id, isVideo: asset.isVideo, client: client))
         } else {
             // Locked items can still be dragged out as files.

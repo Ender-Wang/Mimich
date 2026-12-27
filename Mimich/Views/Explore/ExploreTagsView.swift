@@ -28,8 +28,10 @@ struct ExploreTagsView: View {
             .buttonStyle(MimichControlStyle(row: true))
             .help(tag.value)
             .contextMenu {
-                Button("Edit Tag…") { editing = tag; name = tag.name; color = tag.color ?? ""; showingEditor = true }
-                Button("Delete Tag…", role: .destructive) { deleting = tag }
+                if session.services.catalog == nil {
+                    Button("Edit Tag…") { editing = tag; name = tag.name; color = tag.color ?? ""; showingEditor = true }
+                    Button("Delete Tag…", role: .destructive) { deleting = tag }
+                }
             }
         }
         .overlay {
@@ -41,6 +43,7 @@ struct ExploreTagsView: View {
                 Button { editing = nil; name = ""; color = ""; showingEditor = true } label: {
                     MimichToolbarIcon(title: "New Tag", symbol: "plus")
                 }
+                .disabled(session.services.catalog != nil)
             }
         }
         .task { await reload() }

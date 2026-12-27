@@ -108,14 +108,18 @@ struct UploadProgressView: View {
 }
 
 struct UploadDropModifier: ViewModifier {
-    let queue: UploadQueue
+    let queue: UploadQueue?
     var albumID: String?
     @State private var targeted = false
     func body(content: Content) -> some View {
-        content
-            .onDrop(of: [UTType.fileURL], delegate: UploadFileDrop(queue: queue, albumID: albumID, targeted: $targeted))
-            .overlay { if targeted { RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 3).allowsHitTesting(false) } }
-            .animation(.easeOut(duration: 0.15), value: targeted)
+        if let queue {
+            content
+                .onDrop(of: [UTType.fileURL], delegate: UploadFileDrop(queue: queue, albumID: albumID, targeted: $targeted))
+                .overlay { if targeted { RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor, lineWidth: 3).allowsHitTesting(false) } }
+                .animation(.easeOut(duration: 0.15), value: targeted)
+        } else {
+            content
+        }
     }
 
     static func enqueue(_ providers: [NSItemProvider], queue: UploadQueue, albumID: String?) -> Bool {

@@ -133,6 +133,11 @@ struct AssetItem: Identifiable, Hashable, Sendable {
         }
     }
 
+    init(saved photo: OfflinePhoto) {
+        self.init(id: photo.id, ownerId: nil, isVideo: photo.isVideo, isFavorite: photo.isFavorite, isTrashed: false,
+                  thumbhash: nil, ratio: 1, durationMS: nil, date: photo.date, livePhotoVideoID: nil, stackCount: nil)
+    }
+
     init(indexed row: IndexedAsset) {
         self.init(id: row.id, ownerId: row.owner, isVideo: row.video, isFavorite: row.favorite,
                   isTrashed: false, thumbhash: row.thumbhash, ratio: row.ratio, durationMS: row.duration,
@@ -298,6 +303,7 @@ final class AssetGridModel {
 
     func viewerAsset(_ id: String) async -> AssetResponse? {
         guard let session, id == viewerID, !Task.isCancelled else { return nil }
+        if let catalog = session.services.catalog { return await catalog.detail(id) }
         let revision = session.metadata.revision
         if viewerDetail?.revision != revision {
             viewerDetail?.task.cancel()
@@ -554,7 +560,8 @@ final class AssetGridModel {
     @ObservationIgnored private var preparedCatalogLease: IndexLease?
     @ObservationIgnored private var localCollection: IndexedCollection?
     @ObservationIgnored private var restricted: IndexedCardTimeline?
-    private var showingCatalog: Bool { localSelection != nil || localCollection != nil || restricted != nil }
+    private var offlineSections: [String: CatalogBrowser.Section] = [:]
+    private var showingCatalog: Bool { !offlineSections.isEmpty || localSelection != nil || localCollection != nil || restricted != nil }
 
     private var collectionKey: String? {
         if case .explore(.folder(let path)) = source { return IndexedCollection.folder(path) }
@@ -677,7 +684,7 @@ final class AssetGridModel {
         return sections.filter { $0.assets == nil }.count
     }
 
-    private var dateAdded: Bool { GridArrangement.supportsDateAdded(session?.version) }
+    private var dateAdded: Bool { session?.services.catalog != nil || GridArrangement.supportsDateAdded(session?.version) }
 
     /// The source's timeline filters with the page's view options applied.
     private var timelineQuery: TimelineQuery? {
@@ -704,7 +711,7 @@ final class AssetGridModel {
             && (localSelection.camera || localSelection.favorites || localSelection.videos != nil)
     }
 
-    var isPaged: Bool { !usesIndexedMonths && (source.timelineQuery == nil || searchesTimeline || filtersByCameraMetadata) }
+    var isPaged: Bool { session?.services.catalog == nil && !usesIndexedMonths && (source.timelineQuery == nil || searchesTimeline || filtersByCameraMetadata) }
     var showsSectionHeaders: Bool {
         switch source { case .search, .filteredSearch, .largeFiles: false; default: true }
     }
@@ -876,6 +883,7 @@ final class AssetGridModel {
         cancelLoading()
         pageTask = nil
         changeArrangement(to: candidate.arrangement)
+        offlineSections = candidate.offlineSections
         sections = candidate.sections
         nextPage = candidate.nextPage
         cameraUploadMonths = candidate.cameraUploadMonths
@@ -966,6 +974,7 @@ final class AssetGridModel {
     }
 
     private func endLocalRead() {
+        offlineSections = [:]
         localSelection = nil
         localCollection = nil
         restricted = nil
@@ -1048,6 +1057,35 @@ final class AssetGridModel {
     @discardableResult
     private func loadLocalSection(_ id: String, startingWith initial: [AssetItem] = []) -> Task<Void, Never> {
         if let task = localTasks[id] { return task }
+        if let browser = session?.services.catalog?.launch.browser {
+            guard let section = offlineSections[id] else { return Task {} }
+            let generation = loadGeneration
+            let task = Task { [weak self] in
+                do {
+                    var items: [AssetItem] = []
+                    var offset = 0
+                    let total = section.selection == nil ? section.members.count : section.count
+                    while offset < total {
+                        let size = min(LibraryIndexStore.localPageSize, total - offset)
+                        let rows = try await browser.rows(section, offset: offset, limit: size)
+                        guard browser.lease.valid, !Task.isCancelled, self?.loadGeneration == generation else { return }
+                        items += rows.map(AssetItem.init(indexed:))
+                        offset += size
+                    }
+                    guard let self, generation == loadGeneration, browser.lease.valid, !Task.isCancelled,
+                          let slot = sections.firstIndex(where: { $0.id == id }) else { return }
+                    // Leave a known month as placeholders until its membership is available.
+                    guard total > 0 || section.count == 0 else { return }
+                    sections[slot].assets = items
+                    sections[slot].count = items.count
+                    rebuildIndex()
+                } catch {
+                    if self?.loadGeneration == generation { self?.localTasks[id] = nil }
+                }
+            }
+            localTasks[id] = task
+            return task
+        }
         guard let library = session?.services.libraryIndex else { return Task {} }
         let query = localSelection
         let collection = localCollection
@@ -1107,6 +1145,25 @@ final class AssetGridModel {
         return task
     }
 
+    private func loadCatalog(_ browser: CatalogBrowser, generation: UUID) async {
+        let directory = try? await browser.gridSections(source)
+        guard generation == loadGeneration, browser.lease.valid, !Task.isCancelled else { return }
+        guard let directory else {
+            state = .failed(String(localized: "Reconnect to load this collection."))
+            return
+        }
+        offlineSections = Dictionary(uniqueKeysWithValues: directory.map { ($0.id, $0) })
+        sections = directory.map {
+            GridSection(id: $0.id, title: $0.id.isEmpty || $0.id == "results" ? nil : ImmichDate.monthTitle($0.id), count: $0.count)
+        }
+        rebuildIndex()
+        state = .loaded
+        for section in directory.prefix(2) {
+            guard generation == loadGeneration, browser.lease.valid, !Task.isCancelled else { return }
+            await loadLocalSection(section.id).value
+        }
+    }
+
     private func performReload(options: GridArrangement?) async {
         guard let session else { return }
         let generation = loadGeneration
@@ -1130,6 +1187,21 @@ final class AssetGridModel {
         if changed, session.services.libraryIndex != nil, catalogSelection != nil {
             sections = []
             rebuildIndex()
+        }
+        if let catalog = session.services.catalog {
+            if catalog.savedOnly {
+                guard let items = catalog.savedItems(for: source, options: options ?? GridArrangement()) else {
+                    state = .failed(String(localized: "Reconnect to load this collection."))
+                    return
+                }
+                sections = []
+                rebuildIndex()
+                append(items)
+                state = .loaded
+            } else {
+                await loadCatalog(catalog.launch.browser, generation: generation)
+            }
+            return
         }
         if let library = session.services.libraryIndex { await restoreCatalog(library, generation: generation) }
         guard generation == loadGeneration, !Task.isCancelled else { return }

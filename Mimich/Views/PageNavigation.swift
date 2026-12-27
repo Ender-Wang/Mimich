@@ -15,6 +15,12 @@ import SwiftUI
     private(set) var isGoingBack = false
     var item: SidebarItem { selection ?? .library }
     var displayedItem: SidebarItem { displayedItem(for: item) }
+    /// Place cards render inside their parent and cannot open as standalone pages.
+    var activeDestination: SidebarItem {
+        guard let detail = cards[item]?.last else { return item }
+        if case .placeCard = detail { return item }
+        return detail
+    }
 
     private func displayedItem(for item: SidebarItem) -> SidebarItem {
         if let stack = cards[item], stack.first?.isWindowPageDetail == true, let page = stack.last { return page }

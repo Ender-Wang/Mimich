@@ -133,6 +133,10 @@ struct ExplorePlacesView: View {
             loading = true
             error = nil
             defer { loading = false }
+            if let browser = session.services.catalog?.launch.browser {
+                cities = await browser.cities()
+                return
+            }
             if cities.isEmpty, let index = session.services.libraryIndex {
                 let local = await index.localLocations()
                 guard !Task.isCancelled else { return }
@@ -334,6 +338,10 @@ struct ExploreFoldersView: View {
         .task {
             let library = session.services.libraryIndex
             let ticket = library?.lease
+            if let browser = session.services.catalog?.launch.browser {
+                roots = ExploreFolderNode.tree(await browser.read([String].self, .folders) ?? [])
+                return
+            }
             if let paths = await library?.read([String].self, .folders) { roots = ExploreFolderNode.tree(paths) }
             do {
                 let paths = try await session.client.explorePaths()

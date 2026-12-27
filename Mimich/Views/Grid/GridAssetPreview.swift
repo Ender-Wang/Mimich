@@ -111,6 +111,7 @@ struct GridAssetPreview: View {
 
     @FocusState private var focused: Bool
     @State private var phase = GridPreviewPhase.source
+    @State private var unavailable = false
     @AuditedBitmap(.viewerTransition) private var preview: CGImage?
 
     var body: some View {
@@ -159,7 +160,10 @@ struct GridAssetPreview: View {
         }
         .task {
             let image = await session.pipeline.thumbnail(asset.id, size: .preview)
-            if !Task.isCancelled, phase.expanded { preview = image }
+            if !Task.isCancelled, phase.expanded {
+                preview = image
+                unavailable = image == nil && session.services.catalog != nil
+            }
         }
     }
 
@@ -167,13 +171,15 @@ struct GridAssetPreview: View {
         if let image = preview ?? session.pipeline.viewerPreview(asset.id) {
             Image(decorative: image, scale: 1).resizable().scaledToFill()
         } else {
-            Rectangle().fill(.quaternary).overlay { ProgressView() }
+            Rectangle().fill(.quaternary).overlay {
+                if unavailable { Image(systemName: "icloud.slash") } else { ProgressView() }
+            }
         }
     }
 
     @ViewBuilder private var motion: some View {
         // Mount the player with the opening animation so the stream can load without losing its first frames.
-        if phase.needsPlayer, let id = asset.isVideo ? asset.id : asset.livePhotoVideoID {
+        if session.services.catalog == nil, phase.needsPlayer, let id = asset.isVideo ? asset.id : asset.livePhotoVideoID {
             AssetVideoPlayer(client: session.client, assetID: id, showsControls: false, muteOverride: true,
                              playing: phase == .playing,
                              posterRatio: asset.ratio, fitsVideoFrame: true,

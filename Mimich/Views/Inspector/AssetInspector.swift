@@ -139,10 +139,14 @@ private struct AssetInfoPopover: View {
                 ContentUnavailableView("No Selection", systemImage: "info.circle",
                                        description: Text("Select a single photo to see its details."))
             case .failed:
-                ContentUnavailableView {
-                    Label("Couldn't Load Info", systemImage: "exclamationmark.triangle")
-                } actions: {
-                    Button("Try Again") { attempt += 1 }
+                if session.services.catalog != nil {
+                    ContentUnavailableView("Reconnect to load info", systemImage: "wifi.slash")
+                } else {
+                    ContentUnavailableView {
+                        Label("Couldn't Load Info", systemImage: "exclamationmark.triangle")
+                    } actions: {
+                        Button("Try Again") { attempt += 1 }
+                    }
                 }
             case .loading:
                 ProgressView().padding(PopoverMetrics.inset)
@@ -153,7 +157,7 @@ private struct AssetInfoPopover: View {
                     // write to the photo no longer selected.
                     let editable = state.canEdit(assetID)
                     ScrollView {
-                        details(asset, editable: editable)
+                        details(asset, editable: editable && session.services.catalog == nil)
                             .onGeometryChange(for: CGFloat?.self) { editable ? ceil($0.size.height) : nil } action: {
                                 if let height = $0 { detailsHeight = height }
                             }
@@ -188,6 +192,15 @@ private struct AssetInfoPopover: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .peopleChanged, object: session.services)) { _ in peopleRevision += 1 }
         .task(id: "\(assetID ?? "")-\(session.metadata.revision)-\(attempt)") { // Metadata: reload after edits.
+            if let catalog = session.services.catalog {
+                await AssetInspectorState.load(assetID, asset: { id in
+                    guard let detail = await catalog.detail(id), !session.services.hiddenAssetIDs.contains(id) else {
+                        throw URLError(.resourceUnavailable)
+                    }
+                    return detail
+                }, albums: { _ in [] }, update: { $0(&state) })
+                return
+            }
             let library = session.lockedFolder == nil ? session.services.libraryIndex : nil
             let ticket = library?.detailLease
             await AssetInspectorState.load(assetID, asset: { id in
@@ -207,14 +220,14 @@ private struct AssetInfoPopover: View {
                                            update: { $0(&state) })
         }
         .task(id: "\(assetID ?? "")-\(peopleRevision)") {
-            guard peopleRevision > 0, let assetID else { return }
+            guard session.services.catalog == nil, peopleRevision > 0, let assetID else { return }
             if let loaded = try? await session.client.asset(assetID), !Task.isCancelled {
                 state.loaded(loaded, for: assetID)
             }
         }
         .task(id: OCRRequest(assetID: assetID, enabled: session.features.ocr)) {
             recognizedText = nil
-            guard session.features.ocr, let assetID, session.lockedFolder == nil,
+            guard session.services.catalog == nil, session.features.ocr, let assetID, session.lockedFolder == nil,
                   !session.services.hiddenAssetIDs.contains(assetID) else { return }
             do {
                 let lines = try await session.client.recognizedText(for: assetID)

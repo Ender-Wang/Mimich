@@ -94,6 +94,13 @@ struct SearchView: View {
             history.remember(query)
         }
         .task {
+            if let browser = session.services.catalog?.launch.browser {
+                let cities = await browser.cities()
+                explore = [SearchExploreGroup(fieldName: "exifInfo.city", items: cities.map {
+                    .init(value: $0.exifInfo?.city ?? "", data: $0)
+                })]
+                return
+            }
             async let preferences = try? session.client.searchPreferences()
             async let suggestions = try? session.client.searchExplore()
             filterPopover.ratingsEnabled = await preferences?.ratings?.enabled ?? false
@@ -193,7 +200,7 @@ struct SearchView: View {
                 navigation.openTimeline(GridRoute(source: .recentlyTaken, title: String(localized: "Recently Taken")))
             }, showPreview: { preview = $0 })
             .environment(\.browseRowPosition, session.browsing.search.row("taken"))
-            if GridArrangement.supportsDateAdded(session.version) {
+            if session.services.catalog != nil || GridArrangement.supportsDateAdded(session.version) {
                 MimichAssetBrowseRow(source: .recentlyAdded, title: "Recently Added", symbol: MimichSymbol.recentlyAdded, open: {
                     navigation.openTimeline(GridRoute(source: .recentlyAdded, title: String(localized: "Recently Added")))
                 }, showPreview: { preview = $0 })

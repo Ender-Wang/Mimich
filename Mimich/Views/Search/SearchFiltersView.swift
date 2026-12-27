@@ -239,6 +239,11 @@ struct SearchFiltersView: View {
         loadingPeople = true
         defer { loadingPeople = false }
         do {
+            if let browser = session.services.catalog?.launch.browser {
+                people = await browser.people()
+                hasMorePeople = false
+                return
+            }
             let result = try await session.client.people(page: page, size: 100)
             let known = Set(people.map(\.id))
             people += result.people.filter { !known.contains($0.id) && !$0.isHidden }
@@ -255,6 +260,11 @@ struct SearchFiltersView: View {
         guard !name.isEmpty else { return }
         do {
             try await Task.sleep(for: .milliseconds(250))
+            if let browser = session.services.catalog?.launch.browser {
+                namedPeople = (await browser.people()).filter { $0.name.localizedStandardContains(name) }
+                peopleSearching = false
+                return
+            }
             let response = try await session.client.searchPeople(named: name)
             try Task.checkCancellation()
             namedPeople = Array(response.filter { !$0.isHidden }.prefix(250))
@@ -344,6 +354,18 @@ private struct SearchSuggestionPicker: View {
         .task {
             focused = true
             do {
+                if let browser = session.services.catalog?.launch.browser {
+                    let cities = await browser.cities()
+                    let names = cities.compactMap { city -> String? in
+                        switch option.rawValue {
+                        case "country": return city.exifInfo?.country
+                        case "city": return filters.country.isEmpty || filters.country == city.exifInfo?.country ? city.exifInfo?.city : nil
+                        default: return nil
+                        }
+                    }
+                    suggestions = Set(names).sorted()
+                    return
+                }
                 let result = try await session.client.searchSuggestions(option.rawValue, filters: filters)
                 try Task.checkCancellation()
                 suggestions = result

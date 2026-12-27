@@ -70,7 +70,9 @@ struct ExploreMemoriesView: View {
                     .browseItem(memory.id)
                     .focused($focusedID, equals: memory.id)
                     .contextMenu {
-                        Button("Delete Memory…", role: .destructive) { deleting = memory }
+                        if session.services.catalog == nil {
+                            Button("Delete Memory…", role: .destructive) { deleting = memory }
+                        }
                     }
                 }
             }
@@ -98,6 +100,17 @@ struct ExploreMemoriesView: View {
         }
         .task(id: "\(savedOnly)-\(retry)") {
             loadState = .loading
+            if let browser = session.services.catalog?.launch.browser {
+                let cards = await browser.memoryPreviews(saved: savedOnly, hidden: [])
+                guard browser.lease.valid, !Task.isCancelled else { return }
+                duration = 5
+                memories = cards
+                loadedSavedOnly = savedOnly
+                showsSaved = savedOnly || cards.contains { $0.isSaved != nil }
+                hasMore = false
+                loadState = .loaded
+                return
+            }
             do {
                 let preferences = try await session.client.explorePreferences()
                 try Task.checkCancellation()

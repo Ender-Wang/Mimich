@@ -81,9 +81,6 @@ struct RootView: View {
             if let launch = app.catalogLaunch {
                 LibraryLaunchView(launch: launch)
                     .id(launch.lease.id)
-            } else if let offline = app.offlineLaunch {
-                OfflinePhotosView(launch: offline)
-                    .id(offline.snapshot.directory)
             } else {
                 switch app.phase {
                 case .launching, .signedIn: LibraryLaunchView()
@@ -140,20 +137,12 @@ struct SearchActions {
     var filters: () -> Void
 }
 
-struct CatalogNavigationActions {
-    let canGoBack: Bool
-    let back: () -> Void
-    let choose: (MimichTab) -> Void
-    let find: () -> Void
-}
-
 extension EnvironmentValues {
     /// Replaces a grid's empty-page message with a quieter note (a folder that holds only subfolders).
     @Entry var gridEmptyNote: LocalizedStringKey?
 }
 
 extension FocusedValues {
-    @Entry var catalogNavigation: CatalogNavigationActions?
     @Entry var searchActions: SearchActions?
     @Entry var librarySession: LibrarySession?
     @Entry var pageNavigation: PageNavigation?
@@ -170,7 +159,6 @@ extension FocusedValues {
 
 struct AppCommands: Commands {
     let app: AppModel
-    @FocusedValue(\.catalogNavigation) private var catalogNavigation
     @FocusedValue(\.searchActions) private var searchActions
     @FocusedValue(\.pageNavigation) private var pageNavigation
     @FocusedValue(\.gridModel) private var grid
@@ -198,20 +186,18 @@ struct AppCommands: Commands {
     var body: some Commands {
         CommandMenu("Go") {
             Button("Back") {
-                if let pageNavigation { pageNavigation.goBack() }
-                else { catalogNavigation?.back() }
+                pageNavigation?.goBack()
             }
             .keyboardShortcut(.leftArrow, modifiers: .command)
-            .disabled((pageNavigation?.canGoBack ?? catalogNavigation?.canGoBack) != true || grid?.viewerID != nil)
+            .disabled(pageNavigation?.canGoBack != true || grid?.viewerID != nil)
             Divider()
             ForEach(MimichTab.allCases) { tab in
                 Button {
-                    if let pageNavigation { pageNavigation.select(tab.destination) }
-                    else { catalogNavigation?.choose(tab) }
+                    pageNavigation?.select(tab.destination)
                 } label: {
                     Label { Text(tab.title) } icon: { Image(systemName: tab.symbol) }
                 }
-                .disabled(pageNavigation == nil && catalogNavigation == nil)
+                .disabled(pageNavigation == nil)
             }
             Menu("Utilities") {
                 Button("Tags") { pageNavigation?.select(.explore(.tags)) }
@@ -256,16 +242,15 @@ struct AppCommands: Commands {
                 if let grid { Exporter.exportOriginals(grid.selectedItems.map(\.id), session: grid.session ?? session) }
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(grid?.selection.isEmpty ?? true)
+            .disabled(grid?.session?.services.catalog != nil || (grid?.selection.isEmpty ?? true))
         }
 
         CommandGroup(after: .textEditing) {
             Button("Find") {
-                if let searchActions { searchActions.find() }
-                else { catalogNavigation?.find() }
+                searchActions?.find()
             }
             .keyboardShortcut("f", modifiers: .command)
-            .disabled(searchActions == nil && catalogNavigation == nil)
+            .disabled(searchActions == nil)
             Button("Search Filters…") { searchActions?.filters() }
                 .keyboardShortcut("f", modifiers: [.command, .option])
                 .disabled(searchActions == nil)

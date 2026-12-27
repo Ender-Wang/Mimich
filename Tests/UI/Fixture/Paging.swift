@@ -86,13 +86,16 @@ struct RemoteThumbnail: View {
     var imageRevision = 0
     var metadata: ViewerFixture { self }
     let pipeline = ImagePipeline()
-    func filmstrip(around id: String) -> [SampleAsset] { assets }
+    func filmstrip(around id: String, radius: Int) -> [SampleAsset] { assets }
     func open(_ id: String) { index = assets.firstIndex { $0.id == id }! }
 }
 
 struct ViewerPreview: View {
     let model: ViewerFixture
-    var session: ViewerFixture { model }
+    var imageRevision: Int { model.metadata.imageRevision }
+    func stripImage(_ asset: SampleAsset) -> some View {
+        RemoteThumbnail(pipeline: model.pipeline, assetID: asset.id)
+    }
     var item: SampleAsset { model.assets[model.index] }
     var pageFraction: CGFloat { model.position.fraction }
     let mediaTransition = AnyTransition.identity

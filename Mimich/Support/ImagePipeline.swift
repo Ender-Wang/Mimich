@@ -116,7 +116,11 @@ final class ImagePipeline: Sendable {
 
     private let managedThumbnail: (@Sendable (String) async -> Data?)?
 
-    init(client: ImmichClient, managedThumbnail: (@Sendable (String) async -> Data?)? = nil) {
+    private let localArtwork: (@Sendable (String, Bool) async -> CGImage?)?
+
+    init(client: ImmichClient, localArtwork: (@Sendable (String, Bool) async -> CGImage?)? = nil,
+         managedThumbnail: (@Sendable (String) async -> Data?)? = nil) {
+        self.localArtwork = localArtwork
         self.managedThumbnail = managedThumbnail
         self.client = client
         let displayCache = NSCache<NSString, DisplayBitmap>()
@@ -135,6 +139,7 @@ final class ImagePipeline: Sendable {
 
     func thumbnail(_ id: String, size: ImmichClient.ThumbnailSize, edited: Bool = true) async -> CGImage? {
         if edited, size == .thumbnail { return await displayThumbnail(id, rendition: Self.standardThumbnail) }
+        if let localArtwork { return await localArtwork(id, false) }
         return await load(client.thumbnailRequest(id, size: size, edited: edited), key: "\(id)-\(size.rawValue)-\(edited)", maxPixelSize: nil)?.image
     }
 
@@ -220,16 +225,20 @@ final class ImagePipeline: Sendable {
             return bytes
         }
         var image: CGImage?
-        #if canImport(Nuke)
-        if let nuke {
-            let requestID = "\(key)-\(started.0)-\(started.1)-\(accepting != nil)"
-            image = await nuke.decode(key: requestID, pixels: rendition.pixels, speculative: speculative, data: data)
+        if let localArtwork {
+            image = await localArtwork(id, rendition.surface == .person)
         } else {
+            #if canImport(Nuke)
+            if let nuke {
+                let requestID = "\(key)-\(started.0)-\(started.1)-\(accepting != nil)"
+                image = await nuke.decode(key: requestID, pixels: rendition.pixels, speculative: speculative, data: data)
+            } else {
+                image = await decodeDisplay(pixels: rendition.pixels, data: data)
+            }
+            #else
             image = await decodeDisplay(pixels: rendition.pixels, data: data)
+            #endif
         }
-        #else
-        image = await decodeDisplay(pixels: rendition.pixels, data: data)
-        #endif
         if rendition.surface == .globe, let source = image, !Task.isCancelled {
             image = GlobeThumbnail.project(source) ?? source
         }

@@ -281,7 +281,7 @@ struct MimichBrowsePresentation: ViewModifier {
                     .id(preview.id)
                     .allowsHitTesting(preview.model.viewerID != nil)
                     .task(id: preview.id) {
-                        guard let memory = preview.model.memoryPlayback?.memory else { return }
+                        guard session.services.catalog == nil, let memory = preview.model.memoryPlayback?.memory else { return }
                         do { try await session.client.exploreSeenMemory(memory.id) }
                         catch {
                             if !Task.isCancelled { session.handle(error); preview.model.lastError = error.localizedDescription }
@@ -347,6 +347,10 @@ struct MimichAssetBrowseRow: View {
         do {
             let client = session.client
             let limit = 12
+            if let browser = session.services.catalog?.launch.browser {
+                items = try await browser.preview(source, limit: limit)
+                return
+            }
             if let card = LibraryCard(source: source), let library = session.services.libraryIndex,
                let local = await library.preview(card, limit: limit, hidden: session.services.hiddenAssetIDs) {
                 guard !Task.isCancelled else { return }
@@ -450,6 +454,10 @@ struct MimichPeopleBrowseRow: View {
         .task(id: session.services.libraryIndex?.background.publication) {
             defer { if !Task.isCancelled { loading = false } }
             guard session.features.facialRecognition else { return }
+            if let browser = session.services.catalog?.launch.browser {
+                people = Array((await browser.people()).prefix(14))
+                return
+            }
             if let library = session.services.libraryIndex, let local = await library.read([Person].self, .people) {
                 people = Array(local.filter { !$0.isHidden }.prefix(14))
                 loading = false
@@ -621,7 +629,7 @@ struct MimichMemoriesRow: View {
         defer { if !Task.isCancelled { loading = false } }
         if page == 1 {
             if session.services.explorePreferences?.memories?.enabled == true,
-               let library = session.services.libraryIndex {
+               let library = session.services.catalogReader {
                 let cached = await library.memoryPreviews(saved: false, hidden: session.services.hiddenAssetIDs,
                                                           limit: MemoryScope.pageSize, day: timeline == nil ? nil : day)
                 guard !Task.isCancelled, day == requestedDay else { return }

@@ -103,6 +103,7 @@ harness += '\n'.join(method(name) for name in ['neighbor', 'stepWithoutWrapping'
 harness += r'''
 }
 @MainActor final class ViewerKeyHarness {
+    var grid: AssetGridModel? { model }
     var viewer: ViewerState?
     var isPresentation = true
     let model: AssetGridModel

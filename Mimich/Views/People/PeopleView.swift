@@ -60,16 +60,18 @@ struct PeopleView: View {
                             .focused($focusedPerson, equals: person.id)
                             .browseItem(person.id)
                             .contextMenu {
-                                Button("Rename…") { editing = person }
-                                Button(person.isHidden ? "Unhide Person" : "Hide Person") {
-                                    update(person, PersonEdit(isHidden: !person.isHidden))
+                                if session.services.catalog == nil {
+                                    Button("Rename…") { editing = person }
+                                    Button(person.isHidden ? "Unhide Person" : "Hide Person") {
+                                        update(person, PersonEdit(isHidden: !person.isHidden))
+                                    }
+                                    Button("Merge…") { merging = person }
+                                    Button(person.isFavorite == true ? "Unfavorite Person" : "Favorite Person") {
+                                        update(person, PersonEdit(isFavorite: person.isFavorite != true))
+                                    }
+                                    Divider()
+                                    CrosslinkMenuItems(item: .person(person.id)) // Crosslink
                                 }
-                                Button("Merge…") { merging = person }
-                                Button(person.isFavorite == true ? "Unfavorite Person" : "Favorite Person") {
-                                    update(person, PersonEdit(isFavorite: person.isFavorite != true))
-                                }
-                                Divider()
-                                CrosslinkMenuItems(item: .person(person.id)) // Crosslink
                             }
                             .onAppear { if person.id == people.last?.id { Task { await loadMore() } } }
                         }
@@ -203,6 +205,15 @@ struct PeopleView: View {
         defer { if currentRequest == requestID { isLoading = false } }
         let arrangement = arrangement
         let name = search.term
+        if let browser = session.services.catalog?.launch.browser {
+            let local = await browser.people()
+            guard !Task.isCancelled, currentRequest == requestID else { return }
+            people = local.filter { arrangement.includes($0, matching: name) }
+            loadedScope = browseScope
+            replacing = false
+            hasMore = false
+            return
+        }
         let library = session.services.libraryIndex
         let useCatalog = firstPage == 1 && name.isEmpty && !arrangement.isFiltered
         if useCatalog, people.isEmpty || loadedScope != browseScope, let local = await library?.read([Person].self, .people),

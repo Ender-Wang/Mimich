@@ -572,6 +572,64 @@ actor LibraryIndexStore {
         }
     }
 
+    /// The same owned rows back search, the map date range and a cluster's grid.
+    /// Keep these queries independent of the network and of shared collection membership.
+    struct LocalFilter: Sendable {
+        var favorites = false
+        var camera = false
+        var after: Date?
+        var before: Date?
+        var video: Bool?
+        var city = ""
+        var country = ""
+        var bounds: [Double]?
+        var oldest = false
+    }
+
+    func filteredAssets(_ filter: LocalFilter, members: Set<String>? = nil, lease: IndexLease) throws -> [String] {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        var conditions = ["1"]
+        var values: [String] = []
+        func match(_ expression: String, _ value: String) {
+            conditions.append(expression)
+            values.append(value)
+        }
+        if filter.favorites { conditions.append("f.favorite=1") }
+        if filter.camera { conditions.append("f.asset IN (SELECT asset FROM cameraInfo WHERE present=1)") }
+        if let video = filter.video { conditions.append(video ? "f.video=1" : "f.video=0") }
+        if !filter.city.isEmpty { match("c.city=? COLLATE NOCASE", filter.city) }
+        if !filter.country.isEmpty { match("c.country=? COLLATE NOCASE", filter.country) }
+        if let date = filter.after { match("m.taken!='' AND CAST(m.taken AS REAL)>=CAST(? AS REAL)", String(date.timeIntervalSinceReferenceDate)) }
+        if let date = filter.before { match("m.taken!='' AND CAST(m.taken AS REAL)<CAST(? AS REAL)", String(date.timeIntervalSinceReferenceDate)) }
+        if let bounds = filter.bounds {
+            guard bounds.count == 4 else { return [] }
+            match("c.lon>=CAST(? AS REAL)", String(bounds[0]))
+            match("c.lat>=CAST(? AS REAL)", String(bounds[1]))
+            match("c.lon<=CAST(? AS REAL)", String(bounds[2]))
+            match("c.lat<=CAST(? AS REAL)", String(bounds[3]))
+        }
+        if let members {
+            guard !members.isEmpty else { return [] }
+            match("f.asset IN (SELECT value FROM json_each(?))", String(decoding: try JSONEncoder().encode(members), as: UTF8.self))
+        }
+        let order = filter.oldest ? "f.bucket ASC,f.ordinal DESC" : "f.bucket DESC,f.ordinal"
+        let rows = try open().query("""
+            SELECT f.asset FROM facets f JOIN membership m ON m.feed=f.feed AND m.asset=f.asset
+            LEFT JOIN coordinates c ON c.asset=f.asset
+            WHERE \(conditions.joined(separator: " AND ")) ORDER BY \(order)
+            """, values)
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        return rows.map { $0[0] }
+    }
+
+    func locationMonths(favorites: Bool, lease: IndexLease) throws -> [(String, Int)] {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        return try open().query("""
+            SELECT f.bucket,COUNT(*) FROM coordinates c JOIN facets f ON f.asset=c.asset
+            WHERE (?='0' OR f.favorite=1) GROUP BY f.bucket
+            """, [favorites ? "1" : "0"]).map { ($0[0], Int($0[1]) ?? 0) }
+    }
+
     struct Location: Sendable {
         let id: String
         let latitude: Double

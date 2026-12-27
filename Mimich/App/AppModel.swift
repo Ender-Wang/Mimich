@@ -46,14 +46,18 @@ final class AppModel {
         let browser: CatalogBrowser
         let maps: OfflineMaps
         let coverage: LibraryIndexStore.Coverage
+        let snapshotOnly: Bool
         private let client: ImmichClient
         let mediaSync: ManagedMediaSync
         var supportsLockedFolder: Bool { client.exploreSupportsLockedFolder }
 
-        @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String, maps: OfflineMaps) async throws {
+        @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String, maps: OfflineMaps,
+                        snapshotOnly: Bool = false) async throws {
             let lease = IndexLease()
             let browser = CatalogBrowser(store: store, lease: lease, options: WindowBrowsing(account: account))
-            try await browser.prepare()
+            self.snapshotOnly = snapshotOnly
+            if snapshotOnly { browser.useSnapshot() }
+            else { try await browser.prepare() }
             self.lease = lease
             self.store = store
             self.client = client
@@ -61,7 +65,7 @@ final class AppModel {
             // No path monitor or transfer session until account verification.
             mediaSync = ManagedMediaSync(store: store, client: client)
             self.maps = maps
-            coverage = try await store.coverage()
+            coverage = snapshotOnly ? .init() : try await store.coverage()
         }
 
         @concurrent func artwork(_ id: String, preview: Bool, person: Bool = false, globe: Bool = false,
@@ -238,6 +242,14 @@ final class AppModel {
                     LibraryIndexLog.event("launch source=\(feed) railMonths=\(launch.browser.opening.count) mode=local")
                 }
                 if let store = offlineStore(selected) { await readOfflineLaunch(for: selected, from: store) }
+                // A manually saved snapshot can predate the first successful index.
+                if catalogLaunch == nil, offlineLaunch != nil, let store = indexStore(selected),
+                   let authorization = selected.offlineAuthorization, selected.account.apiURL == client.apiURL,
+                   let launch = try? await CatalogLaunch(store: store, client: client.accountIsolated(userID: authorization.uuidString),
+                                                        account: selected.id, maps: maps(for: authorization), snapshotOnly: true),
+                   !Task.isCancelled, currentAccountID == selected.id, case .launching = phase {
+                    catalogLaunch = launch
+                }
             }
             let user: User?
             do {
@@ -525,9 +537,91 @@ final class AppModel {
 }
 
 /// Everything that belongs to one signed-in server/user.
+/// A catalog window can read owned media only for the lifetime of its launch lease.
+@MainActor final class CatalogMedia {
+    let launch: AppModel.CatalogLaunch
+    private var snapshot: OfflinePhotoStore.Snapshot?
+    private var files: [String: OfflinePhoto] = [:]
+
+    let savedOnly: Bool
+
+    init(_ launch: AppModel.CatalogLaunch, savedOnly: Bool) {
+        self.launch = launch
+        self.savedOnly = savedOnly || launch.snapshotOnly
+    }
+
+    func savedItems(for source: GridSource, options: GridArrangement) -> [AssetItem]? {
+        guard launch.lease.valid, source == .library || source == .videos || source == .favorites else { return nil }
+        return files.values.filter { row in
+            if (source == .favorites || options.show == .favorites) && !row.isFavorite { return false }
+            if source == .videos { return row.isVideo }
+            return options.mediaType == .all || row.isVideo == (options.mediaType == .videos)
+        }.sorted { a, b in
+            let lhs = (a.date ?? .distantPast, a.id), rhs = (b.date ?? .distantPast, b.id)
+            return options.order == .oldestFirst ? lhs < rhs : lhs > rhs
+        }.map(AssetItem.init(saved:))
+    }
+
+    func attach(_ saved: OfflineLaunch?) async {
+        snapshot = nil
+        files = [:]
+        guard let saved else { return }
+        var rows = saved.initialPage
+        while rows.count < saved.snapshot.count, launch.lease.valid, !Task.isCancelled {
+            guard let next = try? await saved.store.page(saved.snapshot, from: rows.count), !next.isEmpty else { break }
+            rows += next
+        }
+        guard launch.lease.valid, !Task.isCancelled else { return }
+        snapshot = saved.snapshot
+        files = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    func detail(_ id: String) async -> AssetResponse? {
+        guard !savedOnly, let detail = await launch.browser.read(IndexedDetail.self, .detail, key: id),
+              detail.row.id == id, let rows = try? await launch.store.members([id], lease: launch.lease),
+              rows.first?.owner == detail.row.owner, launch.lease.valid, !Task.isCancelled else { return nil }
+        return detail.asset
+    }
+
+    func saved(_ id: String) -> URL? { snapshot?.file(files[id]?.previewName ?? files[id]?.imageName) }
+    func playback(_ id: String) -> URL? { snapshot?.file(files[id]?.playbackName) }
+
+    func thumbnail(_ id: String, person: Bool) async -> CGImage? {
+        let file = person ? nil : snapshot?.file(files[id]?.imageName ?? files[id]?.previewName)
+        let image = await launch.artwork(id, preview: false, person: person, saved: file)
+        return launch.lease.valid && !Task.isCancelled ? image : nil
+    }
+}
+
 @MainActor @Observable
 final class AccountServices {
-    private(set) var openingPage: CatalogBrowser.Page?
+    let catalog: CatalogMedia?
+    var catalogReader: (any LibraryCatalogReader)? {
+        if let catalog { return catalog.launch.browser }
+        return libraryIndex
+    }
+
+    /// No credential, HTTP origin, registered transports, sync worker or live account
+    /// identity. Even a missed service call fails before its URLSession work runs.
+    convenience init(catalog launch: AppModel.CatalogLaunch, savedOnly: Bool = false) {
+        let origin = URL(string: "mimich-local://catalog/")!
+        let scope = ImmichSessionScope()
+        scope.invalidate()
+        let client = ImmichClient(serverURL: origin, apiURL: origin, credential: nil,
+                                  session: URLSession(configuration: .ephemeral), sessionScope: scope)
+        self.init(client: client, user: nil, cacheUserID: UUID().uuidString, catalog: CatalogMedia(launch, savedOnly: savedOnly))
+        openingBrowsing = launch.browser.options
+        maps = launch.maps
+        let cards = launch.browser.categories
+        features.facialRecognition = cards.contains(.people)
+        features.trash = false
+        features.map = cards.contains(.places)
+        exploreTagsEnabled = cards.contains(.tags)
+        explorePreferences = ExplorePreferences(memories: .init(enabled: cards.contains(.memories)),
+                                                tags: .init(enabled: exploreTagsEnabled),
+                                                folders: .init(enabled: cards.contains(.folders)))
+    }
+    private(set) var openingPage: SidebarItem?
     fileprivate var openingBrowsing: WindowBrowsing?
 
     func resumeCatalog(_ browser: CatalogBrowser) {
@@ -569,6 +663,12 @@ final class AccountServices {
     }
 
     func loadExploreTags(refresh: Bool = false) async {
+        if let catalog {
+            guard exploreTagsEnabled else { return }
+            exploreTags = await catalog.launch.browser.read([ExploreTag].self, .tags) ?? []
+            exploreTagsLoaded = true
+            return
+        }
         if let task = exploreTagsTask { await task.value; if !refresh { return } }
         guard refresh || !exploreTagsLoaded else { return }
         let task = Task {
@@ -605,7 +705,9 @@ final class AccountServices {
     @ObservationIgnored let windows = NSHashTable<LibrarySession>.weakObjects()
 
     init(client: ImmichClient, user: User?, cacheUserID: String, transportCacheID: String? = nil,
-         offline: OfflineLibrary? = nil, photon: PhotonPlaceLookup? = nil, libraryIndex: LibraryIndex? = nil) {
+         offline: OfflineLibrary? = nil, photon: PhotonPlaceLookup? = nil, libraryIndex: LibraryIndex? = nil,
+         catalog: CatalogMedia? = nil) {
+        self.catalog = catalog
         self.libraryIndex = libraryIndex
         self.cacheUserID = cacheUserID
         self.transportCacheID = transportCacheID ?? cacheUserID
@@ -615,7 +717,13 @@ final class AccountServices {
         self.sharing = SharingModel(client: client)
         let media = libraryIndex.map { ManagedMediaSync(store: $0.store, client: client) }
         mediaSync = media
-        self.pipeline = ImagePipeline(client: client, managedThumbnail: { [weak media] id in await media?.localThumbnail(id) })
+        if let catalog {
+            self.pipeline = ImagePipeline(client: client, localArtwork: { id, person in
+                await catalog.thumbnail(id, person: person)
+            })
+        } else {
+            self.pipeline = ImagePipeline(client: client, managedThumbnail: { [weak media] id in await media?.localThumbnail(id) })
+        }
         self.upload = UploadQueue(client: client)
         self.upload.onFinished = { [weak self] in // Upload
             self?.invalidateGrids()
@@ -776,6 +884,9 @@ final class AccountServices {
     /// The offline directory contains only private albums from this account.
     /// A live directory can also include shared entries and must prove ownership.
     func privateCatalogAlbum(_ id: String) -> Album? {
+        if let catalog {
+            return catalog.launch.lease.valid ? albums.first { $0.id == id } : nil
+        }
         guard let libraryIndex, libraryIndex.lease.valid,
               let album = albums.first(where: { $0.id == id }), !album.shared,
               !hasLiveAlbums || (album.albumOwner?.id ?? album.ownerId) == libraryIndex.owner else { return nil }
@@ -784,7 +895,7 @@ final class AccountServices {
 
     // Only defer automatic refreshes that already have something to display.
     var deferringCatalogRefresh: Bool {
-        libraryIndex != nil && pipeline.deferringThumbnails
+        catalog != nil || (libraryIndex != nil && pipeline.deferringThumbnails)
     }
 
     @discardableResult
@@ -802,6 +913,17 @@ final class AccountServices {
     }
 
     func reloadAlbums(automatic: Bool = false) async {
+        if let catalog {
+            let browser = catalog.launch.browser
+            await browser.load(.albums)
+            guard browser.lease.valid, !Task.isCancelled else { return }
+            albums = (browser.directories[.albums] ?? []).compactMap { entry in
+                var album = entry.album
+                album?.albumThumbnailAssetId = entry.cover
+                return album
+            }
+            return
+        }
         let ticket = libraryIndex?.lease
         if !hasLiveAlbums, albums.isEmpty, let libraryIndex, let local = await libraryIndex.read([IndexedAlbum].self, .albums),
            !hasLiveAlbums, albums.isEmpty { albums = local.map(\.album) }

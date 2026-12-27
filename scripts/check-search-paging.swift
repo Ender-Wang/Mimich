@@ -4,6 +4,7 @@ import Foundation
 import Synchronization
 
 // Vault and UI stand-ins fail closed: this executable cannot read credentials or launch the app.
+enum SidebarItem: Hashable { case library, album(String) }
 struct AccountStore {
     struct Account { let serverURL: URL; let apiURL: URL; let credential: Credential }
 }
@@ -535,6 +536,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
 
     @MainActor static func main() async throws {
         try await checkIndexMapping()
+        try await checkOfflineMapCatalog()
         checkBrowsing()
         assert(GridSource.geolocation.excludesArchived && GridSource.largeFiles.excludesArchived)
         assert(!GridSource.explore(.tag("tag")).excludesArchived)
@@ -804,6 +806,94 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         account.catalogRefreshSucceeded()
     }
 
+    @MainActor static func checkOfflineMapCatalog() async throws {
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let root = FileManager.default.temporaryDirectory.appending(path: suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let options = WindowBrowsing(account: suite, defaults: defaults)
+        options.placeSort = .nameDescending
+        let store = LibraryIndexStore(authorization: UUID(), account: suite, owner: "owner", base: root)
+        let lease = IndexLease()
+        func point(_ id: String, _ city: String?, _ country: String) -> IndexedAsset {
+            IndexedAsset(id: id, owner: "owner", video: false, favorite: false, ratio: 1, projection: "unknown",
+                         latitude: 31, longitude: 121, city: city, country: country)
+        }
+        var points = (1...20).map { point("asset-\($0)", "City \($0)", "A") }
+        let day = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1768500000))
+        points[0].taken = day.addingTimeInterval(20 * 3600)
+        points[1].taken = day.addingTimeInterval(30 * 3600)
+        points.append(point("older", "City 1", "B"))
+        points.append(point("unnamed", nil, "C"))
+        try await store.publish(.library, units: [.init(key: "2026-01-01", rows: points)], lease: lease)
+        let browser = CatalogBrowser(store: store, lease: lease, options: options)
+        await browser.load(.places)
+        let cities = ExploreMapPlace.group(browser.markers).sorted(by: options.placeSort.precedes)
+        assert(cities.count == 20 && cities.first?.city == "City 20")
+        assert(browser.markers.count == 22 && browser.directories[.places]?.count == 22)
+        guard let last = cities.last else { throw URLError(.cannotParseResponse) }
+        assert(last.city == "City 1" && last.count == 2 && last.id == "asset-1")
+        let sections = try await browser.gridSections(.explore(.city(last.city)))
+        assert(sections?.first?.members == ["asset-1", "older"])
+        let stale = try await browser.gridSections(.explore(.city("Missing")))
+        assert(stale == nil)
+        let older = (0..<620).map { IndexedAsset(id: "old-\($0)", owner: "owner", video: true, favorite: false,
+                                                  ratio: 1, projection: "unknown") }
+        try await store.publish(.library, units: [.init(key: "2025-12-01", rows: older)], lease: lease)
+        try await store.replaceStacks([], lease: lease)
+        let origin = URL(string: "https://fixture.invalid")!
+        let client = ImmichClient(serverURL: origin, apiURL: origin, credential: nil)
+        let launch = try await AppModel.CatalogLaunch(store: store, client: client, account: suite,
+                                                     maps: OfflineMaps(authorization: UUID()))
+        let services = AccountServices(catalog: launch)
+        let session = LibrarySession(services: services)
+        assert(session.browsing === launch.browser.options && session.user == nil && services.libraryIndex == nil)
+        do {
+            _ = try await session.client.withSession { _ in true }
+            assertionFailure("Unverified windows cannot start transport work")
+        } catch is CancellationError {}
+        let grid = session.gridModel(for: .library)
+        await grid.loadIfNeeded()
+        assert(grid.item("older") != nil && !grid.canMutate(["older"]) && !grid.canDelete(["older"]))
+        let info = AssetResponse(id: "asset-1", ownerId: "owner", type: .image, originalFileName: "Local.jpg",
+                                 fileCreatedAt: "", localDateTime: "", isFavorite: false, isTrashed: false, visibility: "timeline")
+        try await store.save(IndexedDetail(info, owner: "owner")!, kind: .detail, key: info.id, lease: launch.lease)
+        grid.selectAll()
+        assert(grid.selection.count == points.count + older.count)
+        grid.open("asset-1")
+        let cached = await grid.viewerAsset("asset-1")
+        let missing = await services.catalog?.detail("asset-2")
+        assert(cached?.originalFileName == "Local.jpg" && missing == nil)
+        let next = await grid.neighbor(of: "asset-1", delta: 1)
+        assert(next?.id == "asset-2")
+        grid.open("unnamed")
+        let across = await grid.neighbor(of: "unnamed", delta: 1)
+        assert(across?.id == "old-0" && grid.item("old-619") != nil)
+        let videos = session.gridModel(for: .videos)
+        await videos.loadIfNeeded()
+        assert(videos.item("old-619")?.isVideo == true && videos.item("older") == nil)
+        var dateQuery = SearchQuery()
+        dateQuery.takenAfter = day
+        dateQuery.takenBefore = day
+        let dated = await session.prepareSearch(dateQuery)
+        assert(dated?.sections.first?.assets?.map(\.id) == ["asset-1"])
+        var cityQuery = SearchQuery()
+        cityQuery.city = "City 1"
+        let result = await session.prepareSearch(cityQuery)
+        assert(result?.sections.first?.assets?.map(\.id) == ["asset-1", "older"])
+        var textQuery = SearchQuery()
+        textQuery.text = "City 1, B"
+        let grouped = await session.prepareSearch(textQuery)
+        assert(grouped?.sections.first?.assets?.map(\.id) == ["older"])
+        launch.lease.cancel()
+        let revoked = try? await launch.browser.gridSections(.library)
+        let revokedInfo = await services.catalog?.detail("asset-1")
+        assert(revoked == nil && revokedInfo == nil)
+    }
+
     @MainActor static func checkOfflineCollections(_ store: LibraryIndexStore, account: AccountServices) async throws {
         let lease = IndexLease()
         let suite = UUID().uuidString
@@ -821,6 +911,10 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         }
         let tagSections = try await unvisited.sections(for: .detail(tag))
         let folderSections = try await unvisited.sections(for: .detail(folder))
+        options[tag.source].mediaType = .videos
+        let clips = try await unvisited.gridSections(tag.source)
+        assert(clips?.flatMap(\.members) == ["clip"])
+        options[tag.source].mediaType = .all
         assert(tagSections?.first?.members == ["photo", "clip"] && folderSections?.isEmpty == true)
 
         let enabled: [LibraryCard] = [.albums, .people, .memories, .favorites, .places, .folders, .trash, .partners]
@@ -837,19 +931,14 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let point = IndexedAsset(id: "point", owner: "owner", video: false, favorite: false, ratio: 1,
                                  projection: "unknown", latitude: 31, longitude: 121, city: "Shanghai")
         try await directoryOnly.publish(.library, units: [.init(key: "2026-01-01", rows: [point])], lease: lease)
-        incomplete.select(.map)
         await incomplete.load(.places)
         let clusters = ExploreMapCluster.make(incomplete.markers, latitude: 31, longitude: 121, latSpan: 2, lonSpan: 2)
         guard let cluster = clusters.first else { throw URLError(.cannotParseResponse) }
-        incomplete.openCluster(cluster)
-        let localMap = try await incomplete.sections(for: incomplete.page)
+        let query = ExploreMapQuery(bbox: cluster.bbox, favorites: false, archived: false, partners: false, after: nil, before: nil)
+        let localMap = try await incomplete.gridSections(.explore(.map(query)))
         assert(localMap?.first?.members == [point.id])
-        incomplete.back()
-        assert(incomplete.page == .map && incomplete.matches("shang", in: .places).count == 1)
-        incomplete.select(.search)
+        assert(incomplete.matches("shang", in: .places).count == 1)
         assert(incomplete.matches("  ", in: .places).isEmpty)
-        let dismissed = try await incomplete.sections(for: .mapSelection)
-        assert(dismissed == nil)
         try await store.save(people, kind: .people, lease: lease)
         let album = Album(id: "a", albumName: "Test", albumThumbnailAssetId: "foreign", assetCount: 3, shared: false,
                           startDate: "2025-12-14", endDate: "2026-01-05", ownerId: "owner")
@@ -869,26 +958,9 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         assert(browser.directories[.people]?.map(\.title) == ["Visible"])
         assert(browser.directories[.memories]?.count == 101)
         assert(browser.directories[.places] == nil)
-        assert(Set(browser.shortcuts) == [.albums, .people, .memories, .favorites, .places, .folders])
-        assert(browser.searchShortcuts == [.people, .places])
+        assert(Set(browser.categories) == [.albums, .people, .memories, .places, .folders])
         assert(browser.matches("   ", in: .albums).isEmpty)
-        browser.select(.search)
-        browser.open(.detail(hit!))
-        let resultsPath = browser.path
-        assert(browser.path(for: .photos) == [.photos] && browser.path == resultsPath)
-        browser.select(.library)
-        browser.open(.card(.people))
-        assert(browser.path(for: .search) == resultsPath && browser.page == .card(.people))
-        browser.select(.search)
-        browser.select(.search)
-        assert(browser.path == resultsPath)
-        browser.back()
-        assert(browser.page == .search)
-        browser.select(.library)
-        assert(browser.page == .card(.people))
-        browser.back()
-        assert(browser.page == .library && browser.path(for: .search) == [.search])
-        browser.select(.photos)
+
         let restricted = try await browser.sections(for: .card(.trash))
         assert(restricted == nil)
         let videos = try await browser.sections(for: .videos)
@@ -915,24 +987,20 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let favoriteRows = try await browser.rows(favorites!.first!, offset: 0, limit: 120)
         assert(favoriteRows.map(\.id) == ["photo"])
         for card in [LibraryCard.albums, .people] {
-            browser.select(.card(card))
-            browser.open(.detail(browser.directories[card]!.first!))
-            let sections = try await browser.sections(for: browser.page)
+            let sections = try await browser.gridSections(browser.directories[card]!.first!.source)
             assert(sections?.count == 2 && sections?.last?.members.isEmpty == true)
             let owned = try await browser.rows(sections!.first!, offset: 0, limit: 120)
             assert(owned.map(\.id) == ["photo"])
-            browser.back()
-            assert(browser.page == .card(card))
         }
-        browser.select(.photos)
         options[.library].show = .favorites
         options.timelineModes[.library] = .weeks
         account.resumeCatalog(incomplete)
         assert(account.openingPage == nil, "Another catalog cannot supply the opening window")
+        browser.page = .album(album.id)
         lease.cancel()
         account.resumeCatalog(browser)
         let window = LibrarySession(services: account)
-        assert(account.openingPage == .photos && window.browsing[.library].show == .favorites)
+        assert(account.openingPage == .album(album.id) && window.browsing[.library].show == .favorites)
         assert(window.gridModel(for: .library).timelineMode == .weeks)
         assert(LibrarySession(services: account).browsing !== options, "Only the opening window inherits local state")
         do {
@@ -1582,6 +1650,21 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         await restore.value
         guard case .signedOut = app.phase else { fatalError("A failed transport must leave the launch phase") }
         assert(app.offlineLaunch?.initialPage.first?.id == "cached" && app.services == nil)
+        guard let launch = app.catalogLaunch, launch.snapshotOnly else {
+            fatalError("A snapshot without an index must still open the library window")
+        }
+        let services = AccountServices(catalog: launch)
+        await services.catalog?.attach(app.offlineLaunch)
+        let session = LibrarySession(services: services)
+        let favorites = session.gridModel(for: .favorites)
+        await favorites.loadIfNeeded()
+        assert(favorites.item("cached")?.isFavorite == true && !favorites.canMutate(["cached"]))
+        let videos = session.gridModel(for: .videos)
+        await videos.loadIfNeeded()
+        assert(videos.totalCount == 0)
+        session.endSession()
+        launch.lease.cancel()
+        try await launch.store.retire()
         AccountVault.testEntry = nil
         AccountVault.testClient = nil
         PagingProtocol.holdIdentity.withLock { $0 = false }

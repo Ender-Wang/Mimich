@@ -364,7 +364,15 @@ struct IndexedMemory: Codable, Sendable {
     }
 }
 
-extension LibraryIndex {
+@MainActor protocol LibraryCatalogReader {
+    var store: LibraryIndexStore { get }
+    var lease: IndexLease { get }
+    func read<T: Decodable & Sendable>(_ type: T.Type, _ kind: LibraryIndexStore.Record, key: String) async -> T?
+}
+
+extension LibraryIndex: LibraryCatalogReader {}
+
+extension LibraryCatalogReader {
     func memoryPreviews(saved: Bool, hidden: Set<String>, limit: Int? = nil, day: String? = nil) async -> [ExploreMemory] {
         let ticket = lease
         let complete = await read([IndexedMemory].self, .memories, key: "complete")

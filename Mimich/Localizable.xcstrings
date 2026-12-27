@@ -8145,6 +8145,7 @@
       }
     },
     "No Items" : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -8441,6 +8442,7 @@
       }
     },
     "No Saved Collections" : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -8449,9 +8451,6 @@
           }
         }
       }
-    },
-    "No Saved Items in This View" : {
-
     },
     "No Saved Memories" : {
       "localizations" : {
@@ -8783,12 +8782,6 @@
         }
       }
     },
-    "Open cached photo" : {
-
-    },
-    "Open cached video" : {
-
-    },
     "Open Full-Screen Viewer" : {
       "localizations" : {
         "it" : {
@@ -8859,9 +8852,6 @@
       }
     },
     "Open Trash" : {
-
-    },
-    "Open video poster" : {
 
     },
     "Opening geotagged media or looking up a place sends coordinates to Photon. Public lookups use four decimal places. Custom servers receive exact coordinates and support automatic map lookups." : {
@@ -9596,9 +9586,6 @@
         }
       }
     },
-    "Playback wasn’t saved for this video." : {
-
-    },
     "Please wait for the current folder scan to finish, then try again." : {
       "localizations" : {
         "it" : {
@@ -9854,7 +9841,11 @@
         }
       }
     },
+    "Reconnect to continue" : {
+
+    },
     "Reconnect to finish indexing this collection." : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -9863,6 +9854,12 @@
           }
         }
       }
+    },
+    "Reconnect to load info" : {
+
+    },
+    "Reconnect to load this collection." : {
+
     },
     "Refresh" : {
       "localizations" : {
@@ -10562,9 +10559,6 @@
     "Saved" : {
 
     },
-    "Saved %@" : {
-
-    },
     "Saved Accounts" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -10758,6 +10752,7 @@
 
     },
     "Search saved collections" : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -11516,9 +11511,6 @@
         }
       }
     },
-    "Show More" : {
-
-    },
     "Show Photos in High Dynamic Range" : {
       "localizations" : {
         "it" : {
@@ -11812,6 +11804,7 @@
 
     },
     "Some items are unavailable offline" : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -13090,9 +13083,6 @@
           }
         }
       }
-    },
-    "Unavailable offline" : {
-
     },
     "Unavailable Offline" : {
       "localizations" : {

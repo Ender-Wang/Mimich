@@ -135,7 +135,7 @@ struct AlbumsView: View {
                                     .traceMimichElement(.albumCover)
                                     .browseItem(album.id)
                                     .contextMenu {
-                                        CrosslinkMenuItems(item: .album(album.id)) // Crosslink
+                                        if session.services.catalog == nil { CrosslinkMenuItems(item: .album(album.id)) }
                                     }
                             }
                         }
@@ -183,6 +183,7 @@ struct AlbumsView: View {
             Button { session.albumActions.newAlbum() } label: {
                 MimichToolbarIcon(title: "New Album", symbol: "plus")
             }
+            .disabled(session.services.catalog != nil)
             .traceMimichElement(.newAlbum)
             .traceMimichFrame("albumNew", duringPush: true)
         }

@@ -29,13 +29,13 @@ struct PersonDetailView: View {
         // edited in place, and how many photos. It scrolls away with the photos, and the toolbar shows the name
         // once it has.
         AssetGridContainer(source: .person(person.id), title: person.displayName, headerScrolls: true) {
-            header
+            header.disabled(session.services.catalog != nil)
         }
-        .environment(\.mimichTimelineLeadingControl, timelineChromeTop == nil ? nil : AnyView(
+        .environment(\.mimichTimelineLeadingControl, timelineChromeTop == nil || session.services.catalog != nil ? nil : AnyView(
             personMenu(compact: true).menuStyle(.button).buttonStyle(MimichControlStyle())
         ))
         .toolbar(id: mimichWindowToolbarID) {
-            if timelineChromeTop == nil, grid.viewerID == nil {
+            if session.services.catalog == nil, timelineChromeTop == nil, grid.viewerID == nil {
                 ToolbarItem(id: "personMenu") { personMenu() }
             }
         }

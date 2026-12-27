@@ -4,7 +4,7 @@ import Observation
 /// The read-only window uses the same membership queries and account lease as the timeline.
 /// No signed-in session, mutation handlers or network fallback are available here.
 @MainActor @Observable
-final class CatalogBrowser {
+final class CatalogBrowser: LibraryCatalogReader {
     struct Entry: Identifiable, Hashable {
         let source: GridSource
         let title: String
@@ -17,19 +17,9 @@ final class CatalogBrowser {
     }
 
     enum Page: Hashable {
-        case photos, videos, map, mapSelection, library, search
+        case photos, videos
         case card(LibraryCard)
         case detail(Entry)
-
-        /// Only these queries can apply the full grid arrangement to the owned catalog.
-        var optionsSource: GridSource? {
-            switch self {
-            case .photos: .library
-            case .videos: .videos
-            case .card(.favorites): .favorites
-            default: nil
-            }
-        }
     }
 
     struct Section: Identifiable {
@@ -42,70 +32,19 @@ final class CatalogBrowser {
     let store: LibraryIndexStore
     let lease: IndexLease
     let options: WindowBrowsing
-    private(set) var path: [Page] = [.photos]
-    @ObservationIgnored private var tabPaths: [Page: [Page]] = [:]
+    /// Reconnect handoff only. PageNavigation owns the window history.
+    var page: SidebarItem = .library
     private(set) var directories: [LibraryCard: [Entry]] = [:]
     private(set) var enabled: Set<LibraryCard>?
     private(set) var markers: [ExploreMarker] = []
-    @ObservationIgnored private var selectedMarkers: [String] = []
     @ObservationIgnored private var membership: [GridSource: [String]] = [:]
     @ObservationIgnored private var feeds: [Page: [Section]] = [:]
     @ObservationIgnored private var reads: [LibraryCard: Task<Void, Never>] = [:]
-    #if DEBUG
-    @ObservationIgnored private var tabStart: UInt64?
-    #endif
-
-    var page: Page { path.last ?? .photos }
-    var root: Page { path.first ?? .photos }
-
-    func path(for tab: Page) -> [Page] {
-        tab == root ? path : tabPaths[tab] ?? [tab]
-    }
 
     init(store: LibraryIndexStore, lease: IndexLease, options: WindowBrowsing) {
         self.store = store
         self.lease = lease
         self.options = options
-    }
-
-    func select(_ root: Page) {
-        guard self.root != root else { return }
-        #if DEBUG
-        if LibraryIndexLog.tracing { tabStart = DispatchTime.now().uptimeNanoseconds }
-        #endif
-        tabPaths[self.root] = path
-        path = tabPaths.removeValue(forKey: root) ?? [root]
-    }
-
-    func traceTab(_ target: Page, ready: Bool = false) {
-        #if DEBUG
-        guard let tabStart, target == page, !Task.isCancelled, lease.valid else { return }
-        let label: String
-        switch root {
-        case .photos: label = "photos"
-        case .videos: label = "videos"
-        case .card(let card): label = card.rawValue
-        case .map: label = "map"
-        case .library: label = "library"
-        case .search: label = "search"
-        default: return
-        }
-        let elapsed = (DispatchTime.now().uptimeNanoseconds - tabStart) / 1_000_000
-        LibraryIndexLog.event("offline tab=\(label) stage=\(ready ? "content" : "appear") elapsedMs=\(elapsed)")
-        if ready { self.tabStart = nil }
-        #endif
-    }
-
-    func open(_ next: Page) { path.append(next) }
-    func back() {
-        if page == .mapSelection { selectedMarkers = [] }
-        if path.count > 1 { path.removeLast() }
-    }
-
-    func openCluster(_ cluster: ExploreMapCluster) {
-        guard page == .map, lease.valid else { return }
-        selectedMarkers = cluster.assets
-        open(.mapSelection)
     }
 
     func matches(_ search: String, in card: LibraryCard) -> [Entry] {
@@ -119,13 +58,129 @@ final class CatalogBrowser {
         [.albums, .people, .memories, .tags, .folders, .places].filter { enabled?.contains($0) != false }
     }
 
-    var shortcuts: [LibraryCard] {
-        let timelines: [LibraryCard] = [.favorites, .recentlyTaken, .recentlyAdded]
-        return timelines.filter { enabled?.contains($0) != false } + categories
+    func read<T: Decodable & Sendable>(_ type: T.Type, _ kind: LibraryIndexStore.Record, key: String = "") async -> T? {
+        let value = try? await store.cached(type, kind: kind, key: key, lease: lease)
+        return lease.valid && !Task.isCancelled ? value : nil
     }
 
-    var searchShortcuts: [LibraryCard] {
-        [.people, .places, .recentlyTaken, .recentlyAdded].filter { enabled?.contains($0) != false }
+    func people() async -> [Person] {
+        guard categories.contains(.people) else { return [] }
+        return (await read([Person].self, .people) ?? []).filter { !$0.isHidden }
+    }
+
+    func preview(_ source: GridSource, limit: Int) async throws -> [AssetItem] {
+        guard let directory = try await gridSections(source) else { return [] }
+        var items: [AssetItem] = []
+        for section in directory where items.count < limit {
+            let page = try await rows(section, offset: 0, limit: limit - items.count)
+            items += page.map(AssetItem.init(indexed:))
+        }
+        return items
+    }
+
+    /// Resolve the standard grid's source against the authorized catalog, without a server fallback.
+    func gridSections(_ source: GridSource) async throws -> [Section]? {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        switch source {
+        case .library: return try await sections(for: .photos)
+        case .videos: return try await sections(for: .videos)
+        case .favorites, .recentlyAdded, .recentlyTaken:
+            guard let card = LibraryCard(source: source) else { return nil }
+            return try await sections(for: .card(card))
+        case .explore(.city(let name)):
+            await load(.places)
+            let ids = markers.compactMap { $0.city == name ? $0.id : nil }
+            return ids.isEmpty ? nil : [Section(id: "", count: ids.count, members: ids)]
+        case .explore(.map(let query)):
+            guard categories.contains(.places) else { return nil }
+            let bounds = query.bbox.split(separator: ",").compactMap { Double($0) }
+            let filter = LibraryIndexStore.LocalFilter(favorites: query.favorites, after: query.after, before: query.before, bounds: bounds)
+            let ids = try await store.filteredAssets(filter, lease: lease)
+            return [Section(id: "", count: ids.count, members: ids)]
+        case .filteredSearch(let query):
+            return try await search(query)
+        default:
+            let card: LibraryCard
+            switch source {
+            case .album: card = .albums
+            case .memory: card = .memories
+            default:
+                guard let child = source.membershipChild else { return nil }
+                card = child.card
+            }
+            await load(card)
+            guard let entry = directories[card]?.first(where: { $0.source == source }) else { return nil }
+            guard let directory = try await sections(for: .detail(entry)) else { return nil }
+            guard source.gridPage != nil, options[source].isFiltered,
+                  let selection = LibraryIndexStore.Selection.browsing(options[source]) else { return directory }
+            let filter = LibraryIndexStore.LocalFilter(favorites: selection.favorites, camera: selection.camera,
+                                                       video: selection.videos)
+            let matches = Set(try await store.filteredAssets(filter, members: Set(directory.flatMap(\.members)), lease: lease))
+            return directory.compactMap { section in
+                let ids = section.members.filter(matches.contains)
+                return ids.isEmpty ? nil : Section(id: section.id, count: ids.count, members: ids)
+            }
+        }
+    }
+
+    func cities() async -> [AssetResponse] {
+        guard categories.contains(.places), let points = try? await store.locations(favorites: false, lease: lease),
+              lease.valid, !Task.isCancelled else { return [] }
+        var seen = Set<[String]>()
+        return points.compactMap { row -> AssetResponse? in
+            guard let city = row.city, seen.insert([row.country ?? "", city]).inserted else { return nil }
+            return AssetResponse(id: row.id, type: .image, originalFileName: "", fileCreatedAt: "",
+                                 localDateTime: "", isFavorite: false, isTrashed: false,
+                                 exifInfo: Exif(city: city, country: row.country))
+        }.sorted { ($0.exifInfo?.city ?? "").localizedStandardCompare($1.exifInfo?.city ?? "") == .orderedAscending }
+    }
+
+    func mapMarkers(_ query: ExploreMapQuery) async throws -> [ExploreMarker] {
+        await load(.places)
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        guard query.favorites || query.after != nil || query.before != nil else { return markers }
+        let filter = LibraryIndexStore.LocalFilter(favorites: query.favorites, after: query.after, before: query.before)
+        let ids = Set(try await store.filteredAssets(filter, lease: lease))
+        return markers.filter { ids.contains($0.id) }
+    }
+
+    /// Text searches saved collection names. Resolve matches to owned assets so
+    /// the normal Search grid, filters and viewer all use the same result order.
+    private func search(_ query: SearchQuery) async throws -> [Section]? {
+        guard query.make.isEmpty, query.model.isEmpty, query.lensModel.isEmpty, query.state.isEmpty,
+              !query.archived, !query.notInAlbum, query.rating == nil else { return nil }
+        var candidates: Set<String>?
+        if !query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            var union = Set<String>()
+            for card in categories {
+                await load(card)
+                for entry in matches(query.text, in: card) {
+                    guard let parts = try await sections(for: .detail(entry)) else { continue }
+                    for part in parts { union.formUnion(part.members) }
+                }
+            }
+            candidates = union
+        }
+        // Search is independent of any filters set on a person's own timeline.
+        if !query.personIDs.isEmpty { await load(.people) }
+        for id in query.personIDs {
+            guard let entry = directories[.people]?.first(where: { $0.source == .person(id) }),
+                  let parts = try await sections(for: .detail(entry)) else { return nil }
+            let ids = Set(parts.flatMap(\.members))
+            candidates = candidates?.intersection(ids) ?? ids
+        }
+        let calendar = Calendar.current
+        let start = query.takenAfter.map { calendar.startOfDay(for: $0) }
+        let end = query.takenBefore.flatMap { calendar.dateInterval(of: .day, for: $0)?.end }
+        let filter = LibraryIndexStore.LocalFilter(favorites: query.favorites, after: start, before: end,
+                                                   video: query.mediaType.isEmpty ? nil : query.mediaType == "VIDEO",
+                                                   city: query.city, country: query.country, oldest: query.sort == .oldest)
+        let ids = try await store.filteredAssets(filter, members: candidates, lease: lease)
+        return ids.isEmpty ? [] : [Section(id: "results", count: ids.count, members: ids)]
+    }
+
+    func useSnapshot() {
+        enabled = [.favorites]
     }
 
     func prepare() async throws {
@@ -232,9 +287,6 @@ final class CatalogBrowser {
         switch page {
         case .photos: selection = .browsing(options[.library])
         case .videos: selection = .browsing(options[.videos], videos: true)
-        case .mapSelection:
-            guard !selectedMarkers.isEmpty else { return nil }
-            return [Section(id: "", count: selectedMarkers.count, members: selectedMarkers)]
         case .card(let card):
             guard enabled?.contains(card) != false else { return nil }
             selection = card.selection(card == .favorites ? options[.favorites] : GridArrangement())
@@ -244,7 +296,6 @@ final class CatalogBrowser {
                 return [Section(id: "", count: ids.count, members: ids)]
             }
             return try await collection(entry.source)
-        default: return nil
         }
         guard let selection else { return nil }
         if let saved = feeds[page], saved.first?.selection == selection { return saved }
@@ -306,6 +357,7 @@ extension LibraryIndexStore {
             let name = [point.city, point.country].compactMap { $0 }.joined(separator: ", ")
             groups[name.isEmpty ? String(localized: "Other Locations") : name, default: []].append(point.id)
         }
+        // The map groups by city like Immich. Library and Search also index country-only locations.
         return (markers, groups.sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending })
     }
 }
