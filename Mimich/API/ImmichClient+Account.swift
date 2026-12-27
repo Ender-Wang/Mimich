@@ -44,6 +44,7 @@ extension ImmichClient {
         try await data(for: request)
     }
 
+    static let browsingCacheDiskCapacity = 4_000_000_000
     private static let accountSessions = AccountSessionRegistry()
 
     #if DEBUG
@@ -96,7 +97,7 @@ extension ImmichClient {
         else {
             existing?.scope.invalidate()
             let config = URLSessionConfiguration.default
-            config.urlCache = URLCache(memoryCapacity: 64 << 20, diskCapacity: 4 << 30, directory: directory)
+            config.urlCache = URLCache(memoryCapacity: 64 << 20, diskCapacity: Self.browsingCacheDiskCapacity, directory: directory)
             config.httpAdditionalHeaders = ["User-Agent": Self.userAgent]
             config.httpMaximumConnectionsPerHost = 8
             config.timeoutIntervalForRequest = 30

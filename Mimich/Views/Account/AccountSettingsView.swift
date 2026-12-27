@@ -99,7 +99,7 @@ struct AccountOperationStatus: View {
 }
 
 private enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, account, library, connections, updates
+    case general, account, library, storage, connections
     var id: Self { self }
 
     var title: LocalizedStringResource {
@@ -107,8 +107,8 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "General"
         case .account: "Account"
         case .library: "Library"
+        case .storage: "Storage"
         case .connections: "Connections"
-        case .updates: "Updates"
         }
     }
 
@@ -117,8 +117,8 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .account: "person.crop.circle"
         case .library: "books.vertical"
+        case .storage: "internaldrive"
         case .connections: "network"
-        case .updates: "arrow.triangle.2.circlepath"
         }
     }
 }
@@ -129,7 +129,7 @@ struct AccountSettingsTabs: View {
     @AppStorage(selectionKey) private var tab = SettingsPane.general.rawValue
     @AppStorage(MimichAppearance.key) private var appearance = MimichAppearance.system
 
-    // Older releases saved the section instead of the primary tab.
+    // Section links and the former Updates tab open their containing pane.
     private var pane: SettingsPane {
         SettingsPane(rawValue: tab) ?? SettingsHeading(rawValue: tab)?.pane ?? .general
     }
@@ -179,6 +179,7 @@ struct AccountSettingsTabs: View {
                     switch pane {
                     case .general:
                         SettingsView()
+                        UpdateSettingsView()
                     case .account, .library:
                         if let session = app.services {
                             Group {
@@ -186,13 +187,13 @@ struct AccountSettingsTabs: View {
                                     AccountSettingsView(session: session)
                                     AccountSecurityView(session: session)
                                     AccountUsageView(session: session)
-                                } else {
-                                    LibraryIndexSettings(session: session)
                                 }
                                 AccountPreferencesView(session: session, notificationsOnly: pane == .account)
                             }
                             .id(ObjectIdentifier(session))
                         }
+                    case .storage:
+                        StorageSettingsView()
                     case .connections:
                         AccountSwitcherView()
                         if let session = app.services {
@@ -201,16 +202,17 @@ struct AccountSettingsTabs: View {
                         }
                         FinderAccessSettingsView()
                         CrosslinkSettingsView()
-                    case .updates:
-                        UpdateSettingsView()
                     }
                 }
                 .formStyle(.grouped)
                 .suppressHoverWhileScrolling()
+                // React both to a new shortcut within the visible pane and to delayed headings.
+                .transformPreference(SettingsHeadings.self) { [tab] headings in
+                    headings = headings.filter { $0.rawValue == tab }
+                }
                 .onPreferenceChange(SettingsHeadings.self) { headings in
-                    // Download and sharing preferences arrive asynchronously.
-                    guard SettingsPane(rawValue: tab) == nil, let target = SettingsHeading(rawValue: tab),
-                          target.pane == pane, headings.contains(target) else { return }
+                    guard SettingsPane(rawValue: tab) == nil, let target = headings.first,
+                          target.rawValue == tab, target.pane == pane else { return }
                     proxy.scrollTo(target, anchor: .top)
                     tab = target.pane.rawValue
                 }
@@ -228,18 +230,19 @@ private struct SettingsHeadings: PreferenceKey {
 
 /// Stable section identifiers also resolve previously saved Settings destinations.
 enum SettingsHeading: String, View {
-    case appearance = "general", playback, input, storage
+    case appearance = "general", playback, input, updates
     case profile = "account", security, usage, notifications
-    case libraryIndex, features = "preferences", downloads, sharing
-    case servers = "accounts", maps, finder, crosslink, updates
+    case features = "preferences", downloads, sharing
+    case libraryIndex, metadata, mediaCache, browsingCache, offlineAccess
+    case servers = "accounts", maps, finder, crosslink
 
     fileprivate var pane: SettingsPane {
         switch self {
-        case .appearance, .playback, .input, .storage: .general
+        case .appearance, .playback, .input, .updates: .general
         case .profile, .security, .usage, .notifications: .account
-        case .libraryIndex, .features, .downloads, .sharing: .library
+        case .features, .downloads, .sharing: .library
+        case .libraryIndex, .metadata, .mediaCache, .browsingCache, .offlineAccess: .storage
         case .servers, .maps, .finder, .crosslink: .connections
-        case .updates: .updates
         }
     }
 
@@ -248,7 +251,10 @@ enum SettingsHeading: String, View {
         case .appearance: "Appearance"
         case .playback: "Photos and Video"
         case .input: "Input"
-        case .storage: "Local Storage"
+        case .metadata: "Metadata"
+        case .mediaCache: "Media Cache"
+        case .browsingCache: "Browsing Cache"
+        case .offlineAccess: "Offline Access"
         case .profile: "Profile"
         case .security: "Security"
         case .usage: "Usage"

@@ -37,7 +37,6 @@ final class AppModel {
     private(set) var entries: [AccountVault.Entry] = []
     private(set) var switching = false
     private(set) var currentAccountID: String?
-    private(set) var offlineLaunch: OfflineLaunch?
 
     /// Only exposes cached responses. No signed-in services or request fallback before verification.
     struct CatalogLaunch {
@@ -46,18 +45,14 @@ final class AppModel {
         let browser: CatalogBrowser
         let maps: OfflineMaps
         let coverage: LibraryIndexStore.Coverage
-        let snapshotOnly: Bool
         private let client: ImmichClient
         let mediaSync: ManagedMediaSync
         var supportsLockedFolder: Bool { client.exploreSupportsLockedFolder }
 
-        @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String, maps: OfflineMaps,
-                        snapshotOnly: Bool = false) async throws {
+        @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String, maps: OfflineMaps) async throws {
             let lease = IndexLease()
             let browser = CatalogBrowser(store: store, lease: lease, options: WindowBrowsing(account: account))
-            self.snapshotOnly = snapshotOnly
-            if snapshotOnly { browser.useSnapshot() }
-            else { try await browser.prepare() }
+            try await browser.prepare()
             self.lease = lease
             self.store = store
             self.client = client
@@ -65,46 +60,34 @@ final class AppModel {
             // No path monitor or transfer session until account verification.
             mediaSync = ManagedMediaSync(store: store, client: client)
             self.maps = maps
-            coverage = snapshotOnly ? .init() : try await store.coverage()
+            coverage = try await store.coverage()
         }
 
-        @concurrent func artwork(_ id: String, preview: Bool, person: Bool = false, globe: Bool = false,
-                                 saved: URL? = nil) async -> CGImage? {
+        @concurrent func artwork(_ id: String, person: Bool, preview: Bool) async -> MediaArtwork? {
             guard lease.valid, !Task.isCancelled else { return nil }
-            let pixels = preview ? 1600 : 384
-            func trace(_ source: ThumbnailSourceTrace.Source) {
-                if !preview, !person, lease.valid, !Task.isCancelled { ThumbnailSourceTrace.record(source) }
-            }
-            func managed() async -> CGImage? {
-                guard !person, lease.valid, !Task.isCancelled,
-                      let data = await mediaSync.reader.data(id), lease.valid, !Task.isCancelled,
-                      let image = ImagePipeline.decode(data, maxPixelSize: pixels) else { return nil }
-                return globe ? GlobeThumbnail.project(image) : image
-            }
-            if !preview, let image = await managed() {
-                trace(.offlineManaged)
-                return image
-            }
+            let local = person ? nil : await mediaSync.reader.image(id)
             guard lease.valid, !Task.isCancelled else { return nil }
-            if let saved, let data = try? Data(contentsOf: saved, options: .mappedIfSafe),
-               let image = ImagePipeline.decode(data, maxPixelSize: pixels) {
-                trace(.offlineSnapshot)
-                return globe ? GlobeThumbnail.project(image) : image
+            if let local, !preview || !local.quality.small {
+                MediaSourceTrace.record(.offlineManaged)
+                return local
             }
-            guard lease.valid, !Task.isCancelled else { return nil }
             let cache = client.session.configuration.urlCache
             let sizes: [ImmichClient.ThumbnailSize] = preview ? [.fullsize, .preview, .thumbnail] : [.thumbnail, .preview]
             let requests = person ? [client.personThumbnailRequest(id)] : sizes.map { client.thumbnailRequest(id, size: $0) }
-            for request in requests {
-                if let hit = cache?.cachedResponse(for: request), let http = hit.response as? HTTPURLResponse,
-                   http.statusCode == 200, let image = ImagePipeline.decode(hit.data, maxPixelSize: pixels) {
+            for (size, request) in zip(sizes, requests) {
+                if let hit = cache?.cachedResponse(for: request), (hit.response as? HTTPURLResponse)?.statusCode == 200 {
                     guard lease.valid, !Task.isCancelled else { return nil }
-                    trace(.offlineHTTP)
-                    return globe ? GlobeThumbnail.project(image) : image
+                    if !person { MediaSourceTrace.record(.offlineHTTP) }
+                    let requested: MediaQuality = person || size == .thumbnail ? .thumbnail : size == .preview ? .preview : .full
+                    if preview, !person, let url = hit.response.url, url != request.url,
+                       let delivered = try? MediaQuality.deliveredQuality(requested, finalURL: url) {
+                        return MediaArtwork(data: hit.data, quality: delivered)
+                    }
+                    return MediaArtwork(data: hit.data, quality: requested)
                 }
             }
-            trace(.offlineMiss)
-            return preview ? await managed() : nil
+            if !person { MediaSourceTrace.record(local == nil ? .offlineMiss : .offlineManaged) }
+            return local
         }
     }
 
@@ -117,7 +100,6 @@ final class AppModel {
 
     private func clearLaunch() {
         catalogLaunch = nil
-        offlineLaunch = nil
     }
 
     var accountError: String?
@@ -127,7 +109,6 @@ final class AppModel {
     }
 
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
-    @ObservationIgnored private var offlineStores: [UUID: OfflinePhotoStore] = [:]
     @ObservationIgnored private var indexStores: [UUID: LibraryIndexStore] = [:]
     @ObservationIgnored private var mapStores: [UUID: OfflineMaps] = [:]
 
@@ -157,17 +138,9 @@ final class AppModel {
     }
 
     func retryOfflineValidation() async {
-        guard case .signedOut = phase, offlineLaunch != nil || catalogLaunch != nil, !switching else { return }
+        guard case .signedOut = phase, catalogLaunch != nil, !switching else { return }
         phase = .launching
         await restore()
-    }
-
-    private func offlineStore(_ entry: AccountVault.Entry?) -> OfflinePhotoStore? {
-        guard let id = entry?.offlineAuthorization else { return nil }
-        if let existing = offlineStores[id] { return existing }
-        let store = OfflinePhotoStore(authorization: id)
-        offlineStores[id] = store
-        return store
     }
 
     private func indexStore(_ entry: AccountVault.Entry) -> LibraryIndexStore? {
@@ -183,10 +156,8 @@ final class AppModel {
     }
 
     private func retireOffline(for entry: AccountVault.Entry) async {
-        guard let store = offlineStore(entry) else { return }
+        guard entry.offlineAuthorization != nil else { return }
         do { try AccountVault.revokeOfflineAuthorization(entry) }
-        catch { accountError = error.localizedDescription }
-        do { try await store.retire() }
         catch { accountError = error.localizedDescription }
         do { try await indexStore(entry)?.retire() }
         catch { accountError = error.localizedDescription }
@@ -194,16 +165,11 @@ final class AppModel {
             do { try await maps(for: id).retire() }
             catch { accountError = error.localizedDescription }
             mapStores.removeValue(forKey: id)
-            offlineStores.removeValue(forKey: id)
+            // Discard only this authorization's obsolete prerelease snapshot.
+            let legacy = URL.applicationSupportDirectory.appending(path: "Mimich/Offline/\(id.uuidString)")
+            if FileManager.default.fileExists(atPath: legacy.path) { try? FileManager.default.removeItem(at: legacy) }
             indexStores.removeValue(forKey: id)
         }
-    }
-
-    private func readOfflineLaunch(for selected: AccountVault.Entry, from store: OfflinePhotoStore) async {
-        guard let snapshot = try? await store.snapshot(), snapshot.count > 0,
-              let page = try? await store.page(snapshot), !page.isEmpty,
-              !Task.isCancelled, currentAccountID == selected.id, case .launching = phase else { return }
-        offlineLaunch = OfflineLaunch(store: store, snapshot: snapshot, initialPage: page)
     }
 
     private func restoreAccount() async {
@@ -241,15 +207,6 @@ final class AppModel {
                     let feed = launch.browser.opening.first?.selection?.feed ?? .photos
                     LibraryIndexLog.event("launch source=\(feed) railMonths=\(launch.browser.opening.count) mode=local")
                 }
-                if let store = offlineStore(selected) { await readOfflineLaunch(for: selected, from: store) }
-                // A manually saved snapshot can predate the first successful index.
-                if catalogLaunch == nil, offlineLaunch != nil, let store = indexStore(selected),
-                   let authorization = selected.offlineAuthorization, selected.account.apiURL == client.apiURL,
-                   let launch = try? await CatalogLaunch(store: store, client: client.accountIsolated(userID: authorization.uuidString),
-                                                        account: selected.id, maps: maps(for: authorization), snapshotOnly: true),
-                   !Task.isCancelled, currentAccountID == selected.id, case .launching = phase {
-                    catalogLaunch = launch
-                }
             }
             let user: User?
             do {
@@ -277,7 +234,7 @@ final class AppModel {
             } catch {
                 if ImmichClient.permitsOffline(error), selected?.offlineAuthorization != nil {
                     await cacheTask.value
-                    accountError = catalogLaunch == nil && offlineLaunch == nil ? error.localizedDescription : nil
+                    accountError = catalogLaunch == nil ? error.localizedDescription : nil
                     phase = .signedOut
                     return
                 }
@@ -462,7 +419,6 @@ final class AppModel {
         services.versionTask?.cancel()
         services.notificationTask?.cancel()
         services.upload.cancelAll()
-        services.offline?.cancel()
         services.maps?.cancel()
         for window in services.windows.allObjects { window.endSession() }
         if clearingCache { services.pipeline.removeAll() }
@@ -504,7 +460,7 @@ final class AppModel {
         }
         LibraryIndexLog.event("session binding=\(libraryIndex == nil ? "unavailable" : "verified")", issue: libraryIndex == nil)
         let services = AccountServices(client: isolated, user: user, cacheUserID: cacheUserID,
-                                       transportCacheID: transportCacheID, offline: offlineStore(entry).map(OfflineLibrary.init),
+                                       transportCacheID: transportCacheID,
                                        libraryIndex: libraryIndex)
         if libraryIndex != nil, let id = entry?.offlineAuthorization { services.maps = maps(for: id) }
         if let local { services.resumeCatalog(local.browser) }
@@ -540,56 +496,19 @@ final class AppModel {
 /// A catalog window can read owned media only for the lifetime of its launch lease.
 @MainActor final class CatalogMedia {
     let launch: AppModel.CatalogLaunch
-    private var snapshot: OfflinePhotoStore.Snapshot?
-    private var files: [String: OfflinePhoto] = [:]
-
-    let savedOnly: Bool
-
-    init(_ launch: AppModel.CatalogLaunch, savedOnly: Bool) {
-        self.launch = launch
-        self.savedOnly = savedOnly || launch.snapshotOnly
-    }
-
-    func savedItems(for source: GridSource, options: GridArrangement) -> [AssetItem]? {
-        guard launch.lease.valid, source == .library || source == .videos || source == .favorites else { return nil }
-        return files.values.filter { row in
-            if (source == .favorites || options.show == .favorites) && !row.isFavorite { return false }
-            if source == .videos { return row.isVideo }
-            return options.mediaType == .all || row.isVideo == (options.mediaType == .videos)
-        }.sorted { a, b in
-            let lhs = (a.date ?? .distantPast, a.id), rhs = (b.date ?? .distantPast, b.id)
-            return options.order == .oldestFirst ? lhs < rhs : lhs > rhs
-        }.map(AssetItem.init(saved:))
-    }
-
-    func attach(_ saved: OfflineLaunch?) async {
-        snapshot = nil
-        files = [:]
-        guard let saved else { return }
-        var rows = saved.initialPage
-        while rows.count < saved.snapshot.count, launch.lease.valid, !Task.isCancelled {
-            guard let next = try? await saved.store.page(saved.snapshot, from: rows.count), !next.isEmpty else { break }
-            rows += next
-        }
-        guard launch.lease.valid, !Task.isCancelled else { return }
-        snapshot = saved.snapshot
-        files = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    }
+    init(_ launch: AppModel.CatalogLaunch) { self.launch = launch }
 
     func detail(_ id: String) async -> AssetResponse? {
-        guard !savedOnly, let detail = await launch.browser.read(IndexedDetail.self, .detail, key: id),
+        guard let detail = await launch.browser.read(IndexedDetail.self, .detail, key: id),
               detail.row.id == id, let rows = try? await launch.store.members([id], lease: launch.lease),
               rows.first?.owner == detail.row.owner, launch.lease.valid, !Task.isCancelled else { return nil }
         return detail.asset
     }
 
-    func saved(_ id: String) -> URL? { snapshot?.file(files[id]?.previewName ?? files[id]?.imageName) }
-    func playback(_ id: String) -> URL? { snapshot?.file(files[id]?.playbackName) }
-
-    func thumbnail(_ id: String, person: Bool) async -> CGImage? {
-        let file = person ? nil : snapshot?.file(files[id]?.imageName ?? files[id]?.previewName)
-        let image = await launch.artwork(id, preview: false, person: person, saved: file)
-        return launch.lease.valid && !Task.isCancelled ? image : nil
+    func original(_ id: String) async -> MediaArtwork? {
+        guard launch.lease.valid, let hit = await launch.mediaSync.reader.image(id),
+              hit.quality == .original, launch.lease.valid, !Task.isCancelled else { return nil }
+        return hit
     }
 }
 
@@ -603,13 +522,13 @@ final class AccountServices {
 
     /// No credential, HTTP origin, registered transports, sync worker or live account
     /// identity. Even a missed service call fails before its URLSession work runs.
-    convenience init(catalog launch: AppModel.CatalogLaunch, savedOnly: Bool = false) {
+    convenience init(catalog launch: AppModel.CatalogLaunch) {
         let origin = URL(string: "mimich-local://catalog/")!
         let scope = ImmichSessionScope()
         scope.invalidate()
         let client = ImmichClient(serverURL: origin, apiURL: origin, credential: nil,
                                   session: URLSession(configuration: .ephemeral), sessionScope: scope)
-        self.init(client: client, user: nil, cacheUserID: UUID().uuidString, catalog: CatalogMedia(launch, savedOnly: savedOnly))
+        self.init(client: client, user: nil, cacheUserID: UUID().uuidString, catalog: CatalogMedia(launch))
         openingBrowsing = launch.browser.options
         maps = launch.maps
         let cards = launch.browser.categories
@@ -696,7 +615,6 @@ final class AccountServices {
 
     let cacheUserID: String
     let transportCacheID: String
-    let offline: OfflineLibrary?
     fileprivate(set) var maps: OfflineMaps?
     let libraryIndex: LibraryIndex?
     private(set) var photon: PhotonPlaceLookup
@@ -705,24 +623,35 @@ final class AccountServices {
     @ObservationIgnored let windows = NSHashTable<LibrarySession>.weakObjects()
 
     init(client: ImmichClient, user: User?, cacheUserID: String, transportCacheID: String? = nil,
-         offline: OfflineLibrary? = nil, photon: PhotonPlaceLookup? = nil, libraryIndex: LibraryIndex? = nil,
+         photon: PhotonPlaceLookup? = nil, libraryIndex: LibraryIndex? = nil,
          catalog: CatalogMedia? = nil) {
         self.catalog = catalog
         self.libraryIndex = libraryIndex
         self.cacheUserID = cacheUserID
         self.transportCacheID = transportCacheID ?? cacheUserID
-        self.offline = offline
         self.photon = photon ?? PhotonPlaceLookup(client: client, identity: user?.id ?? cacheUserID)
         self.client = client
         self.sharing = SharingModel(client: client)
         let media = libraryIndex.map { ManagedMediaSync(store: $0.store, client: client) }
         mediaSync = media
         if let catalog {
-            self.pipeline = ImagePipeline(client: client, localArtwork: { id, person in
-                await catalog.thumbnail(id, person: person)
+            self.pipeline = ImagePipeline(client: client, localArtwork: { id, person, preview in
+                await catalog.launch.artwork(id, person: person, preview: preview)
+            }, managedImage: { id, use in
+                guard use == .original else { return nil }
+                return await catalog.original(id)
             })
+            catalog.launch.mediaSync.registerLocalPipeline(pipeline)
         } else {
-            self.pipeline = ImagePipeline(client: client, managedThumbnail: { [weak media] id in await media?.localThumbnail(id) })
+            self.pipeline = ImagePipeline(client: client, managedImage: { [weak media] id, use in
+                guard let media, let image = await media.localImage(id) else { return nil }
+                switch use {
+                case .tile: return image.quality == .original ? nil : image
+                case .preview: return image.quality == .preview || image.quality == .full ? image : nil
+                case .full: return image.quality == .full ? image : nil
+                case .original: return image.quality == .original ? image : nil
+                }
+            })
         }
         self.upload = UploadQueue(client: client)
         self.upload.onFinished = { [weak self] in // Upload
@@ -748,11 +677,11 @@ final class AccountServices {
     func invalidateOfflineForMutation(ids: Set<String>, changesVisibility: Bool = true, _ operation: () async throws -> Void) async throws {
         try await libraryIndex?.beforeMutation(ids)
         do {
-            if let offline { try await offline.invalidateForMutation(operation) }
-            else { try await operation() }
+            try await operation()
             pipeline.evict(ids: Array(ids))
             do { try await libraryIndex?.store.invalidateMedia(ids, remove: changesVisibility) }
             catch { LibraryIndexLog.event("media invalidation=failed", issue: true) }
+            mediaSync?.indicators.refresh()
             libraryIndex?.afterMutation()
         } catch {
             libraryIndex?.afterMutation()
@@ -808,7 +737,6 @@ final class AccountServices {
 
     func bootstrap() async {
         startNotifications()
-        async let offlineMembership: Void = offline?.revalidateMembership(client: client, handle: handle) ?? ()
         async let features = try? client.serverFeatures()
         await resolveVersion()
         self.features = await features ?? ServerFeatures()
@@ -827,7 +755,6 @@ final class AccountServices {
         await reloadAlbums()
         await sharing.reload() // Sharing
         await loadExploreTags()
-        await offlineMembership
     }
 
     /// Preference reads and saves run one after another, so the server ends with the last change and reopening
@@ -990,6 +917,11 @@ final class AccountServices {
 @MainActor @Observable
 final class LibrarySession {
     let services: AccountServices
+    var mediaIndicators: MediaIndicators? {
+        guard lockedFolder == nil else { return nil }
+        return (services.catalog?.launch.mediaSync ?? services.mediaSync)?.indicators
+    }
+
     var widgetMemoryID: String?
     let browsing: WindowBrowsing
     var libraryWorkflows: [ImmichWorkflowSummary]?
@@ -1053,7 +985,7 @@ final class LibrarySession {
         return MemoryOwnershipReport(
             timeline: "\(pipeline.displayCacheReport()) \(photos.report("photos")) \(videos.report("videos"))",
             media: "\(pipeline.legacyMemoryReport()) \(ThumbHash.memoryReport()) \(client.transportMemoryReport())",
-            models: "librarySessions=\(services.windows.count) cachedGridModels=\(gridModels.count) otherCachedGridModels=\(otherModels) cachedAlbumDetails=\(albumActions.details.count) \(other.report("otherGrids")) \(mapMemoryReport()) uploadItems=\(upload.items.count) unfinishedUploads=\(upload.items.count - upload.completed) offlineRefreshActive=\(services.offline?.progress != nil)"
+            models: "librarySessions=\(services.windows.count) cachedGridModels=\(gridModels.count) otherCachedGridModels=\(otherModels) cachedAlbumDetails=\(albumActions.details.count) \(other.report("otherGrids")) \(mapMemoryReport()) uploadItems=\(upload.items.count) unfinishedUploads=\(upload.items.count - upload.completed)"
         )
         #else
         return nil

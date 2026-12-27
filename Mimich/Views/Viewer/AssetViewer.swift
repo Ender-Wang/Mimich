@@ -28,6 +28,14 @@ struct AssetViewer: View {
     let model: AssetGridModel
     private var grid: AssetGridModel? { catalog == nil ? model : nil }
     private var catalog: CatalogMedia? { window.services.catalog }
+    @State private var resolvedVideo: (id: String, file: MediaDownload?)?
+    @State private var originalID: String?
+    @State private var rendition: ViewerRendition?
+    private var videoCache: ManagedMediaSync? { catalog?.launch.mediaSync ?? window.services.mediaSync }
+    private var localVideo: MediaDownload? { resolvedVideo?.id == item.id ? resolvedVideo?.file : nil }
+    private var resolvingVideo: Bool {
+        item.isVideo && videoCache.map { $0.selection.video != .poster } == true && resolvedVideo?.id != item.id
+    }
     private var imageRevision: Int { session?.metadata.imageRevision ?? 0 }
     let item: AssetItem
     @Binding var playLive: Bool
@@ -85,7 +93,7 @@ struct AssetViewer: View {
     private var timedSlide: String? {
         guard memoryPlaying else { return nil }
         // Poster-only videos advance on the same timer as still images.
-        if item.isVideo, catalog == nil || catalog?.playback(item.id) != nil { return nil }
+        if item.isVideo, catalog == nil || resolvingVideo || localVideo != nil { return nil }
         return item.id
     }
 
@@ -102,6 +110,7 @@ struct AssetViewer: View {
                 else { header.opacity(controlsOpacity) }
             }
         }
+        .onPreferenceChange(ViewerRenditionKey.self) { rendition = $0 }
         .transformPreference(MimichPageToolbarKey.self) { toolbar in
             if !isPresentation, !returning, nativeToolbar, let route = cardRoute ?? page {
                 toolbar.viewers[route] = viewerTools
@@ -119,6 +128,12 @@ struct AssetViewer: View {
         .coordinateSpace(name: "photoCanvas")
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { canvasHeight = $0 }
         .deferredContextMenu {
+            if !item.isVideo {
+                Button(originalID == item.id ? "Show Current Version" : "Load Original") {
+                    originalID = originalID == item.id ? nil : item.id
+                }
+                Divider()
+            }
             if isPresentation, let viewer {
                 if !item.isVideo {
                     Button("Copy Image") { viewer.copy() }
@@ -154,6 +169,7 @@ struct AssetViewer: View {
             if let session { MimichPerformanceTrace.memoryCheckpoint("viewerClosed", session: session) }
         }
         .onChange(of: item.id) {
+            originalID = nil
             endLiveHold()
             if let landing, landing.id == item.id { settleSwipe(landing.spring.animation) } else { resetSwipe() }
             isZoomed = false
@@ -173,6 +189,13 @@ struct AssetViewer: View {
             if let stackID, let model = grid { AssetsStackBrowser(stackID: stackID, model: model) }
         }
         .task(id: item.id) { await prefetchNeighbours() }
+        .task(id: "\(item.id)-\(videoCache?.selection.video.name ?? "")") {
+            resolvedVideo = nil
+            guard item.isVideo, let videoCache, videoCache.selection.video != .poster else { return }
+            let file = await videoCache.reader.movie(item.id)
+            guard !Task.isCancelled, catalog?.launch.lease.valid != false else { return }
+            resolvedVideo = (item.id, file)
+        }
         .task(id: timedSlide) {
             guard let id = timedSlide, let playback else { return }
             do {
@@ -360,14 +383,15 @@ struct AssetViewer: View {
         ZStack {
             if (returning && !flyingSphere) || (viewer?.window != nil && !isPresentation) {
                 Color.clear
-            } else if let catalog, item.isVideo, let url = catalog.playback(item.id) {
-                OfflinePlayback(file: url, autoplay: videoPlaying, toggle: videoToggle, finished: videoFinished)
-            } else if item.isVideo, let session, let model = grid {
-                AssetVideoPlayer(client: session.client, assetID: item.id,
-                                sourceGrid: isPresentation ? nil : model,
+            } else if resolvingVideo {
+                RemoteThumbnail(pipeline: window.pipeline, assetID: item.id, size: .thumbnail)
+                    .aspectRatio(item.ratio, contentMode: .fit)
+            } else if item.isVideo, localVideo != nil || catalog == nil {
+                AssetVideoPlayer(client: window.client, assetID: item.id, localFile: localVideo,
+                                sourceGrid: isPresentation ? nil : grid,
                                 showsFullScreenToggle: !isPresentation,
                                 playing: videoPlaying, videoToggle: videoToggle,
-                                posterPipeline: session.pipeline, posterRatio: item.ratio,
+                                posterPipeline: window.pipeline, posterRatio: item.ratio,
                                 fitsVideoFrame: !isPresentation,
                                 onFinished: videoFinished,
                                 onProgress: { viewer?.videoStalledElapsed = 0 },
@@ -376,14 +400,13 @@ struct AssetViewer: View {
                                     else if viewer?.slideshow == true && viewer?.paused != true { viewer?.step(1) }
                                 })
                     .id("\(item.id)-\(playback?.replay ?? viewer?.playbackGeneration ?? 0)")
-                    .modifier(ViewerVideoOptionsPlacement(visible: !isPresentation || viewer?.controlsVisible != false))
-                    .draggable(OriginalTransfer(id: item.id, isVideo: true, client: session.client))
+                    .viewerVideoDrag(session, id: item.id)
             } else {
                 ZoomableImage(item: item, model: grid, catalog: catalog, rotation: viewer?.rotation ?? 0, faces: faces,
                               canvasHeight: canvasHeight, settled: showsMedia && landing == nil && turnID == nil &&
                                 pageFraction == 0 && pull.wrappedValue.distance == 0 && model.viewerID == item.id,
                               flyingSphere: flyingSphere, sphereID: $sphereID, isZoomed: $isZoomed,
-                              zoomRequest: zoomRequest) { pressed in
+                              zoomRequest: zoomRequest, originalID: $originalID) { pressed in
                     guard model.viewerID == item.id else { return }
                     if pressed { beginLiveHold(.pointer) } else { endLiveHold(.pointer) }
                 }
@@ -397,10 +420,7 @@ struct AssetViewer: View {
                         .id(videoID)
                         .allowsHitTesting(false)
                 }
-                if item.isVideo {
-                    Text("Video poster only").font(.callout).padding(8).background(.regularMaterial, in: Capsule())
-                        .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 12)
-                } else if item.livePhotoVideoID != nil, !isZoomed, grid != nil {
+                if !item.isVideo, item.livePhotoVideoID != nil, !isZoomed, grid != nil {
                     let rotated = abs((viewer?.rotation ?? 0) % 180) == 90
                     Color.clear
                         .aspectRatio(rotated ? 1 / item.ratio : item.ratio, contentMode: .fit)
@@ -437,7 +457,7 @@ struct AssetViewer: View {
         ZStack {
             HStack(spacing: MimichChromeMetrics.pillClusterInset) {
                 viewerBack
-                if hasLeadingTools { viewerLeading.adaptiveGlass(in: Capsule(), interactive: true) }
+                viewerLeading.adaptiveGlass(in: Capsule(), interactive: true)
                 Spacer()
                 viewerActions.adaptiveGlass(in: Capsule(), interactive: true)
             }
@@ -451,7 +471,7 @@ struct AssetViewer: View {
     private var viewerTools: MimichViewerTools {
         MimichViewerTools(item: item, place: playback?.memory.title ?? placeTitle, isPrivate: grid?.source == .locked,
                           back: AnyView(viewerBack),
-                          leading: hasLeadingTools ? AnyView(viewerLeading) : nil,
+                          leading: AnyView(viewerLeading),
                           title: item.date == nil && playback == nil && placeTitle == nil ? nil : AnyView(viewerTitle),
                           actions: AnyView(viewerActions.environment(window)))
     }
@@ -461,14 +481,13 @@ struct AssetViewer: View {
             .traceMimichElement(.viewerBack)
     }
 
-    private var hasLeadingTools: Bool { !item.isVideo || grid?.source == .locked && timelineLeadingControl != nil }
-
     private var viewerLeading: some View {
         MimichToolbarButtonGroup {
             if !item.isVideo {
                 zoomButton("Zoom Out", symbol: "minus", zoom: .zoomOut)
                 zoomButton("Zoom In", symbol: "plus", zoom: .zoomIn)
             }
+            ViewerQualityLabel(id: item.id, rendition: $rendition, videoOptionsEdge: item.isVideo ? .top : nil)
             if grid?.source == .locked, let timelineLeadingControl { timelineLeadingControl }
         }
         .traceMimichFrame("viewerLeading", duringPush: true)
@@ -525,7 +544,9 @@ struct AssetViewer: View {
 
     @ViewBuilder private var viewerActions: some View {
         if catalog != nil {
-            AssetInfoButton(model: model, anchor: .viewer, step: step)
+            MimichToolbarButtonGroup {
+                AssetInfoButton(model: model, anchor: .viewer, step: step)
+            }
         } else if model.isTrashPreview, let navigation {
             HStack(spacing: 2) {
                 AssetInfoButton(model: model, anchor: .viewer, step: step)
@@ -881,6 +902,11 @@ extension ImagePipeline {
 }
 
 private extension View {
+    @ViewBuilder func viewerVideoDrag(_ session: LibrarySession?, id: String) -> some View {
+        if let session { draggable(OriginalTransfer(id: id, isVideo: true, client: session.client)) }
+        else { self }
+    }
+
     @ViewBuilder func viewerOriginalDrag(_ session: LibrarySession?, id: String, enabled: Bool) -> some View {
         if let session, session.services.catalog == nil { macOriginalDraggable(OriginalTransfer(id: id, client: session.client), isEnabled: enabled) }
         else { self }
@@ -906,6 +932,11 @@ private struct ZoomableImage: View {
     @Binding var sphereID: String?
     @Binding var isZoomed: Bool
     var zoomRequest: PhotoZoomRequest?
+    @Binding var originalID: String?
+    @State private var originalUnavailable = false
+    @State private var fittedPixels = 0
+    @Environment(\.displayScale) private var displayScale
+    private var showingOriginal: Bool { originalID == item.id }
     let livePressChanged: (Bool) -> Void
     @GestureState private var holdingPhoto = false
     @AppStorage(HDRPhotos.enabledKey) private var showHDR = true
@@ -915,6 +946,19 @@ private struct ZoomableImage: View {
     @State private var hdrCandidate: Bool?
     @State private var hasOriginal = false
     @State private var originalDisplayed = false
+    @State private var rendition: ViewerRendition?
+
+    private var visibleRendition: ViewerRendition? {
+        guard let hdrImage else { return rendition }
+        return ViewerRendition(id: item.id, quality: .original, width: hdrImage.width, height: hdrImage.height, bytes: nil)
+    }
+
+    private func display(_ photo: ImagePipeline.ViewerPhoto) {
+        image = photo.image
+        rendition = ViewerRendition(id: item.id, quality: item.isVideo ? .poster : photo.quality, width: photo.image.width,
+                                    height: photo.image.height, bytes: photo.bytes)
+    }
+
     @State private var scale: CGFloat = 1
     @GestureState private var pinch: MagnifyGesture.Value?
     @State private var pointer: CGPoint?
@@ -1034,9 +1078,39 @@ private struct ZoomableImage: View {
                 .accessibilityHidden(displayedScale <= 1)
         }
         .onDisappear { fitAnimation.stop() }
-        .task { await load() }
+        .onGeometryChange(for: Int.self, of: { [displayScale] geometry in
+            let edge = max(geometry.size.width, geometry.size.height) * displayScale
+            return min(8192, max(256, Int((edge / 256).rounded(.up)) * 256))
+        }) { fittedPixels = $0 }
+        .preference(key: ViewerRenditionKey.self, value: visibleRendition)
+        .onChange(of: showingOriginal) { originalDisplayed = false }
+        .task(id: showingOriginal ? -1 : fittedPixels) {
+            if showingOriginal {
+                guard let original = await session?.pipeline.originalPhoto(item.id), !Task.isCancelled else {
+                    if !Task.isCancelled {
+                        MediaSourceTrace.record(.originalUnavailable)
+                        originalUnavailable = true
+                        originalID = nil
+                    }
+                    return
+                }
+                hdrImage = nil
+                display(original)
+                originalDisplayed = true
+                MediaSourceTrace.record(.originalDisplayed)
+            } else if fittedPixels > 0 {
+                await load()
+            }
+        }
+        .alert("Original Unavailable", isPresented: $originalUnavailable) {
+            Button("OK") {}
+        } message: {
+            Text("The original could not be loaded. Check your connection or cache the original for offline viewing.")
+        }
         .onChange(of: holdingPhoto) { livePressChanged(holdingPhoto) }
-        .task(id: [showHDR, hasOriginal]) { await loadDetail() }
+        .task(id: [showHDR, hasOriginal, showingOriginal]) {
+            if !showingOriginal { await loadDetail() }
+        }
         .onChange(of: displayedScale) { _, value in if !inSphere { isZoomed = value > 1 } }
         .onChange(of: inSphere) { if !inSphere { isZoomed = displayedScale > 1 } }
         .onChange(of: scale) { _, newValue in
@@ -1143,20 +1217,16 @@ private struct ZoomableImage: View {
     }
 
     private func load() async {
-        if let catalog {
-            let bitmap = await catalog.launch.artwork(item.id, preview: true, saved: catalog.saved(item.id))
-            guard !Task.isCancelled, catalog.launch.lease.valid else { return }
-            if let bitmap {
-                image = bitmap
-            } else { unavailable = true }
+        guard let pipeline = session?.pipeline else { return }
+        if image == nil { image = pipeline.viewerPreview(item.id) }
+        let result = await pipeline.viewerPhoto(item.id, fittedPixels: fittedPixels)
+        guard !Task.isCancelled, catalog?.launch.lease.valid != false else { return }
+        guard let preview = result else {
+            unavailable = catalog != nil
+            opening = .unavailable
             return
         }
-        guard let pipeline = session?.pipeline else { return }
-        image = pipeline.viewerPreview(item.id)
-        let result = await pipeline.viewerPhoto(item.id)
-        guard !Task.isCancelled else { return }
-        guard let preview = result else { opening = .unavailable; return }
-        if !originalDisplayed { image = preview.image }
+        if !originalDisplayed || !hasOriginal { display(preview) }
         guard let metadata = preview.sphere, metadata.fullCanvas else { opening = .unavailable; return }
         spherePreview = (preview.image, metadata)
     }
@@ -1168,7 +1238,15 @@ private struct ZoomableImage: View {
     /// otherwise the SDR original once zoomed. One task, restarted when either input changes,
     /// so a zoom during the HDR load doesn't download the original twice.
     private func loadDetail() async {
-        guard let session, catalog == nil else { return }
+        guard let session else { return }
+        if let catalog {
+            if hasOriginal, let detail = await session.pipeline.viewerPhoto(item.id, originalLimit: 8192),
+               !Task.isCancelled, catalog.launch.lease.valid {
+                originalDisplayed = true
+                display(detail)
+            }
+            return
+        }
         var hdr: CGImage?
         if showHDR, HDRPhotos.displaySupportsHDR, await isHDRCandidate() {
             let size = hasOriginal ? Self.zoomedHDRPixelSize : HDRPhotos.screenPixelSize
@@ -1178,9 +1256,9 @@ private struct ZoomableImage: View {
         hdrImage = hdr
         if hdr != nil {
             MimichPerformanceTrace.memoryCheckpoint("viewerHDRReady", session: session)
-        } else if hasOriginal, let original = await session.pipeline.original(item.id, edited: true), !Task.isCancelled {
+        } else if hasOriginal, let original = await session.pipeline.originalPhoto(item.id, edited: true), !Task.isCancelled {
             originalDisplayed = true
-            image = original
+            display(original)
             MimichPerformanceTrace.memoryCheckpoint("viewerOriginalReady", session: session)
         }
     }
@@ -1200,6 +1278,7 @@ struct AssetVideoPlayer: View {
     @Environment(LibrarySession.self) private var session: LibrarySession?
     let client: ImmichClient
     let assetID: String
+    var localFile: MediaDownload?
     var sourceGrid: AssetGridModel?
     var showsControls = true
     var showsFullScreenToggle = false
@@ -1214,6 +1293,7 @@ struct AssetVideoPlayer: View {
     var onFailed: (@MainActor @Sendable () -> Void)?
     @State private var error: String?
     @State private var displayReady = false
+    @State private var rendition: ViewerRendition?
     @State private var presentationRatio: CGFloat?
 
     var body: some View {
@@ -1252,13 +1332,14 @@ struct AssetVideoPlayer: View {
                     player()
                 }
             }
+            .preference(key: ViewerRenditionKey.self, value: rendition)
         }
     }
 
     private var videoRatio: CGFloat { presentationRatio ?? max(0.2, min(5, posterRatio)) }
 
     private func player(top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
-        VideoPlayerView(client: client, assetID: assetID, showsControls: showsControls,
+        VideoPlayerView(client: client, assetID: assetID, localFile: localFile, showsControls: showsControls,
                         sourceGrid: sourceGrid,
                         fittedRatio: fitsVideoFrame && showsControls ? videoRatio : nil,
                         topInset: max(0, top), bottomInset: max(0, bottom),
@@ -1270,6 +1351,10 @@ struct AssetVideoPlayer: View {
         }, onDisplayReady: { size in
             if fitsVideoFrame, size.width > 0, size.height > 0 {
                 presentationRatio = size.width / size.height
+            }
+            if size.width.isFinite, size.height.isFinite {
+                rendition = ViewerRendition(id: assetID, quality: localFile?.quality ?? .playback,
+                                            width: Int(size.width), height: Int(size.height), bytes: localFile?.byteCount)
             }
             displayReady = true
         }, onLifecycle: { [weak session = self.session] phase in
@@ -1285,6 +1370,7 @@ struct VideoPlayerView: NSViewRepresentable {
     @Environment(PageNavigation.self) private var navigation: PageNavigation?
     let client: ImmichClient
     let assetID: String
+    var localFile: MediaDownload?
     var showsControls = true
     var sourceGrid: AssetGridModel?
     var fittedRatio: CGFloat?
@@ -1331,7 +1417,12 @@ struct VideoPlayerView: NSViewRepresentable {
         view.showsFullScreenToggleButton = showsControls && showsFullScreenToggle
         view.videoGravity = .resizeAspect
         let asset: AVURLAsset
-        if client.proxy != nil {
+        if let localFile {
+            coordinator.localFile = localFile
+            asset = AVURLAsset(url: localFile.url, options: [
+                AVURLAssetReferenceRestrictionsKey: NSNumber(value: AVAssetReferenceRestrictions.forbidAll.rawValue)
+            ])
+        } else if client.proxy != nil {
             let loader = ProxyVideoResourceLoader(client: client, assetID: assetID)
             asset = AVURLAsset(url: loader.url, options: [
                 AVURLAssetReferenceRestrictionsKey: NSNumber(value: AVAssetReferenceRestrictions.forbidAll.rawValue)
@@ -1427,6 +1518,7 @@ struct VideoPlayerView: NSViewRepresentable {
         var onDisplayReady: (@MainActor @Sendable (CGSize) -> Void)?
         var onLifecycle: (@MainActor @Sendable (String) -> Void)?
         var loader: ProxyVideoResourceLoader?
+        var localFile: MediaDownload?
         private weak var player: AVPlayer?
         private var progressToken: Any?
         private var lastTime = CMTime.zero
@@ -1458,6 +1550,7 @@ struct VideoPlayerView: NSViewRepresentable {
                     #if DEBUG
                     if !self.didTraceFirstFrame {
                         self.didTraceFirstFrame = true
+                        MediaSourceTrace.record(self.localFile == nil ? .remoteVideoFirstFrame : .localVideoFirstFrame)
                         self.traceLifecycle("videoFirstFrame")
                     }
                     #endif
@@ -1486,7 +1579,10 @@ struct VideoPlayerView: NSViewRepresentable {
                 item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
                     if item.status == .failed {
                         let error = item.error
-                        Task { @MainActor [weak self] in self?.onFailed?(error) }
+                        Task { @MainActor [weak self] in
+                            if self?.localFile != nil { MediaSourceTrace.record(.localVideoFailed) }
+                            self?.onFailed?(error)
+                        }
                     }
                 }
             ]
@@ -1534,27 +1630,5 @@ struct VideoPlayerView: NSViewRepresentable {
             progressToken = nil
             player = nil
         }
-    }
-}
-
-/// macOS 26 floats the video options over the player. On macOS 15 the AVPlayerView draws
-/// above SwiftUI overlays, hiding them, so the options sit in a strip above the video there.
-private struct ViewerVideoOptionsPlacement: ViewModifier {
-    let visible: Bool
-
-    func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
-            content.overlay(alignment: .topTrailing) { options.padding() }
-        } else {
-            content.safeAreaInset(edge: .top, spacing: 0) {
-                HStack { Spacer(); options }.padding(.horizontal, 12).padding(.vertical, 4)
-            }
-        }
-    }
-
-    private var options: some View {
-        ViewerVideoOptions()
-            .opacity(visible ? 1 : 0)
-            .allowsHitTesting(visible)
     }
 }

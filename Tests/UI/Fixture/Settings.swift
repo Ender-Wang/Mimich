@@ -3,7 +3,6 @@ import SwiftUI
 // Only the fixture owns these services. No keychain, live server, disk cache or updater.
 enum WheelScroll { static let multiplierKey = "wheel"; static let defaultMultiplier = 1.0 }
 enum HDRPhotos { static let enabledKey = "hdr" }
-enum OfflinePhotoQuality: String { case thumbnail }
 enum MimichUITrace { static func action(_ item: MimichUIElement, _ name: String) {} }
 enum ImmichError: Error { case http(Int, String) }
 
@@ -63,18 +62,17 @@ extension View {
     func handle(_ error: any Error) {}
 }
 
-struct FixtureStorage: View {
+struct StorageSettingsView: View {
     var body: some View {
-        Section { Text("Offline cache") } header: { SettingsHeading.storage }
+        Section { Text("Indexed photos") } header: { SettingsHeading.libraryIndex }
+        Section { Text("Cached details") } header: { SettingsHeading.metadata }
+        Section { Text("Keep Offline") } header: { SettingsHeading.mediaCache }
+        Section { Text("Storage Used") } header: { SettingsHeading.browsingCache }
+        Section { Text("Maps") } header: { SettingsHeading.offlineAccess }
     }
 }
 struct MacNotificationPreference: View {
     var body: some View { Toggle("System Notifications", isOn: .constant(true)) }
-}
-// This fixture has no authenticated account or local catalog.
-struct LibraryIndexSettings: View {
-    let session: AccountServices
-    var body: some View { EmptyView() }
 }
 
 struct AccountSettingsView: View {

@@ -75,8 +75,9 @@ final class InteractionTests: XCTestCase {
         let general = window.buttons["General"].firstMatch
         XCTAssertTrue(general.waitForExistence(timeout: 3))
         let original = general.frame
-        for (tab, title) in [("Library", "Sharing"), ("Account", "Profile"), ("Connections", "Servers"),
-                             ("Updates", "Updates"), ("General", "Input")] {
+        XCTAssertFalse(window.buttons["Updates"].exists)
+        for (tab, title) in [("Account", "Profile"), ("Library", "Sharing"), ("Storage", "Library Index"),
+                             ("Connections", "Servers"), ("General", "Updates")] {
             window.buttons[tab].firstMatch.click()
             let scroll = window.scrollViews.firstMatch
             let matches = NSPredicate(format: "label == %@ OR title == %@ OR value == %@", title, title, title)

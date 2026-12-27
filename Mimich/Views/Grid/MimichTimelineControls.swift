@@ -68,6 +68,7 @@ struct MimichPhotosScope: View {
 }
 
 struct MimichTimelineViewOptions: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(LibrarySession.self) private var session
     @Environment(\.mimichNavigationScroll) private var navigationScroll
     @Environment(\.mimichBackdropRoute) private var route
@@ -88,7 +89,7 @@ struct MimichTimelineViewOptions: View {
     var body: some View {
         trailingControl
             .traceMimichFrame("timelineOptions", duringPush: true)
-            .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
+            .animation(reduceMotion ? nil : MimichChromeMetrics.backAnimation, value: model.selection.isEmpty)
             .onChange(of: showingOptions) { _, showing in
                 navigationScroll?.hold(showing, for: route)
                 MimichUITrace.state(.timelineOptions, "presented", showing)
@@ -98,23 +99,24 @@ struct MimichTimelineViewOptions: View {
             .onDisappear { if showingOptions { navigationScroll?.hold(false, for: route) } }
     }
 
-    @ViewBuilder private var trailingControl: some View {
-        if model.source.supportsDateGrouping, let first = model.selectedItems.first {
-            Menu {
-                AssetActionsMenu(model: model, asset: first, ids: model.selection.sorted(),
-                                 onDelete: onDelete, onTags: onTags, includesQuickActions: false)
-                Divider()
-                Button { showingOptions = true } label: { Label("View Options", systemImage: scope.symbol) }
-            } label: {
-                ViewOptionsIcon(scope: scope, fixedSymbol: "ellipsis", width: width ?? height, height: height)
-                    .contentShape(Circle())
+    private var trailingControl: some View {
+        HStack(spacing: MimichChromeMetrics.toolbarButtonSpacing) {
+            if model.source.supportsDateGrouping, let first = model.selectedItems.first {
+                Menu {
+                    AssetActionsMenu(model: model, asset: first, ids: model.selection.sorted(),
+                                     onDelete: onDelete, onTags: onTags, includesQuickActions: false)
+                } label: {
+                    Image(systemName: "ellipsis").mimichIcon(.toolbar)
+                        .frame(width: width ?? height, height: height)
+                        .contentShape(Circle())
+                }
+                .menuStyle(.button).buttonStyle(MimichControlStyle()).menuIndicator(.hidden).fixedSize()
+                .frame(width: width ?? height, height: height)
+                .mimichPageToolGlass(interactive: true)
+                .accessibilityLabel("More Actions")
+                .help("More Actions")
+                .transition(.scale(scale: 0.06, anchor: .trailing).combined(with: .opacity))
             }
-            .menuStyle(.button).buttonStyle(MimichControlStyle()).menuIndicator(.hidden).fixedSize()
-            .frame(width: width ?? height, height: height)
-            .mimichPageToolGlass(interactive: true)
-            .viewOptionsHelp(scope, title: "More Actions")
-            .traceMimichElement(.timelineOptions)
-        } else {
             Button { showingOptions.toggle() } label: {
                 ViewOptionsIcon(scope: scope, width: width ?? height, height: height)
             }
@@ -122,6 +124,7 @@ struct MimichTimelineViewOptions: View {
             .mimichPageToolGlass(interactive: true)
             .viewOptionsHelp(scope)
             .traceMimichElement(.timelineOptions)
+            .popover(isPresented: $showingOptions, arrowEdge: .top) { viewOptions }
         }
     }
 

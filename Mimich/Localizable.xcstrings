@@ -36,11 +36,22 @@
 
     },
     "· %@ remaining" : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "· %@ rimanenti"
+          }
+        }
+      }
+    },
+    "· %@ total" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· %@ in totale"
           }
         }
       }
@@ -213,6 +224,16 @@
         }
       }
     },
+    "%@ remaining · %@ available now" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ rimanenti · %@ disponibili ora"
+          }
+        }
+      }
+    },
     "%@ sampled" : {
       "localizations" : {
         "it" : {
@@ -250,6 +271,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ utilizzati · %@ disponibili"
+          }
+        }
+      }
+    },
+    "%@ will switch to %@. This removes %@ of cached files for this type. Keep Offline will refill them when active. Your server files are unchanged." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La qualità di %@ passerà a %@. Verranno eliminati %@ di file di questo tipo dalla cache. Quando «Mantieni offline» sarà attivo, i file verranno scaricati di nuovo. I file sul server rimarranno invariati."
           }
         }
       }
@@ -2993,8 +3024,15 @@
         }
       }
     },
-    "Available for Caching" : {
-
+    "Available Offline · %@" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disponibile offline · %@"
+          }
+        }
+      }
     },
     "Back" : {
       "localizations" : {
@@ -3077,6 +3115,16 @@
         }
       }
     },
+    "Browsing Cache" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache di navigazione"
+          }
+        }
+      }
+    },
     "By %@" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3088,8 +3136,25 @@
         }
       }
     },
-    "Caching thumbnails and posters…" : {
-
+    "Cached · %@" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nella cache · %@"
+          }
+        }
+      }
+    },
+    "Caching %@ and %@…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvataggio di %@ e %@ nella cache…"
+          }
+        }
+      }
     },
     "Camera" : {
       "localizations" : {
@@ -3131,6 +3196,16 @@
         }
       }
     },
+    "Change Cache Quality?" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiare la qualità della cache?"
+          }
+        }
+      }
+    },
     "Change Password" : {
       "localizations" : {
         "it" : {
@@ -3147,6 +3222,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modifica password…"
+          }
+        }
+      }
+    },
+    "Change Quality" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia qualità"
           }
         }
       }
@@ -3204,12 +3289,12 @@
         }
       }
     },
-    "Check this account’s thumbnails and video posters and download missing or damaged files within the storage limit. Usable copies and Offline Photos will stay available." : {
+    "Check this account’s cached media and download missing or damaged files within the storage limit. Usable copies will stay available." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verifica le miniature delle foto e le anteprime video di questo account e scarica i file mancanti o danneggiati entro il limite di spazio. Le copie utilizzabili e le foto offline rimarranno disponibili."
+            "value" : "Verifica i contenuti nella cache di questo account e scarica i file mancanti o danneggiati entro il limite di spazio. Le copie utilizzabili rimarranno disponibili."
           }
         }
       }
@@ -3504,12 +3589,12 @@
         }
       }
     },
-    "Clear Cache" : {
+    "Clear Browsing Cache" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Svuota cache"
+            "value" : "Svuota cache di navigazione"
           }
         }
       }
@@ -4088,9 +4173,6 @@
           }
         }
       }
-    },
-    "Couldn’t read or write the offline index." : {
-
     },
     "Couldn't Save Preferences" : {
       "localizations" : {
@@ -5477,6 +5559,16 @@
         }
       }
     },
+    "Estimated Library Size" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dimensione stimata della libreria"
+          }
+        }
+      }
+    },
     "Estimated Size" : {
       "localizations" : {
         "it" : {
@@ -5753,6 +5845,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Non riuscito"
+          }
+        }
+      }
+    },
+    "Fallback Copies" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie di qualità alternativa"
           }
         }
       }
@@ -6102,9 +6204,6 @@
     "Free Disk Space" : {
 
     },
-    "Free up disk space before saving offline media." : {
-
-    },
     "From" : {
       "localizations" : {
         "it" : {
@@ -6115,8 +6214,28 @@
         }
       }
     },
+    "Full" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dimensione intera"
+          }
+        }
+      }
+    },
     "Full Path or Folder" : {
 
+    },
+    "Full Photos" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto a dimensione intera"
+          }
+        }
+      }
     },
     "Full Screen" : {
       "localizations" : {
@@ -6303,16 +6422,6 @@
         }
       }
     },
-    "Image Cache" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cache delle immagini"
-          }
-        }
-      }
-    },
     "Immich %@" : {
       "localizations" : {
         "it" : {
@@ -6332,9 +6441,6 @@
           }
         }
       }
-    },
-    "Immich returned an incomplete offline snapshot." : {
-
     },
     "Immich Web App" : {
       "localizations" : {
@@ -6833,9 +6939,6 @@
     "Last Month" : {
 
     },
-    "Last Refreshed" : {
-
-    },
     "Last Synced" : {
 
     },
@@ -6958,6 +7061,16 @@
         }
       }
     },
+    "Load Original" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carica originale"
+          }
+        }
+      }
+    },
     "Loaded %lld search results" : {
       "localizations" : {
         "en" : {
@@ -7023,9 +7136,6 @@
           }
         }
       }
-    },
-    "Local Storage" : {
-
     },
     "Locating…" : {
       "localizations" : {
@@ -7675,6 +7785,16 @@
         }
       }
     },
+    "Mimich automatically caches up to %@ per account for faster browsing. Clearing this cache leaves Keep Offline files intact." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mimich gestisce automaticamente fino a %@ per account per velocizzare la navigazione. Svuotando questa cache, i file salvati con «Mantieni offline» restano disponibili."
+          }
+        }
+      }
+    },
     "Mimich automatically shows previously visible photos from this account, even offline. Photos hidden or locked on another device may remain visible until the next sync. Media availability depends on what’s saved on this Mac." : {
 
     },
@@ -7707,6 +7827,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mimich non ha effettuato l'accesso a %@ con questo account."
+          }
+        }
+      }
+    },
+    "Mimich saves asset details and place names for offline viewing. Clearing them leaves cached photos and videos intact." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mimich salva i dettagli degli elementi e i nomi dei luoghi per la consultazione offline. Se li cancelli, le foto e i video nella cache rimangono disponibili."
           }
         }
       }
@@ -8221,6 +8351,16 @@
         }
       }
     },
+    "No items" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun elemento"
+          }
+        }
+      }
+    },
     "No Items" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -8720,12 +8860,6 @@
         }
       }
     },
-    "Offline Photos" : {
-
-    },
-    "Offline View" : {
-
-    },
     "Offset in minutes" : {
       "localizations" : {
         "it" : {
@@ -8971,12 +9105,52 @@
         }
       }
     },
+    "Original" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Originale"
+          }
+        }
+      }
+    },
     "Original dimensions are unavailable for cropping." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le dimensioni originali non sono disponibili per il ritaglio."
+          }
+        }
+      }
+    },
+    "Original Photos" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto originali"
+          }
+        }
+      }
+    },
+    "Original Unavailable" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Originale non disponibile"
+          }
+        }
+      }
+    },
+    "Original Videos" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video originali"
           }
         }
       }
@@ -9284,16 +9458,6 @@
         }
       }
     },
-    "Pending Index" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In attesa di indicizzazione"
-          }
-        }
-      }
-    },
     "People" : {
       "localizations" : {
         "it" : {
@@ -9324,7 +9488,18 @@
         }
       }
     },
+    "Per 1,000 %@" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per 1.000 %@"
+          }
+        }
+      }
+    },
     "Per 1,000 Photo Thumbnails" : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -9335,11 +9510,22 @@
       }
     },
     "Per 1,000 Video Posters" : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Per 1.000 anteprime video"
+          }
+        }
+      }
+    },
+    "Per 100 %@" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per 100 %@"
           }
         }
       }
@@ -9683,6 +9869,16 @@
     "Playable Videos" : {
 
     },
+    "Playback" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riproduzione"
+          }
+        }
+      }
+    },
     "Playback Speed" : {
       "localizations" : {
         "it" : {
@@ -9733,6 +9929,26 @@
         }
       }
     },
+    "Poster Only" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo copertina"
+          }
+        }
+      }
+    },
+    "Posters" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copertine"
+          }
+        }
+      }
+    },
     "Preferences" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -9777,9 +9993,6 @@
     "Preview" : {
 
     },
-    "Previews" : {
-
-    },
     "Previous" : {
       "localizations" : {
         "it" : {
@@ -9796,6 +10009,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Profilo"
+          }
+        }
+      }
+    },
+    "Projected storage for all eligible indexed items at the selected qualities, before applying the limit." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spazio stimato per tutti gli elementi indicizzati idonei alle qualità selezionate, prima di applicare il limite."
           }
         }
       }
@@ -10058,9 +10281,6 @@
         }
       }
     },
-    "Refresh Offline Photos" : {
-
-    },
     "Refusing to overwrite saved accounts with an empty list." : {
       "localizations" : {
         "it" : {
@@ -10264,9 +10484,6 @@
         }
       }
     },
-    "Remove Offline Photos" : {
-
-    },
     "Remove Partner" : {
       "localizations" : {
         "it" : {
@@ -10419,6 +10636,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Riproduci di nuovo"
+          }
+        }
+      }
+    },
+    "Requested Quality Unavailable" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualità richiesta non disponibile"
           }
         }
       }
@@ -10717,9 +10944,6 @@
         }
       }
     },
-    "Save photo thumbnails and video posters, newest first. Mimich leaves 20 GB free and waits on metered networks. Turning Keep Offline off retains saved images. Posters do not include video playback." : {
-
-    },
     "Save the library before validating its paths." : {
       "localizations" : {
         "it" : {
@@ -10729,9 +10953,6 @@
           }
         }
       }
-    },
-    "Save Video Playback" : {
-
     },
     "Saved" : {
 
@@ -10747,9 +10968,6 @@
         }
       }
     },
-    "Saved Media" : {
-
-    },
     "Saved Memories" : {
       "localizations" : {
         "it" : {
@@ -10760,18 +10978,15 @@
         }
       }
     },
-    "Saves recent months of your own timeline, up to 800 assets and 2 GiB. Video playback is saved when available and within the storage limit." : {
+    "Saves the newest captures first and leaves 20 GB free. Larger files may reduce coverage. Videos always include a poster. Turning Keep Offline off retains saved files. Automatic caching waits on metered networks." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Salva gli ultimi mesi della tua cronologia, fino a 800 elementi e 2 GiB. I video vengono salvati per la riproduzione se disponibili e se lo spazio lo consente."
+            "value" : "Salva prima gli elementi più recenti e lascia liberi 20 GB. I file più grandi possono ridurre il numero di elementi salvati. I video includono sempre una copertina. Disattivando «Mantieni offline» i file salvati vengono conservati. Il salvataggio automatico viene sospeso sulle reti a consumo."
           }
         }
       }
-    },
-    "Saving assets… %lld" : {
-
     },
     "Scan Library" : {
       "localizations" : {
@@ -11559,6 +11774,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostra proporzioni"
+          }
+        }
+      }
+    },
+    "Show Current Version" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra versione attuale"
           }
         }
       }
@@ -12382,7 +12607,6 @@
       }
     },
     "Storage Used" : {
-      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -12640,9 +12864,6 @@
         }
       }
     },
-    "The library changed during the offline refresh. Refresh again to save a consistent copy." : {
-
-    },
     "The location and the photos downloaded from it are removed from this Mac. Nothing is deleted from Immich." : {
       "localizations" : {
         "it" : {
@@ -12663,11 +12884,15 @@
         }
       }
     },
-    "The newest month has more assets than this offline cache can hold." : {
-
-    },
-    "The offline cache reached its storage limit." : {
-
+    "The original could not be loaded. Check your connection or cache the original for offline viewing." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare l’originale. Controlla la connessione o salva l’originale nella cache per visualizzarlo offline."
+          }
+        }
+      }
     },
     "The photo could not be removed from this memory." : {
       "localizations" : {
@@ -13116,6 +13341,16 @@
         }
       }
     },
+    "Thumbnail" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Miniatura"
+          }
+        }
+      }
+    },
     "Thumbnail Size" : {
 
     },
@@ -13221,8 +13456,15 @@
         }
       }
     },
-    "Turn off Keep Offline and remove this account’s managed thumbnails and video posters from this Mac. Your library index, other downloads and server files will stay intact." : {
-
+    "Turn off Keep Offline and remove this account’s managed media from this Mac. Your browsing cache, library index, other downloads and server files will stay intact." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disattiva «Mantieni offline» e rimuovi da questo Mac i contenuti gestiti di questo account. La cache di navigazione, l’indice della libreria, gli altri download e i file sul server rimarranno intatti."
+          }
+        }
+      }
     },
     "Turn On" : {
       "localizations" : {
@@ -13788,11 +14030,18 @@
         }
       }
     },
-    "Video poster only" : {
-
-    },
     "Video Posters" : {
 
+    },
+    "Video Quality" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualità video"
+          }
+        }
+      }
     },
     "Videos" : {
       "localizations" : {

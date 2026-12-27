@@ -151,7 +151,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         configuration.timeoutIntervalForRequest = 60
         configuration.timeoutIntervalForResource = 24 * 3600
         if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
-            configuration.urlCache = URLCache(memoryCapacity: 16 << 20, diskCapacity: 256 << 20,
+            configuration.urlCache = URLCache(memoryCapacity: 16 << 20, diskCapacity: 256_000_000,
                                               directory: caches.appendingPathComponent("FinderAccess/\(domain)", isDirectory: true))
         }
         return ImmichClient.makeSession(configuration, proxy: proxy)

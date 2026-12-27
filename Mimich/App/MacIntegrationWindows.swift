@@ -49,19 +49,15 @@ struct MacSignedInWindow: View {
 
 /// Verification changes the data provider, never the navigation or page hierarchy.
 struct LibraryLaunchView: View {
-    @Environment(AppModel.self) private var app
     var launch: AppModel.CatalogLaunch? = nil
     @State private var session: LibrarySession?
 
     var body: some View {
         Group {
-            if let session, let catalog = session.services.catalog {
+            if let session {
                 MainView()
                     .environment(session)
                     .background(LibraryWindowReader { [weak session] in session?.macWindow = $0 })
-                    .task(id: app.offlineLaunch?.snapshot.directory) {
-                        if !catalog.savedOnly { await catalog.attach(app.offlineLaunch) }
-                    }
                     .onDisappear { session.endSession() }
             } else {
                 LibraryLoadingSurface()
@@ -70,7 +66,6 @@ struct LibraryLaunchView: View {
         .task(id: launch?.lease.id) {
             guard let launch, launch.lease.valid, session == nil else { return }
             let services = AccountServices(catalog: launch)
-            if launch.snapshotOnly { await services.catalog?.attach(app.offlineLaunch) }
             guard launch.lease.valid, !Task.isCancelled else { return }
             session = LibrarySession(services: services)
         }

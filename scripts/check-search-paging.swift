@@ -1,5 +1,6 @@
 // Offline harness. Run from the repository root:
 // python3 scripts/check-integration.py compiles this harness with production account services and grids.
+import CryptoKit
 import Foundation
 import Synchronization
 
@@ -578,7 +579,18 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     }
 
     @MainActor static func main() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PagingProtocol.self]
+        let url = URL(string: "https://demo.immich.app/api")!
+        let client = ImmichClient(serverURL: url, apiURL: url, credential: nil, session: URLSession(configuration: config))
+        defer { client.session.invalidateAndCancel() }
         try await checkIndexMapping()
+        if CommandLine.arguments.contains("--offline-launch") {
+            try await checkBackgroundIndex(client, User(id: "owner", email: "", name: ""))
+            try await checkOfflineFirstPaint(client: client)
+            print("Managed catalog launch checks passed")
+            return
+        }
         try await checkOfflineMapCatalog()
         checkBrowsing()
         assert(GridSource.geolocation.excludesArchived && GridSource.largeFiles.excludesArchived)
@@ -589,11 +601,6 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         _ = await (firstRestore, secondRestore)
         assert(AccountVault.restoreReads == 1)
         guard case .signedOut = app.phase else { fatalError("Empty test vault must sign out") }
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [PagingProtocol.self]
-        let url = URL(string: "https://demo.immich.app/api")!
-        let client = ImmichClient(serverURL: url, apiURL: url, credential: nil, session: URLSession(configuration: config))
-        defer { client.session.invalidateAndCancel() }
         let user = User(id: "owner", email: "", name: "")
         try await checkCameraUploadOrder(client)
         try await checkOpeningOrders(client, user)
@@ -1727,30 +1734,74 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
 
     @MainActor private static func checkOfflineFirstPaint(client: ImmichClient) async throws {
         let authorization = UUID()
-        let store = OfflinePhotoStore(authorization: authorization)
-        let candidate = try await store.begin()
-        let photo = OfflinePhoto(id: "cached", date: nil, isVideo: false, isFavorite: true)
-        _ = try await store.publish([photo], in: candidate, buckets: ["2026-12-01": [photo.id]])
+        let binding = Data(SHA256.hash(data: Data("fixture".utf8))).base64EncodedString()
+        let store = LibraryIndexStore(authorization: authorization, account: binding, owner: "owner")
+        let lease = IndexLease()
+        let photo = IndexedAsset(id: "cached", owner: "owner", video: false, favorite: true,
+                                 ratio: 1, projection: "unknown", taken: Date(timeIntervalSince1970: 1797000000))
+        try await store.publish(.library, units: [.init(key: "2026-12-01", rows: [photo])], lease: lease)
+        try await store.replaceStacks([], lease: lease)
+        _ = try await store.finishSync(lease: lease)
+        let png = try Data(contentsOf: URL(filePath: "Mimich/Assets.xcassets/MimichAppIcon.appiconset/icon_512x512@2x.png"))
+        let index = LibraryIndex(store: store, client: client, owner: "owner")
+        let info = AssetResponse(id: "cached", ownerId: "owner", type: .image, originalFileName: "Local.jpg",
+                                 fileCreatedAt: "2026-12-11T00:00:00Z", localDateTime: "2026-12-11T00:00:00Z",
+                                 isFavorite: true, isTrashed: false, visibility: "timeline",
+                                 exifInfo: Exif(make: "Camera", iso: 100))
+        try await index.retainDetails([info], excluding: ["cached"], lease: lease)
+        try await index.retainDetails([info], excluding: [], versions: ["cached": "stale"], lease: lease)
+        let missing = try await store.pendingDetails()
+        precondition(missing.map(\.id) == ["cached"])
+        let online = AccountServices(client: client, user: User(id: "owner", email: "", name: ""),
+                                     cacheUserID: "backfill", libraryIndex: index)
+        PagingProtocol.mediaInfo.withLock { $0 = true }
+        let initialRequests = PagingProtocol.requests.withLock { $0 }
+        try await index.background.syncDetails(online, lease: index.lease)
+        try await index.background.syncDetails(online, lease: index.lease)
+        PagingProtocol.mediaInfo.withLock { $0 = false }
+        precondition(PagingProtocol.requests.withLock { $0 } == initialRequests + 1)
+        let filled = try await store.pendingDetails()
+        precondition(filled.isEmpty)
+        let target = try await store.mediaPage(after: nil, selection: .init(photo: .preview)).first!
+        let published = try await store.publishMedia(target, image: MediaImage(png), validator: "", lease: lease)
+        precondition(published)
         let account = AccountStore.Account(serverURL: client.serverURL, apiURL: client.apiURL, credential: .apiKey("fixture"))
         AccountVault.testEntry = .init(id: "fixture", account: account, userID: "owner", offlineAuthorization: authorization)
         AccountVault.testClient = client
         PagingProtocol.holdIdentity.withLock { $0 = true }
         let app = AppModel()
         let restore = Task { await app.restore() }
-        for _ in 0..<100 where PagingProtocol.delayed.withLock({ $0 == nil }) || app.offlineLaunch == nil {
+        for _ in 0..<100 where PagingProtocol.delayed.withLock({ $0 == nil }) || app.catalogLaunch == nil {
             try await Task.sleep(for: .milliseconds(10))
         }
-        assert(app.offlineLaunch?.initialPage.map(\.id) == ["cached"] && app.services == nil)
+        assert(app.catalogLaunch != nil && app.services == nil)
         let identity = PagingProtocol.delayed.withLock { let result = $0; $0 = nil; return result }!
         identity.client?.urlProtocol(identity, didFailWithError: URLError(.notConnectedToInternet))
         await restore.value
         guard case .signedOut = app.phase else { fatalError("A failed transport must leave the launch phase") }
-        assert(app.offlineLaunch?.initialPage.first?.id == "cached" && app.services == nil)
-        guard let launch = app.catalogLaunch, launch.snapshotOnly else {
-            fatalError("A snapshot without an index must still open the library window")
+        guard let launch = app.catalogLaunch, app.services == nil else {
+            fatalError("The local index must still open the library window")
         }
         let services = AccountServices(catalog: launch)
-        await services.catalog?.attach(app.offlineLaunch)
+        let before = PagingProtocol.requests.withLock { $0 }
+        let offlineInfo = await services.catalog?.detail("cached")
+        precondition(offlineInfo?.exifInfo?.iso == 100 && offlineInfo?.originalFileName == "Local.jpg")
+        let tile = await services.pipeline.gridThumbnail("cached", size: .thumbnail)
+        let warm = await services.pipeline.gridThumbnail("cached", size: .thumbnail)
+        let fitted = await services.pipeline.viewerPhoto("cached", fittedPixels: 768)
+        let unavailable = await services.pipeline.original("cached")
+        precondition(tile?.width == 320 && tile === warm && fitted?.image.width == 768 && unavailable == nil)
+        // A signed-in window that loses transport can show the local original without
+        // leaving unedited pixels in the normal edited cache when the connection returns.
+        let disconnected = ImagePipeline(client: client, managedImage: { _, use in use == .original ? MediaArtwork(data: png, quality: .original) : nil })
+        disconnected.deferThumbnails()
+        let fallback = await disconnected.gridThumbnail("original-only", size: .thumbnail)
+        let detail = await disconnected.viewerPhoto("original-only", fittedPixels: 768)
+        precondition(fallback?.width == 320 && detail?.image.width == 768 && detail?.quality == .original)
+        precondition(fitted?.quality == .preview && fitted?.bytes == png.count)
+        precondition(disconnected.resumeThumbnails())
+        precondition(disconnected.cachedThumbnail("original-only", size: .thumbnail) == nil)
+        precondition(PagingProtocol.requests.withLock { $0 } == before)
         let session = LibrarySession(services: services)
         let favorites = session.gridModel(for: .favorites)
         await favorites.loadIfNeeded()
@@ -1764,7 +1815,6 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         AccountVault.testEntry = nil
         AccountVault.testClient = nil
         PagingProtocol.holdIdentity.withLock { $0 = false }
-        try await store.retire()
     }
 
     /// Assign Location: a month that fails isn't counted as checked, and only failed months are retried.

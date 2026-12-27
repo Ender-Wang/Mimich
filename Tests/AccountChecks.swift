@@ -52,6 +52,7 @@ struct AccountChecks {
         defer { try? ImmichClient.removeAccountCache(apiURL: client.apiURL, userID: testID) }
         let again = client.accountIsolated(userID: testID)
         precondition(one.session === again.session)
+        precondition(one.session.configuration.urlCache?.diskCapacity == 4_000_000_000)
         let cacheDirectory = ImmichClient.accountCacheDirectory(apiURL: client.apiURL, userID: testID)
         try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         try Data([1]).write(to: cacheDirectory.appendingPathComponent("test"))

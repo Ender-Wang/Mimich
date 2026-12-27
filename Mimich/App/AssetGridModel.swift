@@ -133,11 +133,6 @@ struct AssetItem: Identifiable, Hashable, Sendable {
         }
     }
 
-    init(saved photo: OfflinePhoto) {
-        self.init(id: photo.id, ownerId: nil, isVideo: photo.isVideo, isFavorite: photo.isFavorite, isTrashed: false,
-                  thumbhash: nil, ratio: 1, durationMS: nil, date: photo.date, livePhotoVideoID: nil, stackCount: nil)
-    }
-
     init(indexed row: IndexedAsset) {
         self.init(id: row.id, ownerId: row.owner, isVideo: row.video, isFavorite: row.favorite,
                   isTrashed: false, thumbhash: row.thumbhash, ratio: row.ratio, durationMS: row.duration,
@@ -1189,18 +1184,7 @@ final class AssetGridModel {
             rebuildIndex()
         }
         if let catalog = session.services.catalog {
-            if catalog.savedOnly {
-                guard let items = catalog.savedItems(for: source, options: options ?? GridArrangement()) else {
-                    state = .failed(String(localized: "Reconnect to load this collection."))
-                    return
-                }
-                sections = []
-                rebuildIndex()
-                append(items)
-                state = .loaded
-            } else {
-                await loadCatalog(catalog.launch.browser, generation: generation)
-            }
+            await loadCatalog(catalog.launch.browser, generation: generation)
             return
         }
         if let library = session.services.libraryIndex { await restoreCatalog(library, generation: generation) }

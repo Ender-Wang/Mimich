@@ -5,7 +5,6 @@ struct CatalogToolbarActions: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let launch: AppModel.CatalogLaunch
-    @State private var savedOnly = false
     @State private var showingIndex = false
     @State private var showingAccount = false
 
@@ -64,17 +63,7 @@ struct CatalogToolbarActions: View {
                         Text(account.name)
                         Text(account.email).foregroundStyle(.secondary)
                     }
-                    if !launch.snapshotOnly, app.offlineLaunch != nil {
-                        Button("Saved Media") { showingAccount = false; savedOnly = true }
-                    }
                 }
-            }
-        }
-        .sheet(isPresented: $savedOnly) {
-            if let saved = app.offlineLaunch {
-                SavedMediaView(launch: launch, saved: saved)
-                    .frame(minWidth: 760, minHeight: 480)
-                    .toolbar { Button("Done") { savedOnly = false } }
             }
         }
     }

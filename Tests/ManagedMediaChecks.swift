@@ -1,5 +1,17 @@
 import Foundation
 
+private extension LibraryIndexStore {
+    func checkQualityStorage() throws {
+        let db = try open()
+        try db.run("ATTACH DATABASE ? AS media", [mediaDirectory.appending(path: "media.sqlite").path])
+        let rows = try db.query("""
+            SELECT typeof(requested),typeof(delivered),requested,delivered
+            FROM media.images ORDER BY video
+            """, [])
+        precondition(rows == [["integer", "integer", "1", "1"], ["integer", "integer", "5", "5"]])
+    }
+}
+
 @main struct ManagedMediaChecks {
     static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -31,6 +43,14 @@ import Foundation
             let saved = try await store.publishMedia(candidate, image: image, validator: "tag", lease: lease)
             precondition(saved)
         }
+        try await store.checkQualityStorage()
+        let missingInfo = try await store.pendingDetails()
+        precondition(Set(missingInfo.map(\.id)) == ["photo", "video"]) // Posters also need Info.
+        try await store.saveDetails(["video": "Poster EXIF"], lease: lease)
+        let remainingInfo = try await store.pendingDetails()
+        precondition(remainingInfo.map(\.id) == ["photo"])
+        let indicators = try await store.offlineQualities(["photo", "video", "missing"])
+        precondition(indicators == ["photo": .thumbnail]) // A poster cannot play.
         let usage = try await store.mediaUsage()
         precondition(usage.photos == 1 && usage.videos == 1 && usage.bytes == 2 * png.count)
         let size = Int64(png.count)
@@ -62,6 +82,8 @@ import Foundation
         let restored = await reader.data("photo")
         precondition(restored == png)
         try await store.invalidateMedia(["photo"], remove: false)
+        let staleIndicators = try await store.offlineQualities(["photo"])
+        precondition(staleIndicators.isEmpty)
         let staleUsage = try await store.mediaUsage()
         precondition(staleUsage.thumbnails.current == 0 && staleUsage.thumbnails.bytes == size && staleUsage.withheldBytes == 0)
         let edited = try await store.mediaPage(after: nil)
@@ -80,14 +102,22 @@ import Foundation
         let files = FileManager.default.enumerator(at: store.mediaDirectory, includingPropertiesForKeys: nil)!
         let published = files.compactMap { $0 as? URL }.filter { UUID(uuidString: $0.lastPathComponent) != nil }
         precondition(published.count == 1)
+        try Data([0]).write(to: published[0])
+        let truncated = try await store.offlineQualities(["photo"])
+        // Badge lookup is inventory-only. The first real read verifies the file.
+        precondition(truncated == ["photo": .thumbnail])
         try Data(repeating: 0, count: png.count).write(to: published[0])
         let corrupt = await reader.data("photo")
         precondition(corrupt == nil)
+        let discarded = try await store.offlineQualities(["photo"])
+        precondition(discarded.isEmpty)
         let repair = try await store.mediaPage(after: nil)
         precondition(repair[0].needsTransfer)
         let repaired = try await store.publishMedia(repair[0], image: image, validator: "new", lease: lease)
         precondition(repaired)
         try await store.clearMedia()
+        let retained = try await store.cached(String.self, kind: .detail, key: "video", lease: lease)
+        precondition(retained == "Poster EXIF")
         let cleared = try await store.mediaUsage()
         precondition(cleared.thumbnails.estimate(for: 1000) == nil && cleared.posters.estimate(for: 1000) == nil)
         precondition(cleared.bytes == 0 && cleared.eligiblePhotos == 1 && cleared.eligibleVideos == 1)

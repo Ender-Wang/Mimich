@@ -34,8 +34,7 @@ def fixture():
     account = (views / "Account/AccountSettingsView.swift").read_text()
     yield section(account, "struct AccountOperationStatus", "struct AccountSwitcherView")
     general = (views / "Settings/SettingsView.swift").read_text()
-    yield general[:general.index("        if let session = app.services {")]
-    yield "        FixtureStorage()\n    }\n}"
+    yield general[:general.index("struct StorageSettingsView:")]
     yield from paging(nav)
     yield from browsing()
     for file in sorted((ui / "Fixture").glob("*.swift")):

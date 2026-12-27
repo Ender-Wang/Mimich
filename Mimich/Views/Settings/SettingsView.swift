@@ -21,8 +21,6 @@ enum MimichAppearance: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
-    @Environment(AppModel.self) private var app
-    @State private var cacheSize: Int64 = 0
     @AppStorage(WheelScroll.multiplierKey) private var wheelMultiplier = WheelScroll.defaultMultiplier
     @AppStorage(HDRPhotos.enabledKey) private var showHDR = true
     @AppStorage(MimichTabStyle.key) private var tabStyle = MimichTabStyle.iconAndText
@@ -30,8 +28,6 @@ struct SettingsView: View {
     @AppStorage("viewer.videoLoop") private var loopVideos = false
     @AppStorage("mimich.autoplayVideo") private var autoplay = true
     @AppStorage("mimich.livePhotoSound") private var livePhotoSound = false
-    @AppStorage("mimich.offline.photoQuality") private var offlineQuality = OfflinePhotoQuality.thumbnail
-    @AppStorage("mimich.offline.playback") private var offlineVideos = false
 
     var body: some View {
         Section {
@@ -88,70 +84,51 @@ struct SettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+}
 
+struct StorageSettingsView: View {
+    @Environment(AppModel.self) private var app
+    @State private var cacheSize: Int64 = 0
+
+    var body: some View {
         if let session = app.services {
-            Section {
-                LabeledContent("Image Cache", value: ImmichByteCount.format(cacheSize))
-                Button("Clear Cache") {
-                    session.pipeline.removeAll()
-                    session.metadata.imageRevision += 1
-                    session.invalidateGrids()
-                    cacheSize = 0
-                }
-                .mimichLabelHover()
-            } header: {
-                SettingsHeading.storage
-            }
-            .onChange(of: ObjectIdentifier(session), initial: true) {
-                cacheSize = Int64(session.client.session.configuration.urlCache?.currentDiskUsage ?? 0)
-            }
+            LibraryIndexSettings(session: session).id(ObjectIdentifier(session))
             if let cache = session.mediaSync {
                 ManagedMediaSettings(cache: cache).id(ObjectIdentifier(cache))
             }
+            browsingCache(session)
             if let maps = session.maps {
                 OfflineMapSettings(maps: maps, index: session.libraryIndex).id(ObjectIdentifier(maps))
-            }
-            if let offline = session.offline, let user = session.user {
-                Section {
-                    Picker("Photo Quality", selection: $offlineQuality) {
-                        ForEach(OfflinePhotoQuality.allCases) { Text($0.title).tag($0) }
-                    }
-                    .mimichPickerHover()
-                    Toggle("Save Video Playback", isOn: $offlineVideos).mimichRowHover()
-                    if let snapshot = offline.snapshot {
-                        LabeledContent("Thumbnails", value: snapshot.count.formatted())
-                        if snapshot.previewCount > 0 { LabeledContent("Photo Previews", value: snapshot.previewCount.formatted()) }
-                        if snapshot.playbackCount > 0 { LabeledContent("Playable Videos", value: snapshot.playbackCount.formatted()) }
-                        LabeledContent("Last Refreshed") { Text(snapshot.date, format: .dateTime.month().day().hour().minute()) }
-                    }
-                    if let progress = offline.progress {
-                        HStack {
-                            ProgressView().controlSize(.small)
-                            Text("Saving assets… \(progress)")
-                            Button("Cancel") { offline.cancel() }.mimichLabelHover()
-                        }
-                    } else {
-                        Button("Refresh Offline Photos") {
-                            offline.refresh(client: session.client, owner: user.id, quality: offlineQuality,
-                                            videos: offlineVideos, handle: session.handle)
-                        }
-                        .mimichLabelHover()
-                        if offline.snapshot != nil {
-                            Button("Remove Offline Photos", role: .destructive) { Task { await offline.clear() } }
-                                .mimichLabelHover(destructive: true)
-                        }
-                    }
-                    if let error = offline.error { Text(error).foregroundStyle(.red) }
-                } header: {
-                    Text("Offline Photos")
-                } footer: {
-                    Text("Saves recent months of your own timeline, up to 800 assets and 2 GiB. Video playback is saved when available and within the storage limit.")
-                }
-                .task { await offline.load() }
             }
         } else if let launch = app.catalogLaunch {
             ManagedMediaSettings(cache: launch.mediaSync).id(ObjectIdentifier(launch.mediaSync))
             OfflineMapSettings(maps: launch.maps, index: nil).id(ObjectIdentifier(launch.maps))
+        } else {
+            ContentUnavailableView("Sign In to View This Pane", systemImage: "person.crop.circle")
+        }
+    }
+
+    private func browsingCache(_ session: AccountServices) -> some View {
+        Section {
+            LabeledContent("Storage Used", value: cacheSize, format: .byteCount(style: .decimal))
+            Button("Clear Browsing Cache") {
+                session.pipeline.removeAll()
+                session.metadata.imageRevision += 1
+                session.invalidateGrids()
+                cacheSize = 0
+            }
+            .mimichLabelHover()
+        } header: {
+            SettingsHeading.browsingCache
+        } footer: {
+            let limit = Int64(ImmichClient.browsingCacheDiskCapacity)
+            Text("Mimich automatically caches up to \(limit, format: .byteCount(style: .decimal)) per account for faster browsing. Clearing this cache leaves Keep Offline files intact.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .onChange(of: ObjectIdentifier(session), initial: true) {
+            cacheSize = Int64(session.client.session.configuration.urlCache?.currentDiskUsage ?? 0)
         }
     }
 }

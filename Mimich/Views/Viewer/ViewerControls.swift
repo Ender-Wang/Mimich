@@ -97,7 +97,62 @@ struct ViewerContextMenu: View {
     }
 }
 
+struct ViewerRendition: Equatable, Sendable {
+    let id: String
+    let quality: MediaQuality
+    let width: Int
+    let height: Int
+    let bytes: Int?
+
+    var description: String {
+        var parts = [quality.label]
+        if width > 0, height > 0 { parts.append("\(width) × \(height) px") }
+        if let bytes { parts.append(Int64(bytes).formatted(.byteCount(style: .file))) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct ViewerRenditionKey: PreferenceKey {
+    static let defaultValue: ViewerRendition? = nil
+    static func reduce(value: inout ViewerRendition?, nextValue: () -> ViewerRendition?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+struct ViewerQualityLabel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let id: String
+    @Binding var rendition: ViewerRendition?
+    var videoOptionsEdge: Edge? = nil
+
+    var body: some View {
+        let current = rendition?.id == id ? rendition : nil
+        HStack(spacing: MimichChromeMetrics.toolbarButtonSpacing) {
+            if let current {
+                if let videoOptionsEdge, current.quality == .playback || current.quality == .original {
+                    ViewerVideoOptions(arrowEdge: videoOptionsEdge)
+                        .transition(.opacity)
+                }
+                ViewThatFits(in: .horizontal) {
+                    Text(current.quality.label).fixedSize()
+                    Text(current.quality.label.prefix(1)).fixedSize()
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 5)
+                .help(current.description)
+                .accessibilityLabel(current.description)
+                .id(current.quality)
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: current?.quality)
+    }
+}
+
 struct ViewerPresentation: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var rendition: ViewerRendition?
     @Bindable var state: ViewerState
     @State private var live = false
     @State private var sphereID: String?
@@ -129,6 +184,10 @@ struct ViewerPresentation: View {
                         }
                     }
                     Button { state.step(1) } label: { MimichToolbarIcon(title: "Next", symbol: "chevron.right") }
+                    if let id = state.model.viewerID {
+                        ViewerQualityLabel(id: id, rendition: $rendition,
+                                           videoOptionsEdge: state.model.item(id)?.isVideo == true ? .bottom : nil)
+                    }
                     AssetInfoButton(model: state.model, anchor: .fullScreen, step: state.step)
                     if state.model.source != .locked {
                         Button { state.showInLibrary() } label: { MimichToolbarIcon(title: "Show in All Photos", symbol: "square.grid.2x2") }
@@ -144,12 +203,13 @@ struct ViewerPresentation: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: state.controlsVisible)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: state.controlsVisible)
         .environment(\.colorScheme, .dark)
-        .animation(state.fade ? .easeInOut(duration: 0.35) : nil, value: state.model.viewerID)
+        .animation(state.fade && !reduceMotion ? .easeInOut(duration: 0.35) : nil, value: state.model.viewerID)
         .focusedSceneValue(\.viewerState, state)
         .focusedSceneValue(\.photoZoom, state.currentID.flatMap(state.model.item)?.isVideo == false ? PhotoZoomAction(zoom: zoom) : nil)
         .onChange(of: state.model.viewerID) { sphereID = nil }
+        .onPreferenceChange(ViewerRenditionKey.self) { rendition = $0 }
         .onPreferenceChange(VideoOptionsPresented.self) { videoOptionsPresented = $0 }
         .alert("Something Went Wrong", isPresented: Binding(get: { state.model.lastError != nil }, set: { if !$0 { state.model.lastError = nil } })) {
             Button("OK") {}

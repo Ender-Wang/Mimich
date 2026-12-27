@@ -9,10 +9,12 @@ import Nuke
 
 /// Opt in with MIMICH_TRACE_MEDIA=1, then use Copy Cache Diagnostics in Settings.
 /// Only aggregate counts are retained. No asset IDs, paths, URLs or account data.
-enum ThumbnailSourceTrace {
+enum MediaSourceTrace {
     enum Source: String, CaseIterable, Sendable {
-        case offlineManaged, offlineSnapshot, offlineHTTP, offlineMiss
+        case offlineManaged, offlineHTTP, offlineMiss
         case pipelineManaged, pipelineTransport
+        case qualityCancelled, originalDisplayed, originalUnavailable
+        case localVideoFirstFrame, remoteVideoFirstFrame, localVideoFailed
     }
 
     #if DEBUG
@@ -21,7 +23,7 @@ enum ThumbnailSourceTrace {
 
     static var summary: String {
         let values = counts.withLock { $0 }
-        return "media thumbnails sinceLaunch " + Source.allCases.map {
+        return "media sources sinceLaunch " + Source.allCases.map {
             "\($0.rawValue)=\(values[$0, default: 0])"
         }.joined(separator: " ")
     }
@@ -114,14 +116,15 @@ final class ImagePipeline: Sendable {
     /// Originals already found to be SDR, so the viewer doesn't download them again.
     nonisolated(unsafe) private var sdrOriginals: Set<String> = []
 
-    private let managedThumbnail: (@Sendable (String) async -> Data?)?
+    enum ManagedUse: Sendable { case tile, preview, full, original }
+    typealias ManagedSource = @Sendable (String, ManagedUse) async -> MediaArtwork?
+    private let managedImage: ManagedSource?
+    private let localArtwork: (@Sendable (String, Bool, Bool) async -> MediaArtwork?)?
 
-    private let localArtwork: (@Sendable (String, Bool) async -> CGImage?)?
-
-    init(client: ImmichClient, localArtwork: (@Sendable (String, Bool) async -> CGImage?)? = nil,
-         managedThumbnail: (@Sendable (String) async -> Data?)? = nil) {
+    init(client: ImmichClient, localArtwork: (@Sendable (String, Bool, Bool) async -> MediaArtwork?)? = nil,
+         managedImage: ManagedSource? = nil) {
         self.localArtwork = localArtwork
-        self.managedThumbnail = managedThumbnail
+        self.managedImage = managedImage
         self.client = client
         let displayCache = NSCache<NSString, DisplayBitmap>()
         displayCache.totalCostLimit = Self.displayCacheCost
@@ -139,7 +142,12 @@ final class ImagePipeline: Sendable {
 
     func thumbnail(_ id: String, size: ImmichClient.ThumbnailSize, edited: Bool = true) async -> CGImage? {
         if edited, size == .thumbnail { return await displayThumbnail(id, rendition: Self.standardThumbnail) }
-        if let localArtwork { return await localArtwork(id, false) }
+        if let localArtwork {
+            guard let bytes = (await localArtwork(id, false, size != .thumbnail))?.data else { return nil }
+            return Self.decode(bytes, maxPixelSize: size == .thumbnail ? 384 : 1600)
+        }
+        if edited, size == .preview, let bytes = (await managedImage?(id, .preview))?.data, !Task.isCancelled,
+           let image = Self.decode(bytes, maxPixelSize: 1600) { return image }
         return await load(client.thumbnailRequest(id, size: size, edited: edited), key: "\(id)-\(size.rawValue)-\(edited)", maxPixelSize: nil)?.image
     }
 
@@ -184,7 +192,12 @@ final class ImagePipeline: Sendable {
             return await self.loadDisplayThumbnail(id, rendition: rendition, speculative: false)
         }
         if Task.isCancelled, queued != nil { DisplayImageMemoryTrace.demandCancelled() }
-        if image == nil, !Task.isCancelled, deferringThumbnails, managedThumbnail != nil,
+        if image == nil, !Task.isCancelled, deferringThumbnails, rendition.surface != .person,
+           rendition.size == .thumbnail, let bytes = (await managedImage?(id, .original))?.data, !Task.isCancelled {
+            // Never cache an unedited fallback under the edited tile key after a disconnect.
+            return Self.decode(bytes, maxPixelSize: rendition.pixels)
+        }
+        if image == nil, !Task.isCancelled, deferringThumbnails, managedImage != nil,
            rendition.surface != .person, rendition.size != .thumbnail {
             // Use the thumbnail key so reconnecting can still upgrade this request.
             let fallback = DisplayThumbnail(size: .thumbnail, pixelWidth: CGFloat(rendition.pixels),
@@ -211,34 +224,35 @@ final class ImagePipeline: Sendable {
         if accepting != nil { request.cachePolicy = .reloadIgnoringLocalCacheData }
         let started = evictionLock.withLock { (revision, revisions[key, default: 0]) }
         let data: @Sendable () async throws -> Data = { [self, request] in
-            if accepting == nil, rendition.surface != .person, rendition.size == .thumbnail,
-               let local = await managedThumbnail?(id) {
-                ThumbnailSourceTrace.record(.pipelineManaged)
-                return local
+            if let localArtwork {
+                guard let bytes = (await localArtwork(id, rendition.surface == .person, rendition.size != .thumbnail))?.data
+                else { throw URLError(.resourceUnavailable) }
+                return bytes
+            }
+            let use: ManagedUse = rendition.size == .thumbnail ? .tile : rendition.size == .preview ? .preview : .full
+            if accepting == nil, rendition.surface != .person, let local = await managedImage?(id, use) {
+                MediaSourceTrace.record(.pipelineManaged)
+                return local.data
             }
             let bytes = try await thumbnailData(request)
             if let accepting, !accepting(bytes) { throw URLError(.resourceUnavailable) }
             if rendition.surface != .person, rendition.size == .thumbnail {
                 // URLSession can supply cached or network bytes.
-                ThumbnailSourceTrace.record(.pipelineTransport)
+                MediaSourceTrace.record(.pipelineTransport)
             }
             return bytes
         }
         var image: CGImage?
-        if let localArtwork {
-            image = await localArtwork(id, rendition.surface == .person)
+        #if canImport(Nuke)
+        if let nuke {
+            let requestID = "\(key)-\(rendition.pixels)-\(started.0)-\(started.1)-\(accepting != nil)"
+            image = await nuke.decode(key: requestID, pixels: rendition.pixels, speculative: speculative, data: data)
         } else {
-            #if canImport(Nuke)
-            if let nuke {
-                let requestID = "\(key)-\(started.0)-\(started.1)-\(accepting != nil)"
-                image = await nuke.decode(key: requestID, pixels: rendition.pixels, speculative: speculative, data: data)
-            } else {
-                image = await decodeDisplay(pixels: rendition.pixels, data: data)
-            }
-            #else
             image = await decodeDisplay(pixels: rendition.pixels, data: data)
-            #endif
         }
+        #else
+        image = await decodeDisplay(pixels: rendition.pixels, data: data)
+        #endif
         if rendition.surface == .globe, let source = image, !Task.isCancelled {
             image = GlobeThumbnail.project(source) ?? source
         }
@@ -347,12 +361,42 @@ final class ImagePipeline: Sendable {
 
     /// Full-resolution original (HEIC, RAW, JPEG…), downsampled to `maxPixelSize`.
     func original(_ id: String, maxPixelSize: Int = 8192, edited: Bool = false) async -> CGImage? {
-        await load(client.originalRequest(id, edited: edited), key: "\(id)-original-\(edited)", maxPixelSize: maxPixelSize, isOriginal: true)?.image
+        await originalPhoto(id, maxPixelSize: maxPixelSize, edited: edited)?.image
+    }
+
+    func originalPhoto(_ id: String, maxPixelSize: Int = 8192, edited: Bool = false) async -> ViewerPhoto? {
+        if !edited, let local = await managedImage?(id, .original), !Task.isCancelled,
+           let image = Self.decode(local.data, maxPixelSize: maxPixelSize) {
+            return ViewerPhoto(image: image, sphere: nil, quality: local.quality, bytes: local.data.count)
+        }
+        guard localArtwork == nil else { return nil }
+        let entry = await load(client.originalRequest(id, edited: edited), key: "\(id)-original-\(edited)",
+                               maxPixelSize: maxPixelSize, isOriginal: true)
+        return entry.map { ViewerPhoto(image: $0.image, sphere: $0.sphere, quality: .original, bytes: $0.bytes) }
     }
 
     // Carry XMP through the same cache entry as the decoded pixels, including prefetched previews.
-    func viewerPhoto(_ id: String, originalLimit: Int? = nil) async -> (image: CGImage, sphere: SphereMetadata?)? {
+    struct ViewerPhoto: Sendable {
+        let image: CGImage
+        let sphere: SphereMetadata?
+        let quality: MediaQuality
+        let bytes: Int?
+    }
+
+    private static func fittedPhoto(_ artwork: MediaArtwork, limit: Int) -> ViewerPhoto? {
+        guard !Task.isCancelled, let image = decode(artwork.data, maxPixelSize: limit) else { return nil }
+        let sphere = SphereMetadata.matchesCanvas(width: image.width, height: image.height) ? SphereMetadata(artwork.data) : nil
+        return ViewerPhoto(image: image, sphere: sphere, quality: artwork.quality, bytes: artwork.data.count)
+    }
+
+    func viewerPhoto(_ id: String, originalLimit: Int? = nil, fittedPixels: Int = 2048) async -> ViewerPhoto? {
         let entry: DisplayBitmap?
+        if let localArtwork {
+            guard let local = await localArtwork(id, false, true) else { return nil }
+            return Self.fittedPhoto(local, limit: originalLimit ?? fittedPixels)
+        }
+        if originalLimit == nil, let local = await managedImage?(id, .preview),
+           let photo = Self.fittedPhoto(local, limit: fittedPixels) { return photo }
         if let originalLimit {
             entry = await load(client.originalRequest(id, edited: true), key: "\(id)-original-true",
                                maxPixelSize: originalLimit, isOriginal: true, cacheResult: false)
@@ -360,11 +404,16 @@ final class ImagePipeline: Sendable {
             entry = await load(client.thumbnailRequest(id, size: .preview),
                                key: "\(id)-\(ImmichClient.ThumbnailSize.preview.rawValue)-true", maxPixelSize: nil)
         }
-        if entry == nil, originalLimit == nil, deferringThumbnails, managedThumbnail != nil,
+        if entry == nil, deferringThumbnails, !Task.isCancelled,
+           let local = await managedImage?(id, .original),
+           let photo = Self.fittedPhoto(local, limit: originalLimit ?? fittedPixels) { return photo }
+        if entry == nil, originalLimit == nil, deferringThumbnails, managedImage != nil,
            let thumbnail = await displayThumbnail(id, rendition: Self.standardThumbnail) {
-            return (thumbnail, nil)
+            return ViewerPhoto(image: thumbnail, sphere: nil, quality: .thumbnail, bytes: nil)
         }
-        return entry.map { ($0.image, $0.sphere) }
+        return entry.map {
+            ViewerPhoto(image: $0.image, sphere: $0.sphere, quality: originalLimit == nil ? .preview : .original, bytes: $0.bytes)
+        }
     }
 
     /// The original decoded to HDR, or nil when it has no gain map or HDR transfer function.
@@ -403,6 +452,22 @@ final class ImagePipeline: Sendable {
             nuke?.removeAll()
             #endif
             client.session.configuration.urlCache?.removeAllCachedResponses()
+        }
+    }
+
+    // A quality reset leaves HTTP entries and the other type's decoded images intact.
+    @concurrent func evictDecoded(ids: [String]) async {
+        guard !ids.isEmpty else { return }
+        evictionLock.withLock { revision += 1 }
+        for id in ids {
+            evictionLock.withLock {
+                for surface in DisplayThumbnail.Surface.allCases where surface != .person {
+                    for size in [ImmichClient.ThumbnailSize.thumbnail, .preview, .fullsize] {
+                        let key = displayKey(id, size: size, surface: surface)
+                        if displayBitmap(key: key) != nil { removeDisplayBitmap(key: key) }
+                    }
+                }
+            }
         }
     }
 
@@ -455,7 +520,7 @@ final class ImagePipeline: Sendable {
         let entry = data.flatMap { bytes -> DisplayBitmap? in
             guard let image = Self.decode(bytes, maxPixelSize: maxPixelSize) else { return nil }
             let sphere = SphereMetadata.matchesCanvas(width: image.width, height: image.height) ? SphereMetadata(bytes) : nil
-            return DisplayBitmap(image, pixels: 0, key: key, sphere: sphere)
+            return DisplayBitmap(image, pixels: 0, key: key, sphere: sphere, bytes: bytes.count)
         }
         return evictionLock.withLock {
             // A request started before eviction may finish after the delayed purge.
@@ -560,9 +625,11 @@ private final class DisplayBitmap: Sendable {
     let image: CGImage
     let pixels: Int
     let key: String
+    let bytes: Int?
     var cost: Int { image.bytesPerRow * image.height }
 
-    init(_ image: CGImage, pixels: Int, key: String, sphere: SphereMetadata? = nil) {
+    init(_ image: CGImage, pixels: Int, key: String, sphere: SphereMetadata? = nil, bytes: Int? = nil) {
+        self.bytes = bytes
         self.sphere = sphere
         self.image = image
         self.pixels = pixels

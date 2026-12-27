@@ -179,10 +179,6 @@ final class CatalogBrowser: LibraryCatalogReader {
         return ids.isEmpty ? [] : [Section(id: "results", count: ids.count, members: ids)]
     }
 
-    func useSnapshot() {
-        enabled = [.favorites]
-    }
-
     func prepare() async throws {
         enabled = try await store.cached([String].self, kind: .enabledCards, lease: lease)
             .map { Set($0.compactMap(LibraryCard.init(rawValue:))) }

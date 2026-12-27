@@ -100,6 +100,13 @@ struct LibraryIndexSettings: View {
                     }
                 }
                 LibraryIndexAction(sync: sync).mimichLabelHover()
+            } header: {
+                SettingsHeading.libraryIndex
+            } footer: {
+                Text("Mimich automatically shows previously visible photos from this account, even offline. Photos hidden or locked on another device may remain visible until the next sync. Media availability depends on what’s saved on this Mac.")
+            }
+
+            Section {
                 Button("Clear Cached Details and Places") {
                     Task {
                         clearError = nil
@@ -109,9 +116,9 @@ struct LibraryIndexSettings: View {
                 }
                 if let clearError { Text(clearError).foregroundStyle(.secondary) }
             } header: {
-                SettingsHeading.libraryIndex
+                SettingsHeading.metadata
             } footer: {
-                Text("Mimich automatically shows previously visible photos from this account, even offline. Photos hidden or locked on another device may remain visible until the next sync. Media availability depends on what’s saved on this Mac.")
+                Text("Mimich saves asset details and place names for offline viewing. Clearing them leaves cached photos and videos intact.")
             }
         }
     }
@@ -178,7 +185,7 @@ private struct LibraryIndexSummary: View {
             }
             LabeledContent("With Location", value: saved.locations.formatted())
             LabeledContent("Stacks", value: saved.stacks.formatted())
-            LabeledContent("Database", value: ImmichByteCount.format(saved.bytes))
+            LabeledContent("Database", value: saved.bytes, format: .byteCount(style: .decimal))
         }
         .monospacedDigit()
         .frame(maxWidth: .infinity)

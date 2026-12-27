@@ -347,11 +347,14 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private func timelineOptions(height: CGFloat, width: CGFloat? = nil) -> some View {
-        MimichTimelineViewOptions(model: model, scope: .timeline(model, in: session), supportsDateAdded: supportsDateAdded,
+        let available = MimichChromeMetrics.pageActionWidth(windowWidth: windowWidth)
+        let selected = model.source.supportsDateGrouping && !model.selection.isEmpty
+        let buttonWidth = width ?? (selected ? min(height, floor((available - 2 * MimichChromeMetrics.toolbarButtonSpacing) / 3)) : height)
+        return MimichTimelineViewOptions(model: model, scope: .timeline(model, in: session), supportsDateAdded: supportsDateAdded,
                                    showsUtilities: usesTitlebarTimelineControls && session.services.catalog == nil, utilities: utilities,
                                    onDelete: requestDelete, onTags: requestTagChange,
-                                   height: height, width: width, columnZoom: columnZoom)
-            .modifier(GridInfoTool(model: model, width: width ?? height, height: height))
+                                   height: height, width: buttonWidth, columnZoom: columnZoom)
+            .modifier(GridInfoTool(model: model, width: buttonWidth, height: height))
     }
 
     private func requestTagChange(_ ids: [String], _ removing: Bool) {
@@ -1990,7 +1993,8 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
 
     private func picture(corner: CGFloat) -> some View {
         ThumbnailPicture(asset: asset, isSelected: isSelected, corner: corner, toggleFavorite: toggleFavorite,
-                         image: image, placeholder: placeholder, failed: failed)
+                         image: image, placeholder: placeholder, failed: failed,
+                         indicators: isVisible ? session.mediaIndicators : nil)
     }
 
     private struct TaskKey: Equatable {
@@ -2082,6 +2086,34 @@ struct TimelineLoadingView: View {
     }
 }
 
+private struct OfflineIndicator: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var item: MediaIndicators.Item?
+    let indicators: MediaIndicators
+    let assetID: String
+    let video: Bool
+
+    var body: some View {
+        ZStack {
+            if let quality = item?.quality {
+                let label = video ? Text("Available Offline · \(quality.label)") : Text("Cached · \(quality.label)")
+                badgeIcon(quality == .original ? "checkmark.circle.fill" : "checkmark.circle")
+                    .accessibilityLabel(label)
+                    .help(label)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: item?.quality)
+        .onAppear {
+            if item == nil { item = indicators.attach(assetID) }
+        }
+        .onDisappear {
+            if item != nil { indicators.detach(assetID) }
+            item = nil
+        }
+    }
+}
+
 /// Keep the grid crop, selection and badges through reflow, previews and viewer transitions.
 struct ThumbnailPicture: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2092,13 +2124,15 @@ struct ThumbnailPicture: View {
     let image: CGImage?
     let placeholder: CGImage?
     let failed: Bool
+    let indicators: MediaIndicators?
 
     static func transition(_ asset: AssetItem, model: AssetGridModel, pipeline: ImagePipeline, fit: Bool,
                            fallback: CGImage? = nil) -> Self {
         let image = pipeline.cachedDisplayThumbnailForTransition(asset.id, surface: asset.showsGlobe ? .globe : nil) ?? fallback
         let placeholder = image == nil ? asset.thumbhash.flatMap { ThumbHash.cachedImage(base64: $0) } : nil
         return Self(asset: asset, isSelected: model.selection.contains(asset.id), corner: fit ? 6 : 0,
-                    toggleFavorite: nil, image: image, placeholder: placeholder, failed: false)
+                    toggleFavorite: nil, image: image, placeholder: placeholder, failed: false,
+                    indicators: model.session?.mediaIndicators)
     }
 
     var body: some View {
@@ -2114,7 +2148,17 @@ struct ThumbnailPicture: View {
             }
         }
         .overlay(alignment: .topLeading) { favoriteBadge }
-        .overlay(alignment: .topTrailing) { stackBadge }
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 4) {
+                if let asset, let indicators {
+                    OfflineIndicator(indicators: indicators, assetID: asset.id, video: asset.isVideo)
+                        .id(asset.id)
+                        .id(ObjectIdentifier(indicators))
+                }
+                stackBadge
+            }
+            .padding(8)
+        }
         .overlay(alignment: .bottomLeading) { liveBadge }
         .overlay(alignment: .bottomTrailing) { mediaBadge }
         .clipShape(.rect(cornerRadius: corner))
@@ -2168,7 +2212,6 @@ struct ThumbnailPicture: View {
             .font(.caption.weight(.semibold))
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.8), radius: 2)
-            .padding(8)
             .allowsHitTesting(false)
         }
     }
@@ -2199,13 +2242,13 @@ struct ThumbnailPicture: View {
                 .allowsHitTesting(false)
         }
     }
+}
 
-    private func badgeIcon(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .mimichIcon(.tab)
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.8), radius: 2)
-    }
+@MainActor private func badgeIcon(_ symbol: String) -> some View {
+    Image(systemName: symbol)
+        .mimichIcon(.tab)
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.8), radius: 2)
 }
 
 extension ThumbnailCell where Interaction == EmptyModifier {

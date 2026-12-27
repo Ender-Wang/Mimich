@@ -59,7 +59,10 @@ func checkSettings() {
     }
     open("finder", "connections")
     open("security", "account")
-    open("updates", "updates")
+    open("storage", "storage")
+    // Details can be requested while the user is already looking at Storage.
+    open("libraryIndex", "storage")
+    open("updates", "general")
     // Exercise a load that outlasts the page animation, even on fast hosts.
     service.loadDelay = .milliseconds(800)
     open("sharing", "library")

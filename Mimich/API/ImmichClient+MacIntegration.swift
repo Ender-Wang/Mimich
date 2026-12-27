@@ -137,12 +137,14 @@ extension ImmichClient {
 final class TransferByteLimit: NSObject, URLSessionDownloadDelegate, Sendable {
     private let maximumLength: Int64
     let exceeded = Mutex(false)
+    let observedLength = Mutex<Int64>(0)
 
     init(_ maximumLength: Int64) { self.maximumLength = maximumLength }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         if max(totalBytesWritten, totalBytesExpectedToWrite) > maximumLength {
+            observedLength.withLock { $0 = max(totalBytesWritten, totalBytesExpectedToWrite) }
             exceeded.withLock { $0 = true }
             downloadTask.cancel()
         }

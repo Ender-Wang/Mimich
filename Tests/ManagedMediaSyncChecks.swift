@@ -3,24 +3,45 @@ import SQLite3
 import Synchronization
 
 @MainActor final class AccountServices {
-    let pipeline = ImagePipelineStub()
+    let pipeline = ImagePipeline()
     func handle(_ error: Error) { preconditionFailure("Unexpected authorization failure") }
-    struct ImagePipelineStub {
-        func evict(ids: [String]) {}
-    }
+}
+
+final class ImagePipeline: Sendable {
+    func evict(ids: [String]) {}
+    func evictDecoded(ids: [String]) async {}
 }
 
 private final class MediaProtocol: URLProtocol, @unchecked Sendable {
     static let requests = Mutex<[String]>([])
+    // A single gray 16x16 MJPEG frame in a QuickTime container.
+    static let movie = Data(base64Encoded: """
+        AAAAFGZ0eXBxdCAgAAACAHF0ICAAAAAId2lkZQAAANJtZGF0/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgEBAQE
+        BAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABKAAEA
+        AAAAAAAAAAAAAAAAAAAAAQEAAAAAAAAAAAAAAAAAAAAAEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAA
+        AAAA/8AAEQgAEAAQAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8AAA//2QAAAqFtb292AAAAbG12aGQAAAAAAAAAAAAA
+        AAAAAAPoAAAD6AABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAA
+        AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACLXRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAD6AAA
+        AAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAEAAAABAAAAAAACRlZHRz
+        AAAAHGVsc3QAAAAAAAAAAQAAA+gAAAAAAAEAAAAAAaVtZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAEAAAABAAH//
+        AAAAAAAtaGRscgAAAABtaGxydmlkZQAAAAAAAAAAAAAAAAxWaWRlb0hhbmRsZXIAAAFQbWluZgAAABR2bWhkAAAA
+        AQAAAAAAAAAAAAAALGhkbHIAAAAAZGhscnVybCAAAAAAAAAAAAAAAAALRGF0YUhhbmRsZXIAAAAkZGluZgAAABxk
+        cmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAADkc3RibAAAAIBzdHNkAAAAAAAAAAEAAABwanBlZwAAAAAAAAABAAAA
+        AEZGTVAAAAIAAAACAAAQABAASAAAAEgAAAAAAAAAAQpMYXZjIG1qcGVnAAAAAAAAAAAAAAAAAAAAAAAAAAAAABj/
+        /wAAAApmaWVsAQAAAAAQcGFzcAAAAAEAAAABAAAAGHN0dHMAAAAAAAAAAQAAAAEAAEAAAAAAHHN0c2MAAAAAAAAA
+        AQAAAAEAAAABAAAAAQAAABRzdHN6AAAAAAAAAMoAAAABAAAAFHN0Y28AAAAAAAAAAQAAACQ=
+        """, options: .ignoreUnknownCharacters)!
+    static let redirectFull = Mutex(false)
     static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let url = request.url!
-        precondition(url.path.hasSuffix("/thumbnail") && url.query?.contains("size=thumbnail") == true)
         precondition(request.cachePolicy == .reloadIgnoringLocalCacheData)
+        let movie = url.path.contains("poster") && !url.path.hasSuffix("/thumbnail")
+        let bytes = movie ? Self.movie : Self.png
         Self.requests.withLock { $0.append(url.path) }
-        if url.path.contains("hold") { return }
+        if url.path.contains("hold"), url.query?.contains("size=thumbnail") == true { return }
         if request.value(forHTTPHeaderField: "If-None-Match") == "\"media\"" {
             let unchanged = HTTPURLResponse(url: url, statusCode: 304, httpVersion: nil, headerFields: [:])!
             client!.urlProtocol(self, didReceive: unchanged, cacheStoragePolicy: .notAllowed)
@@ -28,11 +49,13 @@ private final class MediaProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         let missing = url.path.contains("missing")
-        let response = HTTPURLResponse(url: url, statusCode: missing ? 404 : 200, httpVersion: nil, headerFields: [
-            "Content-Type": "image/png", "ETag": "\"media\"", "Content-Length": String(Self.png.count)
+        let final = Self.redirectFull.withLock { $0 } && url.query?.contains("size=fullsize") == true
+            ? URL(string: url.absoluteString.replacingOccurrences(of: "size=fullsize", with: "size=preview"))! : url
+        let response = HTTPURLResponse(url: final, statusCode: missing ? 404 : 200, httpVersion: nil, headerFields: [
+            "Content-Type": movie ? "video/quicktime" : "image/png", "ETag": "\"media\"", "Content-Length": String(bytes.count)
         ])!
         client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client!.urlProtocol(self, didLoad: Self.png)
+        client!.urlProtocol(self, didLoad: bytes)
         client!.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
@@ -62,6 +85,7 @@ private final class MediaProtocol: URLProtocol, @unchecked Sendable {
         defer { client.invalidateSession() }
         let cache = ManagedMediaSync(store: store, client: client, defaults: defaults)
         precondition(!cache.enabled && cache.limitGB == 5)
+        precondition(cache.selection.photo == .thumbnail && cache.selection.video == .poster)
         cache.networkChanged(.metered)
         cache.setEnabled(true)
         precondition(cache.phase == .metered)
@@ -82,15 +106,22 @@ private final class MediaProtocol: URLProtocol, @unchecked Sendable {
         precondition(resumed.phase == .current && resumed.usage.photos == 1 && resumed.usage.videos == 1)
         resumed.sync()
         try await settle(resumed)
-        precondition(MediaProtocol.requests.withLock { $0.count } == 2)
-        // The 4a inventory has no type column. Updating storage statistics must reuse its files.
-        try editInventory(store.mediaDirectory, "ALTER TABLE images DROP COLUMN video")
-        await resumed.refreshUsage()
-        precondition(resumed.usage.thumbnails.bytes == MediaProtocol.png.count && resumed.usage.posters.bytes == MediaProtocol.png.count)
+        precondition(MediaProtocol.requests.withLock { $0.count == 2 && $0.allSatisfy { $0.hasSuffix("/thumbnail") } })
+        // An incompatible cache must leave the indexed library available for a clean refill.
+        for version in [0, 1] {
+            try editInventory(store.mediaDirectory, "PRAGMA user_version=\(version)")
+            await resumed.refreshUsage()
+            precondition(resumed.usage.bytes == 0 && resumed.usage.eligiblePhotos == 1 && resumed.usage.eligibleVideos == 1)
+            precondition(!FileManager.default.fileExists(atPath: store.mediaDirectory.path))
+            resumed.sync()
+            try await settle(resumed)
+            precondition(resumed.phase == .current && resumed.usage.photos == 1 && resumed.usage.videos == 1)
+            precondition(MediaProtocol.requests.withLock { $0.count } == 4 + version * 2)
+        }
         try editInventory(store.mediaDirectory, "UPDATE images SET validated=0")
         resumed.sync()
         try await settle(resumed)
-        guard resumed.phase == .current, MediaProtocol.requests.withLock({ $0.count }) == 4 else {
+        guard resumed.phase == .current, MediaProtocol.requests.withLock({ $0.count }) == 8 else {
             print("Conditional revalidation failed", resumed.phase)
             exit(1)
         }
@@ -101,6 +132,7 @@ private final class MediaProtocol: URLProtocol, @unchecked Sendable {
         await resumed.clear()
         precondition(!resumed.enabled && resumed.usage.bytes == 0 && resumed.usage.eligibleVideos == 1)
         try await checkBudget(resumed, store: store, rows: rows, lease: lease)
+        try await checkQuality(resumed, store: store, rows: rows, lease: lease)
         let broken = (1...3).map { IndexedAsset(id: "missing\($0)", owner: "a", video: true, favorite: false,
                                                 ratio: 1, projection: "unknown", taken: .now) }
         try await store.publish(.library, units: [.init(key: "2026-12", rows: rows + broken)], lease: lease)
@@ -119,11 +151,128 @@ private final class MediaProtocol: URLProtocol, @unchecked Sendable {
             try await Task.sleep(for: .milliseconds(10))
         }
         precondition(MediaProtocol.requests.withLock { $0.last?.contains("hold") == true })
+        await resumed.changeQuality(.preview, video: false)
+        try await settle(resumed)
+        precondition(resumed.usage.photos == 1 && resumed.selection.photo == .preview)
+        await resumed.changeQuality(.thumbnail, video: false)
         await resumed.clear()
         let late = await resumed.localThumbnail("hold")
         precondition(late == nil && resumed.phase == .off && resumed.usage.bytes == 0)
         resumed.stop()
         print("Managed media sync checks passed")
+    }
+
+    @MainActor static func checkQuality(_ cache: ManagedMediaSync, store: LibraryIndexStore,
+                                        rows: [IndexedAsset], lease: IndexLease) async throws {
+        try await store.publish(.library, units: [.init(key: "2026-12", rows: rows)], lease: lease)
+        _ = try await store.finishSync(lease: lease)
+        cache.setEnabled(true)
+        try await settle(cache)
+        let photo = cache.indicators.attach("still")
+        let video = cache.indicators.attach("poster")
+        defer {
+            cache.indicators.detach("still")
+            cache.indicators.detach("poster")
+        }
+        let secondWindow = cache.indicators.attach("still")
+        precondition(photo === secondWindow)
+        cache.indicators.detach("still")
+        try await expectIndicator(photo, .thumbnail)
+        precondition(video.quality == nil)
+        let old = try await store.mediaPage(after: nil).first { !$0.video }!
+        let png = Int64(MediaProtocol.png.count)
+        cache.setPaused(true)
+        await cache.changeQuality(.preview, video: false)
+        precondition(cache.paused && cache.usage.photos == 0 && cache.usage.videos == 1 && cache.usage.estimatedTotal == nil)
+        try await expectIndicator(photo, nil)
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["MIMICH_TRACE_MEDIA"] == "1" {
+            let report = cache.diagnosticSummary
+            precondition(report.contains("photoResets=1 videoResets=0") && report.contains("quality=preview/poster"))
+            precondition(report.contains("photoBytesPer1000=pending") && report.contains("libraryBytes=pending"))
+        }
+        #endif
+        let late = try await store.publishMedia(old, image: MediaImage(MediaProtocol.png), validator: "", lease: lease)
+        precondition(!late)
+        cache.setPaused(false)
+        try await settle(cache)
+        let preview = await cache.reader.image("still")
+        precondition(preview?.quality == .preview && cache.usage.estimatedTotal == png * 2)
+        MediaProtocol.redirectFull.withLock { $0 = true }
+        await cache.changeQuality(.full, video: false)
+        try await settle(cache)
+        precondition(cache.phase == .incomplete && cache.usage.photos == 0 && cache.usage.fallbacks == 1)
+        try await expectIndicator(photo, .preview)
+        let count = MediaProtocol.requests.withLock { $0.count }
+        cache.sync()
+        try await settle(cache)
+        precondition(MediaProtocol.requests.withLock { $0.count } == count)
+        MediaProtocol.redirectFull.withLock { $0 = false }
+        cache.sync(retryFallbacks: true)
+        try await settle(cache)
+        precondition(cache.phase == .current && cache.usage.thumbnails.byQuality[.full] == png)
+        try await expectIndicator(photo, .full)
+        await cache.changeQuality(.original, video: false)
+        try await settle(cache)
+        let original = await cache.reader.image("still")
+        precondition(original?.quality == .original)
+        try await expectIndicator(photo, .original)
+        for choice in [MediaQuality.playback, .original] {
+            await cache.changeQuality(choice, video: true)
+            try await settle(cache)
+            let usage = cache.usage
+            let size = png + Int64(MediaProtocol.movie.count)
+            precondition(cache.phase == .current && usage.videos == 1 && usage.posters.count == 1)
+            precondition(usage.posters.estimate(for: 100) == 100 * size && usage.estimatedTotal == size + png)
+            try await expectIndicator(video, choice)
+            let file = await cache.reader.movie("poster")
+            precondition(file?.quality == choice && file?.byteCount == MediaProtocol.movie.count)
+            precondition(file != nil && (try? Data(contentsOf: file!.url)) == MediaProtocol.movie)
+            if choice == .original {
+                // A damaged movie loses its visible checkmark as soon as playback checks it.
+                try editInventory(store.mediaDirectory, "UPDATE images SET bytes=bytes+1 WHERE movie=1")
+                let damaged = await cache.reader.movie("poster")
+                precondition(damaged == nil)
+                try await expectIndicator(video, nil)
+            }
+            // Lower the budget to exactly two stills plus one spare byte, retaining the poster.
+            if choice == .playback {
+                try await store.publish(.library, units: [.init(key: "2026-12", rows: rows)], lease: lease)
+                try editInventory(store.mediaDirectory, """
+                    INSERT INTO images(asset,file,version,bytes,video)
+                    VALUES('held','\(UUID().uuidString)','old',\(MediaBudget.gb - 2 * png - 1),0)
+                    """)
+                let before = MediaProtocol.requests.withLock { $0.count }
+                cache.setLimit(1)
+                try await settle(cache)
+                cache.sync()
+                try await settle(cache)
+                precondition(cache.phase == .limited && cache.usage.posters.bytes == png && cache.usage.videos == 0)
+                try await expectIndicator(video, nil)
+                precondition(MediaProtocol.requests.withLock { $0.count } == before)
+                _ = try await store.finishSync(lease: lease)
+                cache.setLimit(0)
+                try await settle(cache)
+            }
+            await cache.changeQuality(.poster, video: true)
+            try await settle(cache)
+            let cleared = await cache.reader.movie("poster")
+            try await expectIndicator(video, nil)
+            precondition(cleared == nil && cache.usage.bytes == 2 * png && FileManager.default.fileExists(atPath: file!.url.path))
+        }
+        await cache.changeQuality(.thumbnail, video: false)
+        try await settle(cache)
+        try await expectIndicator(photo, .thumbnail)
+        await cache.clear()
+        try await expectIndicator(photo, nil)
+    }
+
+    @MainActor static func expectIndicator(_ item: MediaIndicators.Item, _ quality: MediaQuality?) async throws {
+        for _ in 0..<200 {
+            if item.quality == quality { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        preconditionFailure("Unexpected offline indicator")
     }
 
     @MainActor static func checkRebuild(_ cache: ManagedMediaSync, store: LibraryIndexStore, space: borrowing Mutex<Int64>) async throws {
@@ -183,6 +332,13 @@ private final class MediaProtocol: URLProtocol, @unchecked Sendable {
         let first = try await store.mediaData(["still", "poster"])
         precondition(cache.phase == .limited && first.keys.sorted() == ["still"])
         precondition(cache.usage.withheldBytes == heldBytes && cache.usage.allowance(limit: cache.limit) == 1)
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["MIMICH_TRACE_MEDIA"] == "1" {
+            let report = cache.diagnosticSummary
+            precondition(report.contains("remainingBytes=1 availableBytes=1"))
+            precondition(report.contains("evictedFiles=1 evictedBytes=\(MediaProtocol.png.count)"))
+        }
+        #endif
         cache.sync()
         try await settle(cache)
         precondition(MediaProtocol.requests.withLock { $0.count } == initial)

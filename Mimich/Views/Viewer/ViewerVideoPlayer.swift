@@ -9,15 +9,15 @@ struct VideoOptionsPresented: PreferenceKey {
 }
 
 struct ViewerVideoOptions: View {
+    var arrowEdge: Edge = .top
     @State private var showing = false
     @AppStorage("viewer.videoLoop") private var loop = false
     @AppStorage("viewer.videoSpeed") private var speed = 1.0
     var body: some View {
         Button { showing.toggle() } label: {
-            Label("Video Options", systemImage: MimichSymbol.viewOptions)
-                .labelStyle(MimichIconLabelStyle())
+            MimichToolbarIcon(title: "Video Options", symbol: MimichSymbol.viewOptions)
         }
-        .popover(isPresented: $showing, arrowEdge: .top) {
+        .popover(isPresented: $showing, arrowEdge: arrowEdge) {
             ViewOptionsPanel(title: "Video Options") {
                 ViewOptionsGroup("Playback Speed", symbol: "speedometer") {
                     Picker("Playback Speed", selection: $speed) {

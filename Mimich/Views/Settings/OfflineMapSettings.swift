@@ -11,14 +11,14 @@ struct OfflineMapSettings: View {
                 if let progress = maps.progress {
                     ProgressView(value: progress).frame(width: 95)
                 }
-                Text(ImmichByteCount.format(Int64(maps.saved.reduce(0) { $0 + $1.bytes })))
+                Text(Int64(maps.saved.reduce(0) { $0 + $1.bytes }), format: .byteCount(style: .decimal))
                     .foregroundStyle(.secondary)
                 Button("Manage…") { showingMaps = true }.mimichLabelHover()
             } label: {
                 Label("Maps", systemImage: "map")
             }
         } header: {
-            Text("Offline Access")
+            SettingsHeading.offlineAccess
         } footer: {
             Text("A basic world map is included. Download detailed areas before going offline.")
         }
@@ -80,7 +80,7 @@ private struct MapManager: View {
                                     }.font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Text(ImmichByteCount.format(Int64(map.bytes))).foregroundStyle(.secondary)
+                                Text(Int64(map.bytes), format: .byteCount(style: .decimal)).foregroundStyle(.secondary)
                                 Button("Remove", role: .destructive) { removing = map }
                                     .disabled(maps.busy)
                             }
@@ -141,7 +141,7 @@ private struct MapManager: View {
                             if covered {
                                 Text("Already downloaded").foregroundStyle(.secondary)
                             } else if plan.allowed {
-                                LabeledContent("Estimated Size", value: ImmichByteCount.format(Int64(plan.estimate)))
+                                LabeledContent("Estimated Size", value: Int64(plan.estimate), format: .byteCount(style: .decimal))
                             } else if !plan.areas.isEmpty {
                                 Text("Select fewer areas or lower the detail level to stay within 50 MB.")
                             } else {
