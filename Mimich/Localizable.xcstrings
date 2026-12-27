@@ -614,6 +614,12 @@
         }
       }
     },
+    "%lld GB" : {
+
+    },
+    "%lld GB…" : {
+
+    },
     "%lld imported, %lld duplicates, %lld failed" : {
       "localizations" : {
         "en" : {
@@ -990,6 +996,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld"
           }
         }
       }
@@ -2770,6 +2786,9 @@
     "Appearance" : {
 
     },
+    "Apply" : {
+
+    },
     "Apps That Take Part" : {
       "localizations" : {
         "it" : {
@@ -2941,6 +2960,9 @@
         }
       }
     },
+    "Available for Caching" : {
+
+    },
     "Back" : {
       "localizations" : {
         "it" : {
@@ -3032,6 +3054,9 @@
           }
         }
       }
+    },
+    "Caching thumbnails and posters…" : {
+
     },
     "Camera" : {
       "localizations" : {
@@ -3272,6 +3297,9 @@
         }
       }
     },
+    "Checking…" : {
+
+    },
     "Choose a folder for %lld original files." : {
       "localizations" : {
         "en" : {
@@ -3466,6 +3494,12 @@
         }
       }
     },
+    "Clear Media Cache?" : {
+
+    },
+    "Clear Media Cache…" : {
+
+    },
     "Clear Queue…" : {
       "localizations" : {
         "it" : {
@@ -3477,6 +3511,9 @@
       }
     },
     "Clear Search Text" : {
+
+    },
+    "Clearing…" : {
 
     },
     "Click the map to place a pin. Applies to %lld items." : {
@@ -4210,6 +4247,9 @@
         }
       }
     },
+    "Custom Limit" : {
+
+    },
     "Custom Range" : {
       "localizations" : {
         "it" : {
@@ -4229,6 +4269,9 @@
           }
         }
       }
+    },
+    "Custom…" : {
+
     },
     "Dark" : {
 
@@ -5306,6 +5349,9 @@
         }
       }
     },
+    "Enter a whole number of GB. Lowering the limit can remove older cached images when caching runs." : {
+
+    },
     "Enter an HTTPS hostname for Photon. The proxy cannot safely route IP addresses or localhost." : {
       "localizations" : {
         "it" : {
@@ -5979,6 +6025,9 @@
         }
       }
     },
+    "Free Disk Space" : {
+
+    },
     "Free up disk space before saving offline media." : {
 
     },
@@ -6004,6 +6053,9 @@
           }
         }
       }
+    },
+    "GB" : {
+
     },
     "General" : {
       "localizations" : {
@@ -6431,6 +6483,9 @@
         }
       }
     },
+    "Incomplete" : {
+
+    },
     "Indexing…" : {
 
     },
@@ -6609,6 +6664,9 @@
         }
       }
     },
+    "Keep Offline" : {
+
+    },
     "Keep Selected, Delete Others…" : {
       "localizations" : {
         "it" : {
@@ -6691,6 +6749,9 @@
           }
         }
       }
+    },
+    "Last Complete Sync" : {
+
     },
     "Last Month" : {
 
@@ -7189,6 +7250,9 @@
         }
       }
     },
+    "Low Disk Space" : {
+
+    },
     "Make" : {
 
     },
@@ -7367,6 +7431,12 @@
           }
         }
       }
+    },
+    "Media Cache" : {
+
+    },
+    "Media Cached" : {
+
     },
     "Media Type" : {
       "localizations" : {
@@ -8114,6 +8184,9 @@
         }
       }
     },
+    "No Limit" : {
+
+    },
     "No links match the selected view options." : {
       "localizations" : {
         "it" : {
@@ -8537,6 +8610,9 @@
           }
         }
       }
+    },
+    "Off" : {
+
     },
     "Offline" : {
       "localizations" : {
@@ -9316,6 +9392,9 @@
 
     },
     "Photo Quality" : {
+
+    },
+    "Photo Thumbnails" : {
 
     },
     "Photo Unavailable" : {
@@ -10464,6 +10543,9 @@
         }
       }
     },
+    "Save photo thumbnails and video posters, newest first. Mimich leaves 20 GB free and waits on metered networks. Turning Keep Offline off retains saved images. Posters do not include video playback." : {
+
+    },
     "Save the library before validating its paths." : {
       "localizations" : {
         "it" : {
@@ -10977,6 +11059,9 @@
           }
         }
       }
+    },
+    "Set Storage Limit" : {
+
     },
     "Set Up Locked Folder" : {
       "localizations" : {
@@ -12074,6 +12159,9 @@
         }
       }
     },
+    "Status" : {
+
+    },
     "Stop" : {
       "localizations" : {
         "it" : {
@@ -12103,6 +12191,12 @@
           }
         }
       }
+    },
+    "Storage Limit" : {
+
+    },
+    "Storage Limit Reached" : {
+
     },
     "Storage usage is unavailable." : {
       "localizations" : {
@@ -12194,6 +12288,9 @@
           }
         }
       }
+    },
+    "Sync Now" : {
+
     },
     "Synced %@" : {
 
@@ -12951,6 +13048,9 @@
         }
       }
     },
+    "Turn off Keep Offline and remove this account’s managed thumbnails and video posters from this Mac. Your library index, other downloads and server files will stay intact." : {
+
+    },
     "Turn On" : {
       "localizations" : {
         "it" : {
@@ -13164,6 +13264,9 @@
 
     },
     "Up to date" : {
+
+    },
+    "Up to Date" : {
 
     },
     "Updated %lld items. Skipped %lld items you do not own." : {
@@ -13518,6 +13621,9 @@
     "Video poster only" : {
 
     },
+    "Video Posters" : {
+
+    },
     "Videos" : {
       "localizations" : {
         "it" : {
@@ -13609,6 +13715,15 @@
           }
         }
       }
+    },
+    "Waiting for an Unmetered Network" : {
+
+    },
+    "Waiting for Connection" : {
+
+    },
+    "Waiting for Library Index" : {
+
     },
     "Weeks" : {
 

@@ -493,6 +493,7 @@ final class LibraryIndexSync {
                 unit = month.unit
             }
             try await store.publish(.library, units: [unit], lease: lease)
+            if unit.rows != nil { services.mediaSync?.indexChanged() }
             try await snapshot()
             if unit.rows == nil { skipped += 1 }
             checkedThisPass += 1
@@ -523,6 +524,7 @@ final class LibraryIndexSync {
             try await syncCollections(services, lease: lease, force: recheckAll)
             try Task.checkCancellation()
             let saved = try await store.finishSync(lease: lease)
+            services.mediaSync?.completedIndex()
             try Task.checkCancellation()
             coverage = saved
             phase = collectionFailures == 0 && membershipFailures == 0 ? .current : .incomplete

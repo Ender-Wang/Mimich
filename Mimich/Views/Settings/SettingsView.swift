@@ -105,6 +105,9 @@ struct SettingsView: View {
             .onChange(of: ObjectIdentifier(session), initial: true) {
                 cacheSize = Int64(session.client.session.configuration.urlCache?.currentDiskUsage ?? 0)
             }
+            if let cache = session.mediaSync {
+                ManagedMediaSettings(cache: cache).id(ObjectIdentifier(cache))
+            }
             if let maps = session.maps {
                 OfflineMapSettings(maps: maps, index: session.libraryIndex).id(ObjectIdentifier(maps))
             }
@@ -146,8 +149,9 @@ struct SettingsView: View {
                 }
                 .task { await offline.load() }
             }
-        } else if let maps = app.catalogLaunch?.maps {
-            OfflineMapSettings(maps: maps, index: nil).id(ObjectIdentifier(maps))
+        } else if let launch = app.catalogLaunch {
+            ManagedMediaSettings(cache: launch.mediaSync).id(ObjectIdentifier(launch.mediaSync))
+            OfflineMapSettings(maps: launch.maps, index: nil).id(ObjectIdentifier(launch.maps))
         }
     }
 }

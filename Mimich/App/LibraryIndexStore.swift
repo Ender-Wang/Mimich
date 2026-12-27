@@ -125,14 +125,19 @@ actor LibraryIndexStore {
         let verified: Bool
     }
 
+    nonisolated let mediaDirectory: URL
+    let mediaSpace: (@Sendable (URL) throws -> (free: Int64, available: Int64))?
     private let directory: URL
     nonisolated let pauseKey: String
-    private let binding: String
+    let binding: String
     private let owner: String
     private var retired = false
     private var lastOpening: [Feed: ContinuousClock.Instant] = [:]
 
-    init(authorization: UUID, account: String, owner: String, base: URL = URL.applicationSupportDirectory) {
+    init(authorization: UUID, account: String, owner: String, base: URL = URL.applicationSupportDirectory,
+         mediaBase: URL? = nil, mediaSpace: (@Sendable (URL) throws -> (free: Int64, available: Int64))? = nil) {
+        self.mediaSpace = mediaSpace
+        mediaDirectory = (mediaBase ?? base).appending(path: "Mimich/Media/\(authorization.uuidString)", directoryHint: .isDirectory)
         directory = base.appending(path: "Mimich/LibraryIndex/\(authorization.uuidString)", directoryHint: .isDirectory)
         pauseKey = "libraryIndex.paused.\(authorization.uuidString)"
         binding = account
@@ -142,6 +147,12 @@ actor LibraryIndexStore {
     func retire() throws {
         retired = true
         UserDefaults.standard.removeObject(forKey: pauseKey)
+        for key in ["enabled", "paused", "limit", "lastSync", "boundary", "shard"] {
+            UserDefaults.standard.removeObject(forKey: "media.\(mediaDirectory.lastPathComponent).\(key)")
+        }
+        if FileManager.default.fileExists(atPath: mediaDirectory.path) {
+            try FileManager.default.removeItem(at: mediaDirectory)
+        }
         try removeFiles()
         LibraryIndexLog.event("retire result=removed")
     }
@@ -152,7 +163,7 @@ actor LibraryIndexStore {
         }
     }
 
-    private func open() throws -> Catalog {
+    func open() throws -> Catalog {
         guard !retired else { throw CancellationError() }
         do {
             var folder = directory
@@ -226,6 +237,7 @@ actor LibraryIndexStore {
             }
             try db.run("DELETE FROM metadata WHERE kind='detail' AND key NOT IN (SELECT asset FROM facets)")
             try db.run("DELETE FROM stackMembers WHERE asset NOT IN (SELECT asset FROM facets)")
+            try db.run("INSERT OR REPLACE INTO generations VALUES('last-sync-media','',0)")
             try db.run("INSERT OR REPLACE INTO generations VALUES('last-sync','',?)",
                        [String(Date().timeIntervalSince1970)])
         }
@@ -392,6 +404,7 @@ actor LibraryIndexStore {
                     }
                 }
             }
+            if feed == .library { try db.run("DELETE FROM generations WHERE feed='last-sync-media'") }
             try db.run("INSERT OR REPLACE INTO generations VALUES(?,?,?)",
                        [name, UUID().uuidString, String(Date().timeIntervalSince1970)])
         }
@@ -728,13 +741,14 @@ actor LibraryIndexStore {
                 try db.run("DELETE FROM generations WHERE feed IN ('camera','stacks','last-sync')")
                 try db.run("DELETE FROM metadata")
             }
+            try db.run("DELETE FROM generations WHERE feed='last-sync-media'")
             try db.run("UPDATE identity SET epoch=epoch+1")
         }
     }
 }
 
 /// Confined to a single actor call. No open connection or prepared statement survives retirement.
-private final class Catalog {
+final class Catalog {
     enum Failure: Error { case incompatible, invalid, storage }
     private let db: OpaquePointer
 

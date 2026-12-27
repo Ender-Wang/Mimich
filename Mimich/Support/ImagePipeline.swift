@@ -7,6 +7,34 @@ import AppKit
 import Nuke
 #endif
 
+/// Opt in with MIMICH_TRACE_MEDIA=1, then use Copy Cache Diagnostics in Settings.
+/// Only aggregate counts are retained. No asset IDs, paths, URLs or account data.
+enum ThumbnailSourceTrace {
+    enum Source: String, CaseIterable, Sendable {
+        case offlineManaged, offlineSnapshot, offlineHTTP, offlineMiss
+        case pipelineManaged, pipelineTransport
+    }
+
+    #if DEBUG
+    static let enabled = ProcessInfo.processInfo.environment["MIMICH_TRACE_MEDIA"] == "1"
+    private static let counts = Mutex<[Source: Int]>([:])
+
+    static var summary: String {
+        let values = counts.withLock { $0 }
+        return "media thumbnails sinceLaunch " + Source.allCases.map {
+            "\($0.rawValue)=\(values[$0, default: 0])"
+        }.joined(separator: " ")
+    }
+    #endif
+
+    static func record(_ source: Source) {
+        #if DEBUG
+        guard enabled else { return }
+        counts.withLock { $0[source, default: 0] += 1 }
+        #endif
+    }
+}
+
 /// Size in backing pixels. Bucketing limits churn as a window is dragged between widths.
 struct DisplayThumbnail: Hashable, Sendable {
     enum Surface: String, CaseIterable, Sendable { case grid, timeline, browse, albumCover, mapPin, mapPlace, person, globe }
@@ -86,7 +114,10 @@ final class ImagePipeline: Sendable {
     /// Originals already found to be SDR, so the viewer doesn't download them again.
     nonisolated(unsafe) private var sdrOriginals: Set<String> = []
 
-    init(client: ImmichClient) {
+    private let managedThumbnail: (@Sendable (String) async -> Data?)?
+
+    init(client: ImmichClient, managedThumbnail: (@Sendable (String) async -> Data?)? = nil) {
+        self.managedThumbnail = managedThumbnail
         self.client = client
         let displayCache = NSCache<NSString, DisplayBitmap>()
         displayCache.totalCostLimit = Self.displayCacheCost
@@ -148,6 +179,13 @@ final class ImagePipeline: Sendable {
             return await self.loadDisplayThumbnail(id, rendition: rendition, speculative: false)
         }
         if Task.isCancelled, queued != nil { DisplayImageMemoryTrace.demandCancelled() }
+        if image == nil, !Task.isCancelled, deferringThumbnails, managedThumbnail != nil,
+           rendition.surface != .person, rendition.size != .thumbnail {
+            // Use the thumbnail key so reconnecting can still upgrade this request.
+            let fallback = DisplayThumbnail(size: .thumbnail, pixelWidth: CGFloat(rendition.pixels),
+                                            pixelHeight: CGFloat(rendition.pixels), surface: rendition.surface)
+            return await displayThumbnail(id, rendition: fallback)
+        }
         return image
     }
 
@@ -168,8 +206,17 @@ final class ImagePipeline: Sendable {
         if accepting != nil { request.cachePolicy = .reloadIgnoringLocalCacheData }
         let started = evictionLock.withLock { (revision, revisions[key, default: 0]) }
         let data: @Sendable () async throws -> Data = { [self, request] in
+            if accepting == nil, rendition.surface != .person, rendition.size == .thumbnail,
+               let local = await managedThumbnail?(id) {
+                ThumbnailSourceTrace.record(.pipelineManaged)
+                return local
+            }
             let bytes = try await thumbnailData(request)
             if let accepting, !accepting(bytes) { throw URLError(.resourceUnavailable) }
+            if rendition.surface != .person, rendition.size == .thumbnail {
+                // URLSession can supply cached or network bytes.
+                ThumbnailSourceTrace.record(.pipelineTransport)
+            }
             return bytes
         }
         var image: CGImage?
@@ -303,6 +350,10 @@ final class ImagePipeline: Sendable {
         } else {
             entry = await load(client.thumbnailRequest(id, size: .preview),
                                key: "\(id)-\(ImmichClient.ThumbnailSize.preview.rawValue)-true", maxPixelSize: nil)
+        }
+        if entry == nil, originalLimit == nil, deferringThumbnails, managedThumbnail != nil,
+           let thumbnail = await displayThumbnail(id, rendition: Self.standardThumbnail) {
+            return (thumbnail, nil)
         }
         return entry.map { ($0.image, $0.sphere) }
     }

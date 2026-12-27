@@ -47,6 +47,7 @@ final class AppModel {
         let maps: OfflineMaps
         let coverage: LibraryIndexStore.Coverage
         private let client: ImmichClient
+        let mediaSync: ManagedMediaSync
         var supportsLockedFolder: Bool { client.exploreSupportsLockedFolder }
 
         @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String, maps: OfflineMaps) async throws {
@@ -57,6 +58,8 @@ final class AppModel {
             self.store = store
             self.client = client
             self.browser = browser
+            // No path monitor or transfer session until account verification.
+            mediaSync = ManagedMediaSync(store: store, client: client)
             self.maps = maps
             coverage = try await store.coverage()
         }
@@ -65,26 +68,47 @@ final class AppModel {
                                  saved: URL? = nil) async -> CGImage? {
             guard lease.valid, !Task.isCancelled else { return nil }
             let pixels = preview ? 1600 : 384
-            if let saved, let data = try? Data(contentsOf: saved, options: .mappedIfSafe),
-               let image = ImagePipeline.decode(data, maxPixelSize: pixels) {
+            func trace(_ source: ThumbnailSourceTrace.Source) {
+                if !preview, !person, lease.valid, !Task.isCancelled { ThumbnailSourceTrace.record(source) }
+            }
+            func managed() async -> CGImage? {
+                guard !person, lease.valid, !Task.isCancelled,
+                      let data = await mediaSync.reader.data(id), lease.valid, !Task.isCancelled,
+                      let image = ImagePipeline.decode(data, maxPixelSize: pixels) else { return nil }
                 return globe ? GlobeThumbnail.project(image) : image
             }
-            guard lease.valid, !Task.isCancelled, let cache = client.session.configuration.urlCache else { return nil }
+            if !preview, let image = await managed() {
+                trace(.offlineManaged)
+                return image
+            }
+            guard lease.valid, !Task.isCancelled else { return nil }
+            if let saved, let data = try? Data(contentsOf: saved, options: .mappedIfSafe),
+               let image = ImagePipeline.decode(data, maxPixelSize: pixels) {
+                trace(.offlineSnapshot)
+                return globe ? GlobeThumbnail.project(image) : image
+            }
+            guard lease.valid, !Task.isCancelled else { return nil }
+            let cache = client.session.configuration.urlCache
             let sizes: [ImmichClient.ThumbnailSize] = preview ? [.fullsize, .preview, .thumbnail] : [.thumbnail, .preview]
             let requests = person ? [client.personThumbnailRequest(id)] : sizes.map { client.thumbnailRequest(id, size: $0) }
             for request in requests {
-                if let hit = cache.cachedResponse(for: request), let http = hit.response as? HTTPURLResponse,
+                if let hit = cache?.cachedResponse(for: request), let http = hit.response as? HTTPURLResponse,
                    http.statusCode == 200, let image = ImagePipeline.decode(hit.data, maxPixelSize: pixels) {
                     guard lease.valid, !Task.isCancelled else { return nil }
+                    trace(.offlineHTTP)
                     return globe ? GlobeThumbnail.project(image) : image
                 }
             }
-            return nil
+            trace(.offlineMiss)
+            return preview ? await managed() : nil
         }
     }
 
     private(set) var catalogLaunch: CatalogLaunch? {
-        didSet { oldValue?.lease.cancel() }
+        didSet {
+            oldValue?.lease.cancel()
+            oldValue?.mediaSync.stop()
+        }
     }
 
     private func clearLaunch() {
@@ -146,7 +170,10 @@ final class AppModel {
         guard let id = entry.offlineAuthorization else { return nil }
         if let existing = indexStores[id] { return existing }
         let identity = Data(SHA256.hash(data: Data(entry.id.utf8))).base64EncodedString()
-        let store = LibraryIndexStore(authorization: id, account: identity, owner: entry.userID)
+        let mediaBase = FinderAccess.signingTeam == nil ? nil : FinderAccess.appGroup.flatMap {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0 + ".media")
+        }
+        let store = LibraryIndexStore(authorization: id, account: identity, owner: entry.userID, mediaBase: mediaBase)
         indexStores[id] = store
         return store
     }
@@ -416,6 +443,7 @@ final class AppModel {
     }
 
     private func endSession(_ services: AccountServices, clearingCache: Bool = true) {
+        services.mediaSync?.stop()
         services.libraryIndex?.stop()
         services.photon.retire()
         services.bootstrapTask?.cancel()
@@ -489,6 +517,7 @@ final class AppModel {
         }
         if let previous = self.services { endSession(previous, clearingCache: !preservingCache) }
         phase = .signedIn(services)
+        services.mediaSync?.start(services)
         LaunchTrace.mark("session")
         services.bootstrapTask = Task { await services.bootstrap() }
         FinderAccessModel.shared.start() // Finder access: keeps enabled locations current while the app runs.
@@ -512,6 +541,7 @@ final class AccountServices {
     let upload: UploadQueue // Upload
     let metadata = MetadataSharedState()
     let pipeline: ImagePipeline
+    let mediaSync: ManagedMediaSync?
     private(set) var user: User?
     private(set) var features = ServerFeatures()
     private(set) var version: ServerVersion?
@@ -583,7 +613,9 @@ final class AccountServices {
         self.photon = photon ?? PhotonPlaceLookup(client: client, identity: user?.id ?? cacheUserID)
         self.client = client
         self.sharing = SharingModel(client: client)
-        self.pipeline = ImagePipeline(client: client)
+        let media = libraryIndex.map { ManagedMediaSync(store: $0.store, client: client) }
+        mediaSync = media
+        self.pipeline = ImagePipeline(client: client, managedThumbnail: { [weak media] id in await media?.localThumbnail(id) })
         self.upload = UploadQueue(client: client)
         self.upload.onFinished = { [weak self] in // Upload
             self?.invalidateGrids()
@@ -610,6 +642,9 @@ final class AccountServices {
         do {
             if let offline { try await offline.invalidateForMutation(operation) }
             else { try await operation() }
+            pipeline.evict(ids: Array(ids))
+            do { try await libraryIndex?.store.invalidateMedia(ids, remove: changesVisibility) }
+            catch { LibraryIndexLog.event("media invalidation=failed", issue: true) }
             libraryIndex?.afterMutation()
         } catch {
             libraryIndex?.afterMutation()
@@ -710,6 +745,7 @@ final class AccountServices {
     func refreshAccountUser() async throws {
         let refreshed = try await client.currentUser()
         if let user, user.id != refreshed.id {
+            mediaSync?.stop()
             libraryIndex?.stop()
             onUnauthorized()
             throw ImmichError.unauthorized(nil)
@@ -760,6 +796,7 @@ final class AccountServices {
     }
 
     func catalogRefreshSucceeded() {
+        mediaSync?.connectionRestored()
         guard pipeline.resumeThumbnails() else { return }
         LibraryIndexLog.event("refresh connection=restored")
     }
