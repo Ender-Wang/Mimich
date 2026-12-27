@@ -14,12 +14,6 @@ enum LibraryIndexLog {
         print("index \(message())")
         #endif
     }
-
-    static func camera(_ message: @autoclosure () -> String) {
-        #if DEBUG
-        event("camera \(message())")
-        #endif
-    }
 }
 
 /// Only these fields may cross the disk boundary. Never serialize a server response or an AssetItem.
@@ -108,9 +102,19 @@ actor LibraryIndexStore {
         var counts: [String: Int] = [:]
         var locations = 0
         var stacks = 0
+        var details = 0
         var knownMonths = 0
         var uploadMonths = 0
         var lastSync: Date?
+
+        func historicalChecks(_ months: [String], now: Date = .now) -> Set<String> {
+            let cutoff = now.addingTimeInterval(-86400)
+            let due = months.dropFirst(2).filter { key in
+                guard let date = checked[key] else { return false }
+                return date.timeIntervalSince1970 > 0 && date < cutoff
+            }
+            return Set(due.sorted { (checked[$0]!, $0) < (checked[$1]!, $1) }.prefix(2))
+        }
     }
 
     struct Unit: Sendable {
@@ -147,7 +151,7 @@ actor LibraryIndexStore {
     func retire() throws {
         retired = true
         UserDefaults.standard.removeObject(forKey: pauseKey)
-        for key in ["enabled", "paused", "limit", "lastSync", "boundary", "shard"] {
+        for key in ["enabled", "paused", "limit", "lastSync", "boundary", "shard", "photo", "video"] {
             UserDefaults.standard.removeObject(forKey: "media.\(mediaDirectory.lastPathComponent).\(key)")
         }
         if FileManager.default.fileExists(atPath: mediaDirectory.path) {
@@ -177,14 +181,14 @@ actor LibraryIndexStore {
             }
             return try Catalog(url: folder.appending(path: "catalog.sqlite"), binding: binding)
         } catch Catalog.Failure.incompatible {
-            // Remove only this rebuildable catalog. Offline Photos has a separate authorization directory.
+            // Remove only the rebuildable catalog. Managed media has its own inventory.
             try removeFiles()
             LibraryIndexLog.event("reset reason=incompatible-catalog", issue: true)
             throw Catalog.Failure.incompatible
         }
     }
 
-    /// Only reads the small month directory. Never decode the whole catalog to update progress.
+    /// Count indexed rows without decoding asset or detail payloads.
     func coverage() throws -> Coverage {
         let db = try open()
         var result = Coverage()
@@ -198,12 +202,14 @@ actor LibraryIndexStore {
         }
         let stats = try db.query("""
             SELECT (SELECT count(*) FROM coordinates), (SELECT count(*) FROM stackMembers WHERE asset=cover),
-                   (SELECT count(DISTINCT strftime('%Y-%m-01',added,'unixepoch')) FROM facets)
+                   (SELECT count(DISTINCT strftime('%Y-%m-01',added,'unixepoch')) FROM facets),
+                   (SELECT count(*) FROM metadata m JOIN facets f ON f.asset=m.key WHERE m.kind='detail')
             """, [])
         if let row = stats.first {
             result.locations = Int(row[0]) ?? 0
             result.stacks = Int(row[1]) ?? 0
             result.uploadMonths = Int(row[2]) ?? 0
+            result.details = Int(row[3]) ?? 0
         }
         if let last = try db.query("SELECT validated FROM generations WHERE feed='last-sync'", []).first,
            let seconds = Double(last[0]) {
@@ -249,8 +255,7 @@ actor LibraryIndexStore {
         let db = try open()
         try db.transaction(lease) {
             try db.run("UPDATE coverage SET checked=0 WHERE feed=?", [Feed.library.rawValue])
-            try db.run("UPDATE generations SET validated=0 WHERE feed='camera'")
-            try db.run("UPDATE metadata SET expires=0 WHERE kind='membership'")
+            try db.run("UPDATE metadata SET expires=0 WHERE kind IN ('membership','detail')")
         }
     }
 
@@ -314,7 +319,7 @@ actor LibraryIndexStore {
     /// A complete directory authorizes removal of vanished months. A lazy month fetch never does.
     /// SQLite's rollback journal keeps the previous generation readable until the entire batch commits.
     func publish(_ feed: Feed, units: [Unit], directory: [String: Int]? = nil,
-                 rebuilding: Bool = false, started: ContinuousClock.Instant? = nil, lease: IndexLease) throws {
+                 rebuilding: Bool = false, refreshDetails: Bool = false, started: ContinuousClock.Instant? = nil, lease: IndexLease) throws {
         guard lease.valid else { throw CancellationError() }
         // A second window can finish refreshing while the first waits for a scroll to end.
         if let started, let last = lastOpening[feed], started < last { return }
@@ -358,6 +363,7 @@ actor LibraryIndexStore {
             let position = try db.statement("INSERT INTO coordinates VALUES(?,?,?,?,?,?)")
             let facet = try db.statement("INSERT INTO facets VALUES(?,?,?,?,?,?,?)")
             let previous = try db.statement("SELECT bucket FROM membership WHERE feed=? AND asset=?")
+            let refreshDetail = try db.statement("UPDATE metadata SET expires=0 WHERE kind='detail' AND key=?")
             let richer = try db.statement("SELECT payload FROM assets WHERE id=?")
             var seen = Set<String>()
             for unit in units {
@@ -373,18 +379,22 @@ actor LibraryIndexStore {
                           seen.insert(row.id).inserted else { throw Catalog.Failure.invalid }
                     var summary = row
                     summary.serverRevision = nil
+                    var changed = false
                     try richer.execute([row.id]) { fields in
                         guard let old = try? JSONDecoder().decode(IndexedAsset.self, from: Data(fields[0].utf8)) else { return }
                         if row.projection == "unknown" { summary.projection = old.projection }
                         if row.added == nil { summary.added = old.added }
-                        if feed == .library { summary.stackCount = old.stackCount }
-                        if feed != .library {
+                        if feed == .library {
+                            summary.stackCount = old.stackCount
+                            changed = summary != old
+                        } else {
                             summary.latitude = old.latitude
                             summary.longitude = old.longitude
                             summary.city = old.city
                             summary.country = old.country
                         }
                     }
+                    if changed { try refreshDetail.execute([row.id]) }
                     let payload = String(decoding: try encoder.encode(summary), as: UTF8.self)
                     var oldBucket: String?
                     try previous.execute([name, row.id]) { oldBucket = $0[0] }
@@ -402,6 +412,12 @@ actor LibraryIndexStore {
                             try position.execute([name, row.id, String(lat), String(lon), row.city ?? "", row.country ?? ""])
                         }
                     }
+                }
+                if feed == .library, refreshDetails {
+                    try db.run("""
+                        UPDATE metadata SET expires=0 WHERE kind='detail'
+                        AND key IN (SELECT asset FROM facets WHERE bucket=?)
+                        """, [unit.key])
                 }
             }
             if feed == .library { try db.run("DELETE FROM generations WHERE feed='last-sync-media'") }
@@ -433,45 +449,37 @@ actor LibraryIndexStore {
         }
     }
 
-    /// Keep one bit per owned asset. Rechecking a timeline month replaces its facets,
-    /// so camera membership follows the asset itself, independent of the month.
-    enum CameraScan: Sendable {
-        case all
-        case uploads(Range<Date>)
-    }
-
-    func cameraScan(lease: IndexLease) throws -> CameraScan? {
-        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+    // Recheck membership and the version observed before the fetch inside the write transaction.
+    func saveDetails<T: Encodable & Sendable>(_ details: [String: T], versions: [String: String]? = nil,
+                                              lease: IndexLease) throws {
+        guard !details.isEmpty else { return }
         let db = try open()
-        guard let last = try db.query("SELECT validated FROM generations WHERE feed='camera'", []).first,
-              let checked = Double(last[0]), checked > Date().timeIntervalSince1970 - 86400 else { return .all }
-        let gaps = try db.query("""
-            SELECT count(*),min(added),max(added) FROM facets f
-            WHERE NOT EXISTS (SELECT 1 FROM cameraInfo c WHERE c.asset=f.asset)
-            """, [])[0]
-        guard gaps[0] != "0" else { return nil }
-        guard let start = Double(gaps[1]), let end = Double(gaps[2]) else { return .all }
-        return .uploads(Date(timeIntervalSince1970: floor(start))..<Date(timeIntervalSince1970: floor(end) + 1))
-    }
-
-    func saveCameraMatches(_ ids: Set<String>, scan: CameraScan, lease: IndexLease) throws {
-        let db = try open()
-        let matches = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
         try db.transaction(lease) {
-            var args = [matches]
-            var filter = ""
-            if case .uploads(let range) = scan {
-                filter = "WHERE added>=? AND added<?"
-                args += [String(range.lowerBound.timeIntervalSince1970), String(range.upperBound.timeIntervalSince1970)]
-            } else {
-                try db.run("DELETE FROM cameraInfo")
-                try db.run("INSERT OR REPLACE INTO generations VALUES('camera','',?)", [String(Date().timeIntervalSince1970)])
+            let insert = try db.statement("""
+                INSERT OR REPLACE INTO metadata(kind,key,payload,expires)
+                SELECT 'detail',a.id,?,? FROM assets a JOIN facets f ON f.asset=a.id
+                WHERE a.id=? AND (?='' OR a.changes=CAST(? AS INTEGER))
+                """)
+            let encoder = JSONEncoder()
+            let expiry = String(Date().addingTimeInterval(86400).timeIntervalSince1970)
+            for (id, detail) in details {
+                guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+                let version = versions?[id] ?? ""
+                if versions != nil && version.isEmpty { continue }
+                try insert.execute([String(decoding: try encoder.encode(detail), as: UTF8.self), expiry, id, version, version])
             }
-            try db.run("""
-                INSERT OR REPLACE INTO cameraInfo
-                SELECT asset,asset IN (SELECT value FROM json_each(?)) FROM facets \(filter)
-                """, args)
         }
+    }
+
+    /// An expired detail is a refresh checkpoint. Its last good value stays available offline.
+    func pendingDetails() throws -> [(id: String, version: String)] {
+        try open().query("""
+            SELECT f.asset,a.changes FROM facets f JOIN assets a ON a.id=f.asset
+            LEFT JOIN metadata m ON m.kind='detail' AND m.key=f.asset
+            WHERE m.key IS NULL OR m.expires=0 OR NOT EXISTS (SELECT 1 FROM cameraInfo c WHERE c.asset=f.asset) OR
+                (m.expires<=? AND f.bucket IN (SELECT bucket FROM coverage WHERE feed=? ORDER BY bucket DESC LIMIT 2))
+            ORDER BY f.bucket DESC,f.ordinal
+            """, [String(Date().timeIntervalSince1970), Feed.library.rawValue]).map { ($0[0], $0[1]) }
     }
 
     /// A confirmed edit must update both the filter and the hearts in saved tiles.
@@ -519,7 +527,9 @@ actor LibraryIndexStore {
         guard lease.valid, !Task.isCancelled else { throw CancellationError() }
         let db = try open()
         guard try !db.query("SELECT 1 FROM generations WHERE feed='stacks'", []).isEmpty else { return nil }
-        if selection.camera, try db.query("SELECT 1 FROM generations WHERE feed='camera'", []).isEmpty { return nil }
+        if selection.camera, try !db.query("""
+            SELECT 1 FROM facets f WHERE NOT EXISTS (SELECT 1 FROM cameraInfo c WHERE c.asset=f.asset) LIMIT 1
+            """, []).isEmpty { return nil }
         if selection.camera || selection.favorites || selection.videos != nil {
             // A missing month cannot establish a complete filtered rail or an empty result.
             if try !db.query("SELECT 1 FROM coverage WHERE feed=? AND count=0 LIMIT 1", [Feed.library.rawValue]).isEmpty {
@@ -659,7 +669,7 @@ actor LibraryIndexStore {
         guard lease.valid, !Task.isCancelled else { throw CancellationError() }
         let db = try open()
         let rows = try db.query("""
-            SELECT payload FROM metadata WHERE kind=? AND key=? AND expires>?
+            SELECT payload FROM metadata WHERE kind=? AND key=? AND (kind='detail' OR expires>?)
                 AND (kind!='detail' OR EXISTS (SELECT 1 FROM facets WHERE asset=metadata.key))
             """, [kind.rawValue, key, String(Date().timeIntervalSince1970)])
         guard let payload = rows.first?.first, lease.valid else { return nil }
@@ -675,7 +685,7 @@ actor LibraryIndexStore {
         let expiry: Double
         switch kind {
         case .enabledCards, .people, .tags, .folders: expiry = Date.distantFuture.timeIntervalSince1970
-        case .membership: expiry = now + 86400 // Refresh deadline. Keep the accepted IDs readable offline.
+        case .detail, .membership: expiry = now + 86400 // Refresh deadline. Keep the accepted IDs readable offline.
         default: expiry = now + (kind == .place ? 30 : 7) * 86400
         }
         try db.transaction(lease) {
@@ -695,10 +705,10 @@ actor LibraryIndexStore {
                     """, [prefix + "%", retained])
             }
             if kind != .membership {
-                try db.run("DELETE FROM metadata WHERE expires<=? AND kind!='membership'", [String(now)])
+                try db.run("DELETE FROM metadata WHERE expires<=? AND kind NOT IN ('membership','detail')", [String(now)])
             }
             try db.run("INSERT OR REPLACE INTO metadata VALUES(?,?,?,?)", [kind.rawValue, key, payload, String(expiry)])
-            guard kind != .collection, kind != .membership else { return }
+            guard kind != .detail, kind != .collection, kind != .membership else { return }
             try db.run("""
                 DELETE FROM metadata WHERE rowid IN
                   (SELECT rowid FROM metadata WHERE kind=? ORDER BY expires DESC LIMIT -1 OFFSET ?)
@@ -796,7 +806,7 @@ actor LibraryIndexStore {
             } else {
                 try db.run("DELETE FROM coverage")
                 try db.run("DELETE FROM cameraInfo")
-                try db.run("DELETE FROM generations WHERE feed IN ('camera','stacks','last-sync')")
+                try db.run("DELETE FROM generations WHERE feed IN ('stacks','last-sync')")
                 try db.run("DELETE FROM metadata")
             }
             try db.run("DELETE FROM generations WHERE feed='last-sync-media'")
@@ -858,6 +868,11 @@ final class Catalog {
                 PRIMARY KEY(kind,key))
             """)
         try run("""
+            CREATE TRIGGER IF NOT EXISTS expireChangedDetail AFTER UPDATE OF payload,revision ON assets
+            WHEN OLD.revision<>NEW.revision OR json_extract(OLD.payload,'$.thumbhash') IS NOT json_extract(NEW.payload,'$.thumbhash')
+            BEGIN DELETE FROM metadata WHERE kind='detail' AND key=NEW.id; END
+            """)
+        try run("""
             CREATE INDEX IF NOT EXISTS metadata_expiry ON metadata(kind,expires)
             """)
         try run("""
@@ -873,6 +888,18 @@ final class Catalog {
             """)
         try run("""
             CREATE TABLE IF NOT EXISTS cameraInfo(asset TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,present INTEGER)
+            """)
+        try run("""
+            CREATE TRIGGER IF NOT EXISTS indexDetailCamera AFTER INSERT ON metadata WHEN NEW.kind='detail'
+            BEGIN
+                INSERT OR REPLACE INTO cameraInfo VALUES(NEW.key,
+                    length(trim(coalesce(json_extract(NEW.payload,'$.exif.make'),'') ||
+                                coalesce(json_extract(NEW.payload,'$.exif.model'),''),char(9,10,13,32)))>0);
+            END
+            """)
+        try run("""
+            CREATE TRIGGER IF NOT EXISTS removeDetailCamera AFTER DELETE ON metadata WHEN OLD.kind='detail'
+            BEGIN DELETE FROM cameraInfo WHERE asset=OLD.key; END
             """)
         try run("CREATE INDEX IF NOT EXISTS byCapture ON facets(bucket,ordinal)")
         try run("CREATE INDEX IF NOT EXISTS byUploadMonth ON facets(strftime('%Y-%m-01',added,'unixepoch'),added)")

@@ -11,6 +11,8 @@ final class LibraryIndexSync {
     private(set) var coverage = LibraryIndexStore.Coverage()
     private(set) var total: Int?
     private(set) var monthCheck: (completed: Int, total: Int)?
+    private(set) var detailCheck: (completed: Int, total: Int)?
+    private(set) var detailFailure = false
     private(set) var skipped = 0
     private(set) var albumsIndexed = 0
     private(set) var albumsTotal = 0
@@ -44,6 +46,9 @@ final class LibraryIndexSync {
     var progressFraction: Double? {
         if phase == .checking, let monthCheck {
             return Double(monthCheck.completed) / Double(monthCheck.total)
+        }
+        if phase == .checking, let detailCheck {
+            return Double(detailCheck.completed) / Double(detailCheck.total)
         }
         if phase == .checking, membershipsCompleted < membershipsTotal {
             return Double(membershipsCompleted) / Double(membershipsTotal)
@@ -101,7 +106,17 @@ final class LibraryIndexSync {
         LibraryIndexLog.event("background phase=paused")
     }
 
-    func sync(recheckAll: Bool = false) {
+    enum RefreshTrigger: String { case activation, periodic, manual }
+
+    /// Unlike an account mutation, refreshing must never interrupt an existing pass or resume a pause.
+    func refresh(_ trigger: RefreshTrigger, now: Date = .now) {
+        guard let lease, lease.valid, services != nil, phase != .paused, !active, task == nil else { return }
+        if trigger == .activation, let last = coverage.lastSync, now.timeIntervalSince(last) <= 5 * 60 { return }
+        LibraryIndexLog.event("background trigger=\(trigger.rawValue)")
+        sync(refreshTimelines: true)
+    }
+
+    func sync(recheckAll: Bool = false, refreshTimelines: Bool = false) {
         guard let lease, lease.valid else { return }
         UserDefaults.standard.removeObject(forKey: store.pauseKey)
         task?.cancel()
@@ -118,10 +133,12 @@ final class LibraryIndexSync {
         membershipsCompleted = 0
         membershipFailures = 0
         monthCheck = nil
+        detailCheck = nil
+        detailFailure = false
         total = nil
         task = Task(priority: .utility) {
             do {
-                try await run(lease, recheckAll: recheckAll)
+                try await run(lease, recheckAll: recheckAll, refreshTimelines: refreshTimelines)
             } catch {
                 guard !Task.isCancelled, lease.valid else { return }
                 phase = .failed
@@ -190,10 +207,7 @@ final class LibraryIndexSync {
     private func sync(_ card: LibraryCard, services: AccountServices, lease: IndexLease, force: Bool,
                       children: inout [IndexedCollection.Child]) async throws -> Int {
         switch card {
-        case .recentlyTaken:
-            try await syncCameraInfo(lease, version: services.version)
-            fallthrough
-        case .favorites, .recentlyAdded:
+        case .recentlyTaken, .favorites, .recentlyAdded:
             guard let query = card.selection(GridArrangement()),
                   let directory = try await store.localDirectory(query, lease: lease) else {
                 throw URLError(.cannotParseResponse)
@@ -412,37 +426,71 @@ final class LibraryIndexSync {
         return albumsIndexed
     }
 
-    /// Publish only complete search results. Interruption or a failed page leaves the
-    /// previous snapshot usable. SQLite intersects matches with the owned timeline.
-    private func syncCameraInfo(_ lease: IndexLease, version: ServerVersion?) async throws {
-        guard let scan = try await store.cameraScan(lease: lease) else {
-            LibraryIndexLog.camera("result=reused")
-            return
+    func detailsCleared() async throws {
+        try await snapshot()
+        if coverage.details < coverage.assets {
+            detailFailure = true
+            if phase == .current { phase = .incomplete }
         }
-        var created: Range<Date>?
-        if case .uploads(let range) = scan { created = range }
-        LibraryIndexLog.camera("phase=checking incremental=\(created != nil)")
-        var matches = Set<String>()
-        var page: ImmichClient.SearchPage? = total == 0 ? nil : .init(page: 1)
-        var requested = Set<ImmichClient.SearchPage>()
-        while let current = page {
-            try Task.checkCancellation()
-            guard requested.insert(current).inserted else { throw URLError(.cannotParseResponse) }
-            let batch = try await client.searchRecentCameraAssets(page: current, created: created, serverVersion: version)
-            for asset in batch.items where (asset.ownerId == nil || asset.ownerId == owner)
-                && (asset.visibility == nil || asset.visibility == "timeline") {
-                matches.insert(asset.id)
-            }
-            page = batch.followingPage
-            if requested.count.isMultiple(of: 20) {
-                LibraryIndexLog.camera("phase=checking pages=\(requested.count) matches=\(matches.count)")
-            }
-        }
-        try await store.saveCameraMatches(matches, scan: scan, lease: lease)
-        LibraryIndexLog.camera("result=saved matches=\(matches.count) incremental=\(created != nil)")
     }
 
-    private func run(_ lease: IndexLease, recheckAll: Bool) async throws {
+    func syncDetails(_ services: AccountServices, lease: IndexLease) async throws {
+        guard let index = services.libraryIndex else { throw CancellationError() }
+        let ticket = index.detailLease
+        let pending = try await store.pendingDetails()
+        guard !pending.isEmpty else { return }
+        let versions = Dictionary(uniqueKeysWithValues: pending.map { ($0.id, $0.version) })
+        detailCheck = (0, pending.count)
+        defer { if !Task.isCancelled { detailCheck = nil } }
+        LibraryIndexLog.event("details pending=\(pending.count)")
+        await services.resolveVersion()
+        func check() throws {
+            guard lease.valid, ticket.valid, !Task.isCancelled else { throw CancellationError() }
+        }
+        func save(_ items: [AssetResponse], completed: Int) async throws {
+            try check()
+            try await index.retainDetails(items, excluding: services.hiddenAssetIDs, versions: versions, lease: ticket)
+            try check()
+            detailCheck = (completed, pending.count)
+            if completed.isMultiple(of: 500) { try await snapshot() }
+        }
+
+        if let version = services.version, version.major > 3 || (version.major == 3 && version.minor >= 2) {
+            for offset in stride(from: 0, to: pending.count, by: 100) {
+                try check()
+                let batch = pending[offset...].prefix(100)
+                let ids = batch.map(\.id).filter { !services.hiddenAssetIDs.contains($0) }
+                try await save(client.indexedDetails(ids: ids), completed: offset + batch.count)
+            }
+        } else if pending.count <= 25 {
+            for (offset, entry) in pending.enumerated() where !services.hiddenAssetIDs.contains(entry.id) {
+                try check()
+                do { try await save([client.asset(entry.id)], completed: offset + 1) }
+                catch ImmichError.http(404, _) { continue }
+            }
+        } else {
+            // Legacy servers have no ID filter. Page once instead of requesting every asset individually.
+            var remaining = Set(versions.keys)
+            var page: ImmichClient.SearchPage? = .init(page: 1)
+            var seen = Set<ImmichClient.SearchPage>()
+            while let current = page, !remaining.isEmpty {
+                try check()
+                guard seen.insert(current).inserted else { throw URLError(.cannotParseResponse) }
+                let batch = try await client.metadataSearch(visibility: "timeline", withExif: true, page: current)
+                let items = batch.items.filter { remaining.remove($0.id) != nil }
+                if !items.isEmpty { try await save(items, completed: pending.count - remaining.count) }
+                page = batch.followingPage
+            }
+        }
+        try check()
+        try await snapshot()
+        let remaining = try await store.pendingDetails()
+        try check()
+        detailFailure = !remaining.isEmpty
+        LibraryIndexLog.event("details saved=\(coverage.details)/\(coverage.assets) incomplete=\(detailFailure)", issue: detailFailure)
+    }
+
+    private func run(_ lease: IndexLease, recheckAll: Bool, refreshTimelines: Bool) async throws {
         LibraryIndexLog.event("background phase=checking")
         if recheckAll { try await store.requestFullCheck(lease: lease) }
         try await snapshot()
@@ -460,14 +508,17 @@ final class LibraryIndexSync {
             count += bucket.count
         }
         total = count
-        try await store.publish(.library, units: [], directory: directory.filter { $0.value > 0 }, lease: lease)
+        let populated = directory.filter { $0.value > 0 }
+        let countsChanged = coverage.counts != populated
+        try await store.publish(.library, units: [], directory: populated, lease: lease)
         try await snapshot()
         let months = buckets.filter { $0.count > 0 }
-        let cutoff = Date().addingTimeInterval(-86400)
+        let history = coverage.historicalChecks(months.map(\.timeBucket))
         let recent = Set(months.prefix(2).map(\.timeBucket))
         let pending = months.filter { bucket in
             coverage.counts[bucket.timeBucket] != bucket.count ||
-                recent.contains(bucket.timeBucket) || (coverage.checked[bucket.timeBucket] ?? .distantPast) < cutoff
+                recent.contains(bucket.timeBucket) || history.contains(bucket.timeBucket) ||
+                (coverage.checked[bucket.timeBucket]?.timeIntervalSince1970 ?? 0) == 0
         }
         // Finish missing history before rechecking same-count older months. Each commit is a checkpoint.
         let missing = pending.filter { coverage.checked[$0.timeBucket] == nil }
@@ -492,7 +543,7 @@ final class LibraryIndexSync {
             } else {
                 unit = month.unit
             }
-            try await store.publish(.library, units: [unit], lease: lease)
+            try await store.publish(.library, units: [unit], refreshDetails: history.contains(key), lease: lease)
             if unit.rows != nil { services.mediaSync?.indexChanged() }
             try await snapshot()
             if unit.rows == nil { skipped += 1 }
@@ -505,12 +556,25 @@ final class LibraryIndexSync {
         }
         try Task.checkCancellation()
         skipped = coverage.knownMonths - coverage.checked.count
+        guard let services, lease.valid else { throw CancellationError() }
+        if refreshTimelines, countsChanged {
+            for window in services.windows.allObjects { window.invalidateTimelines() }
+        }
+        // A skipped month must not block details for the accepted months.
+        phase = .checking
+        do { try await syncDetails(services, lease: lease) }
+        catch ImmichError.unauthorized(let reason) { throw ImmichError.unauthorized(reason) }
+        catch {
+            guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+            detailFailure = true
+            LibraryIndexLog.event("details result=incomplete", issue: true)
+        }
+        try Task.checkCancellation()
         if skipped == 0, coverage.assets == count {
-            phase = .checking
             // Stack membership is independent of month counts. Preserve the previous mapping on failure.
             let stacks: [AssetsStack] = try await client.get("stacks")
             try Task.checkCancellation()
-            guard let services, lease.valid else { throw CancellationError() }
+            guard lease.valid else { throw CancellationError() }
             let hidden = services.hiddenAssetIDs
             let groups = try stacks.compactMap { stack -> LibraryIndexStore.Stack? in
                 let members = stack.assets.filter {
@@ -527,12 +591,13 @@ final class LibraryIndexSync {
             services.mediaSync?.completedIndex()
             try Task.checkCancellation()
             coverage = saved
-            phase = collectionFailures == 0 && membershipFailures == 0 ? .current : .incomplete
+            if saved.details < saved.assets { detailFailure = true }
+            phase = !detailFailure && collectionFailures == 0 && membershipFailures == 0 ? .current : .incomplete
         } else {
             phase = .incomplete
         }
         LibraryIndexLog.event("background phase=\(phase) assets=\(coverage.assets) total=\(count) skipped=\(skipped) " +
-            "photos=\(coverage.assets - coverage.videos) videos=\(coverage.videos) " +
+            "photos=\(coverage.assets - coverage.videos) videos=\(coverage.videos) details=\(coverage.details) " +
             "takenMonths=\(coverage.checked.count)/\(coverage.knownMonths) addedMonths=\(coverage.uploadMonths) " +
             "locations=\(coverage.locations) stacks=\(coverage.stacks) processedMonths=\(checkedThisPass) reusedMonths=\(months.count - pending.count)", issue: phase == .incomplete)
     }

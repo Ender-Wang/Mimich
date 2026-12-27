@@ -1143,6 +1143,13 @@ final class LibrarySession {
 
     var macGridRevision = 0
 
+    /// Reuse the grid's live refresh and scroll restoration without invalidating the index again.
+    func invalidateTimelines() {
+        gridModels[.library]?.markStale()
+        gridModels[.videos]?.markStale()
+        macGridRevision += 1
+    }
+
     func invalidateMacWindowGrids() {
         for model in gridModels.values { model.markStale() }
         macGridRevision += 1

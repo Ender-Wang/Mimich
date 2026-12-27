@@ -53,6 +53,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     static let delayPage = Mutex(false)
     static let delayVideoOpening = Mutex(false)
     static let holdIdentity = Mutex(false)
+    static let mediaInfo = Mutex(false)
     static let delayed = Mutex<PagingProtocol?>(nil)
     private var delayedData: Data?
     // Assign Location: months that fail, months requested, and one month held until released.
@@ -63,6 +64,8 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     static let keyboardFixture = Mutex(false)
     static let indexIDs = Mutex<[String]?>(nil)
     static let backgroundIndex = Mutex(false)
+    static let omitClip = Mutex(false)
+    static let detailRequests = Mutex<[[String]]>([])
     static let indexCount = Mutex<Int?>(nil)
     static let newerMonths = Mutex<[String]>([])
     static let indexCursor = Mutex(false)
@@ -251,6 +254,11 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             client!.urlProtocolDidFinishLoading(self)
             return
         }
+        if request.url!.path.hasSuffix("server/version"), Self.mediaInfo.withLock({ $0 }) || Self.backgroundIndex.withLock({ $0 }) {
+            delayedData = Data(#"{"major":3,"minor":2,"patch":0}"#.utf8)
+            finishDelayed()
+            return
+        }
         if request.url!.path.hasSuffix("server/version"), Self.expectedFeed.withLock({ $0 != nil }) {
             delayedData = Data(#"{"major":3,"minor":0,"patch":0}"#.utf8)
             finishDelayed()
@@ -292,6 +300,40 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
             }
         }
         let body = try! JSONSerialization.jsonObject(with: requestData) as! [String: Any]
+        if Self.mediaInfo.withLock({ $0 }) {
+            precondition(request.url!.path.hasSuffix("search/metadata"))
+            let filter = body["filter"] as? [String: Any]
+            let branches = filter?["or"] as? [[String: [String: String]]]
+            precondition(branches == [["id": ["eq": "cached"]]])
+            precondition(body["withExif"] as? Bool == true && body["withStacked"] as? Bool == true)
+            delayedData = Data(#"""
+                {"assets":{"items":[{"id":"cached","type":"IMAGE","ownerId":"owner","visibility":"timeline",
+                "originalFileName":"Local.jpg","fileCreatedAt":"2026-12-11","localDateTime":"2026-12-11",
+                "isFavorite":true,"isTrashed":false,"exifInfo":{"make":"Camera","iso":100}}]}}
+                """#.utf8)
+            finishDelayed()
+            return
+        }
+        if Self.backgroundIndex.withLock({ $0 }), let filter = body["filter"] as? [String: Any],
+           let branches = filter["or"] as? [[String: [String: String]]] {
+            precondition(body["withExif"] as? Bool == true && body["withStacked"] as? Bool == true)
+            let ids = branches.map { $0["id"]!["eq"]! }
+            Self.detailRequests.withLock { $0.append(ids) }
+            let omitClip = Self.omitClip.withLock { $0 }
+            let items = ids.filter { !omitClip || $0 != "clip" }.map { id -> [String: Any] in
+                var item: [String: Any] = [
+                    "id": id, "type": id == "clip" ? "VIDEO" : "IMAGE", "ownerId": "owner",
+                    "originalFileName": "test.jpg", "fileCreatedAt": "2026-01-01", "localDateTime": "2026-01-01",
+                    "isFavorite": false, "isTrashed": false, "visibility": "timeline"
+                ]
+                if id == "photo" { item["exifInfo"] = ["model": "Camera"] }
+                if id == "clip" { item["exifInfo"] = ["make": " "] }
+                return item
+            }
+            delayedData = try! JSONSerialization.data(withJSONObject: ["assets": ["items": items]])
+            finishDelayed()
+            return
+        }
         let tagQuery = body["tagIds"] != nil
         if Self.backgroundIndex.withLock({ $0 }), tagQuery || body["withExif"] as? Bool == true {
             if tagQuery {
@@ -456,7 +498,8 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let restored = month.unit.rows!.map(AssetItem.init(indexed:))
         assert(restored.map(\.id) == ["b", "a"] && restored.map(\.date) == month.items.map(\.date))
         assert(restored[0].gridRatio == 1 && restored[0].ratio == 2 && restored[0].stackCount == 3)
-        assert(restored[1].livePhotoVideoID == "motion" && restored[0].latitude == nil)
+        assert(restored[1].livePhotoVideoID == "motion")
+        assert(restored.map(\.latitude) == [1, 2] && restored.allSatisfy { $0.longitude == nil })
         columns.ownerId = ["me", "partner"]
         let mixed = try await LibraryIndex.Month.decode(columns, key: "jan", owner: "me")
         assert(mixed.items.count == 2 && mixed.unit.rows == nil)
@@ -1040,7 +1083,13 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         sync.pause()
         await pending?.value
         assert(sync.phase == .paused && library.lease.valid)
+        sync.refresh(.activation)
+        sync.refresh(.periodic)
+        sync.refresh(.manual)
+        precondition(sync.phase == .paused && sync.task == nil)
         library.stop()
+        sync.refresh(.periodic)
+        precondition(sync.task == nil)
         PagingProtocol.holdMonth.withLock { $0 = nil }
         PagingProtocol.delayed.withLock { $0 = nil }
         PagingProtocol.monthRequests.withLock { $0 = [] }
@@ -1059,9 +1108,13 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         resumed.sync()
         await resumed.task?.value
         assert(resumed.phase == .current && resumed.indicator == .complete)
-        assert(resumed.coverage.assets == 5 && resumed.coverage.videos == 1 && resumed.coverage.bytes > 0)
+        assert(resumed.coverage.assets == 5 && resumed.coverage.details == 5 && resumed.coverage.videos == 1 && resumed.coverage.bytes > 0)
         let camera = try await store.localRows(.init(camera: true), month: january, lease: next.lease)
-        assert(camera.map(\.id) == ["photo"], "Skip blank EXIF and continue to the next page")
+        assert(camera.map(\.id) == ["photo"], "Blank EXIF is covered but does not match the camera filter")
+        let indexedPhoto = await next.read(IndexedDetail.self, .detail, key: "photo")
+        let indexedClip = await next.read(IndexedDetail.self, .detail, key: "clip")
+        precondition(indexedPhoto?.exif?.model == "Camera")
+        precondition(indexedClip?.name == "test.jpg", "Keep returned details even without camera fields")
         assert(resumed.cardsCompleted == resumed.cardsTotal && resumed.failedCards.isEmpty)
         assert(resumed.membershipsTotal == 2 && resumed.membershipsCompleted == 2 && resumed.membershipFailures == 0)
         let tag = try await store.indexedMembership(.tag("test"), byUpload: false, lease: next.lease)
@@ -1103,8 +1156,11 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         assert(uploadRail.map(\.id) == [january] && uploadRail.first?.count == 5)
         // Full local coverage still needs a live check. Hold the newest month
         // to verify both the start and the in-flight state of a routine pass.
+        let lastSync = resumed.coverage.lastSync!
+        resumed.refresh(.activation, now: lastSync.addingTimeInterval(300))
+        precondition(resumed.task == nil)
         PagingProtocol.holdMonth.withLock { $0 = newer[0] }
-        resumed.sync()
+        resumed.refresh(.activation, now: lastSync.addingTimeInterval(301))
         assert(resumed.phase == .checking && resumed.indicator == .progress)
         let checkDeadline = ContinuousClock.now + .seconds(5)
         while PagingProtocol.delayed.withLock({ $0 == nil }) {
@@ -1113,6 +1169,11 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         }
         assert(resumed.total == resumed.coverage.assets && resumed.coverage.lastSync != nil)
         assert(resumed.monthCheck?.total == 2 && resumed.progressFraction == 0)
+        let running = resumed.task
+        resumed.refresh(.periodic)
+        resumed.refresh(.activation, now: lastSync.addingTimeInterval(600))
+        resumed.refresh(.manual)
+        precondition(resumed.task == running && running?.isCancelled == false)
         assert(resumed.phase == .checking && resumed.indicator == .progress)
         PagingProtocol.holdMonth.withLock { $0 = nil }
         PagingProtocol.delayed.withLock { $0 }!.finishDelayed()
@@ -1131,6 +1192,20 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         resumed.sync()
         await resumed.task?.value
         assert(resumed.phase == .current && resumed.membershipsCompleted == 2)
+
+        try await next.clearCachedDetails()
+        precondition(resumed.coverage.details == 0 && resumed.phase == .incomplete)
+        PagingProtocol.detailRequests.withLock { $0 = [] }
+        PagingProtocol.omitClip.withLock { $0 = true }
+        resumed.sync()
+        await resumed.task?.value
+        precondition(resumed.phase == .incomplete && resumed.detailFailure && resumed.coverage.details == 4)
+        PagingProtocol.omitClip.withLock { $0 = false }
+        resumed.sync()
+        await resumed.task?.value
+        precondition(resumed.phase == .current && resumed.coverage.details == 5)
+        let batches = PagingProtocol.detailRequests.withLock { $0 }
+        precondition(batches.count == 2 && batches[0].count == 5 && batches[1] == ["clip"])
 
         // The saved account can browse owned rows while the server checks current membership.
         PagingProtocol.backgroundIndex.withLock { $0 = false }
@@ -1195,11 +1270,31 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         resumed.sync()
         await resumed.task?.value
         assert(resumed.phase == .current && resumed.coverage.assets == 4 && resumed.coverage.videos == 0)
+
+        // A remote upload to an older month changes the open timeline without a full rebuild.
+        let revision = window.macGridRevision
+        PagingProtocol.indexIDs.withLock { $0 = ["new", "remote-upload"] }
+        resumed.refresh(.periodic)
+        await resumed.task?.value
+        precondition(resumed.phase == .current && resumed.coverage.details == 5)
+        precondition(window.macGridRevision == revision + 1)
+        PagingProtocol.backgroundIndex.withLock { $0 = false }
+        await grid.loadIfNeeded()
+        precondition(grid.totalCount == 5)
+        await grid.viewerLoadSection(newer.count)
+        precondition(grid.item("remote-upload") != nil)
+        PagingProtocol.backgroundIndex.withLock { $0 = true }
+        PagingProtocol.monthRequests.withLock { $0 = [] }
+        resumed.refresh(.manual)
+        await resumed.task?.value
+        precondition(PagingProtocol.monthRequests.withLock { $0 } == Array(newer.prefix(2)))
+        precondition(window.macGridRevision == revision + 1, "An unchanged directory should leave the grid in place")
+
         PagingProtocol.indexIDs.withLock { $0 = [] }
         PagingProtocol.newerMonths.withLock { $0 = [] }
         next.invalidate()
         await resumed.task?.value
-        assert(resumed.phase == .current && resumed.total == 0 && resumed.coverage.assets == 0)
+        assert(resumed.phase == .current && resumed.total == 0 && resumed.coverage.assets == 0 && resumed.coverage.details == 0)
         let removed = try await store.railDirectory(.added, lease: next.lease)
         assert(removed.isEmpty)
         PagingProtocol.indexIDs.withLock { $0 = ["late"] }
@@ -1333,7 +1428,8 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let rows = ids.map { IndexedAsset(grid.item($0)!, owner: user.id)! }
         try await store.publish(.library, units: [.init(key: month, rows: rows)], lease: library.lease)
         try await store.replaceStacks([], lease: library.lease)
-        try await store.saveCameraMatches(["photo", "clip"], scan: .all, lease: library.lease)
+        let cameraDetail = ["exif": ["make": "Camera"]]
+        try await store.saveDetails(["photo": cameraDetail, "clip": cameraDetail, "plain": [:]], lease: library.lease)
         let changes: [(GridArrangement, [String])] = [
             (.init(show: .favorites), ["photo"]),
             (.init(show: .withCameraInfo), ["photo", "clip"]),

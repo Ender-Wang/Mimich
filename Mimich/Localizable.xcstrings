@@ -2929,6 +2929,9 @@
     "Asset" : {
 
     },
+    "Asset Details" : {
+
+    },
     "Asset Utilities" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3168,9 +3171,6 @@
         }
       }
     },
-    "Check All Months" : {
-
-    },
     "Check every folder in Finder against the server again" : {
       "localizations" : {
         "it" : {
@@ -3180,6 +3180,9 @@
           }
         }
       }
+    },
+    "Check for library changes and fill missing details." : {
+
     },
     "Check for Updates Automatically" : {
       "localizations" : {
@@ -6560,6 +6563,9 @@
     "Indexing…" : {
 
     },
+    "Indexing asset details…" : {
+
+    },
     "Individual Shares" : {
       "localizations" : {
         "it" : {
@@ -9887,6 +9893,16 @@
         }
       }
     },
+    "Rebuild Index" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricostruisci indice"
+          }
+        }
+      }
+    },
     "Rebuild Media Cache?" : {
       "localizations" : {
         "it" : {
@@ -9958,6 +9974,16 @@
     },
     "Recently Taken" : {
 
+    },
+    "Recheck every month and refresh metadata while keeping the current index and cached media available." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricontrolla tutti i mesi e aggiorna i metadati mantenendo disponibili l’indice attuale e i contenuti multimediali nella cache."
+          }
+        }
+      }
     },
     "Recognized Text" : {
 
@@ -11950,6 +11976,9 @@
           }
         }
       }
+    },
+    "Some asset details need a retry" : {
+
     },
     "Some collections need a retry" : {
 

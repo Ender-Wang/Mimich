@@ -74,6 +74,7 @@ extension IndexedAsset {
         detailLease.cancel()
         defer { if lease.valid { detailLease = IndexLease() } }
         try await store.clearMetadata()
+        try await background.detailsCleared()
     }
     private var pendingMutations = 0
     private var retired = false
@@ -237,6 +238,15 @@ extension IndexedAsset {
         videos[feed] = task
         defer { if videos[feed] == task { videos[feed] = nil } }
         return try await task.value
+    }
+
+    func retainDetails(_ items: [AssetResponse], excluding hidden: Set<String>, versions: [String: String]? = nil,
+                       lease: IndexLease) async throws {
+        var details: [String: IndexedDetail] = [:]
+        for item in items where !hidden.contains(item.id) {
+            if let detail = IndexedDetail(item, owner: owner) { details[item.id] = detail }
+        }
+        try await store.saveDetails(details, versions: versions, lease: lease)
     }
 
     func saveVideos(_ items: [AssetResponse], feed: LibraryIndexStore.Feed, hidden: Set<String>, started: ContinuousClock.Instant, lease: IndexLease) async {

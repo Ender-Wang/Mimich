@@ -5,11 +5,13 @@ private extension LibraryIndexSync {
         switch phase {
         case .idle: "Waiting"
         case .checking where monthCheck != nil: "Checking months…"
+        case .checking where detailCheck != nil: "Indexing asset details…"
         case .checking where membershipsCompleted < membershipsTotal: "Checking collection contents…"
         case .checking: "Checking for updates…"
         case .indexing: "Indexing…"
         case .paused: "Paused"
         case .current: "Up to date"
+        case .incomplete where detailFailure: "Some asset details need a retry"
         case .incomplete: collectionFailures > 0 || membershipFailures > 0 ? "Some collections need a retry" : "Some months skipped"
         case .failed: "Couldn’t update the index"
         }
@@ -191,6 +193,7 @@ struct LibraryIndexCoverageRows: View {
             LabeledContent("Photos", value: (saved.assets - saved.videos).formatted())
                 .padding(.top, 4)
             LabeledContent("Videos", value: saved.videos.formatted())
+            LabeledContent("Asset Details", value: "\(saved.details.formatted()) / \(saved.assets.formatted())")
             LabeledContent("Months by Date Taken", value: "\(saved.checked.count.formatted()) / \(saved.knownMonths.formatted())")
             LabeledContent("Months by Date Added", value: saved.uploadMonths.formatted())
         }
@@ -206,7 +209,13 @@ private struct LibraryIndexAction: View {
         case .paused: Button("Resume") { sync.sync() }
         case .incomplete, .failed: Button("Retry") { sync.sync() }
         case .idle: EmptyView()
-        case .current: Button("Check All Months") { sync.sync(recheckAll: true) }
+        case .current:
+            HStack {
+                Button("Sync Now") { sync.refresh(.manual) }
+                    .help("Check for library changes and fill missing details.")
+                Button("Rebuild Index") { sync.sync(recheckAll: true) }
+                    .help("Recheck every month and refresh metadata while keeping the current index and cached media available.")
+            }
         }
     }
 }

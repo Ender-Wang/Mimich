@@ -1,6 +1,25 @@
 import Foundation
 
 extension ImmichClient {
+    /// Immich 3.2 supports an OR of ID filters on metadata search.
+    func indexedDetails(ids: [String]) async throws -> [AssetResponse] {
+        struct Filter: Encodable {
+            let visibility = ["eq": "timeline"]
+            let trashedAt: [String: String?] = ["eq": nil]
+            let or: [[String: [String: String]]]
+        }
+        struct Body: Encodable {
+            let filter: Filter
+            let size: Int
+            let withExif = true
+            let withStacked = true
+        }
+        guard !ids.isEmpty else { return [] }
+        let filter = Filter(or: ids.map { ["id": ["eq": $0]] })
+        let result: SearchResponse = try await send("POST", "search/metadata", body: Body(filter: filter, size: ids.count))
+        return result.assets.items
+    }
+
     func searchRecentCameraAssets(page: SearchPage, type: AssetType? = nil, order: String = "desc", created: Range<Date>? = nil,
                                   serverVersion: ServerVersion?) async throws -> SearchResponse.Assets {
         struct Filter: Encodable {

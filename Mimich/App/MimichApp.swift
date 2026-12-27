@@ -4,6 +4,8 @@ import SwiftUI
 struct MimichApp: App {
     @NSApplicationDelegateAdaptor(MacIntegrationLifecycle.self) private var lifecycle
     @State private var app = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var indexTimer: Task<Void, Never>?
     @Environment(\.openWindow) private var openWindow
 
     init() {
@@ -31,6 +33,21 @@ struct MimichApp: App {
         .onChange(of: app.services.map(ObjectIdentifier.init)) {
             CrosslinkReceiver.accountChanged() // Crosslink: links of the account before are dropped
             openCrosslinks()
+        }
+        // Observe the whole app so moving between its windows doesn't restart the clock.
+        .onChange(of: scenePhase == .active ? app.services.map(ObjectIdentifier.init) : nil, initial: true) { _, account in
+            indexTimer?.cancel()
+            indexTimer = nil
+            guard account != nil, let sync = app.services?.libraryIndex?.background else { return }
+            sync.refresh(.activation)
+            indexTimer = Task { [weak sync] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(15 * 60)) }
+                    catch { return }
+                    guard !Task.isCancelled, let sync else { return }
+                    sync.refresh(.periodic)
+                }
+            }
         }
         .onChange(of: app.services?.upload.showingProgress) { _, showing in
             if showing == true { openWindow(id: "import-progress") }
