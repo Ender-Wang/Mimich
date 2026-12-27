@@ -83,18 +83,24 @@ private final class MediaProtocol: URLProtocol, @unchecked Sendable {
         resumed.sync()
         try await settle(resumed)
         precondition(MediaProtocol.requests.withLock { $0.count } == 2)
-        try expireMedia(store.mediaDirectory)
+        // The 4a inventory has no type column. Updating storage statistics must reuse its files.
+        try editInventory(store.mediaDirectory, "ALTER TABLE images DROP COLUMN video")
+        await resumed.refreshUsage()
+        precondition(resumed.usage.thumbnails.bytes == MediaProtocol.png.count && resumed.usage.posters.bytes == MediaProtocol.png.count)
+        try editInventory(store.mediaDirectory, "UPDATE images SET validated=0")
         resumed.sync()
         try await settle(resumed)
         guard resumed.phase == .current, MediaProtocol.requests.withLock({ $0.count }) == 4 else {
             print("Conditional revalidation failed", resumed.phase)
             exit(1)
         }
+        try await checkRebuild(resumed, store: store, space: space)
         resumed.setEnabled(false)
         let poster = await resumed.localThumbnail("poster")
         precondition(poster == MediaProtocol.png)
         await resumed.clear()
         precondition(!resumed.enabled && resumed.usage.bytes == 0 && resumed.usage.eligibleVideos == 1)
+        try await checkBudget(resumed, store: store, rows: rows, lease: lease)
         let broken = (1...3).map { IndexedAsset(id: "missing\($0)", owner: "a", video: true, favorite: false,
                                                 ratio: 1, projection: "unknown", taken: .now) }
         try await store.publish(.library, units: [.init(key: "2026-12", rows: rows + broken)], lease: lease)
@@ -120,18 +126,97 @@ private final class MediaProtocol: URLProtocol, @unchecked Sendable {
         print("Managed media sync checks passed")
     }
 
-    static func expireMedia(_ directory: URL) throws {
+    @MainActor static func checkRebuild(_ cache: ManagedMediaSync, store: LibraryIndexStore, space: borrowing Mutex<Int64>) async throws {
+        let initial = MediaProtocol.requests.withLock { $0.count }
+        cache.rebuild()
+        for _ in 0..<500 {
+            if cache.phase == .rebuilding, let shard = cache.rebuildShard, shard > 0 { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        precondition(cache.phase == .rebuilding && (cache.rebuildShard ?? 0) > 0)
+        cache.setPaused(true)
+        let retained = try await store.mediaData(["still", "poster"])
+        precondition(cache.phase == .paused && retained.count == 2)
+        cache.setPaused(false)
+        try await settle(cache)
+        precondition(cache.phase == .current && MediaProtocol.requests.withLock { $0.count } == initial)
+
+        let folder = store.mediaDirectory.appending(path: "thumbnails")
+        let paths = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)!
+            .compactMap { $0 as? URL }.filter { UUID(uuidString: $0.lastPathComponent) != nil }
+        precondition(paths.count == 2)
+        let orphan = paths[0].deletingLastPathComponent().appending(path: "orphan")
+        try MediaProtocol.png.write(to: orphan)
+        try Data(repeating: 0, count: MediaProtocol.png.count).write(to: paths[0])
+        cache.rebuild()
+        try await settle(cache)
+        precondition(cache.phase == .current && MediaProtocol.requests.withLock { $0.count } == initial + 1)
+        precondition(!FileManager.default.fileExists(atPath: orphan.path))
+        precondition(FileManager.default.fileExists(atPath: paths[1].path))
+        try FileManager.default.removeItem(at: paths[1])
+        space.withLock { $0 = 0 }
+        cache.rebuild()
+        try await settle(cache)
+        let usable = try await store.mediaData(["still", "poster"])
+        precondition(cache.phase == .lowSpace && usable.count == 1 && usable.values.first == MediaProtocol.png)
+        space.withLock { $0 = 20 * MediaBudget.gb }
+        cache.sync()
+        try await settle(cache)
+        let repaired = try await store.mediaData(["still", "poster"])
+        precondition(cache.phase == .current && repaired.count == 2 && MediaProtocol.requests.withLock { $0.count } == initial + 2)
+    }
+
+    @MainActor static func checkBudget(_ cache: ManagedMediaSync, store: LibraryIndexStore,
+                                       rows: [IndexedAsset], lease: IndexLease) async throws {
+        cache.setEnabled(true)
+        try await settle(cache)
+        // Model a retained month during partial indexing without allocating a gigabyte on disk.
+        let heldBytes = MediaBudget.gb - Int64(MediaProtocol.png.count) - 1
+        try await store.publish(.library, units: [.init(key: "2026-12", rows: rows)], lease: lease)
+        try editInventory(store.mediaDirectory, """
+            INSERT INTO images(asset,file,version,bytes,video)
+            VALUES('unconfirmed','\(UUID().uuidString)','old',\(heldBytes),0)
+            """)
+        let initial = MediaProtocol.requests.withLock { $0.count }
+        cache.setLimit(1)
+        try await settle(cache)
+        let first = try await store.mediaData(["still", "poster"])
+        precondition(cache.phase == .limited && first.keys.sorted() == ["still"])
+        precondition(cache.usage.withheldBytes == heldBytes && cache.usage.allowance(limit: cache.limit) == 1)
+        cache.sync()
+        try await settle(cache)
+        precondition(MediaProtocol.requests.withLock { $0.count } == initial)
+
+        let latest = IndexedAsset(id: "latest", owner: "a", video: true, favorite: false, ratio: 1, projection: "unknown", taken: .now)
+        try await store.publish(.library, units: [.init(key: "2026-12", rows: rows + [latest])], lease: lease)
+        cache.indexChanged()
+        try await settle(cache)
+        cache.sync()
+        try await settle(cache)
+        let next = try await store.mediaData(["still", "poster", "latest"])
+        precondition(cache.phase == .limited && next.keys.sorted() == ["latest"])
+        precondition(MediaProtocol.requests.withLock { $0.count } == initial + 1)
+
+        cache.setLimit(2)
+        try await settle(cache)
+        precondition(cache.usage.photos == 1 && cache.usage.videos == 2)
+        precondition(MediaProtocol.requests.withLock { $0.count } == initial + 3)
+        await cache.clear()
+        cache.setLimit(0)
+    }
+
+    static func editInventory(_ directory: URL, _ sql: String) throws {
         var handle: OpaquePointer?
         guard sqlite3_open(directory.appending(path: "media.sqlite").path, &handle) == SQLITE_OK else {
             throw URLError(.cannotOpenFile)
         }
         defer { sqlite3_close(handle) }
-        precondition(sqlite3_exec(handle, "UPDATE images SET validated=0", nil, nil, nil) == SQLITE_OK)
+        precondition(sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK)
     }
 
     @MainActor static func settle(_ cache: ManagedMediaSync) async throws {
         for _ in 0..<500 {
-            if cache.phase != .checking && cache.phase != .caching { return }
+            if !cache.busy { return }
             try await Task.sleep(for: .milliseconds(10))
         }
         preconditionFailure("Sync stalled")

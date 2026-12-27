@@ -16,14 +16,39 @@ struct MediaCandidate: Sendable, Equatable {
 }
 
 struct MediaUsage: Sendable {
-    var photos = 0
-    var videos = 0
+    struct Breakdown: Sendable {
+        var count = 0
+        var bytes: Int64 = 0
+        var current = 0
+        var currentBytes: Int64 = 0
+
+        func estimate(for items: Int) -> Int64? {
+            guard current > 0 else { return nil }
+            return Int64((Double(currentBytes) / Double(current) * Double(items)).rounded())
+        }
+    }
+
+    var thumbnails = Breakdown()
+    var posters = Breakdown()
+    var photos: Int { thumbnails.current }
+    var videos: Int { posters.current }
     var eligiblePhotos = 0
     var eligibleVideos = 0
-    var bytes: Int64 = 0
+    // A pre-4b file can lack a type while its month is being reindexed.
+    var unclassifiedBytes: Int64 = 0
+    var bytes: Int64 { thumbnails.bytes + posters.bytes + unclassifiedBytes }
+    var withheldBytes: Int64 = 0
     var free: Int64 = 0
     var available: Int64 = 0
     var completeIndex = false
+
+    func remaining(limit: Int64) -> Int64 {
+        limit == .max ? available : max(0, limit - bytes)
+    }
+
+    func allowance(limit: Int64) -> Int64 {
+        max(0, min(limit - bytes, available))
+    }
 }
 
 enum MediaBudget {
@@ -93,7 +118,7 @@ extension LibraryIndexStore {
             try db.run("""
                 CREATE TABLE IF NOT EXISTS media.images(
                     asset TEXT PRIMARY KEY, file TEXT UNIQUE, version TEXT, bytes INTEGER, digest TEXT,
-                    width INTEGER, height INTEGER, validator TEXT, validated REAL)
+                    width INTEGER, height INTEGER, validator TEXT, validated REAL, video INTEGER)
                 """)
         }
         guard try db.query("SELECT binding FROM media.scope", []) == [[binding]] else { throw Catalog.Failure.invalid }
@@ -115,6 +140,15 @@ extension LibraryIndexStore {
         return try mediaSpace?(location) ?? MediaBudget.capacity(at: location)
     }
 
+    // Retain file type independently of catalog membership, including across index rebuilds.
+    private func prepareMediaTypes(_ db: Catalog) throws {
+        if try db.query("PRAGMA media.table_info(images)", []).contains(where: { $0[1] == "video" }) { return }
+        try db.transaction(nil) {
+            try db.run("ALTER TABLE media.images ADD COLUMN video INTEGER")
+            try db.run("UPDATE media.images SET video=(SELECT video FROM facets WHERE asset=images.asset)")
+        }
+    }
+
     func mediaUsage() throws -> MediaUsage {
         var result = MediaUsage()
         let attached = try mediaDB(create: false)
@@ -124,13 +158,26 @@ extension LibraryIndexStore {
         result.eligiblePhotos = (Int(counts[0]) ?? 0) - result.eligibleVideos
         result.completeIndex = counts[2] == "1"
         if let attached {
-            let saved = try attached.query("""
-                SELECT count(*),sum(f.video),(SELECT sum(bytes) FROM media.images)
-                FROM \(Self.owned) JOIN media.images i ON i.asset=f.asset WHERE i.version=\(Self.sourceVersion)
-                """, [])[0]
-            result.videos = Int(saved[1]) ?? 0
-            result.photos = (Int(saved[0]) ?? 0) - result.videos
-            result.bytes = Int64(saved[2]) ?? 0
+            try prepareMediaTypes(attached)
+            // Retained files consume space even when ineligible for display or sampling.
+            let groups = try attached.query("""
+                SELECT coalesce(i.video,f.video),count(*),sum(i.bytes),
+                       count(*) FILTER (WHERE f.asset IS NOT NULL AND i.version=\(Self.sourceVersion)),
+                       sum(i.bytes) FILTER (WHERE f.asset IS NOT NULL AND i.version=\(Self.sourceVersion)),
+                       sum(i.bytes) FILTER (WHERE f.asset IS NULL)
+                FROM media.images i LEFT JOIN facets f ON f.asset=i.asset LEFT JOIN assets a ON a.id=f.asset
+                GROUP BY 1
+                """, [])
+            for row in groups {
+                let group = MediaUsage.Breakdown(count: Int(row[1]) ?? 0, bytes: Int64(row[2]) ?? 0,
+                                                 current: Int(row[3]) ?? 0, currentBytes: Int64(row[4]) ?? 0)
+                switch row[0] {
+                case "0": result.thumbnails = group
+                case "1": result.posters = group
+                default: result.unclassifiedBytes = group.bytes
+                }
+                result.withheldBytes += Int64(row[5]) ?? 0
+            }
         }
         (result.free, result.available) = try mediaCapacity()
         return result
@@ -139,6 +186,7 @@ extension LibraryIndexStore {
     func mediaPage(after cursor: MediaCandidate?, now: Date = .now) throws -> [MediaCandidate] {
         try Task.checkCancellation()
         guard let db = try mediaDB(create: true) else { return [] }
+        if cursor == nil { try prepareMediaTypes(db) }
         // Index only the owned feed, and only on first use of automatic caching.
         try db.run("""
             CREATE INDEX IF NOT EXISTS mediaCapture ON membership(bucket,CAST(taken AS REAL),asset)
@@ -210,31 +258,38 @@ extension LibraryIndexStore {
         }
     }
 
+    struct MediaRemoval: Sendable {
+        let id: String
+        let version: String
+        let bytes: Int64
+    }
+
     /// Only a finished owned pass can confirm disappearance. A missing month during
     /// a rebuild must not evict the previous month's files.
-    func pruneMedia(limit: Int64) throws -> [String] {
+    func pruneMedia(limit: Int64) throws -> [MediaRemoval] {
         guard let db = try mediaDB(create: false) else { return [] }
-        var removed: [String] = []
+        var removed: [MediaRemoval] = []
         for row in try db.query("""
             SELECT i.asset,i.file FROM media.images i LEFT JOIN facets f ON f.asset=i.asset
             WHERE f.asset IS NULL AND \(Self.complete) LIMIT 128
             """, []) {
             try Task.checkCancellation()
             try discard(db, id: row[0], key: row[1])
-            removed.append(row[0])
+            removed.append(MediaRemoval(id: row[0], version: "", bytes: 0))
         }
         let total = try db.query("SELECT sum(bytes) FROM media.images", [])[0][0]
         var surplus = (Int64(total) ?? 0) - limit
         if surplus > 0 {
             for row in try db.query("""
-                SELECT i.asset,i.file,i.bytes FROM media.images i JOIN facets f ON f.asset=i.asset
+                SELECT i.asset,i.file,i.bytes,i.version FROM media.images i JOIN facets f ON f.asset=i.asset
                 JOIN membership m ON m.asset=f.asset AND m.feed=f.feed
                 ORDER BY m.bucket,CAST(m.taken AS REAL),m.asset LIMIT 128
                 """, []) where surplus > 0 {
                 try Task.checkCancellation()
                 try discard(db, id: row[0], key: row[1])
-                removed.append(row[0])
-                surplus -= Int64(row[2]) ?? 0
+                let size = Int64(row[2]) ?? 0
+                removed.append(MediaRemoval(id: row[0], version: row[3], bytes: size))
+                surplus -= size
             }
         }
         return removed
@@ -242,9 +297,33 @@ extension LibraryIndexStore {
 
     /// Sweep a single shard between batches. Atomic writes and all maintenance
     /// share this actor, so a live temporary file cannot be mistaken for an orphan.
-    func sweepMedia(shard: Int) throws {
-        let folder = files.appending(path: String(format: "%02X", shard))
-        guard FileManager.default.fileExists(atPath: folder.path), let db = try mediaDB(create: false) else { return }
+    func sweepMedia(shard: Int, verify: Bool = false) throws {
+        let prefix = String(format: "%02X", shard)
+        let folder = files.appending(path: prefix)
+        let exists = FileManager.default.fileExists(atPath: folder.path)
+        guard verify || exists, let db = try mediaDB(create: false) else { return }
+        if verify {
+            // A matching digest proves these are the same bytes decoded at publication.
+            // Start from the inventory so a missing folder is also detected.
+            for row in try db.query("SELECT asset,file,digest,bytes FROM media.images WHERE file GLOB ?", [prefix + "*"]) {
+                try Task.checkCancellation()
+                let url = try file(row[1])
+                do {
+                    if try url.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(row[3]),
+                       try SHA256.hash(data: Data(contentsOf: url, options: .mappedIfSafe)).description == row[2] {
+                        continue
+                    }
+                } catch {
+                    // URL resource queries can bridge as NSError. Only a confirmed missing
+                    // file permits deletion of its record on a read error.
+                    let failure = error as NSError
+                    guard failure.domain == NSCocoaErrorDomain,
+                          failure.code == NSFileReadNoSuchFileError || failure.code == NSFileNoSuchFileError else { throw error }
+                }
+                try discard(db, id: row[0], key: row[1])
+            }
+        }
+        guard exists else { return }
         let contents = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         let lookup = try db.statement("SELECT 1 FROM media.images WHERE file=?")
         for path in contents {
@@ -279,10 +358,10 @@ extension LibraryIndexStore {
             try Task.checkCancellation()
             guard lease.valid else { throw CancellationError() }
             try db.run("""
-                INSERT OR REPLACE INTO media.images(asset,file,version,bytes,digest,width,height,validator,validated)
-                VALUES(?,?,?,?,?,?,?,?,?)
+                INSERT OR REPLACE INTO media.images(asset,file,version,bytes,digest,width,height,validator,validated,video)
+                VALUES(?,?,?,?,?,?,?,?,?,?)
                 """, [item.id, key, item.version, String(image.data.count), image.digest,
-                      String(image.width), String(image.height), validator, date])
+                      String(image.width), String(image.height), validator, date, item.video ? "1" : "0"])
         } catch {
             try? FileManager.default.removeItem(at: path)
             throw error

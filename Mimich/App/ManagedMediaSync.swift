@@ -33,7 +33,7 @@ private struct ThumbnailResponse: Sendable {
     enum Connection { case unavailable, metered, ready }
 
     enum Phase: Equatable {
-        case off, checking, caching, paused, waiting, metered, lowSpace, limited, incomplete, current, failed, clearing
+        case off, checking, rebuilding, caching, paused, waiting, metered, lowSpace, limited, incomplete, current, failed, clearing
     }
 
     private(set) var phase: Phase = .off
@@ -48,9 +48,11 @@ private struct ThumbnailResponse: Sendable {
     private let defaults: UserDefaults
     nonisolated let reader: MediaReader
     private let monitor = NWPathMonitor()
-    private var limit: Int64 { limitGB == 0 ? .max : Int64(limitGB) * MediaBudget.gb }
+    var limit: Int64 { limitGB == 0 ? .max : Int64(limitGB) * MediaBudget.gb }
     @ObservationIgnored private var path: Connection = .unavailable
     @ObservationIgnored private var stopped = false
+    private(set) var rebuildShard: Int?
+    var busy: Bool { phase == .checking || phase == .caching || phase == .rebuilding || phase == .clearing }
     @ObservationIgnored private var requested = false
     @ObservationIgnored private var lease = IndexLease()
     @ObservationIgnored private var run: Task<Void, Never>?
@@ -113,6 +115,7 @@ private struct ThumbnailResponse: Sendable {
     func setEnabled(_ value: Bool) {
         guard !stopped, phase != .clearing else { return }
         cancelRun()
+        if !value { rebuildShard = nil }
         enabled = value
         paused = false
         defaults.set(value, forKey: prefix + "enabled")
@@ -133,6 +136,16 @@ private struct ThumbnailResponse: Sendable {
         limitGB = value
         defaults.set(value, forKey: prefix + "limit")
         cancelRun()
+        sync()
+    }
+
+    var canRebuild: Bool {
+        enabled && !paused && !busy && phase != .metered && phase != .waiting && path == .ready
+    }
+
+    func rebuild() {
+        guard canRebuild, !stopped else { return }
+        rebuildShard = 0
         sync()
     }
 
@@ -161,7 +174,7 @@ private struct ThumbnailResponse: Sendable {
     #endif
 
     func refreshUsage() async {
-        if let result = try? await store.mediaUsage() { usage = result }
+        if let result = try? await store.mediaUsage(), !Task.isCancelled, !stopped { usage = result }
     }
 
     @ObservationIgnored private var tiles: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -275,12 +288,21 @@ private struct ThumbnailResponse: Sendable {
         }
     }
 
-    private func trim(to budget: Int64) async throws {
+    @discardableResult
+    private func trim(to budget: Int64) async throws -> Int64 {
+        var freed: Int64 = 0
         while true {
             try Task.checkCancellation()
             let removed = try await store.pruneMedia(limit: budget)
-            if budget == .max, !removed.isEmpty { services?.pipeline.evict(ids: removed) }
-            if removed.count < 128 { return }
+            try Task.checkCancellation()
+            if budget == .max, !removed.isEmpty { services?.pipeline.evict(ids: removed.map(\.id)) }
+            // The last eviction is the newest file outside the budget. Remember its exact
+            // size so even the first pass after lowering a limit can skip it.
+            if let last = removed.last, last.bytes > 0 {
+                defaults.set(["id": last.id, "version": last.version, "size": last.bytes], forKey: prefix + "boundary")
+            }
+            for item in removed { freed += item.bytes }
+            if removed.count < 128 { return freed }
         }
     }
 
@@ -288,14 +310,29 @@ private struct ThumbnailResponse: Sendable {
         try Task.checkCancellation()
         try await trim(to: .max)
         if limit != .max { try await trim(to: limit) }
-        await refreshUsage()
-        var remaining = limit
+        let rebuilding = rebuildShard != nil
+        if rebuilding {
+            phase = .rebuilding
+            while let shard = rebuildShard {
+                try Task.checkCancellation()
+                try await store.sweepMedia(shard: shard, verify: true)
+                try Task.checkCancellation()
+                rebuildShard = shard == 255 ? nil : shard + 1
+            }
+            phase = .checking
+        }
+        let initial = try await store.mediaUsage()
+        try Task.checkCancellation()
+        usage = initial
+        // Files retained across catalog gaps consume space but never appear in mediaPage.
+        var remaining = max(0, limit - initial.withheldBytes)
+        var stored = initial.bytes
         var cursor: MediaCandidate?
         var failures = 0
-        var checked = 0
+        var checked = rebuilding ? 256 : 0
         var shard = defaults.integer(forKey: prefix + "shard") & 255
         var lastReport = ContinuousClock.now
-        let boundary = defaults.dictionary(forKey: prefix + "boundary")
+        var budgetOutcome: Phase { failures > 0 ? .failed : .limited }
         defer {
             if !Task.isCancelled {
                 for transfer in transfers.values { transfer.cancel() }
@@ -314,35 +351,43 @@ private struct ThumbnailResponse: Sendable {
                 defaults.set(shard, forKey: prefix + "shard")
                 checked += 1
             }
-            for start in stride(from: 0, to: page.count, by: 2) {
+            var start = 0
+            while start < page.count {
                 try Task.checkCancellation()
-                let pair = page[start..<min(start + 2, page.count)]
-                guard remaining > 0 else { return .limited }
-                if pair.contains(where: \.needsTransfer) {
-                    // Reserve room for both bounded responses while retaining old files.
-                    let capacity = try await store.mediaCapacity()
-                    try Task.checkCancellation()
-                    guard capacity.available >= Int64(pair.count) * MediaBudget.maxFile else { return .lowSpace }
-                }
+                guard remaining > 0 else { return budgetOutcome }
+                // Close to the limit, learn one response size before starting the next.
+                let width = remaining < 2 * MediaBudget.maxFile ? 1 : 2
+                let pair = page[start..<min(start + width, page.count)]
+                start += pair.count
                 var allowance = remaining
+                var pending: [MediaCandidate] = []
                 for item in pair {
                     guard allowance > 0, item.bytes <= allowance else { break }
                     if item.needsTransfer {
-                        if boundary?["id"] as? String == item.id, boundary?["version"] as? String == item.version,
-                           let size = boundary?["size"] as? Int64, size > allowance { break }
-                        phase = .caching
-                        transfers[item.id] = Task(priority: .background) { try await ThumbnailResponse.fetch(item, client: source) }
+                        if allowance < MediaBudget.maxFile, let boundary = defaults.dictionary(forKey: prefix + "boundary"),
+                           boundary["id"] as? String == item.id, boundary["version"] as? String == item.version,
+                           let size = boundary["size"] as? Int64, size > allowance { break }
+                        pending.append(item)
                     }
                     allowance -= item.bytes
+                }
+                if !pending.isEmpty {
+                    let capacity = try await store.mediaCapacity()
+                    try Task.checkCancellation()
+                    guard capacity.available >= Int64(pending.count) * MediaBudget.maxFile else { return .lowSpace }
+                    phase = .caching
+                    for item in pending {
+                        transfers[item.id] = Task(priority: .background) { try await ThumbnailResponse.fetch(item, client: source) }
+                    }
                 }
                 for item in pair {
                     try Task.checkCancellation()
                     if !item.needsTransfer {
-                        guard remaining >= item.bytes else { return .limited }
+                        guard remaining >= item.bytes else { return budgetOutcome }
                         remaining -= item.bytes
                         continue
                     }
-                    guard let transfer = transfers[item.id] else { return .limited }
+                    guard let transfer = transfers[item.id] else { return budgetOutcome }
                     defer {
                         if !Task.isCancelled {
                             transfers[item.id] = nil
@@ -365,7 +410,7 @@ private struct ThumbnailResponse: Sendable {
                     let bytes = response.image.map { Int64($0.data.count) } ?? item.bytes
                     guard remaining >= bytes else {
                         defaults.set(["id": item.id, "version": item.version, "size": bytes], forKey: prefix + "boundary")
-                        return .limited
+                        return budgetOutcome
                     }
                     let ticket = lease
                     let published = try await store.publishMedia(item, image: response.image, validator: response.validator, lease: ticket)
@@ -376,12 +421,9 @@ private struct ThumbnailResponse: Sendable {
                         return .incomplete
                     }
                     remaining -= bytes
-                    usage.bytes += bytes - item.bytes
-                    if usage.bytes > limit {
-                        try await trim(to: limit)
-                        await refreshUsage()
-                    } else if item.bytes == 0 {
-                        if item.video { usage.videos += 1 } else { usage.photos += 1 }
+                    stored += bytes - item.bytes
+                    if stored > limit {
+                        stored -= try await trim(to: limit)
                     }
                     if item.bytes > 0, response.image != nil { services?.pipeline.evict(ids: [item.id]) }
                 }

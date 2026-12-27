@@ -35,6 +35,16 @@
     "· %@" : {
 
     },
+    "· %@ remaining" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "· %@ rimanenti"
+          }
+        }
+      }
+    },
     "“%@”" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -203,6 +213,16 @@
         }
       }
     },
+    "%@ sampled" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Campione di %@"
+          }
+        }
+      }
+    },
     "%@ suggestions" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -220,6 +240,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ utilizzati"
+          }
+        }
+      }
+    },
+    "%@ used · %@ available" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ utilizzati · %@ disponibili"
           }
         }
       }
@@ -3171,6 +3201,16 @@
         }
       }
     },
+    "Check this account’s thumbnails and video posters and download missing or damaged files within the storage limit. Usable copies and Offline Photos will stay available." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica le miniature delle foto e le anteprime video di questo account e scarica i file mancanti o danneggiati entro il limite di spazio. Le copie utilizzabili e le foto offline rimarranno disponibili."
+          }
+        }
+      }
+    },
     "Checked %lld photos and found %lld groups." : {
       "localizations" : {
         "en" : {
@@ -3273,6 +3313,16 @@
     },
     "Checking" : {
 
+    },
+    "Checking cached files…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica dei file nella cache…"
+          }
+        }
+      }
     },
     "Checking collection contents…" : {
       "localizations" : {
@@ -3752,6 +3802,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copia come file"
+          }
+        }
+      }
+    },
+    "Copy Cache Diagnostics" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia diagnostica cache"
           }
         }
       }
@@ -5419,6 +5480,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dimensione stimata"
+          }
+        }
+      }
+    },
+    "Estimating…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stima in corso…"
           }
         }
       }
@@ -9207,6 +9278,16 @@
         }
       }
     },
+    "Pending Index" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In attesa di indicizzazione"
+          }
+        }
+      }
+    },
     "People" : {
       "localizations" : {
         "it" : {
@@ -9233,6 +9314,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Criterio di aggiornamento delle persone"
+          }
+        }
+      }
+    },
+    "Per 1,000 Photo Thumbnails" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per 1.000 miniature di foto"
+          }
+        }
+      }
+    },
+    "Per 1,000 Video Posters" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per 1.000 anteprime video"
           }
         }
       }
@@ -9637,6 +9738,16 @@
         }
       }
     },
+    "Preliminary · %@ sampled" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stima preliminare · campione di %@"
+          }
+        }
+      }
+    },
     "Preparing" : {
       "localizations" : {
         "it" : {
@@ -9762,6 +9873,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Valutazione"
+          }
+        }
+      }
+    },
+    "Rebuild" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricostruisci"
+          }
+        }
+      }
+    },
+    "Rebuild Media Cache?" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricostruire la cache multimediale?"
+          }
+        }
+      }
+    },
+    "Rebuild…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricostruisci…"
           }
         }
       }
@@ -9910,6 +10051,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ricarica"
+          }
+        }
+      }
+    },
+    "Remaining" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spazio rimanente"
           }
         }
       }
