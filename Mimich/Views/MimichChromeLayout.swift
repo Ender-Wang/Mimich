@@ -518,6 +518,20 @@ private struct MimichPageControlsHandoff: ViewModifier {
 // toolbar when the outgoing page disappears, detaching views still in layout.
 let mimichWindowToolbarID = "mimichWindow"
 
+extension View {
+    func mimichToolbarSizing(width: CGFloat, window: @escaping @MainActor () -> NSWindow?) -> some View {
+        task(id: width) { @MainActor in
+            // A single-step resize can leave AppKit using the previous slot widths.
+            // Let SwiftUI update the hosted views, then remeasure even items in overflow.
+            await Task.yield()
+            guard !Task.isCancelled, let toolbar = window()?.toolbar else { return }
+            for item in toolbar.items {
+                item.view?.invalidateIntrinsicContentSize()
+            }
+        }
+    }
+}
+
 @ToolbarContentBuilder
 func mimichWindowToolbarItem<Content: View>(id: String, placement: ToolbarItemPlacement,
                                              @ViewBuilder content: () -> Content) -> some CustomizableToolbarContent {

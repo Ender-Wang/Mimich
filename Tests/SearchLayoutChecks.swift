@@ -114,6 +114,34 @@ private struct SearchLayoutProbe: View {
     }
 }
 
+private struct ToolbarResizeProbe: View {
+    weak var window: NSWindow?
+    @State private var width: CGFloat = 780
+
+    init(window: NSWindow) { self.window = window }
+
+    var body: some View {
+        let layout = MimichChromeMetrics.ToolbarLayout(windowWidth: width, preferredTabWidth: 64, count: 6,
+                                                       gaps: 23, hasIndex: true, needsBackAndTools: false)
+        Color.clear.frame(minWidth: 780, minHeight: 500)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .toolbar(removing: .title)
+            .toolbar(id: mimichWindowToolbarID) {
+                mimichWindowToolbarItem(id: "windowTabs", placement: .principal) {
+                    Color.clear.frame(width: layout.slotWidth, height: 47)
+                }
+                mimichWindowToolbarItem(id: "pageLeading", placement: .navigation) {
+                    Color.clear.frame(width: layout.leadingExtra, height: MimichChromeMetrics.primaryPillHeight)
+                }
+                mimichWindowToolbarItem(id: "pageActions", placement: .primaryAction) {
+                    Color.clear.frame(width: layout.trailingWidth, height: MimichChromeMetrics.primaryPillHeight)
+                        .padding(.trailing, MimichChromeMetrics.toolbarTrailingPadding)
+                }
+            }
+            .mimichToolbarSizing(width: width) { window }
+    }
+}
+
 @main private struct SearchLayoutChecks {
     @MainActor static func settle(_ host: NSView) {
         host.layoutSubtreeIfNeeded()
@@ -128,6 +156,7 @@ private struct SearchLayoutProbe: View {
         checkCatalogSearchSizing()
         checkCatalogTitle()
         checkWindowChrome()
+        checkToolbarResize()
         checkTimelineHandoff()
         checkTimelineViewport()
         let state = LayoutState()
@@ -149,6 +178,31 @@ private struct SearchLayoutProbe: View {
         }
         window.orderOut(nil)
         print("Search layout checks passed for changing header heights and window widths")
+    }
+
+    @MainActor private static func checkToolbarResize() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 700),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.toolbarStyle = .unified
+        window.contentViewController = NSHostingController(rootView: ToolbarResizeProbe(window: window))
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        // Snap between wide and centered frames with no intermediate live-resize events.
+        for width: CGFloat in [1486, 1859, 1728, 1280, 1859] {
+            window.setContentSize(CGSize(width: width, height: 700))
+            settle(window.contentView!)
+            for id in ["windowTabs", "pageLeading", "pageActions"] {
+                guard let view = window.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == id })?.view,
+                      view.window === window, let container = view.superview else {
+                    preconditionFailure("\(id) overflowed after resizing to \(width)")
+                }
+                precondition(abs(container.frame.width - view.intrinsicContentSize.width) < 1,
+                             "\(id) retained a stale width after resizing to \(width)")
+            }
+        }
+        print("Toolbar resize checks passed")
     }
 
     @MainActor private static func checkWindowChrome() {

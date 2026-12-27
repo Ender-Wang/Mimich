@@ -290,6 +290,7 @@ struct MimichPageToolbarHost: View, Animatable {
                 }
             }
         }
+        .mimichToolbarSizing(width: windowWidth) { showsTools ? session.macWindow : nil }
         .onChange(of: pageBackInset, initial: true) { _, inset in
             withAnimation(backInset == nil || reduceMotion ? nil : MimichChromeMetrics.backAnimation) {
                 backInset = inset
