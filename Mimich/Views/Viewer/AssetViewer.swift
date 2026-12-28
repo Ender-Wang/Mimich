@@ -497,6 +497,7 @@ struct AssetViewer: View {
         if item.date != nil || playback != nil || placeTitle != nil {
             let place = grid?.isTrashPreview == true ? nil : placeTitle
             let dateOnly = place == nil && playback == nil
+            let showsPin = place != nil && playback == nil
             VStack(spacing: 1) {
                 if let playback {
                     Label(playback.memory.title, systemImage: "sparkles.rectangle.stack").labelStyle(MimichIconLabelStyle()).font(.headline)
@@ -506,13 +507,21 @@ struct AssetViewer: View {
                 if let date = item.date {
                     Text("\(ImmichDate.day(date)) · \(ImmichDate.time(date))")
                         .font(dateOnly ? .headline : .caption)
+                        .minimumScaleFactor(showsPin ? 0.9 : 1)
                         .contentTransition(.interpolate)
                         .id(dateOnly)
                         .transition(.opacity)
                 }
             }
             .lineLimit(1)
+            .padding(.horizontal, showsPin ? 23 : 0)
             .frame(idealWidth: 180, maxWidth: 240)
+            .overlay(alignment: .leading) {
+                if showsPin {
+                    Image(systemName: MimichSymbol.location).mimichIcon(.inline).accessibilityHidden(true)
+                        .transition(.opacity)
+                }
+            }
             .padding(.horizontal, 12)
             .frame(height: MimichChromeMetrics.primaryPillHeight)
             .adaptiveGlass(in: Capsule())
@@ -535,10 +544,6 @@ struct AssetViewer: View {
         .clipped()
         .animation(settled ? .easeInOut(duration: 0.25) : nil, value: place)
         .id(item.id)
-        .padding(.horizontal, 23)
-        .overlay(alignment: .leading) {
-            Image(systemName: MimichSymbol.location).mimichIcon(.inline).accessibilityHidden(true)
-        }
         .transition(.opacity)
     }
 
