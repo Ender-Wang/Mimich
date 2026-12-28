@@ -325,6 +325,7 @@ final class AssetGridModel {
     func viewerPlaceTitle(for asset: AssetItem) -> String? {
         guard asset.id == viewerID else { return nil }
         guard let request = placeRequest else { return asset.city }
+        if let corrected = session?.services.placeSync?.correction(asset.id, point: request.point) { return corrected.title }
         let current = viewerPlace?.request == request ? viewerPlace : nil
         if let title = current?.location?.title { return title }
         if current?.resolving != true, let saved = savedPlace(request) { return saved.title }
@@ -340,7 +341,8 @@ final class AssetGridModel {
     }
 
     func fetchedViewerPlace(_ id: String) -> Bool {
-        viewerPlace?.request.id == id && viewerPlace?.request == placeRequest && viewerPlace?.fetched == true
+        session?.services.placeSync?.correction(id) == nil &&
+            viewerPlace?.request.id == id && viewerPlace?.request == placeRequest && viewerPlace?.fetched == true
     }
 
     func isResolvingPlace(for id: String) -> Bool {
@@ -1986,7 +1988,7 @@ final class AssetGridModel {
         return ids
     }
 
-    private var orderedSelection: [String] {
+    var orderedSelection: [String] {
         selection.compactMap { id in index[id].map { (id, $0) } }
             .sorted { ($0.1.section, $0.1.item) < ($1.1.section, $1.1.item) }.map(\.0)
     }

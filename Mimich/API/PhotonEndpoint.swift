@@ -26,9 +26,10 @@ struct PhotonEndpoint: Hashable, Sendable {
         isPublic = ["photon.komoot.io", "photon.komoot.de"].contains(canonicalHost)
     }
 
-    func url(_ point: PlaceCoordinate, language: String, parks: Bool = false) throws -> URL {
+    func url(_ point: PlaceCoordinate, language: String, parks: Bool = false, venues: Bool = false,
+             search: String? = nil) throws -> URL {
         guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
-        parts.percentEncodedPath += "/reverse"
+        parts.percentEncodedPath += search == nil ? "/reverse" : "/api"
         func number(_ value: Double) -> String {
             isPublic ? String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), value) : String(value)
         }
@@ -38,9 +39,12 @@ struct PhotonEndpoint: Hashable, Sendable {
             .init(name: "lang", value: language.isEmpty ? "en" : language),
             .init(name: "limit", value: "5")
         ]
-        if parks {
-            for value in ["park", "garden", "nature_reserve"] {
-                parts.queryItems?.append(.init(name: "osm_tag", value: "leisure:" + value))
+        if let search {
+            parts.queryItems?.append(.init(name: "q", value: search))
+        } else if parks || venues {
+            let tags = venues ? PhotonResponse.venues : PhotonResponse.parks
+            for tag in tags {
+                parts.queryItems?.append(.init(name: "osm_tag", value: tag))
             }
             parts.queryItems?.append(.init(name: "radius", value: "2"))
         }

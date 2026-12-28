@@ -315,6 +315,16 @@ private struct AssetInfoPopover: View {
                         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: place)
                         .frame(height: place.isEmpty ? 0 : nil)
                         .accessibilityHidden(place.isEmpty)
+                    if state.canEdit(assetID), assetID == asset.id, let sync = session.services.placeSync,
+                       sync.canAdjust([asset.id]), !session.services.hiddenAssetIDs.contains(asset.id),
+                       !asset.isTrashed, asset.visibility != "locked", asset.visibility != "hidden" {
+                        Button("Adjust Place Name…") {
+                            presented = false
+                            session.metadata.present(.placeName, ids: [asset.id])
+                        }
+                        .buttonStyle(.link)
+                        .disabled(session.metadata.busy)
+                    }
                 }
             }
 

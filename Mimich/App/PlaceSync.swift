@@ -1,6 +1,24 @@
 import Foundation
 import Observation
 
+// Corrections belong to an asset, never to every photo sharing the same coordinate.
+private struct PlaceChoice: Codable, Equatable, Sendable {
+    let coordinateID: String
+    let location: PlaceLocation
+}
+
+struct PlaceSelection: Sendable {
+    let points: [String: PlaceCoordinate]
+    let reference: PlaceCoordinate
+    let country: String?
+    let radius: Double
+    let automatic: String?
+    let correctedCount: Int
+    fileprivate let revision: UUID
+    fileprivate let leaseID: String
+    fileprivate let previous: [String: PlaceChoice]
+}
+
 // Coordinates and revisions belong to the catalog. Reconstruct links from those rows so a
 // second persistent list of asset IDs can never outlive deletion or a catalog replacement.
 private struct PlacePlan: Sendable {
@@ -55,7 +73,7 @@ private struct PlacePlan: Sendable {
     }
 
     @concurrent static func load(store: LibraryIndexStore, lease: IndexLease, preferences: PhotonPreferences,
-                                 original: PhotonPreferences) async throws -> PlacePlan {
+                                 original: PhotonPreferences, reviewBefore: Date?, rebuildStarted: Date?) async throws -> PlacePlan {
         let (rows, saved) = try await store.placeRows(lease)
         let scope = try PhotonCacheScope(preferences)
         var plan = PlacePlan()
@@ -68,7 +86,12 @@ private struct PlacePlan: Sendable {
             try Task.checkCancellation()
             let key = row[1]
             if !key.hasPrefix("v2:") { legacy.insert(key) }
-            if row[0] == "placeStatus" { misses.insert(key) }
+            // A rebuild bypasses earlier negative results, but a new empty response
+            // counts as checked even when we retain a previous successful name.
+            if row[0] == "placeStatus" {
+                if let rebuildStarted, (Double(row[3]) ?? 0) - 86400 < rebuildStarted.timeIntervalSince1970 { continue }
+                misses.insert(key)
+            }
             else if let location = try? decoder.decode(PlaceLocation.self, from: Data(row[2].utf8)) {
                 matches[key] = (location, Double(row[3]) ?? 0)
                 if key.hasPrefix("v2:"), !location.countryCode.isEmpty, key.hasSuffix(":" + location.language) {
@@ -117,7 +140,11 @@ private struct PlacePlan: Sendable {
             plan.targets[key] = target
             if let match = matches[target] {
                 plan.accept(match.location, key: key)
-                if match.deadline <= now, !misses.contains(target) {
+                let cutoff = rebuildStarted ?? (match.location.landmark == false ? reviewBefore : nil)
+                let review = cutoff.map {
+                    match.deadline - 90 * 86400 < $0.timeIntervalSince1970
+                } == true
+                if (match.deadline <= now || review), !misses.contains(target) {
                     plan.due.insert(key)
                     plan.refreshing += plan.members[key]?.count ?? 0
                 }
@@ -131,6 +158,35 @@ private struct PlacePlan: Sendable {
 }
 
 extension LibraryIndexStore {
+    // This file is outside the rebuildable index. All windows share this actor.
+    fileprivate func placeChoices(_ lease: IndexLease) throws -> [String: PlaceChoice] {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        guard FileManager.default.fileExists(atPath: placeChoicesURL.path) else { return [:] }
+        return try JSONDecoder().decode([String: PlaceChoice].self, from: Data(contentsOf: placeChoicesURL))
+    }
+
+    fileprivate func savePlaceChoice(_ name: PlaceLocation?, selection: PlaceSelection,
+                                     lease: IndexLease) throws -> [String: PlaceChoice] {
+        let db = try open()
+        var choices = try placeChoices(lease)
+        let coordinates = try db.statement("""
+            SELECT printf('%!.17g',c.lat),printf('%!.17g',c.lon)
+            FROM coordinates c JOIN facets f ON f.asset=c.asset WHERE c.asset=?
+            """)
+        for (id, expected) in selection.points {
+            guard lease.valid, !Task.isCancelled, choices[id] == selection.previous[id] else { throw CancellationError() }
+            var current: PlaceCoordinate?
+            try coordinates.execute([id]) { current = PlaceCoordinate(latitude: Double($0[0]), longitude: Double($0[1])) }
+            guard current == expected else { throw CancellationError() }
+            choices[id] = name.map { PlaceChoice(coordinateID: PhotonCacheScope.coordinateID(expected), location: $0) }
+        }
+        let data = try JSONEncoder().encode(choices)
+        try FileManager.default.createDirectory(at: placeChoicesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        try data.write(to: placeChoicesURL, options: .atomic)
+        return choices
+    }
+
     // Only a completed index can establish that the last asset at a coordinate has gone.
     // A temporary gap during a rebuild or a language switch must never evict saved names.
     func pruneDetachedPlaces(lease: IndexLease) throws {
@@ -201,6 +257,8 @@ final class PlaceSync {
         var serverDeadline: Date?
         var lastFailure: String?
         var originalLookup: PhotonPreferences?
+        var reviewBefore: Date?
+        var rebuildStarted: Date?
     }
 
     private let store: LibraryIndexStore
@@ -211,6 +269,9 @@ final class PlaceSync {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(options), forKey: store.pauseKey + ".places") }
     }
     private var plan = PlacePlan()
+    private var choices: [String: PlaceChoice] = [:]
+    private var choiceRevision = 0
+    private var savingChoice = false
     @ObservationIgnored private var lease: IndexLease?
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var duringLoad: [String: PlaceLocation] = [:]
@@ -222,6 +283,8 @@ final class PlaceSync {
     var available: Bool { !photon.retired && photon.preferences.enabled && photon.preferences.supportsAutomaticMap }
     var automatic: Bool { options.automatic }
     var paused: Bool { options.paused }
+    var rebuilding: Bool { options.rebuildStarted != nil }
+    var canRebuild: Bool { available && !offline && !loading && !running && !rebuilding && total > 0 }
     var total: Int { plan.links.count }
     var resolved: Int { plan.resolved }
     var unmatched: Int { plan.unmatched }
@@ -251,17 +314,77 @@ final class PlaceSync {
         }
     }
 
+    func correction(_ id: String, point: PlaceCoordinate? = nil) -> PlaceLocation? {
+        guard available, lease?.valid == true, let choice = choices[id], let link = plan.links[id],
+              point == nil || point == link.point,
+              choice.coordinateID == PhotonCacheScope.coordinateID(link.point) else { return nil }
+        if let osmID = choice.location.osmID, let localized = automaticLocation(id, point: point),
+           localized.language != choice.location.language, localized.osmID == osmID, localized.landmark == true {
+            return localized
+        }
+        return choice.location
+    }
+
     func location(_ id: String, point: PlaceCoordinate? = nil) -> PlaceLocation? {
+        correction(id, point: point) ?? automaticLocation(id, point: point)
+    }
+
+    private func automaticLocation(_ id: String, point: PlaceCoordinate? = nil) -> PlaceLocation? {
         guard lease?.valid == true, let link = plan.links[id], point == nil || link.point == point else { return nil }
         guard let value = plan.pool[link.key],
               value.language == photon.preferences.effectiveLanguage(plan.countryHints[link.key]) else { return nil }
         return value
     }
 
+    func canAdjust(_ ids: [String]) -> Bool {
+        available && lease?.valid == true && !ids.isEmpty && ids.allSatisfy { plan.links[$0] != nil }
+            && (!offline || ids.contains { correction($0) != nil })
+    }
+
+    func selection(_ ids: [String]) -> PlaceSelection? {
+        guard canAdjust(ids), let lease else { return nil }
+        let ordered = Set(ids).sorted()
+        var points: [String: PlaceCoordinate] = [:]
+        var x = 0.0, y = 0.0, z = 0.0
+        for id in ordered {
+            guard let point = plan.links[id]?.point else { return nil }
+            points[id] = point
+            let lat = point.latitude * .pi / 180, lon = point.longitude * .pi / 180
+            x += cos(lat) * cos(lon)
+            y += cos(lat) * sin(lon)
+            z += sin(lat)
+        }
+        // Use an actual capture nearest the spherical centre, including across the date line.
+        guard let center = PlaceCoordinate(latitude: atan2(z, hypot(x, y)) * 180 / .pi,
+                                           longitude: atan2(y, x) * 180 / .pi),
+              let id = ordered.min(by: { center.distance(to: points[$0]!) < center.distance(to: points[$1]!) }),
+              let link = plan.links[id] else { return nil }
+        let radius = points.values.map { link.point.distance(to: $0) }.max() ?? 0
+        return PlaceSelection(points: points, reference: link.point, country: plan.countryHints[link.key],
+                              radius: radius, automatic: points.count == 1 ? automaticLocation(id)?.title : nil,
+                              correctedCount: ordered.filter { correction($0) != nil }.count,
+                              revision: photon.revision, leaseID: lease.id, previous: choices.filter { points[$0.key] != nil })
+    }
+
+    func candidates(for selection: PlaceSelection, search: String) async throws -> [PlaceCandidate] {
+        guard available, !offline, let lease, lease.valid, lease.id == selection.leaseID,
+              photon.revision == selection.revision else { throw CancellationError() }
+        return try await photon.candidates(at: selection.reference, country: selection.country, search: search)
+    }
+
+    func apply(_ name: PlaceLocation?, to selection: PlaceSelection) async throws {
+        guard available, !savingChoice, !offline || name == nil, let lease, lease.valid,
+              lease.id == selection.leaseID, selection.revision == photon.revision else { throw CancellationError() }
+        savingChoice = true
+        defer { savingChoice = false }
+        choices = try await store.savePlaceChoice(name, selection: selection, lease: lease)
+        choiceRevision += 1
+    }
+
     func country(_ name: String) -> String { plan.countries[name] ?? name }
 
     func city(_ name: String, id: String, country: String? = nil) -> String {
-        if let city = location(id)?.city { return city }
+        if let city = automaticLocation(id)?.city { return city }
         guard let country = country ?? plan.links[id]?.country else { return name }
         return plan.cities[country]?[name] ?? name
     }
@@ -282,6 +405,8 @@ final class PlaceSync {
 
     func setAutomatic(_ enabled: Bool) {
         options.automatic = enabled
+        // A one-time rebuild has its own pause state, independent of future automatic passes.
+        if rebuilding { return }
         if enabled {
             options.manual = false
             options.paused = false
@@ -291,10 +416,19 @@ final class PlaceSync {
 
     func sync() {
         guard available, !offline else { return }
-        options.manual = !options.automatic
+        if !rebuilding, !paused, !failed, total > 0, checked == total, awaitingRetry == 0 {
+            options.reviewBefore = Date()
+        }
+        options.manual = rebuilding || !options.automatic
         options.paused = false
         options.retry = nil
         reload(lease)
+    }
+
+    func rebuild() {
+        guard canRebuild else { return }
+        options.rebuildStarted = Date()
+        sync()
     }
 
     func pause() {
@@ -304,6 +438,8 @@ final class PlaceSync {
 
     func clear() {
         pause()
+        options.reviewBefore = nil
+        options.rebuildStarted = nil
         plan = PlacePlan()
         retryKeys.removeAll()
         options.lastFailure = nil
@@ -335,9 +471,13 @@ final class PlaceSync {
         failed = false
         worker = Task(priority: .utility) { [weak self, store, preferences = photon.preferences] in
             do {
-                guard let original = self?.original else { return }
-                let snapshot = try await PlacePlan.load(store: store, lease: ticket, preferences: preferences, original: original)
+                guard let original = self?.original, let version = self?.choiceRevision else { return }
+                let saved = try await store.placeChoices(ticket)
+                let snapshot = try await PlacePlan.load(store: store, lease: ticket, preferences: preferences, original: original,
+                                                       reviewBefore: self?.options.reviewBefore,
+                                                       rebuildStarted: self?.options.rebuildStarted)
                 guard let self, !Task.isCancelled, ticket.valid else { return }
+                if self.choiceRevision == version { self.choices = saved }
                 self.plan = snapshot
                 for (key, value) in self.duringLoad { self.plan.accept(value, key: key) }
                 self.duringLoad.removeAll()
@@ -378,7 +518,7 @@ final class PlaceSync {
                 let result: PlaceLocation?
                 do {
                     result = try await photon.lookup(link.point, country: plan.countryHints[key] ?? link.country,
-                                                     allowPublic: false, forPlaceSync: true, refresh: plan.due.contains(key))
+                                                     allowPublic: false, forPlaceSync: true, refresh: rebuilding || plan.due.contains(key))
                 } catch {
                     try Task.checkCancellation()
                     guard ticket.valid, available else { throw CancellationError() }
@@ -420,6 +560,8 @@ final class PlaceSync {
         retryKeys.removeAll()
         awaitingRetry = 0
         options.manual = false
+        options.reviewBefore = nil
+        options.rebuildStarted = nil
         running = false
     }
 }

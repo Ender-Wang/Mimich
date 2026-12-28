@@ -334,6 +334,7 @@ struct AppCommands: Commands {
                 MetadataActions(ids: metadataIDs, canEditImage: true, placement: .menuBar)
                     .environment(session)
                     .disabled(grid?.canMutate(metadataIDs) != true || session.metadata.busy)
+                if let grid { PlaceNameAction(model: grid, ids: metadataIDs) }
                 Divider()
             }
             let ids = grid?.viewerID.map { [$0] } ?? grid?.selectedItems.map(\.id) ?? []

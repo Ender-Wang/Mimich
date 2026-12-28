@@ -130,6 +130,7 @@ actor LibraryIndexStore {
     }
 
     nonisolated let mediaDirectory: URL
+    nonisolated let placeChoicesURL: URL
     let mediaSpace: (@Sendable (URL) throws -> (free: Int64, available: Int64))?
     private let directory: URL
     nonisolated let pauseKey: String
@@ -141,6 +142,7 @@ actor LibraryIndexStore {
     init(authorization: UUID, account: String, owner: String, base: URL = URL.applicationSupportDirectory,
          mediaBase: URL? = nil, mediaSpace: (@Sendable (URL) throws -> (free: Int64, available: Int64))? = nil) {
         self.mediaSpace = mediaSpace
+        placeChoicesURL = base.appending(path: "Mimich/PlaceChoices/\(authorization.uuidString).json")
         mediaDirectory = (mediaBase ?? base).appending(path: "Mimich/Media/\(authorization.uuidString)", directoryHint: .isDirectory)
         directory = base.appending(path: "Mimich/LibraryIndex/\(authorization.uuidString)", directoryHint: .isDirectory)
         pauseKey = "libraryIndex.paused.\(authorization.uuidString)"
@@ -152,6 +154,9 @@ actor LibraryIndexStore {
         retired = true
         UserDefaults.standard.removeObject(forKey: pauseKey)
         UserDefaults.standard.removeObject(forKey: pauseKey + ".places")
+        if FileManager.default.fileExists(atPath: placeChoicesURL.path) {
+            try FileManager.default.removeItem(at: placeChoicesURL)
+        }
         for key in ["enabled", "paused", "limit", "lastSync", "boundary", "shard", "photo", "video"] {
             UserDefaults.standard.removeObject(forKey: "media.\(mediaDirectory.lastPathComponent).\(key)")
         }

@@ -148,6 +148,7 @@ private struct PlaceCacheSettings: View {
             return Text("Retrying at \(retry, format: .dateTime.hour().minute().second())")
         }
         if sync.checked == sync.total { return Text("Up to date") }
+        if sync.running && sync.rebuilding { return Text("Rebuilding Place Cache…") }
         if sync.running { return Text("Caching Place Names…") }
         return Text("Ready")
     }
@@ -156,6 +157,7 @@ private struct PlaceCacheSettings: View {
         Section {
             if sync.available {
                 Toggle("Automatically Cache Place Names", isOn: Binding(get: { sync.automatic }, set: sync.setAutomatic))
+                    .mimichRowHover()
                 VStack(alignment: .leading, spacing: 8) {
                     StorageProgressHeader(title: status, fraction: sync.total > 0 ? Double(sync.checked) / Double(sync.total) : nil,
                                           active: sync.loading)
@@ -173,12 +175,20 @@ private struct PlaceCacheSettings: View {
                 .monospacedDigit()
                 .frame(maxWidth: .infinity)
                 HStack {
-                    if sync.running { Button("Pause", action: sync.pause) }
-                    if sync.paused { Button("Resume", action: sync.sync) }
-                    else if sync.failed || sync.awaitingRetry > 0 { Button("Retry", action: sync.sync) }
-                    else { Button("Sync Now", action: sync.sync).disabled(sync.running || sync.loading || sync.total == 0) }
+                    if sync.running { Button("Pause", action: sync.pause).mimichLabelHover() }
+                    if sync.paused { Button("Resume", action: sync.sync).mimichLabelHover() }
+                    else if sync.failed || sync.awaitingRetry > 0 { Button("Retry", action: sync.sync).mimichLabelHover() }
+                    else {
+                        Button("Sync Now", action: sync.sync)
+                            .mimichLabelHover()
+                            .disabled(sync.running || sync.loading || sync.total == 0)
+                    }
+                    Button("Rebuild Place Cache", action: sync.rebuild)
+                        .mimichLabelHover()
+                        .disabled(!sync.canRebuild)
+                        .help("Recheck all indexed GPS locations on your custom Photon server. Keep existing names until replacements arrive and preserve manual corrections.")
                 }
-                .mimichLabelHover()
+                .disabled(sync.offline)
             } else {
                 Text("Enable Photon with a custom server in Connections → Maps & Places to cache place names.")
             }

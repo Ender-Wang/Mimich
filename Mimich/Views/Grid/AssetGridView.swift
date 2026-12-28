@@ -1890,7 +1890,11 @@ private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
                     if let preview {
                         Button { preview.wrappedValue = asset.id } label: { Label("Preview", systemImage: "eye") }
                     }
-                    if model.session?.services.catalog == nil { menu(asset) }
+                    if model.session?.services.catalog == nil {
+                        menu(asset)
+                    } else {
+                        PlaceNameAction(model: model, ids: model.selection.contains(asset.id) ? Array(model.selection) : [asset.id])
+                    }
                 }
         } else {
             content.allowsHitTesting(false)
@@ -2331,6 +2335,7 @@ struct AssetActionsMenu: View {
                 }
                 Menu {
                     MetadataActions(ids: ids, canEditImage: !asset.isVideo && asset.livePhotoVideoID == nil)
+                    PlaceNameAction(model: model, ids: ids)
                     AssetsContextMenu(model: model, ids: [asset.id] + ids.filter { $0 != asset.id })
                 } label: { Label("Edit", systemImage: "slider.horizontal.3") }
                 .disabled(session.metadata.busy)

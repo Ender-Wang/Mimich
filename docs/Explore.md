@@ -63,9 +63,25 @@ Photos and videos at the same coordinates share a name for each server and langu
 
 Mimich keeps the last successful name available offline. After 90 days it becomes due for refresh on the next automatic or manual pass. A failed or empty lookup leaves the saved name in place. Empty results wait 24 hours before another sync attempt.
 
+Choose **Rebuild Place Cache** to apply the latest rules to every indexed GPS location now, including older names and previous **No Match** results. Mimich sends each distinct location to your custom Photon server using your current language settings. You can pause and resume, even after quitting. Existing names stay visible until replacements arrive. Manual corrections, library details and cached media stay intact.
+
 The bar counts checked GPS assets, including shared coordinates and empty matches. Resolved includes saved names that are due for refresh. There’s no entry limit. Places, Map and Search cards reuse saved city names. Places can match either a saved name or the original Immich name. Opening a city still uses Immich’s original query.
 
 **Clear Cached Details and Places** in Storage pauses place sync and removes saved labels and asset details. It leaves media files intact.
+
+### Adjust a place name
+
+Mimich checks up to five results for a named landmark, even when Photon lists a business first. A museum can take precedence over a nearby café, and an airport terminal can take precedence over the airport. Mimich also recognizes places of worship, historic sites, botanical gardens, national parks, beaches, resorts and other destinations. It prefers the smallest qualifying area containing the capture. These mapped boundaries are approximate.
+
+Your custom server can supply up to five more candidates in a filtered lookup. If that lookup fails, Mimich keeps the best result from the first response. A shopping complex can supply the name when the server has no listing for a venue inside it.
+
+With a custom Photon server enabled, open **Info → Adjust Place Name…** under the map. For a group, select indexed photos and videos with GPS and choose **Image → Adjust Place Name…** or right-click and choose **Edit → Adjust Place Name…**. Review the thumbnails and count before applying. Every selected item needs indexed coordinates.
+
+The picker requests up to five fresh suggestions from your custom server. For a batch it uses the capture nearest the selection’s center. Search sends the text you submit and that reference location to the same server. The alternatives disappear when you close the sheet. Only the chosen name and address are saved for each selected item on this Mac. The GPS coordinates, Immich metadata, city grouping and other photos at the same location stay unchanged.
+
+Choose **Reset to Automatic** to remove a correction, including offline. Corrections survive automatic refreshes, index rebuilds and **Clear Cached Details and Places**. They stop applying when an item’s coordinates change. Removing the account’s offline authorization deletes its corrections.
+
+Once coverage is complete, **Sync Now** also rechecks results classified as general areas. Choose **Rebuild Place Cache** to include previously accepted landmarks and older names without a classification, or use the picker to correct one name immediately.
 
 ## Privacy and limits
 

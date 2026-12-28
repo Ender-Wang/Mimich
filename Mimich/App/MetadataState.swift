@@ -4,7 +4,7 @@ import Observation
 @MainActor @Observable
 final class MetadataState {
     struct Presentation: Identifiable {
-        enum Kind { case date, location, crop }
+        enum Kind { case date, location, placeName, crop }
         let id = UUID()
         let kind: Kind
         let ids: [String]

@@ -871,6 +871,9 @@
         }
       }
     },
+    "%lld items already have a custom name." : {
+
+    },
     "%lld items could not be added: %@." : {
       "localizations" : {
         "en" : {
@@ -2312,6 +2315,12 @@
         }
       }
     },
+    "Adjust Place Name" : {
+
+    },
+    "Adjust Place Name…" : {
+
+    },
     "Administration" : {
       "localizations" : {
         "it" : {
@@ -2858,6 +2867,9 @@
 
     },
     "Apply" : {
+
+    },
+    "Apply to %lld Items" : {
 
     },
     "Apps That Take Part" : {
@@ -4196,6 +4208,9 @@
         }
       }
     },
+    "Couldn’t reach your Photon server." : {
+
+    },
     "Couldn’t Read Place Cache" : {
 
     },
@@ -4208,6 +4223,9 @@
           }
         }
       }
+    },
+    "Couldn’t save the selection. Reopen the picker to check the current locations." : {
+
     },
     "Couldn't start single sign-on. Please try again." : {
       "localizations" : {
@@ -4387,6 +4405,9 @@
           }
         }
       }
+    },
+    "Current name" : {
+
     },
     "Current Password" : {
       "localizations" : {
@@ -6161,6 +6182,9 @@
           }
         }
       }
+    },
+    "Finding places…" : {
+
     },
     "Fit" : {
       "localizations" : {
@@ -8665,6 +8689,9 @@
         }
       }
     },
+    "No places found. Try a different name." : {
+
+    },
     "No public links. Select photos or choose an album to create one." : {
       "localizations" : {
         "it" : {
@@ -8960,6 +8987,9 @@
     "On This Day" : {
 
     },
+    "One item already has a custom name." : {
+
+    },
     "Only assets you own can be updated. No items were changed." : {
       "localizations" : {
         "it" : {
@@ -8979,6 +9009,9 @@
           }
         }
       }
+    },
+    "Only the name on this Mac changes. GPS coordinates stay the same." : {
+
     },
     "Only the selected photos are checked. Photos that aren't selected, including ones not loaded in this view, aren't." : {
       "localizations" : {
@@ -9803,6 +9836,9 @@
     "Place Cache" : {
 
     },
+    "Place Cache is unavailable." : {
+
+    },
     "Place names by [Photon](https://photon.komoot.io) · © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)" : {
       "localizations" : {
         "it" : {
@@ -10190,6 +10226,19 @@
         }
       }
     },
+    "Rebuild Place Cache" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricostruisci cache dei luoghi"
+          }
+        }
+      }
+    },
+    "Rebuilding Place Cache…" : {
+
+    },
     "Recent Searches" : {
       "localizations" : {
         "it" : {
@@ -10242,6 +10291,9 @@
     "Recently Taken" : {
 
     },
+    "Recheck all indexed GPS locations on your custom Photon server. Keep existing names until replacements arrive and preserve manual corrections." : {
+
+    },
     "Recheck every month and refresh metadata while keeping the current index and cached media available." : {
       "localizations" : {
         "it" : {
@@ -10276,6 +10328,9 @@
       }
     },
     "Reconnect to continue" : {
+
+    },
+    "Reconnect to find other places. You can still reset the name on this Mac." : {
 
     },
     "Reconnect to finish indexing this collection." : {
@@ -11323,6 +11378,9 @@
           }
         }
       }
+    },
+    "Select indexed photos or videos with GPS coordinates." : {
+
     },
     "Selected Areas" : {
       "localizations" : {
@@ -12706,6 +12764,9 @@
         }
       }
     },
+    "Suggestions are near the center of the selection. The farthest item is %@ away." : {
+
+    },
     "Suggestions can be wrong. Click a photo to make it the cover. Nothing is deleted." : {
       "localizations" : {
         "it" : {
@@ -13350,6 +13411,9 @@
           }
         }
       }
+    },
+    "This selection is no longer available." : {
+
     },
     "This server didn't accept a key limited to what Finder access needs, so no key was made. Update Immich, or sign in to this account with an API key you created to let Finder use that key." : {
       "localizations" : {

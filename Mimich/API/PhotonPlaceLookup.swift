@@ -311,6 +311,17 @@ final class PhotonPlaceLookup {
         return nil
     }
 
+    // Manual choices are fetched on demand. Never write the suggestions to the shared result cache.
+    func candidates(at point: PlaceCoordinate, country: String?, search: String = "") async throws -> [PlaceCandidate] {
+        let endpoint = try PhotonEndpoint(preferences.endpoint)
+        guard preferences.enabled, !endpoint.isPublic else { throw CancellationError() }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let language = preferences.effectiveLanguage(country)
+        let matches = try await response(endpoint, point: point, language: language, revision: revision,
+                                         search: query.isEmpty ? nil : query)
+        return matches.candidates(at: point, language: language)
+    }
+
     private func resolve(_ request: Request, _ endpoint: PhotonEndpoint, _ settings: PhotonPreferences,
                          _ revision: UUID) async throws -> PlaceLocation? {
         let point = request.point
@@ -327,26 +338,43 @@ final class PhotonPlaceLookup {
                 }
             }
         }
-        let base = matches.location(language: language)
-        guard matches.needsParkContext else { return base }
-        if let parent = matches.enclosingPark(in: matches, coordinate: point, language: language) { return parent }
+        let base = matches.primaryLocation(at: point, language: language)
+        guard let first = matches.features.first?.properties, let country = first.countrycode, !country.isEmpty else { return base }
+        // Evaluate every footprint before trusting a ranked point such as a café.
+        let venue = matches.enclosingVenue(at: point, country: country, language: language)
+        let fallback = venue?.location ?? base
+        let parkContext = matches.needsParkContext && base?.landmark == true &&
+            (venue == nil || venue?.properties.isPark == true || venue?.location == base)
+        if parkContext {
+            if let parent = matches.enclosingPark(in: matches, coordinate: point, language: language) { return parent }
+        } else {
+            if let venue, !venue.properties.isComplex { return venue.location }
+            if first.isVenue, base?.landmark == true, venue == nil { return base }
+            guard !endpoint.isPublic, matches.hasGeometry || venue != nil else { return fallback }
+        }
         do {
-            let parks = try await response(endpoint, point: point, language: language, revision: revision, parks: true)
-            return matches.enclosingPark(in: parks, coordinate: point, language: language) ?? base
+            let nearby = try await response(endpoint, point: point, language: language, revision: revision,
+                                            parks: parkContext, venues: !parkContext)
+            if parkContext {
+                return matches.enclosingPark(in: nearby, coordinate: point, language: language) ?? fallback
+            }
+            return matches.enclosingVenue(at: point, country: country, language: language,
+                                          additional: nearby)?.location ?? fallback
         } catch {
             try Task.checkCancellation()
-            PhotonLog.failure("park", error)
-            return base
+            guard self.revision == revision else { throw CancellationError() }
+            PhotonLog.failure(parkContext ? "park" : "venue", error)
+            return fallback
         }
     }
 
     private func response(_ endpoint: PhotonEndpoint, point: PlaceCoordinate, language: String,
-                          revision token: UUID, parks: Bool = false) async throws -> PhotonResponse {
+                          revision token: UUID, parks: Bool = false, venues: Bool = false, search: String? = nil) async throws -> PhotonResponse {
         try Task.checkCancellation()
         guard preferences.enabled, !retired, revision == token else { throw CancellationError() }
         let host = endpoint.isPublic ? "photon.komoot.io" : endpoint.base.host()!
         if let deadline = retryAfter[host], deadline > Date() { throw URLError(.resourceUnavailable) }
-        let url = try endpoint.url(point, language: language, parks: parks)
+        let url = try endpoint.url(point, language: language, parks: parks, venues: venues, search: search)
         let (data, http) = try await transport(url)
         try Task.checkCancellation()
         guard !retired, revision == token else { throw CancellationError() }

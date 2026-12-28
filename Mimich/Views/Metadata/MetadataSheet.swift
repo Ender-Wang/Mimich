@@ -13,6 +13,7 @@ struct MetadataSheet: View {
         switch request.kind {
         case .date: return 480
         case .location: return 580
+        case .placeName: return 480
         case .crop: return 680
         }
     }
@@ -26,6 +27,8 @@ struct MetadataSheet: View {
                 switch request.kind {
                 case .date: MetadataDateEditor(ids: request.ids, asset: asset)
                 case .location: MetadataLocationEditor(ids: request.ids, asset: asset)
+                case .placeName:
+                    if let sync = session.services.placeSync { PlaceNameEditor(ids: request.ids, sync: sync) }
                 case .crop:
                     if let asset { MetadataCropEditor(asset: asset) }
                 }
@@ -37,6 +40,11 @@ struct MetadataSheet: View {
         .frame(minWidth: minimumWidth)
         .interactiveDismissDisabled(session.metadata.busy)
         .task {
+            if request.kind == .placeName {
+                if session.services.placeSync == nil { loadError = String(localized: "Place Cache is unavailable.") }
+                loaded = true
+                return
+            }
             do {
                 if let id = request.ids.first { asset = try await session.client.asset(id) }
                 loaded = true
