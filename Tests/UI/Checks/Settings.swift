@@ -66,16 +66,29 @@ func checkSettings() {
         guard let y = StorageSettingsView.headingY[heading] else { return false }
         return (top - 20...top).contains(y)
     }
-    // A matching ForEach ID used to stop the scroll on the bar, only 92 points down.
-    scene.click(100, top + 80)
-    waitFor("media-heading") { atTop(.mediaCache) }
+    // Check the final position, not just the selected heading. The last sections
+    // share the end of the document when there is too little room to align at top.
+    let destinations: [(SettingsHeading, CGFloat)] = [
+        (.mediaCache, 70), (.browsingCache, 160), (.libraryIndex, 255), (.offlineAccess, 330), (.otherStorage, 405)
+    ]
+    for (index, entry) in destinations.enumerated() {
+        let (heading, labelX) = entry
+        let segmentX = 30 + (CGFloat(index) + 0.5) * 590 / CGFloat(destinations.count)
+        for (control, x, offset) in [("segment", segmentX, 80.0), ("legend", labelX, 101.0)] {
+            // The shortcut aligns the heading without the initial 20 pt margin.
+            scene.click(x, StorageSettingsView.headingY[.storageOverview]! + offset)
+            settle(0.35)
+            let positions = StorageSettingsView.headingY
+            let reachedEnd = StorageSettingsView.lastRowBottom <= scene.host.bounds.height && positions[heading]! >= top - 20
+            let nearEnd = [.browsingCache, .offlineAccess, .otherStorage].contains(heading)
+            precondition(atTop(heading) || (nearEnd && reachedEnd), "\(heading) \(control) missed: \(positions)")
+            open("storageOverview", "storage")
+            waitFor("overview") { atTop(.storageOverview) }
+        }
+    }
     // Details can be requested while the user is already looking at Storage.
     open("libraryIndex", "storage")
     waitFor("index-heading") { atTop(.libraryIndex) }
-    open("general", "general")
-    open("storage", "storage")
-    scene.click(70, top + 101)
-    waitFor("media-legend") { atTop(.mediaCache) }
     open("updates", "general")
     // Exercise a load that outlasts the page animation, even on fast hosts.
     service.loadDelay = .milliseconds(800)

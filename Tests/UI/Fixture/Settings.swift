@@ -63,8 +63,9 @@ extension View {
 }
 
 struct StorageSettingsView: View {
-    let scroll: ScrollViewProxy
     static var headingY: [SettingsHeading: CGFloat] = [:]
+    static var lastRowBottom = CGFloat.infinity
+    @State private var size: StorageFootprint?
 
     private func heading(_ section: SettingsHeading) -> some View {
         section.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
@@ -74,17 +75,28 @@ struct StorageSettingsView: View {
 
     var body: some View {
         Section {
-            let size = StorageFootprint(media: 1_000_000_000, browsing: 250_000_000, index: 99_000_000, finder: 500)
-            StorageOverviewBar(scroll: scroll, footprint: size, failed: false)
+            StorageOverviewBar(footprint: size, failed: false)
             LabeledContent("Available on Mac", value: "40 GB")
+                .task {
+                    // Publish after layout like the disk scan, with five equal click targets.
+                    await Task.yield()
+                    size = StorageFootprint(media: 100, browsing: 100, index: 100, maps: 100, finder: 100)
+                }
         } header: { heading(.storageOverview) }
         Section { Text("Indexed photos").frame(height: 450) } header: { heading(.libraryIndex) }
         Section { Text("Cached details") } header: { SettingsHeading.metadata }
         Section { Text("Indexed Assets with GPS") } header: { SettingsHeading.placeCache }
         Section { Text("Keep Offline").frame(height: 620) } header: { heading(.mediaCache) }
-        Section { Text("Storage Used") } header: { SettingsHeading.browsingCache }
-        Section { Text("Maps") } header: { SettingsHeading.offlineAccess }
-        Section { Text("App Support and Caches") } header: { SettingsHeading.otherStorage }
+        Section { Text("Storage Used").frame(height: 100) } header: { heading(.browsingCache) }
+        Section { Text("Maps").frame(height: 80) } header: { heading(.offlineAccess) }
+        if size != nil {
+            Section {
+                Text("App Support and Caches").frame(height: 65)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
+                        Self.lastRowBottom = $0
+                    }
+            } header: { heading(.otherStorage) }
+        }
     }
 }
 struct MacNotificationPreference: View {

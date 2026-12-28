@@ -88,14 +88,13 @@ struct SettingsView: View {
 }
 
 struct StorageSettingsView: View {
-    let scroll: ScrollViewProxy
     @Environment(AppModel.self) private var app
     @State private var cacheSize: Int64 = 0
     @State private var footprint: StorageFootprint?
 
     var body: some View {
         if app.services != nil || app.catalogLaunch != nil {
-            StorageOverview(scroll: scroll, footprint: $footprint, cacheSize: $cacheSize)
+            StorageOverview(footprint: $footprint, cacheSize: $cacheSize)
         }
         if let session = app.services {
             LibraryIndexSettings(session: session).id(ObjectIdentifier(session))

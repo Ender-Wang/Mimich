@@ -126,7 +126,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
 struct AccountSettingsTabs: View {
     static let selectionKey = "settingsTab"
     @Environment(AppModel.self) private var app
-    @State private var highlightedSection: SettingsHeading?
+    @State private var storageTargets = StorageScrollTargets()
     @AppStorage(selectionKey) private var tab = SettingsPane.general.rawValue
     @AppStorage(MimichAppearance.key) private var appearance = MimichAppearance.system
 
@@ -194,7 +194,7 @@ struct AccountSettingsTabs: View {
                             .id(ObjectIdentifier(session))
                         }
                     case .storage:
-                        StorageSettingsView(scroll: proxy)
+                        StorageSettingsView()
                     case .connections:
                         AccountSwitcherView()
                         if let session = app.services {
@@ -206,13 +206,13 @@ struct AccountSettingsTabs: View {
                     }
                 }
                 .formStyle(.grouped)
-                .environment(\.settingsHighlight, $highlightedSection)
-                .task(id: highlightedSection) {
-                    guard highlightedSection != nil else { return }
+                .environment(\.storageTargets, pane == .storage ? storageTargets : nil)
+                .task(id: storageTargets.highlight) {
+                    guard pane == .storage, storageTargets.highlight != nil else { return }
                     do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-                    highlightedSection = nil
+                    storageTargets.highlight = nil
                 }
-                .onDisappear { highlightedSection = nil }
+                .onDisappear { if pane == .storage { storageTargets.highlight = nil } }
                 .suppressHoverWhileScrolling()
                 // React both to a new shortcut within the visible pane and to delayed headings.
                 .transformPreference(SettingsHeadings.self) { [tab] headings in
@@ -230,20 +230,69 @@ struct AccountSettingsTabs: View {
 }
 
 extension EnvironmentValues {
-    @Entry var settingsHighlight: Binding<SettingsHeading?> = .constant(nil)
+    @Entry var storageTargets: StorageScrollTargets?
+}
+
+// The grouped form can ignore scrollTo for nested section headers. Resolve the
+// current position in the owning scroll view, including changes since measurement.
+@MainActor @Observable
+final class StorageScrollTargets {
+    private let markers = NSMapTable<NSString, NSView>.strongToWeakObjects()
+    var highlight: SettingsHeading?
+
+    func register(_ marker: NSView, for heading: SettingsHeading) {
+        markers.setObject(marker, forKey: heading.rawValue as NSString)
+    }
+
+    func scroll(to heading: SettingsHeading, animated: Bool) {
+        guard let marker = markers.object(forKey: heading.rawValue as NSString),
+              let scroll = marker.enclosingScrollView, let document = scroll.documentView else { return }
+        let clip = scroll.contentView
+        var bounds = clip.bounds
+        let frame = document.convert(marker.bounds, from: marker)
+        // Match the grouped form's top inset and stop at the end of short sections.
+        bounds.origin.y = document.isFlipped ? frame.minY - 20 : frame.maxY + 20 - bounds.height
+        let origin = clip.constrainBoundsRect(bounds).origin
+        if animated {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.24
+                clip.animator().setBoundsOrigin(origin)
+            }
+        } else {
+            clip.scroll(to: origin)
+        }
+        scroll.reflectScrolledClipView(clip)
+        highlight = heading
+    }
+}
+
+private struct StorageHeadingMarker: NSViewRepresentable {
+    let heading: SettingsHeading
+    let targets: StorageScrollTargets
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        targets.register(view, for: heading)
+    }
 }
 
 // The last few headings can share the same final scroll offset.
 private struct SettingsHeadingBackground: View {
     let heading: SettingsHeading
-    @Environment(\.settingsHighlight) private var highlight
+    @Environment(\.storageTargets) private var targets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let selected = highlight.wrappedValue == heading
+        let selected = targets?.highlight == heading
         Capsule()
             .fill(selected ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.08))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: selected)
+            .background {
+                if let targets {
+                    StorageHeadingMarker(heading: heading, targets: targets).allowsHitTesting(false)
+                }
+            }
     }
 }
 

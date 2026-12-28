@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct StorageOverview: View {
-    let scroll: ScrollViewProxy
     @Binding var footprint: StorageFootprint?
     @Binding var cacheSize: Int64
     @Environment(AppModel.self) private var app
@@ -10,7 +9,7 @@ struct StorageOverview: View {
 
     var body: some View {
         Section {
-            StorageOverviewBar(scroll: scroll, footprint: footprint, failed: failed)
+            StorageOverviewBar(footprint: footprint, failed: failed)
             if failed || footprint?.incomplete == true {
                 Text("Some storage could not be measured.").font(.callout).foregroundStyle(.secondary)
             }
@@ -74,21 +73,17 @@ private extension StorageFootprint.Locations {
 }
 
 struct StorageOverviewBar: View {
-    let scroll: ScrollViewProxy
     let footprint: StorageFootprint?
     let failed: Bool
+    @Environment(\.storageTargets) private var targets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.settingsHighlight) private var highlight
 
     var body: some View {
         // Reserve the final height so opening Library Index directly keeps its scroll position.
         let size = footprint ?? StorageFootprint()
         StorageBar(title: "Storage Used", summary: Text(size.total, format: .byteCount(style: .decimal)),
                    parts: parts(size)) { destination in
-            highlight.wrappedValue = destination
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
-                scroll.scrollTo(destination.scrollID, anchor: .top)
-            }
+            targets?.scroll(to: destination, animated: !reduceMotion)
         }
         .opacity(footprint == nil ? 0 : 1)
         .accessibilityHidden(footprint == nil)

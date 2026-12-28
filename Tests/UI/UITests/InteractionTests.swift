@@ -97,6 +97,21 @@ final class InteractionTests: XCTestCase {
         }
     }
 
+    func testStorageOverviewScrollsToMediaCache() {
+        launch("settings")
+        let storage = window.buttons["Storage"].firstMatch
+        XCTAssertTrue(storage.waitForExistence(timeout: 3))
+        storage.click()
+        let form = window.scrollViews.firstMatch
+        let media = form.buttons["Media Cache"].firstMatch
+        XCTAssertTrue(media.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        let details = form.staticTexts["Keep Offline"].firstMatch
+        XCTAssertFalse(details.isHittable)
+        media.click()
+        XCTAssertTrue(details.wait(for: \.isHittable, toEqual: true, timeout: 3))
+        XCTAssertFalse(media.isHittable)
+    }
+
     func testSettingsAccessibilityAndKeyboard() throws {
         launch("settings")
         let connections = window.buttons["Connections"].firstMatch
