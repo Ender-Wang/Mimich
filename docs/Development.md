@@ -51,7 +51,7 @@ Use only one source watcher per installed Debug build. Re-run the install comman
 
 ## Verification
 
-To diagnose place lookups in a Debug build, set `MIMICH_TRACE_PHOTON=1` in the Xcode scheme’s Run environment and filter for the `Photon` category. The trace reports the provider type, proxy route, language mode, response status, match count and duration. It omits coordinates, place names, URLs and credentials.
+To diagnose place lookup failures in a Debug build, set `MIMICH_TRACE_PHOTON=1` in the Xcode scheme’s Run environment and filter for the `Photon` category. Logs include only the source and a fixed failure reason or network error code. Place sync logs the first failure in a retry sequence. Successful requests, empty results and cancellations stay silent.
 
 Run `python3 Tests/DevelopmentAppChecks.py` to check source watching, process isolation, display names and File Provider identities in Debug and Release. Also run the normal integration and localization checks.
 

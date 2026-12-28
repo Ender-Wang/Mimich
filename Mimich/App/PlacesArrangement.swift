@@ -22,11 +22,12 @@ struct PlacesGroup: Identifiable {
 struct PlacesArrangement {
     var groupBy = PlacesGroupBy.none
 
-    func groups(_ places: [AssetResponse], matching term: String = "") -> [PlacesGroup] {
+    func groups(_ places: [AssetResponse], matching term: String = "",
+                additionalMatch: (AssetResponse) -> Bool = { _ in false }) -> [PlacesGroup] {
         guard !places.isEmpty else { return [] }
         func matches(_ place: AssetResponse) -> Bool {
             place.exifInfo?.city?.localizedStandardContains(term) == true ||
-                place.exifInfo?.country?.localizedStandardContains(term) == true
+                place.exifInfo?.country?.localizedStandardContains(term) == true || additionalMatch(place)
         }
         guard groupBy == .country else {
             let cities = term.isEmpty ? places : places.filter(matches)

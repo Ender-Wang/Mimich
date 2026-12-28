@@ -57,7 +57,7 @@ struct PhotonSettingsView: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if photon.preferences.enabled {
-                    Text("Opening geotagged media or looking up a place sends coordinates to Photon. Public lookups use four decimal places. Custom servers receive exact coordinates and support automatic map lookups.")
+                    Text("Looking up a missing place name sends coordinates to Photon. Public lookups use four decimal places. Custom servers receive exact coordinates and support automatic map lookups and Place Cache sync in Storage.")
                     Text("Place names by [Photon](https://photon.komoot.io) · © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)")
                 } else {
                     Text("Place names come from Immich. Mimich sends no coordinates to Photon.")

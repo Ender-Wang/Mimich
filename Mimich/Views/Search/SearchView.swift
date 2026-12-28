@@ -55,7 +55,10 @@ struct SearchView: View {
                     peopleRow: session.features.facialRecognition ? AnyView(peopleRow) : nil,
                     recentAssets: AnyView(recentAssets),
                     openPlaces: { navigation.select(.explore(.map)) },
-                    canDockControls: !searchField.expanded && preview == nil)
+                    canDockControls: !searchField.expanded && preview == nil,
+                    placeTitle: { item in
+                        session.services.placeSync?.city(item.value, id: item.data.id, country: item.data.exifInfo?.country) ?? item.value
+                    })
                 .offset(x: slide?.incoming ?? 0)
                 .accessibilityHidden(slide != nil)
                 .transition(.move(edge: .leading))

@@ -58,10 +58,12 @@ enum PlaceCard: Hashable {
 }
 
 struct ExplorePlaceTimeline: View {
+    @Environment(LibrarySession.self) private var session
+    let id: String
     let city: String
 
     var body: some View {
-        AssetGridContainer(source: .explore(.city(city)), title: city)
+        AssetGridContainer(source: .explore(.city(city)), title: session.services.placeSync?.city(city, id: id) ?? city)
     }
 }
 
@@ -88,7 +90,12 @@ struct ExplorePlacesView: View {
 
     var body: some View {
         MimichCardReveal(destination: navigation.card(for: route, preview: pagePreview), cover: cover, onReturn: { focusedCard = $0 }) { _ in
-            let groups = PlacesArrangement(groupBy: groupBy).groups(cities, matching: search.term)
+            let groups = PlacesArrangement(groupBy: groupBy).groups(cities, matching: search.term) { asset in
+                guard let labels = session.services.placeSync else { return false }
+                let country = asset.exifInfo?.country
+                return labels.city(asset.exifInfo?.city ?? "", id: asset.id, country: country).localizedStandardContains(search.term)
+                    || labels.country(country ?? "").localizedStandardContains(search.term)
+            }
             placesGrid {
                 ForEach(groups) { group in
                     if let country = group.header { countryCard(group, country: country) }
@@ -124,7 +131,7 @@ struct ExplorePlacesView: View {
             }
         } detail: { card in
             switch card {
-            case .placeCard(.city(_, let city)): ExplorePlaceTimeline(city: city)
+            case .placeCard(.city(let id, let city)): ExplorePlaceTimeline(id: id, city: city)
             case .placeCard(.country(let country)): countryDetail(card: card, country: country)
             default: EmptyView()
             }
@@ -197,7 +204,7 @@ struct ExplorePlacesView: View {
     private func countryCard(_ group: PlacesGroup, country: PlacesGroup.Header) -> some View {
         let card = SidebarItem.placeCard(.country(country))
         return Button { navigation.openCard(card) } label: {
-            ExploreCountryCard(title: Self.title(country), places: group.places, card: card)
+            ExploreCountryCard(title: title(country), places: group.places, card: card)
         }
         .buttonStyle(.plain)
         .mimichMediaTarget()
@@ -212,11 +219,11 @@ struct ExplorePlacesView: View {
             placesGrid { cityCards(places, in: card) }
                 .rememberPosition(session.browsing.places.row("country." + (group?.id ?? "")), ids: places.map(\.id),
                                   thumbnailSize: thumbnailSize)
-                .catalogPageTitle(Self.title(country))
+                .catalogPageTitle(title(country))
                 .mimichSlidingPageContent()
                 .safeAreaPadding(.top, catalogTop)
         } detail: { city in
-            if case .placeCard(.city(_, let name)) = city { ExplorePlaceTimeline(city: name) }
+            if case .placeCard(.city(let id, let name)) = city { ExplorePlaceTimeline(id: id, city: name) }
         }
     }
 
@@ -240,9 +247,9 @@ struct ExplorePlacesView: View {
         }
     }
 
-    private static func title(_ header: PlacesGroup.Header) -> String {
+    private func title(_ header: PlacesGroup.Header) -> String {
         switch header {
-        case .country(let country): country
+        case .country(let country): session.services.placeSync?.country(country) ?? country
         case .unknownCountry: String(localized: "Unknown Country")
         }
     }
@@ -280,7 +287,7 @@ private struct ExploreCountryCard: View {
             .aspectRatio(1, contentMode: .fit)
             .mimichHoverCover(in: .rect(cornerRadius: 10))
             .mimichCardSource(card, cornerRadius: 10)
-            Text(title).font(.headline).lineLimit(1)
+            PlaceName(text: title).font(.headline).lineLimit(1)
             Text("\(places.count) places").foregroundStyle(.secondary)
         }
         .contentShape(Rectangle())
@@ -302,8 +309,10 @@ private struct ExplorePlaceCell: View {
                     .aspectRatio(1, contentMode: .fit)
                     .mimichHoverCover(in: .rect(cornerRadius: 10))
                     .mimichCardSource(card, cornerRadius: 10)
-                Text(city).font(.headline)
-                if showsCountry { Text(asset.exifInfo?.country ?? "").foregroundStyle(.secondary) }
+                let country = asset.exifInfo?.country ?? ""
+                let labels = session.services.placeSync
+                PlaceName(text: labels?.city(city, id: asset.id, country: country) ?? city).font(.headline)
+                if showsCountry { PlaceName(text: labels?.country(country) ?? country).foregroundStyle(.secondary) }
             }
         }
         .buttonStyle(.plain)

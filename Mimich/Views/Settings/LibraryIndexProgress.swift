@@ -124,33 +124,49 @@ struct LibraryIndexSettings: View {
     }
 }
 
-private struct LibraryIndexSummary: View {
-    let sync: LibraryIndexSync
+struct StorageProgressHeader: View {
+    let title: Text
+    let fraction: Double?
+    var count: String?
+    var active = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let saved = sync.coverage
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(sync.statusTitle)
+                title
                 Spacer()
-                if sync.phase == .checking, let months = sync.monthCheck {
-                    Text(verbatim: "\(months.completed.formatted()) / \(months.total.formatted())")
-                } else if let fraction = sync.progressFraction {
+                if let count {
+                    Text(verbatim: count)
+                } else if let fraction {
                     Text(fraction, format: .percent.precision(.fractionLength(0)))
-                } else if sync.active {
+                } else if active {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .symbolEffect(.rotate, options: .repeating, isActive: !reduceMotion)
                         .accessibilityHidden(true)
                 }
             }
-            if let fraction = sync.progressFraction {
+            if let fraction {
                 ProgressView(value: fraction)
                     .progressViewStyle(.linear)
-                    .accessibilityLabel(Text(sync.statusTitle))
+                    .accessibilityLabel(title)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: fraction)
-                    .id(sync.phase)
             }
+        }
+    }
+}
+
+private struct LibraryIndexSummary: View {
+    let sync: LibraryIndexSync
+
+    var body: some View {
+        let saved = sync.coverage
+        let months = sync.phase == .checking ? sync.monthCheck : nil
+        VStack(alignment: .leading, spacing: 8) {
+            StorageProgressHeader(title: Text(sync.statusTitle), fraction: sync.progressFraction,
+                                  count: months.map { "\($0.completed.formatted()) / \($0.total.formatted())" },
+                                  active: sync.active)
+                .id(sync.phase)
             Group {
                 if let total = sync.total {
                     Text("\(saved.assets.formatted()) of \(total.formatted()) assets indexed")

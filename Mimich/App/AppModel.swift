@@ -40,6 +40,7 @@ final class AppModel {
 
     /// Only exposes cached responses. No signed-in services or request fallback before verification.
     struct CatalogLaunch {
+        let account: String
         let store: LibraryIndexStore
         let lease: IndexLease
         let browser: CatalogBrowser
@@ -52,6 +53,7 @@ final class AppModel {
         @MainActor init(store: LibraryIndexStore, client: ImmichClient, account: String, maps: OfflineMaps) async throws {
             let lease = IndexLease()
             let browser = CatalogBrowser(store: store, lease: lease, options: WindowBrowsing(account: account))
+            self.account = account
             try await browser.prepare()
             self.lease = lease
             self.store = store
@@ -528,7 +530,8 @@ final class AccountServices {
         scope.invalidate()
         let client = ImmichClient(serverURL: origin, apiURL: origin, credential: nil,
                                   session: URLSession(configuration: .ephemeral), sessionScope: scope)
-        self.init(client: client, user: nil, cacheUserID: UUID().uuidString, catalog: CatalogMedia(launch))
+        let offline = PhotonPlaceLookup(account: launch.account) { _ in throw URLError(.notConnectedToInternet) }
+        self.init(client: client, user: nil, cacheUserID: UUID().uuidString, photon: offline, catalog: CatalogMedia(launch))
         openingBrowsing = launch.browser.options
         maps = launch.maps
         let cards = launch.browser.categories
@@ -618,6 +621,7 @@ final class AccountServices {
     fileprivate(set) var maps: OfflineMaps?
     let libraryIndex: LibraryIndex?
     private(set) var photon: PhotonPlaceLookup
+    let placeSync: PlaceSync?
     @ObservationIgnored var onUserLoaded: (User) -> Void = { _ in }
     @ObservationIgnored var onUnauthorized: () -> Void = {}
     @ObservationIgnored let windows = NSHashTable<LibrarySession>.weakObjects()
@@ -629,7 +633,14 @@ final class AccountServices {
         self.libraryIndex = libraryIndex
         self.cacheUserID = cacheUserID
         self.transportCacheID = transportCacheID ?? cacheUserID
-        self.photon = photon ?? PhotonPlaceLookup(client: client, identity: user?.id ?? cacheUserID)
+        let lookup = photon ?? PhotonPlaceLookup(client: client, identity: user?.id ?? cacheUserID)
+        self.photon = lookup
+        if let libraryIndex {
+            placeSync = PlaceSync(store: libraryIndex.store, photon: lookup, offline: false)
+        } else if let catalog {
+            placeSync = PlaceSync(store: catalog.launch.store, photon: lookup, offline: true)
+            placeSync?.reload(catalog.launch.lease)
+        } else { placeSync = nil }
         self.client = client
         self.sharing = SharingModel(client: client)
         let media = libraryIndex.map { ManagedMediaSync(store: $0.store, client: client) }
@@ -883,7 +894,9 @@ final class AccountServices {
 
     func clearCachedDetails() async throws {
         guard let libraryIndex else { return }
+        placeSync?.clear()
         photon.invalidateRequests()
+        defer { placeSync?.reload(libraryIndex.lease, reset: true) }
         try await libraryIndex.clearCachedDetails()
     }
 

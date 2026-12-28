@@ -47,13 +47,25 @@ To use a custom server, enter its base URL. **Test & Save** checks a fixed sampl
 
 When the active account uses an HTTP CONNECT or SOCKS5 proxy, all Photon requests use it, including **Test & Save** and follow-up lookups for local names and parks. If the proxy fails, Mimich never retries directly. Use an HTTPS hostname for a custom server in this mode. HTTP, IP addresses and localhost are blocked because macOS can bypass the proxy.
 
-The viewer shows Immich’s city above the date while Photon looks up a place. If the asset has GPS coordinates but no city, the viewer shows “Locating…” instead. A different place name rolls into the same line, keeping the date still. With Reduce Motion, the name fades in. Info uses the same result for its full address. If the lookup fails or finds no match, the viewer keeps the city or shows “Location unavailable”. Assets without a city or coordinates show the date alone.
+Open a photo or video from the timeline to see its saved place above the date, even offline. Info uses the same result for the full address. A cache hit appears directly. During a live lookup, the viewer shows Immich’s city or “Locating…”. A newly resolved name rolls into that line while the date stays still. With Reduce Motion, the name fades in. If there’s no match, the viewer keeps the city or shows “Location unavailable”. Assets without a city or coordinates show the date alone.
 
 **Place-name Language** defaults to English. Click the language to search by name. Choose **Add Country** to use local names for the entire address in that country. Choose **Default** in a country’s menu to remove the override. Language changes save immediately for the active account. When a country is unknown, Photon can identify it before a second request for local names.
 
 Public Photon receives coordinates rounded to four decimal places when you open an eligible asset or explicitly request a Map lookup. Custom instances receive exact coordinates. Automatic Map lookups require a custom server and a separate opt-in. These settings leave Immich’s map tiles unchanged.
 
-Requests omit photos, asset identifiers and Immich credentials. Mimich rejects cross-origin redirects and keeps using Immich labels on failure. It does not save Photon results to disk. Scrolling the timeline, browsing Places, searching and refreshing offline photos do not trigger lookups. Hidden, locked and trashed assets and slideshow playback skip viewer lookups.
+Requests omit photos, asset identifiers and Immich credentials. Mimich rejects cross-origin redirects and keeps using Immich labels on failure. Public results stay in memory. Scrolling the timeline, browsing Places, searching and refreshing offline photos do not trigger lookups. Hidden, locked and trashed assets and slideshow playback skip viewer lookups.
+
+### Place Cache
+
+With a custom Photon server, choose **Settings → Storage → Place Cache → Sync Now** to look up all indexed library assets with GPS. Turn on **Automatically Cache Place Names** to include newly indexed photos and videos on future passes. Both options send exact coordinates to that server. Switching servers requires a fresh opt-in. Pause and resume independently of Keep Offline.
+
+Photos and videos at the same coordinates share a name for each server and language within an account. Choosing **Local** for Japan only changes lookups for Japan. Switching back reuses the earlier language when available. You can quit during a sync. Mimich reads saved names in place and resumes unfinished work on relaunch if sync is enabled and unpaused. No library rebuild is needed.
+
+Mimich keeps the last successful name available offline. After 90 days it becomes due for refresh on the next automatic or manual pass. A failed or empty lookup leaves the saved name in place. Empty results wait 24 hours before another sync attempt.
+
+The bar counts checked GPS assets, including shared coordinates and empty matches. Resolved includes saved names that are due for refresh. There’s no entry limit. Places, Map and Search cards reuse saved city names. Places can match either a saved name or the original Immich name. Opening a city still uses Immich’s original query.
+
+**Clear Cached Details and Places** in Storage pauses place sync and removes saved labels and asset details. It leaves media files intact.
 
 ## Privacy and limits
 

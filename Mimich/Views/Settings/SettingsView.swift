@@ -94,6 +94,9 @@ struct StorageSettingsView: View {
     var body: some View {
         if let session = app.services {
             LibraryIndexSettings(session: session).id(ObjectIdentifier(session))
+            if let places = session.placeSync {
+                PlaceCacheSettings(sync: places)
+            }
             if let cache = session.mediaSync {
                 ManagedMediaSettings(cache: cache).id(ObjectIdentifier(cache))
             }
@@ -129,6 +132,62 @@ struct StorageSettingsView: View {
         }
         .onChange(of: ObjectIdentifier(session), initial: true) {
             cacheSize = Int64(session.client.session.configuration.urlCache?.currentDiskUsage ?? 0)
+        }
+    }
+}
+
+private struct PlaceCacheSettings: View {
+    let sync: PlaceSync
+
+    private var status: Text {
+        if sync.paused { return Text("Paused") }
+        if sync.loading { return Text("Checking Index…") }
+        if sync.failed { return Text("Couldn’t Read Place Cache") }
+        if sync.total == 0 { return Text("Waiting for Indexed Locations") }
+        if sync.running, let retry = sync.retry, retry > Date() {
+            return Text("Retrying at \(retry, format: .dateTime.hour().minute().second())")
+        }
+        if sync.checked == sync.total { return Text("Up to date") }
+        if sync.running { return Text("Caching Place Names…") }
+        return Text("Ready")
+    }
+
+    var body: some View {
+        Section {
+            if sync.available {
+                Toggle("Automatically Cache Place Names", isOn: Binding(get: { sync.automatic }, set: sync.setAutomatic))
+                VStack(alignment: .leading, spacing: 8) {
+                    StorageProgressHeader(title: status, fraction: sync.total > 0 ? Double(sync.checked) / Double(sync.total) : nil,
+                                          active: sync.loading)
+                    Text("\(sync.checked.formatted()) of \(sync.total.formatted()) assets with GPS checked")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    LabeledContent("Resolved", value: sync.resolved, format: .number)
+                        .padding(.top, 4)
+                    LabeledContent("No Match", value: sync.unmatched, format: .number)
+                    if sync.pendingRefresh > 0 {
+                        LabeledContent("Due for Refresh", value: sync.pendingRefresh, format: .number)
+                    }
+                    LabeledContent("Awaiting Retry", value: sync.awaitingRetry, format: .number)
+                }
+                .monospacedDigit()
+                .frame(maxWidth: .infinity)
+                HStack {
+                    if sync.running { Button("Pause", action: sync.pause) }
+                    if sync.paused { Button("Resume", action: sync.sync) }
+                    else if sync.failed || sync.awaitingRetry > 0 { Button("Retry", action: sync.sync) }
+                    else { Button("Sync Now", action: sync.sync).disabled(sync.running || sync.loading || sync.total == 0) }
+                }
+                .mimichLabelHover()
+            } else {
+                Text("Enable Photon with a custom server in Connections → Maps & Places to cache place names.")
+            }
+        } header: {
+            SettingsHeading.placeCache
+        } footer: {
+            if sync.available {
+                Text("Sync sends indexed GPS coordinates to your custom Photon server. Photos and videos stay on their own download schedule.")
+            }
         }
     }
 }

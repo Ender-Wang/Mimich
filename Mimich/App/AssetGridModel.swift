@@ -289,6 +289,7 @@ final class AssetGridModel {
         let city: String?
         var location: PlaceLocation?
         var resolving = false
+        var fetched = false
     }
 
     private var viewerPlace: ViewerPlace?
@@ -310,7 +311,7 @@ final class AssetGridModel {
     }
 
     var placeRequest: PlaceRequest? {
-        guard let id = viewerID, let session, session.user != nil, session.lockedFolder == nil,
+        guard let id = viewerID, let session, session.user != nil || session.services.catalog != nil, session.lockedFolder == nil,
               source != .locked, source != .trash, !isTrashPreview, memoryPlayback == nil,
               session.services.photon.preferences.enabled, !session.services.photon.retired,
               !session.services.hiddenAssetIDs.contains(id),
@@ -326,27 +327,40 @@ final class AssetGridModel {
         guard let request = placeRequest else { return asset.city }
         let current = viewerPlace?.request == request ? viewerPlace : nil
         if let title = current?.location?.title { return title }
+        if current?.resolving != true, let saved = savedPlace(request) { return saved.title }
+        if session?.services.catalog != nil { return asset.city }
         if let city = (current?.city ?? request.city)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !city.isEmpty { return city }
         guard current?.point != nil || request.point != nil else { return nil }
         return current?.resolving == false ? String(localized: "Location unavailable") : String(localized: "Locating…")
     }
 
+    private func savedPlace(_ request: PlaceRequest) -> PlaceLocation? {
+        session?.services.placeSync?.location(request.id, point: request.point)
+    }
+
+    func fetchedViewerPlace(_ id: String) -> Bool {
+        viewerPlace?.request.id == id && viewerPlace?.request == placeRequest && viewerPlace?.fetched == true
+    }
+
     func isResolvingPlace(for id: String) -> Bool {
-        guard let request = placeRequest, request.id == id else { return false }
+        guard let request = placeRequest, request.id == id, session?.services.catalog == nil,
+              savedPlace(request) == nil else { return false }
         return viewerPlace?.request != request || viewerPlace?.resolving == true
     }
 
     func viewerAddress(for asset: AssetResponse) -> String? {
+        guard !asset.isTrashed, asset.visibility != "locked", asset.visibility != "hidden" else { return nil }
+        let point = PlaceCoordinate(latitude: asset.exifInfo?.latitude, longitude: asset.exifInfo?.longitude)
+        if let point, let saved = session?.services.placeSync?.location(asset.id, point: point) { return saved.address }
         guard let viewerPlace, viewerPlace.request.id == asset.id, viewerPlace.request == placeRequest,
-              !asset.isTrashed, asset.visibility != "locked", asset.visibility != "hidden",
-              viewerPlace.point == PlaceCoordinate(latitude: asset.exifInfo?.latitude, longitude: asset.exifInfo?.longitude)
-        else { return nil }
+              viewerPlace.point == point else { return nil }
         return viewerPlace.location?.address
     }
 
     func resolveViewerPlace(_ request: PlaceRequest) async {
-        guard let session, request == placeRequest, !Task.isCancelled else { return }
+        guard let session, request == placeRequest, !Task.isCancelled, session.services.catalog == nil,
+              savedPlace(request) == nil else { return }
         var point = request.point
         var country = request.country
         var city = request.city
@@ -364,31 +378,25 @@ final class AssetGridModel {
         guard !Task.isCancelled, request == placeRequest else { return }
         guard let point else {
             viewerPlace = ViewerPlace(request: request, point: nil, city: city)
-            PhotonLog.event("skipped source=viewer reason=noCoordinates")
             return
         }
         // Some timelines only provide GPS in the asset details. Reserve the place row
         // as soon as those coordinates are known, before waiting for Photon.
-        if request.point == nil {
-            viewerPlace = ViewerPlace(request: request, point: point, city: city, resolving: true)
-        }
-        PhotonLog.event("lookup source=viewer")
+        if savedPlace(request) != nil { return }
+        viewerPlace = ViewerPlace(request: request, point: point, city: city, resolving: true)
         do {
             let asset = item(request.id)
             let cacheAllowed = asset?.ownerId == session.user?.id && asset?.visibility == "timeline"
-            let location = try await session.services.photon.lookup(point, country: country, allowPublic: true,
-                                                                   cacheAllowed: cacheAllowed)
+            let result = try await session.services.photon.lookupResult(point, country: country, allowPublic: true,
+                                                                       cacheAllowed: cacheAllowed)
             guard !Task.isCancelled, request == placeRequest else { return }
-            viewerPlace = ViewerPlace(request: request, point: point, city: city, location: location)
-            guard let location else {
-                PhotonLog.event("fallback source=viewer reason=noMatch")
-                return
-            }
-            PhotonLog.event("resolved source=viewer language=\(PhotonLog.language(location.language))")
+            let location = result.location
+            viewerPlace = ViewerPlace(request: request, point: point, city: city, location: location,
+                                      fetched: !result.cached && location != nil)
         } catch {
             guard !Task.isCancelled, request == placeRequest else { return }
             viewerPlace = ViewerPlace(request: request, point: point, city: city)
-            PhotonLog.event("fallback source=viewer reason=\(PhotonLog.reason(error))")
+            PhotonLog.failure("viewer", error)
         }
     }
 

@@ -334,8 +334,8 @@ extension LibraryIndex: PhotonResultCache {
         await read(PlaceLocation.self, .place, key: key)
     }
 
-    func remember(_ location: PlaceLocation, for key: String) async {
-        await write(location, .place, key: key, lease: detailLease)
+    func remember(_ location: PlaceLocation, for key: String) async throws {
+        try await store.save(location, kind: .place, key: key, lease: detailLease)
     }
 
     func localLocations(favorites: Bool = false) async -> [LibraryIndexStore.Location] {

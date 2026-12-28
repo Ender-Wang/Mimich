@@ -85,8 +85,8 @@ struct ExploreMapView: View {
             mapZoomControls
         } actions: {
             mapFiltersControl
-        } detail: { _, city in
-            ExplorePlaceTimeline(city: city)
+        } detail: { id, city in
+            ExplorePlaceTimeline(id: id, city: city)
         }
         .task(id: "\(filterKey)-\(retry)") { await loadMarkers() }
         .task(id: histogramKey) { await loadHistogram() }
@@ -358,25 +358,19 @@ struct ExploreMapView: View {
     }
 
     private func resolve(_ cluster: ExploreMapCluster, userInitiated: Bool) async {
-        guard photon.preferences.enabled, userInitiated || state.labels[cluster.id] == nil,
+        guard session.services.catalog == nil, photon.preferences.enabled, userInitiated || state.labels[cluster.id] == nil,
               !cluster.assets.contains(where: session.services.hiddenAssetIDs.contains),
               let point = PlaceCoordinate(latitude: cluster.lat, longitude: cluster.lon) else { return }
         let token = photon.revision
-        PhotonLog.event("lookup source=map automatic=\(!userInitiated)")
         do {
             let location = try await photon.lookup(point, allowPublic: userInitiated,
                                                    cacheAllowed: !filters.archived && !filters.partners)
             guard !Task.isCancelled, token == photon.revision,
                   !cluster.assets.contains(where: session.services.hiddenAssetIDs.contains) else { return }
-            if let location {
-                state.labels[cluster.id] = location.title
-                PhotonLog.event("resolved source=map language=\(PhotonLog.language(location.language))")
-            } else {
-                PhotonLog.event("noMatch source=map")
-            }
+            if let location { state.labels[cluster.id] = location.title }
         } catch {
             guard !Task.isCancelled, token == photon.revision else { return }
-            PhotonLog.event("failed source=map reason=\(PhotonLog.reason(error))")
+            PhotonLog.failure("map", error)
             if userInitiated { placeError = error.localizedDescription }
         }
     }

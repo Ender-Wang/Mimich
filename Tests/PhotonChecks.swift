@@ -47,9 +47,17 @@ private actor PhotonStub {
         let initial = try await cached.lookup(point, allowPublic: false)
         let again = try await cached.lookup(point, allowPublic: false)
         precondition(initial != nil && initial == again && cache.places.count == 1)
+        cached.update { $0.localCountries = ["JP"] }
+        let unchanged = try await cached.lookup(point, country: "China", allowPublic: true)
+        precondition(unchanged == initial)
         cached.update { $0.language = "fr" }
-        _ = try await cached.lookup(point, allowPublic: false)
+        _ = try await cached.lookup(point, country: "China", allowPublic: false)
         precondition(cache.places.count == 2)
+        cached.update { $0.language = "en" }
+        let reusedEnglish = try await cached.lookup(point, allowPublic: false)
+        precondition(reusedEnglish == initial)
+        await provider.check(["en", "fr"], host: "private.test")
+        cached.update { $0.localCountries = [] }
         cached.update { $0.endpoint = PhotonEndpoint.standard }
         _ = try await cached.lookup(point, allowPublic: true)
         precondition(cache.places.count == 2)
@@ -59,7 +67,6 @@ private actor PhotonStub {
         precondition(PhotonLog.reason(failure) == "networkError code=\(NSURLErrorTimedOut)")
         precondition(PhotonLog.reason(PhotonProxyOriginError()) == "proxyOriginBlocked")
         precondition(PhotonLog.reason(CancellationError()) == "cancelled")
-        precondition(PhotonLog.language("default") == "local" && PhotonLog.language(privateURL) == "preferred")
         for invalid in ["example", "ftp://host", "https://user@host", "https://host?q", "https://host/#foo", "https://."] {
             precondition((try? PhotonEndpoint(invalid)) == nil)
         }

@@ -523,7 +523,7 @@ struct AssetViewer: View {
 
     private func viewerPlaceRow(_ place: String) -> some View {
         let settled = !isPresentation && viewer?.window == nil && grid?.placeRequest != nil
-            && grid?.isResolvingPlace(for: item.id) == false
+            && grid?.fetchedViewerPlace(item.id) == true
         // Only the text moves. Give the pin and date fixed positions even for long names.
         return ZStack {
             Text(verbatim: place)

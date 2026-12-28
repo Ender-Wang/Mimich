@@ -66,6 +66,7 @@ struct StorageSettingsView: View {
     var body: some View {
         Section { Text("Indexed photos") } header: { SettingsHeading.libraryIndex }
         Section { Text("Cached details") } header: { SettingsHeading.metadata }
+        Section { Text("Indexed Assets with GPS") } header: { SettingsHeading.placeCache }
         Section { Text("Keep Offline") } header: { SettingsHeading.mediaCache }
         Section { Text("Storage Used") } header: { SettingsHeading.browsingCache }
         Section { Text("Maps") } header: { SettingsHeading.offlineAccess }

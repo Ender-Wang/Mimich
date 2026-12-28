@@ -228,7 +228,16 @@ import SQLite3
         precondition(returned == nil, "Removed metadata must not reappear on reimport")
         let positions = try await store.locations(favorites: false, lease: current)
         precondition(positions.count == 1 && positions.first?.city == "Shanghai")
+        precondition(sqlite3_open(catalog.path, &handle) == SQLITE_OK)
+        let seedPlaces = """
+            WITH RECURSIVE keys(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM keys WHERE i<10000)
+            INSERT INTO metadata SELECT 'place','old-'||i,'"saved"',unixepoch()+86400+i FROM keys
+            """
+        precondition(sqlite3_exec(handle, seedPlaces, nil, nil, nil) == SQLITE_OK)
+        precondition(sqlite3_close(handle) == SQLITE_OK)
         try await store.save("Park", kind: .place, key: "location", lease: current)
+        let oldestPlace = try await reopened.cached(String.self, kind: .place, key: "old-1", lease: current)
+        precondition(oldestPlace == "saved", "A new GPS result must not evict the first 10,000")
         let restoredPlace = try await reopened.cached(String.self, kind: .place, key: "location", lease: current)
         let isolatedPlace = try await other.cached(String.self, kind: .place, key: "location", lease: current)
         precondition(restoredPlace == "Park" && isolatedPlace == nil)
@@ -270,7 +279,10 @@ import SQLite3
         let retained = try await store.localDirectory(.init(), lease: current)
         precondition(retained?.first?.count == 2)
         try await store.save("preview", kind: .restrictedTimeline, key: "archive", lease: current)
+        try await store.save("Park", kind: .place, key: "location", lease: current)
         try await store.invalidate([cover.id])
+        let sharedPlace = try await store.cached(String.self, kind: .place, key: "location", lease: current)
+        precondition(sharedPlace == "Park", "A targeted edit must preserve shared coordinate results")
         let restricted = try await store.cached(String.self, kind: .restrictedTimeline, key: "archive", lease: current)
         precondition(restricted == nil)
         let cleared = try await store.localDirectory(.init(), lease: current)

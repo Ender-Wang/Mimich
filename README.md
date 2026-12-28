@@ -224,7 +224,9 @@ app or for one.
 
 ## Privacy
 
-Mimich uses Immich’s location metadata by default. To enable [Photon](https://photon.komoot.io) for an account, turn on **Use Photon for Place Names** in **Settings → Connections → Maps & Places**. Opening a geotagged asset or requesting a place name on the map then sends coordinates to the selected server. The public service receives coordinates rounded to four decimal places. A custom server receives exact coordinates and can optionally look up visible map clusters. [How place lookups work](docs/Explore.md#photon-place-names)
+Mimich uses Immich’s location metadata by default. To enable [Photon](https://photon.komoot.io) for an account, turn on **Use Photon for Place Names** in **Settings → Connections → Maps & Places**. When you open a geotagged asset or request a place name on the map, Mimich reuses a matching saved name when available. New lookups send coordinates to the selected server. The public service receives coordinates rounded to four decimal places. A custom server receives exact coordinates and can optionally look up visible map clusters. [How place lookups work](docs/Explore.md#photon-place-names)
+
+With a custom Photon server, **Settings → Storage → [Place Cache](docs/Explore.md#place-cache)** lets you sync names for all indexed photos and videos with GPS. Choose **Sync Now** for one pass or enable automatic sync to include new items. Place names work offline independently of the media cache.
 
 Mimich has no analytics or tracking. Credentials are stored in the macOS Keychain, and thumbnails are cached on disk separately for each account. Showing an account in Finder creates an API key on your server used only by Finder, which can't open the Locked Folder. Turning it off deletes the key. See [docs/FileProvider.md](docs/FileProvider.md).
 

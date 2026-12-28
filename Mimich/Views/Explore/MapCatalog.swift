@@ -4,6 +4,7 @@ import SwiftUI
 /// The caller supplies the renderer, permitted controls, artwork and navigation destinations.
 struct MapCatalog<Canvas: View, Thumbnail: View, Leading: View, Actions: View, Detail: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(LibrarySession.self) private var session
     @Environment(\.mimichPrimaryChromeHeight) private var primaryChromeHeight
     @Environment(\.mimichNativePrimaryToolbar) private var usesNativeToolbar
     @State private var scrollOffset: CGFloat = 0
@@ -93,7 +94,7 @@ struct MapCatalog<Canvas: View, Thumbnail: View, Leading: View, Actions: View, D
                     thumbnail(id)
                 }
                 .accessibilityHidden(true)
-                Text(verbatim: city)
+                PlaceName(text: session.services.placeSync?.city(city, id: id) ?? city)
                     .font(.callout.weight(.medium))
                     .lineLimit(2)
                     .frame(maxWidth: .infinity)

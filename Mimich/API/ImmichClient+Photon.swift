@@ -17,7 +17,6 @@ extension PhotonPlaceLookup {
         let account = identity.hasPrefix("offline-") ? nil : client.apiURL.absoluteString + "|" + identity
         let session = client.photonSession()
         self.init(account: account) { url in
-            PhotonLog.event("route proxy=\(client.proxy?.transport.rawValue ?? "system")")
             if client.proxy != nil {
                 // URLSession can bypass an explicit proxy for literal addresses and localhost.
                 do { try ServerProxy.validateOrigin(url) }

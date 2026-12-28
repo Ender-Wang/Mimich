@@ -151,6 +151,7 @@ actor LibraryIndexStore {
     func retire() throws {
         retired = true
         UserDefaults.standard.removeObject(forKey: pauseKey)
+        UserDefaults.standard.removeObject(forKey: pauseKey + ".places")
         for key in ["enabled", "paused", "limit", "lastSync", "boundary", "shard", "photo", "video"] {
             UserDefaults.standard.removeObject(forKey: "media.\(mediaDirectory.lastPathComponent).\(key)")
         }
@@ -669,7 +670,7 @@ actor LibraryIndexStore {
         guard lease.valid, !Task.isCancelled else { throw CancellationError() }
         let db = try open()
         let rows = try db.query("""
-            SELECT payload FROM metadata WHERE kind=? AND key=? AND (kind='detail' OR expires>?)
+            SELECT payload FROM metadata WHERE kind=? AND key=? AND (kind IN ('detail','place') OR expires>?)
                 AND (kind!='detail' OR EXISTS (SELECT 1 FROM facets WHERE asset=metadata.key))
             """, [kind.rawValue, key, String(Date().timeIntervalSince1970)])
         guard let payload = rows.first?.first, lease.valid else { return nil }
@@ -686,7 +687,8 @@ actor LibraryIndexStore {
         switch kind {
         case .enabledCards, .people, .tags, .folders: expiry = Date.distantFuture.timeIntervalSince1970
         case .detail, .membership: expiry = now + 86400 // Refresh deadline. Keep the accepted IDs readable offline.
-        default: expiry = now + (kind == .place ? 30 : 7) * 86400
+        case .place: expiry = now + 90 * 86400 // Refresh deadline only. Keep the last successful name readable.
+        default: expiry = now + 7 * 86400
         }
         try db.transaction(lease) {
             if kind == .detail, try db.query("SELECT 1 FROM facets WHERE asset=?", [key]).isEmpty { return }
@@ -704,15 +706,19 @@ actor LibraryIndexStore {
                     AND key NOT IN (SELECT value FROM json_each(?))
                     """, [prefix + "%", retained])
             }
-            if kind != .membership {
-                try db.run("DELETE FROM metadata WHERE expires<=? AND kind NOT IN ('membership','detail')", [String(now)])
+            if kind != .membership && kind != .place {
+                try db.run("DELETE FROM metadata WHERE expires<=? AND kind NOT IN ('membership','detail','place')", [String(now)])
             }
             try db.run("INSERT OR REPLACE INTO metadata VALUES(?,?,?,?)", [kind.rawValue, key, payload, String(expiry)])
+            if kind == .place {
+                try db.run("DELETE FROM metadata WHERE kind='placeStatus' AND key=?", [key])
+                return
+            }
             guard kind != .detail, kind != .collection, kind != .membership else { return }
             try db.run("""
                 DELETE FROM metadata WHERE rowid IN
-                  (SELECT rowid FROM metadata WHERE kind=? ORDER BY expires DESC LIMIT -1 OFFSET ?)
-                """, [kind.rawValue, kind == .place ? "10000" : "2000"])
+                  (SELECT rowid FROM metadata WHERE kind=? ORDER BY expires DESC LIMIT -1 OFFSET 2000)
+                """, [kind.rawValue])
         }
     }
 
@@ -778,7 +784,7 @@ actor LibraryIndexStore {
     }
 
     func clearMetadata() throws {
-        try open().run("DELETE FROM metadata WHERE kind IN ('detail','place')")
+        try open().run("DELETE FROM metadata WHERE kind IN ('detail','place','placeStatus')")
     }
 
     func invalidate(_ ids: Set<String>?) throws {
@@ -802,7 +808,8 @@ actor LibraryIndexStore {
                 }
                 try db.run("DELETE FROM membership WHERE (feed,bucket) IN (SELECT feed,bucket FROM coverage WHERE count=0)")
                 // Keep ID-only collection memberships. Their join excludes removed rows immediately.
-                try db.run("DELETE FROM metadata WHERE kind IN ('albums','memories','place','restrictedTimeline','sharedAlbums')")
+                // Place results are shared by exact lookup key. Only the links from removed coordinates disappear.
+                try db.run("DELETE FROM metadata WHERE kind IN ('albums','memories','restrictedTimeline','sharedAlbums')")
             } else {
                 try db.run("DELETE FROM coverage")
                 try db.run("DELETE FROM cameraInfo")
@@ -902,6 +909,7 @@ final class Catalog {
             BEGIN DELETE FROM cameraInfo WHERE asset=OLD.key; END
             """)
         try run("CREATE INDEX IF NOT EXISTS byCapture ON facets(bucket,ordinal)")
+        try run("CREATE INDEX IF NOT EXISTS metadataExpiry ON metadata(expires)")
         try run("CREATE INDEX IF NOT EXISTS byUploadMonth ON facets(strftime('%Y-%m-01',added,'unixepoch'),added)")
         // Upgrade existing checkpoints once. Missing GPS data is refreshed by the next background pass.
         if try query("SELECT 1 FROM generations WHERE feed='facets-v1'", []).isEmpty {

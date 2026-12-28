@@ -233,7 +233,7 @@ enum SettingsHeading: String, View {
     case appearance = "general", playback, input, updates
     case profile = "account", security, usage, notifications
     case features = "preferences", downloads, sharing
-    case libraryIndex, metadata, mediaCache, browsingCache, offlineAccess
+    case libraryIndex, metadata, placeCache, mediaCache, browsingCache, offlineAccess
     case servers = "accounts", maps, finder, crosslink
 
     fileprivate var pane: SettingsPane {
@@ -241,7 +241,7 @@ enum SettingsHeading: String, View {
         case .appearance, .playback, .input, .updates: .general
         case .profile, .security, .usage, .notifications: .account
         case .features, .downloads, .sharing: .library
-        case .libraryIndex, .metadata, .mediaCache, .browsingCache, .offlineAccess: .storage
+        case .libraryIndex, .metadata, .placeCache, .mediaCache, .browsingCache, .offlineAccess: .storage
         case .servers, .maps, .finder, .crosslink: .connections
         }
     }
@@ -252,6 +252,7 @@ enum SettingsHeading: String, View {
         case .playback: "Photos and Video"
         case .input: "Input"
         case .metadata: "Metadata"
+        case .placeCache: "Place Cache"
         case .mediaCache: "Media Cache"
         case .browsingCache: "Browsing Cache"
         case .offlineAccess: "Offline Access"

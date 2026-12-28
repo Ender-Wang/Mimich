@@ -1,6 +1,18 @@
 import SwiftUI
 
+struct PlaceName: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .contentTransition(.opacity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: text)
+    }
+}
+
 struct SearchLandingView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let memory: BrowsePosition
     let query: SearchQuery
     let recent: [SearchQuery]
@@ -12,6 +24,7 @@ struct SearchLandingView: View {
     let openPlaces: () -> Void
     var canDockControls = false
     var localPlacesRow: AnyView?
+    var placeTitle: (SearchExploreGroup.Item) -> String = { $0.value }
 
     var body: some View {
         let sections = [recent.isEmpty ? nil : "history", peopleRow == nil ? nil : "people",
@@ -60,15 +73,18 @@ struct SearchLandingView: View {
     private var placesRow: some View {
         MimichBrowseRow(title: "Places", symbol: "globe.europe.africa", open: openPlaces, ids: places.map(\.data.id)) {
             ForEach(Array(places.enumerated()), id: \.offset) { _, place in
+                let title = placeTitle(place)
                 Button {
                     var next = query
                     next.city = place.value
                     select(next)
                 } label: {
-                    MimichBrowseCard(assetID: place.data.id, title: place.value)
+                    MimichBrowseCard(assetID: place.data.id, title: title)
+                        .contentTransition(.opacity)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: title)
                 }
                 .buttonStyle(.plain)
-                .help(place.value)
+                .help(title)
                 .browseItem(place.data.id)
             }
         }

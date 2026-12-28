@@ -75,6 +75,7 @@ final class LibraryIndexSync {
     }
 
     func suspend() {
+        services?.placeSync?.suspend()
         task?.cancel()
         task = nil
         lease = nil
@@ -86,6 +87,7 @@ final class LibraryIndexSync {
         guard services != nil, lease.valid else { return }
         suspend()
         self.lease = lease
+        services?.placeSync?.reload(lease)
         if UserDefaults.standard.bool(forKey: store.pauseKey) {
             phase = .paused
             task = Task {
@@ -103,6 +105,7 @@ final class LibraryIndexSync {
         task = nil
         phase = .paused
         checkingCard = nil
+        services?.placeSync?.reload(lease)
         LibraryIndexLog.event("background phase=paused")
     }
 
@@ -143,6 +146,7 @@ final class LibraryIndexSync {
                 guard !Task.isCancelled, lease.valid else { return }
                 phase = .failed
                 checkingCard = nil
+                services?.placeSync?.reload(lease)
                 services?.catalogRefreshFailed(error)
                 LibraryIndexLog.event("background phase=failed", issue: true)
                 services?.handle(error)
@@ -557,6 +561,8 @@ final class LibraryIndexSync {
         try Task.checkCancellation()
         skipped = coverage.knownMonths - coverage.checked.count
         guard let services, lease.valid else { throw CancellationError() }
+        // Accepted GPS rows are usable even when other months or the detail pass are incomplete.
+        services.placeSync?.reload(lease)
         if refreshTimelines, countsChanged {
             for window in services.windows.allObjects { window.invalidateTimelines() }
         }
@@ -589,6 +595,8 @@ final class LibraryIndexSync {
             try Task.checkCancellation()
             let saved = try await store.finishSync(lease: lease)
             services.mediaSync?.completedIndex()
+            // A maintenance failure can wait for the next pass. The index is already committed.
+            try? await store.pruneDetachedPlaces(lease: lease)
             try Task.checkCancellation()
             coverage = saved
             if saved.details < saved.assets { detailFailure = true }

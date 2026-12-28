@@ -470,6 +470,19 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
+private extension LibraryIndexStore {
+    func savedPlaceRows() throws -> [[String]] {
+        try open().query("""
+            SELECT kind,key,payload,expires FROM metadata WHERE kind IN ('place','placeStatus') ORDER BY kind,key
+            """, [])
+    }
+
+    func setPlaceDeadline(_ key: String, days: Int) throws {
+        try open().run("UPDATE metadata SET expires=? WHERE kind='place' AND key=?",
+                       [String(Date().addingTimeInterval(Double(days) * 86400).timeIntervalSince1970), key])
+    }
+}
+
 @main struct CheckSearchPaging {
     static func checkIndexMapping() async throws {
         let buckets = (1...8).map { TimeBucket(timeBucket: String($0), count: 2) }
@@ -585,6 +598,12 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         let client = ImmichClient(serverURL: url, apiURL: url, credential: nil, session: URLSession(configuration: config))
         defer { client.session.invalidateAndCancel() }
         try await checkIndexMapping()
+        if CommandLine.arguments.contains("--place-sync") {
+            try await checkPlaceSync(client)
+            await checkViewerPlace(client, User(id: "owner", email: "", name: ""))
+            print("Place sync and viewer checks passed")
+            return
+        }
         if CommandLine.arguments.contains("--offline-launch") {
             try await checkBackgroundIndex(client, User(id: "owner", email: "", name: ""))
             try await checkOfflineFirstPaint(client: client)
@@ -607,6 +626,7 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         try await checkCatalogSort(client, user)
         try await checkCatalogFilters(client, user)
         try await checkIndexedTimeline(client, user)
+        try await checkPlaceSync(client)
         try await checkBackgroundIndex(client, user)
         await checkViewerPlace(client, user)
         try await checkOfflineFirstPaint(client: client)
@@ -1961,6 +1981,276 @@ final class PagingProtocol: URLProtocol, @unchecked Sendable {
         model.removeMemoryItems(["b"])
         playback.advance(from: "b", in: model)
         assert(card.assets.isEmpty && model.viewerID == nil && model.selection.isEmpty)
+    }
+
+    @MainActor static func checkPlaceSync(_ client: ImmichClient) async throws {
+        try await checkPlaceLifecycle(client)
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let store = LibraryIndexStore(authorization: UUID(), account: "test", owner: "owner", base: root)
+        defer {
+            UserDefaults.standard.removeObject(forKey: store.pauseKey + ".places")
+            try? FileManager.default.removeItem(at: root)
+        }
+        let index = LibraryIndex(store: store, client: client, owner: "owner")
+        func row(_ id: String, _ latitude: Double?) -> IndexedAsset {
+            IndexedAsset(id: id, owner: "owner", video: false, favorite: false, ratio: 1, projection: "unknown",
+                         latitude: latitude, longitude: 121, city: "Shanghai", country: "China")
+        }
+        let first = row("first", 31.12345678)
+        let second = row("second", first.latitude)
+        let third = row("third", 31.12345679)
+        try await store.publish(.library, units: [.init(key: "2026-01-01", rows: [first, second, third, row("noGPS", nil)])],
+                                lease: index.lease)
+        func waitFor(_ condition: () -> Bool) async throws {
+            for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(condition(), "Place sync timed out")
+        }
+        actor Server {
+            var urls: [URL] = []
+            func send(_ url: URL) throws -> (Data, HTTPURLResponse) {
+                precondition(url.host() == "geo.test")
+                urls.append(url)
+                let match = #"{"features":[{"properties":{"city":"上海","country":"中国","countrycode":"cn"}}]}"#
+                let body = url.absoluteString.contains("31.12345679") ? #"{"features":[]}"# : match
+                return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+        let server = Server()
+        let photon = PhotonPlaceLookup { try await server.send($0) }
+        let user = User(id: "owner", email: "", name: "")
+        let services = AccountServices(client: client, user: user, cacheUserID: user.id, photon: photon, libraryIndex: index)
+        let sync = services.placeSync!
+        photon.update { $0.enabled = true }
+        sync.reload(index.lease)
+        sync.sync()
+        precondition(!sync.available && !sync.running)
+        photon.update {
+            $0.endpoint = "https://geo.test"
+            $0.localCountries = ["CN"]
+        }
+        try await waitFor { !sync.loading }
+        precondition(sync.total == 3 && !sync.automatic && sync.resolved == 0)
+        sync.sync()
+        try await waitFor { sync.resolved == 2 }
+        sync.pause()
+        precondition(sync.paused && !sync.running)
+        let restarted = PlaceSync(store: store, photon: photon, offline: false)
+        restarted.reload(index.lease)
+        try await waitFor { !restarted.loading }
+        precondition(restarted.paused && restarted.resolved == 2)
+        restarted.sync()
+        try await waitFor { !restarted.loading && !restarted.running }
+        let requests = await server.urls
+        precondition(requests.count == 2 && requests.allSatisfy { $0.absoluteString.contains("lang=default") })
+        precondition(restarted.unmatched == 1 && restarted.resolved == 2)
+        let offline = PhotonPlaceLookup { _ in fatalError("Offline lookup") }
+        offline.update { $0 = photon.preferences }
+        let reader = PlaceSync(store: store, photon: offline, offline: true)
+        reader.reload(index.lease)
+        try await waitFor { !reader.loading }
+        precondition(reader.location("first")?.title == "上海" && reader.location("second")?.address == "上海 · 中国")
+        precondition(reader.city("Shanghai", id: "third") == "上海" && reader.country("China") == "中国")
+        precondition(reader.location("third") == nil && reader.unmatched == 1)
+        let session = LibrarySession(services: services)
+        let grid = AssetGridModel(source: .library, session: session)
+        let asset = AssetResponse(id: first.id, type: .image, originalFileName: "one.jpg", fileCreatedAt: "2026-01-01",
+                                  localDateTime: "2026-01-01", isFavorite: false, isTrashed: false,
+                                  exifInfo: Exif(latitude: first.latitude, longitude: first.longitude, city: first.city))
+        session.metadata.viewerSnapshot = AssetItem(asset)
+        grid.open(first.id)
+        precondition(grid.viewerPlaceTitle(for: AssetItem(asset)) == "上海" && !grid.isResolvingPlace(for: first.id))
+        await grid.resolveViewerPlace(grid.placeRequest!)
+        precondition(!grid.fetchedViewerPlace(first.id) && grid.viewerAddress(for: asset) == "上海 · 中国")
+        try await store.publish(.library, units: [.init(key: "2026-01-01", rows: [row("first", 32)])], lease: index.lease)
+        reader.reload(index.lease)
+        try await waitFor { !reader.loading }
+        precondition(reader.total == 1 && reader.resolved == 0 && reader.location("second") == nil)
+        photon.update { $0.endpoint = PhotonEndpoint.standard }
+        precondition(!restarted.available && restarted.total == 0)
+        let after = await server.urls
+        precondition(after == requests)
+
+        // Persist the server's cooldown even when the user retries immediately after relaunch.
+        let limited = PhotonPlaceLookup { url in
+            precondition(url.host() == "limited.test")
+            return (Data(), HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil,
+                                            headerFields: ["Retry-After": "120"])!)
+        }
+        limited.update { $0.enabled = true; $0.endpoint = "https://limited.test" }
+        limited.resultCache = index
+        let waiting = PlaceSync(store: store, photon: limited, offline: false)
+        waiting.reload(index.lease)
+        waiting.setAutomatic(true)
+        try await waitFor { waiting.awaitingRetry == 1 }
+        waiting.suspend()
+        let quiet = PhotonPlaceLookup { _ in fatalError("Retry-After ignored") }
+        quiet.update { $0 = limited.preferences }
+        quiet.resultCache = index
+        let continued = PlaceSync(store: store, photon: quiet, offline: false)
+        continued.reload(index.lease)
+        try await waitFor { continued.running }
+        precondition(continued.automatic && continued.awaitingRetry == 1)
+        continued.sync()
+        try await waitFor { continued.running }
+        precondition((continued.retry?.timeIntervalSinceNow ?? 0) > 60)
+        quiet.update { $0.endpoint = PhotonEndpoint.standard }
+        precondition(!continued.running && !continued.automatic && !continued.available)
+
+        // A late response from a retired request cannot repopulate the cleared pool.
+        let (sent, notice) = AsyncStream<Void>.makeStream()
+        let (reply, finish) = AsyncStream<Void>.makeStream()
+        let late = PhotonPlaceLookup { url in
+            notice.yield(())
+            for await _ in reply { break }
+            return try await server.send(url)
+        }
+        late.update { $0.enabled = true; $0.endpoint = "https://geo.test" }
+        let switching = AccountServices(client: client, user: user, cacheUserID: user.id, photon: late, libraryIndex: index)
+        let clearing = switching.placeSync!
+        clearing.reload(index.lease)
+        clearing.sync()
+        var started = sent.makeAsyncIterator()
+        _ = await started.next()
+        try await switching.clearCachedDetails()
+        finish.yield(())
+        try await waitFor { !clearing.loading }
+        precondition(clearing.paused && !clearing.running && clearing.resolved == 0)
+        let point = PlaceCoordinate(latitude: 32, longitude: 121)!
+        let saved = await index.place(for: try PhotonCacheScope(late.preferences).prefix(point) + "en")
+        precondition(saved == nil)
+        index.stop()
+    }
+
+    @MainActor static func checkPlaceLifecycle(_ client: ImmichClient) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let store = LibraryIndexStore(authorization: UUID(), account: "test", owner: "owner", base: root)
+        let index = LibraryIndex(store: store, client: client, owner: "owner")
+        defer {
+            index.stop()
+            UserDefaults.standard.removeObject(forKey: store.pauseKey + ".places")
+            try? FileManager.default.removeItem(at: root)
+        }
+        actor Server {
+            var calls: [String] = []
+            func send(_ url: URL) -> (Data, HTTPURLResponse) {
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
+                let language = query.first { $0.name == "lang" }!.value!
+                let latitude = query.first { $0.name == "lat" }!.value!
+                calls.append(latitude + "/" + language)
+                let body: String
+                if calls.count == 1 {
+                    body = #"{"features":[{"properties":{"city":"東京","country":"日本","countrycode":"jp"}}]}"#
+                } else if calls.count == 2 {
+                    body = #"{"features":[{"properties":{"city":"Paris","country":"France","countrycode":"fr"}}]}"#
+                } else if calls.count == 3 {
+                    body = #"{"features":[{"properties":{"city":"上海市","country":"中国","countrycode":"cn"}}]}"#
+                } else if calls.count == 4 {
+                    return (Data(), HTTPURLResponse(url: url, statusCode: 503, httpVersion: nil, headerFields: nil)!)
+                } else { body = #"{"features":[]}"# }
+                return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+        let server = Server()
+        let photon = PhotonPlaceLookup { await server.send($0) }
+        photon.update {
+            $0.enabled = true
+            $0.endpoint = "https://geo.test"
+            $0.localCountries = ["CN"]
+        }
+        photon.resultCache = index
+        let old = photon.preferences
+        let scope = try PhotonCacheScope(old)
+        let sync = PlaceSync(store: store, photon: photon, offline: false)
+        defer { sync.suspend() }
+        let fixtures: [(String, Double, String?, String)] = [
+            ("CN", 31, "China", "上海"), ("JP", 35, nil, "Tokyo"), ("FR", 48, "France", "Paris")
+        ]
+        let rows = fixtures.map { code, lat, country, title in
+            IndexedAsset(id: code, owner: "owner", video: false, favorite: false, ratio: 1, projection: "unknown",
+                         latitude: lat, longitude: 12, city: title, country: country)
+        }
+        try await store.publish(.library, units: [.init(key: "2026-01-01", rows: rows)], lease: index.lease)
+        for (code, lat, country, title) in fixtures {
+            let point = PlaceCoordinate(latitude: lat, longitude: 12)!
+            let key = try old.legacyCacheKey(point, countryCode: country == nil ? nil : code)
+            let value = PlaceLocation(title: title, address: title, countryCode: code, language: code == "CN" ? "default" : "en",
+                                      city: title, country: country)
+            try await index.remember(value, for: key)
+            try await store.setPlaceDeadline(key, days: -10) // Saved 40 days ago by the previous build.
+        }
+        func settle(_ worker: PlaceSync) async throws {
+            for _ in 0..<500 where worker.loading || worker.running { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(!worker.failed && !worker.loading && !worker.running)
+        }
+        let before = try await store.savedPlaceRows()
+        sync.reload(index.lease)
+        sync.setAutomatic(true)
+        try await settle(sync)
+        let after = try await store.savedPlaceRows()
+        precondition(before.count == 3 && before == after, "Launching must leave saved keys, names and deadlines intact")
+        precondition(sync.checked == 3 && sync.resolved == 3 && sync.location("CN")?.title == "上海")
+        let initialCalls = await server.calls
+        precondition(initialCalls.isEmpty, "Reading existing names must not require a lookup")
+        photon.update { $0.localCountries.insert("JP") }
+        try await settle(sync)
+        precondition(sync.location("JP")?.title == "東京" && sync.location("CN")?.title == "上海")
+        let relaunched = PhotonPlaceLookup { _ in fatalError("Offline relaunch") }
+        relaunched.update { $0 = photon.preferences }
+        let reopened = PlaceSync(store: store, photon: relaunched, offline: true)
+        reopened.reload(index.lease)
+        try await settle(reopened)
+        precondition(reopened.resolved == 3 && reopened.location("JP")?.title == "東京")
+        let edited = try await store.savedPlaceRows()
+        precondition(edited.count == 4 && before.allSatisfy { edited.contains($0) })
+        reopened.suspend()
+        photon.update { $0.language = "fr" }
+        try await settle(sync)
+        precondition(sync.location("FR")?.language == "fr")
+        photon.update { $0 = old }
+        try await settle(sync)
+        let changed = await server.calls
+        precondition(changed == ["35.0/default", "48.0/fr"] && sync.location("JP")?.title == "Tokyo")
+
+        let china = PlaceCoordinate(latitude: 31, longitude: 12)!
+        let target = scope.prefix(china) + "default"
+        try await store.setPlaceDeadline(old.legacyCacheKey(china, countryCode: "CN"), days: -61)
+        try await store.save("unrelated", kind: .albums, lease: index.lease)
+        let offline = PhotonPlaceLookup { _ in fatalError("Offline refresh") }
+        offline.update { $0 = old }
+        let reader = PlaceSync(store: store, photon: offline, offline: true)
+        reader.reload(index.lease)
+        try await settle(reader)
+        precondition(reader.resolved == 3 && reader.checked == 2 && reader.pendingRefresh == 1)
+        precondition(reader.location("CN")?.title == "上海")
+        let hit = try await photon.lookupResult(china, country: "China", allowPublic: true, cacheAllowed: true)
+        precondition(hit.cached && hit.location?.title == "上海")
+        sync.reload(index.lease)
+        try await settle(sync)
+        precondition(sync.checked == 3 && sync.location("CN")?.title == "上海市")
+        try await store.setPlaceDeadline(target, days: -1)
+        sync.reload(index.lease)
+        for _ in 0..<500 where sync.awaitingRetry == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(sync.awaitingRetry == 1 && sync.location("CN")?.title == "上海市")
+        sync.sync()
+        try await settle(sync)
+        reader.reload(index.lease)
+        try await settle(reader)
+        let calls = await server.calls
+        precondition(calls == changed + ["31.0/default", "31.0/default", "31.0/default"])
+        precondition(reader.location("CN")?.title == "上海市" && reader.pendingRefresh == 0 && reader.unmatched == 0,
+                     "An empty refresh must keep the last success and defer the next check")
+        _ = try await store.finishSync(lease: index.lease)
+        try await store.pruneDetachedPlaces(lease: index.lease)
+        let attached = await index.place(for: target)
+        precondition(attached?.title == "上海市")
+        try await store.publish(.library, units: [.init(key: "2026-01-01", rows: Array(rows.dropFirst()))], lease: index.lease)
+        try await store.pruneDetachedPlaces(lease: index.lease)
+        let partial = await index.place(for: target)
+        precondition(partial != nil)
+        _ = try await store.finishSync(lease: index.lease)
+        try await store.pruneDetachedPlaces(lease: index.lease)
+        let removed = await index.place(for: target)
+        precondition(removed == nil)
     }
 
     @MainActor static func checkViewerPlace(_ client: ImmichClient, _ user: User) async {

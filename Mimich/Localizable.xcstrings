@@ -214,6 +214,16 @@
         }
       }
     },
+    "%@ of %@ assets with GPS checked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@ assets with GPS checked"
+          }
+        }
+      }
+    },
     "%@ of %@ used" : {
       "localizations" : {
         "it" : {
@@ -3024,6 +3034,9 @@
         }
       }
     },
+    "Automatically Cache Place Names" : {
+
+    },
     "Available Offline · %@" : {
       "localizations" : {
         "it" : {
@@ -3033,6 +3046,9 @@
           }
         }
       }
+    },
+    "Awaiting Retry" : {
+
     },
     "Back" : {
       "localizations" : {
@@ -3155,6 +3171,9 @@
           }
         }
       }
+    },
+    "Caching Place Names…" : {
+
     },
     "Camera" : {
       "localizations" : {
@@ -3423,6 +3442,9 @@
       }
     },
     "Checking for updates…" : {
+
+    },
+    "Checking Index…" : {
 
     },
     "Checking months…" : {
@@ -4173,6 +4195,9 @@
           }
         }
       }
+    },
+    "Couldn’t Read Place Cache" : {
+
     },
     "Couldn't Save Preferences" : {
       "localizations" : {
@@ -5184,6 +5209,9 @@
         }
       }
     },
+    "Due for Refresh" : {
+
+    },
     "Duplicate" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5451,6 +5479,9 @@
           }
         }
       }
+    },
+    "Enable Photon with a custom server in Connections → Maps & Places to cache place names." : {
+
     },
     "Enable Tags in Immich Account Settings" : {
       "localizations" : {
@@ -6666,10 +6697,10 @@
     "Incomplete" : {
 
     },
-    "Indexing…" : {
+    "Indexing asset details…" : {
 
     },
-    "Indexing asset details…" : {
+    "Indexing…" : {
 
     },
     "Individual Shares" : {
@@ -7413,6 +7444,9 @@
           }
         }
       }
+    },
+    "Looking up a missing place name sends coordinates to Photon. Public lookups use four decimal places. Custom servers receive exact coordinates and support automatic map lookups and Place Cache sync in Storage." : {
+
     },
     "Loop Video" : {
       "localizations" : {
@@ -8415,6 +8449,9 @@
         }
       }
     },
+    "No Match" : {
+
+    },
     "No Matching Albums" : {
       "localizations" : {
         "it" : {
@@ -9066,6 +9103,7 @@
 
     },
     "Opening geotagged media or looking up a place sends coordinates to Photon. Public lookups use four decimal places. Custom servers receive exact coordinates and support automatic map lookups." : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -9762,6 +9800,9 @@
     "Place" : {
 
     },
+    "Place Cache" : {
+
+    },
     "Place names by [Photon](https://photon.komoot.io) · © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)" : {
       "localizations" : {
         "it" : {
@@ -10105,6 +10146,9 @@
           }
         }
       }
+    },
+    "Ready" : {
+
     },
     "Rebuild" : {
       "localizations" : {
@@ -10741,6 +10785,9 @@
         }
       }
     },
+    "Resolved" : {
+
+    },
     "Restore" : {
       "localizations" : {
         "it" : {
@@ -10832,6 +10879,9 @@
       }
     },
     "Retry Needed" : {
+
+    },
+    "Retrying at %@" : {
 
     },
     "Revoke Access" : {
@@ -12689,6 +12739,9 @@
     "Sync Now" : {
 
     },
+    "Sync sends indexed GPS coordinates to your custom Photon server. Photos and videos stay on their own download schedule." : {
+
+    },
     "Synced %@" : {
 
     },
@@ -14139,6 +14192,9 @@
 
     },
     "Waiting for Connection" : {
+
+    },
+    "Waiting for Indexed Locations" : {
 
     },
     "Waiting for Library Index" : {
