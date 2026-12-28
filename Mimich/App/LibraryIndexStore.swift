@@ -671,6 +671,17 @@ actor LibraryIndexStore {
         case restrictedTimeline, partners, sharedLinks, sharedAlbums, enabledCards, membership
     }
 
+    // These records share SQLite pages. Measure their UTF-8 content only when Storage is visible.
+    func metadataBytes(_ kind: Record, lease: IndexLease) throws -> Int64? {
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        let rows = try open().query("""
+            SELECT coalesce(sum(length(CAST(key AS BLOB)) + length(CAST(payload AS BLOB))), 0)
+            FROM metadata WHERE kind IN (?, ?)
+            """, [kind.rawValue, kind == .place ? "placeStatus" : kind.rawValue])
+        guard lease.valid, !Task.isCancelled else { throw CancellationError() }
+        return rows.first?.first.flatMap(Int64.init)
+    }
+
     func cached<T: Decodable & Sendable>(_ type: T.Type, kind: Record, key: String = "", lease: IndexLease) throws -> T? {
         guard lease.valid, !Task.isCancelled else { throw CancellationError() }
         let db = try open()

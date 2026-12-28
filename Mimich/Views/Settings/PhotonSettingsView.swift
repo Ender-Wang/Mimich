@@ -87,9 +87,11 @@ struct PhotonSettingsView: View {
                     message = nil
                 }
                 .accessibilityIdentifier("photon-reset")
+                .mimichLabelHover()
                 .disabled(testing)
                 Button("Test & Save") { testing = true }
                     .accessibilityIdentifier("photon-save")
+                    .mimichLabelHover()
                     .disabled(!valid || testing)
             }
             .task(id: testing) {
@@ -119,8 +121,8 @@ struct PhotonSettingsView: View {
             LabeledContent("Place-name Language") {
                 Button(language) { chooser = .language }
                     .accessibilityIdentifier("photon-language")
+                    .mimichLabelHover()
             }
-            .mimichRowHover()
             ForEach(countries, id: \.self) { code in
                 Picker(PhotonChooser.country.name(code), selection: Binding(
                     get: { photon.preferences.localCountries.contains(code) },
@@ -137,6 +139,7 @@ struct PhotonSettingsView: View {
             }
             Button("Add Country", systemImage: "plus") { chooser = .country }
                 .accessibilityIdentifier("photon-add-country")
+                .mimichLabelHover()
                 .sheet(item: $chooser) { PhotonChoices(kind: $0, photon: photon) }
         } footer: {
             Text("Add a country to use local names. Choose Default to use your preferred language again.")

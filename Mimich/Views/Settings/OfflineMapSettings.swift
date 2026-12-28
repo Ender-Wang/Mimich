@@ -7,15 +7,17 @@ struct OfflineMapSettings: View {
 
     var body: some View {
         Section {
-            LabeledContent {
-                if let progress = maps.progress {
-                    ProgressView(value: progress).frame(width: 95)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Maps", systemImage: "map")
+                    Spacer()
+                    Button("Manage…") { showingMaps = true }.mimichLabelHover()
                 }
-                Text(Int64(maps.saved.reduce(0) { $0 + $1.bytes }), format: .byteCount(style: .decimal))
-                    .foregroundStyle(.secondary)
-                Button("Manage…") { showingMaps = true }.mimichLabelHover()
-            } label: {
-                Label("Maps", systemImage: "map")
+                if let progress = maps.progress {
+                    ProgressView(value: progress)
+                        .accessibilityLabel("Download Map")
+                }
+                SavedMapSize(maps: maps)
             }
         } header: {
             SettingsHeading.offlineAccess
@@ -24,6 +26,17 @@ struct OfflineMapSettings: View {
         }
         .task { await maps.reload() }
         .sheet(isPresented: $showingMaps) { MapManager(maps: maps, index: index) }
+    }
+}
+
+private struct SavedMapSize: View {
+    let maps: OfflineMaps
+
+    var body: some View {
+        let bytes = Int64(maps.saved.reduce(0) { $0 + $1.bytes })
+        StorageBarCaption(size: Text(bytes, format: .byteCount(style: .decimal))) {
+            Text("Saved Maps · \(maps.saved.count)")
+        }
     }
 }
 
@@ -130,8 +143,10 @@ private struct MapManager: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding([.top, .horizontal])
                 HStack {
                     if let progress = maps.progress {
-                        ProgressView(value: progress)
-                        Text(progress, format: .percent).monospacedDigit()
+                        VStack(alignment: .leading, spacing: 8) {
+                            StorageProgressHeader(title: Text("Downloading Map…"), fraction: progress)
+                            SavedMapSize(maps: maps)
+                        }
                         Button("Cancel") { maps.cancel() }
                     } else {
                         VStack(alignment: .leading, spacing: 4) {

@@ -32,6 +32,9 @@
         }
       }
     },
+    "—" : {
+
+    },
     "· %@" : {
 
     },
@@ -220,6 +223,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ of %2$@ assets with GPS checked"
+          }
+        }
+      }
+    },
+    "%@ of %@ assets with saved details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@ assets with saved details"
           }
         }
       }
@@ -2523,6 +2536,9 @@
         }
       }
     },
+    "All Accounts" : {
+
+    },
     "All Albums" : {
       "localizations" : {
         "it" : {
@@ -2863,6 +2879,9 @@
         }
       }
     },
+    "App Support and Caches" : {
+
+    },
     "Appearance" : {
 
     },
@@ -3059,6 +3078,9 @@
         }
       }
     },
+    "Available on Mac" : {
+
+    },
     "Awaiting Retry" : {
 
     },
@@ -3173,6 +3195,9 @@
           }
         }
       }
+    },
+    "Cached place records across all languages, included in the Library Index size." : {
+
     },
     "Caching %@ and %@…" : {
       "localizations" : {
@@ -4468,9 +4493,6 @@
     "Dark" : {
 
     },
-    "Database" : {
-
-    },
     "Date Added" : {
       "localizations" : {
         "it" : {
@@ -5189,6 +5211,9 @@
           }
         }
       }
+    },
+    "Downloading Map…" : {
+
     },
     "Downloading ZIP" : {
       "localizations" : {
@@ -6256,9 +6281,6 @@
         }
       }
     },
-    "Free Disk Space" : {
-
-    },
     "From" : {
       "localizations" : {
         "it" : {
@@ -6718,6 +6740,9 @@
         }
       }
     },
+    "Includes local data for all accounts. Select a category to see details. Cache controls apply to the current account." : {
+
+    },
     "Incomplete" : {
 
     },
@@ -7070,6 +7095,9 @@
 
     },
     "Library Index" : {
+
+    },
+    "Library Index database size, including asset details and cached place names." : {
 
     },
     "Library scan queued. Progress is shown in Jobs." : {
@@ -7677,6 +7705,9 @@
         }
       }
     },
+    "Measuring Storage…" : {
+
+    },
     "Media Cache" : {
 
     },
@@ -7890,6 +7921,7 @@
       }
     },
     "Mimich saves asset details and place names for offline viewing. Clearing them leaves cached photos and videos intact." : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -9236,6 +9268,9 @@
         }
       }
     },
+    "Other" : {
+
+    },
     "Other Apps" : {
       "localizations" : {
         "it" : {
@@ -10186,16 +10221,6 @@
     "Ready" : {
 
     },
-    "Rebuild" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ricostruisci"
-          }
-        }
-      }
-    },
     "Rebuild Index" : {
       "localizations" : {
         "it" : {
@@ -10206,22 +10231,22 @@
         }
       }
     },
+    "Rebuild Media Cache" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricostruisci cache multimediale"
+          }
+        }
+      }
+    },
     "Rebuild Media Cache?" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ricostruire la cache multimediale?"
-          }
-        }
-      }
-    },
-    "Rebuild…" : {
-      "localizations" : {
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ricostruisci…"
           }
         }
       }
@@ -11072,6 +11097,9 @@
           }
         }
       }
+    },
+    "Saved Maps · %lld" : {
+
     },
     "Saved Memories" : {
       "localizations" : {
@@ -12340,6 +12368,9 @@
     "Some months skipped" : {
 
     },
+    "Some storage could not be measured." : {
+
+    },
     "Something Went Wrong" : {
       "localizations" : {
         "it" : {
@@ -12704,6 +12735,9 @@
     "Storage Limit Reached" : {
 
     },
+    "Storage Overview" : {
+
+    },
     "Storage usage is unavailable." : {
       "localizations" : {
         "it" : {
@@ -12977,6 +13011,9 @@
           }
         }
       }
+    },
+    "The Library Index size includes asset details and cached place names. Clearing them leaves cached photos and videos intact." : {
+
     },
     "The location and the photos downloaded from it are removed from this Mac. Nothing is deleted from Immich." : {
       "localizations" : {
@@ -14265,6 +14302,9 @@
 
     },
     "Weeks" : {
+
+    },
+    "Widgets" : {
 
     },
     "With Camera Info" : {

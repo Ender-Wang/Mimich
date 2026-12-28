@@ -88,27 +88,59 @@ struct SettingsView: View {
 }
 
 struct StorageSettingsView: View {
+    let scroll: ScrollViewProxy
     @Environment(AppModel.self) private var app
     @State private var cacheSize: Int64 = 0
+    @State private var footprint: StorageFootprint?
 
     var body: some View {
+        if app.services != nil || app.catalogLaunch != nil {
+            StorageOverview(scroll: scroll, footprint: $footprint, cacheSize: $cacheSize)
+        }
         if let session = app.services {
             LibraryIndexSettings(session: session).id(ObjectIdentifier(session))
+            if session.libraryIndex == nil { savedSize(.libraryIndex, footprint?.index) }
             if let places = session.placeSync {
-                PlaceCacheSettings(sync: places)
+                PlaceCacheSettings(sync: places).id(ObjectIdentifier(places))
             }
             if let cache = session.mediaSync {
                 ManagedMediaSettings(cache: cache).id(ObjectIdentifier(cache))
+            } else {
+                savedSize(.mediaCache, footprint?.media)
             }
             browsingCache(session)
             if let maps = session.maps {
                 OfflineMapSettings(maps: maps, index: session.libraryIndex).id(ObjectIdentifier(maps))
+            } else {
+                savedSize(.offlineAccess, footprint?.maps)
             }
         } else if let launch = app.catalogLaunch {
+            savedSize(.libraryIndex, footprint?.index)
             ManagedMediaSettings(cache: launch.mediaSync).id(ObjectIdentifier(launch.mediaSync))
+            savedSize(.browsingCache, footprint?.browsing)
             OfflineMapSettings(maps: launch.maps, index: nil).id(ObjectIdentifier(launch.maps))
         } else {
             ContentUnavailableView("Sign In to View This Pane", systemImage: "person.crop.circle")
+        }
+        if let footprint, app.services != nil || app.catalogLaunch != nil {
+            Section {
+                LabeledContent("Widgets", value: footprint.widgets, format: .byteCount(style: .decimal))
+                LabeledContent("Finder", value: footprint.finder, format: .byteCount(style: .decimal))
+                LabeledContent("App Support and Caches", value: footprint.support, format: .byteCount(style: .decimal))
+            } header: {
+                SettingsHeading.otherStorage
+            }
+        }
+    }
+
+    // A cached launch can show disk usage before account-specific controls are available.
+    @ViewBuilder private func savedSize(_ heading: SettingsHeading, _ bytes: Int64?) -> some View {
+        if let bytes {
+            Section {
+                LabeledContent("All Accounts", value: bytes, format: .byteCount(style: .decimal))
+            } header: {
+                heading
+            }
         }
     }
 
@@ -138,6 +170,7 @@ struct StorageSettingsView: View {
 
 private struct PlaceCacheSettings: View {
     let sync: PlaceSync
+    @State private var bytes: Int64?
 
     private var status: Text {
         if sync.paused { return Text("Paused") }
@@ -161,9 +194,14 @@ private struct PlaceCacheSettings: View {
                 VStack(alignment: .leading, spacing: 8) {
                     StorageProgressHeader(title: status, fraction: sync.total > 0 ? Double(sync.checked) / Double(sync.total) : nil,
                                           active: sync.loading)
-                    Text("\(sync.checked.formatted()) of \(sync.total.formatted()) assets with GPS checked")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    StorageBarCaption(size: bytes.map { Text($0, format: .byteCount(style: .decimal)) } ?? Text("—")) {
+                        Text("\(sync.checked.formatted()) of \(sync.total.formatted()) assets with GPS checked")
+                    }
+                    .help("Cached place records across all languages, included in the Library Index size.")
+                    .task(id: StorageSample(sync.checked, updating: sync.loading || sync.running)) {
+                        let measured = await sync.cacheBytes()
+                        if !Task.isCancelled { bytes = measured }
+                    }
                     LabeledContent("Resolved", value: sync.resolved, format: .number)
                         .padding(.top, 4)
                     LabeledContent("No Match", value: sync.unmatched, format: .number)

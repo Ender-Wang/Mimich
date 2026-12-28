@@ -83,6 +83,12 @@ Choose **Reset to Automatic** to remove a correction, including offline. Correct
 
 Once coverage is complete, **Sync Now** also rechecks results classified as general areas. Choose **Rebuild Place Cache** to include previously accepted landmarks and older names without a classification, or use the picker to correct one name immediately.
 
+## Local storage
+
+Open **Settings → Storage** to see how much space Mimich uses across accounts. Hover over a segment or focus its label for the size and percentage. Click the segment or label to jump to the corresponding section. Its heading lights up briefly, which helps distinguish **Offline Access** and **Other** when both fit at the bottom of the window.
+
+The **Library Index** total already includes asset details and cached place names. **Other** includes manual place corrections, widgets, Finder data and remaining app support files. Cache actions apply to the current account.
+
 ## Privacy and limits
 
 Ordinary media uses the existing 4 GB HTTP disk cache and 512 MB decoded-image cache. Locked media uses only the view's ephemeral session and SwiftUI image state. Per-ID eviction removes ordinary cached media when moving it into Locked Folder, including stale in-flight completions. Other cached assets are retained.

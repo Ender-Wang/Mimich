@@ -110,6 +110,7 @@ struct ManagedMediaSettings: View {
             if selection.wrappedValue == -1 {
                 LabeledContent("Custom Limit") {
                     Button("\(cache.limitGB) GB…") { selection.wrappedValue = -1 }
+                        .mimichLabelHover()
                 }
             }
             LabeledContent("Status") {
@@ -125,7 +126,6 @@ struct ManagedMediaSettings: View {
                 LabeledContent("Fallback Copies") { Text(usage.fallbacks, format: .number) }
             }
             MediaStorageBar(usage: usage, limit: budget)
-            LabeledContent("Free Disk Space") { space(usage.free) }
             MediaEstimate(title: "Per 1,000 \(photoTitle)", sample: usage.thumbnails, eligible: usage.eligiblePhotos, unit: 1000)
             MediaEstimate(title: "Per 100 \(videoTitle)", sample: usage.posters, eligible: usage.eligibleVideos, unit: 100)
             LabeledContent("Estimated Library Size") {
@@ -140,23 +140,28 @@ struct ManagedMediaSettings: View {
             HStack {
                 if cache.enabled {
                     Button(cache.paused ? "Resume" : "Pause") { cache.setPaused(!cache.paused) }
+                        .mimichLabelHover()
                     Button("Sync Now") { cache.sync(retryFallbacks: true) }
+                        .mimichLabelHover()
                         .disabled(cache.paused || cache.busy)
-                    Button("Rebuild…") { confirmRebuild = true }
+                    Button("Rebuild Media Cache") { confirmRebuild = true }
+                        .mimichLabelHover()
                         .disabled(!cache.canRebuild)
                 }
-                #if DEBUG
-                if MediaSourceTrace.enabled {
-                    Button("Copy Cache Diagnostics") {
-                        let report = cache.diagnosticSummary + "\n" + MediaSourceTrace.summary
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(report, forType: .string)
-                    }
-                }
-                #endif
                 Spacer()
                 Button("Clear Media Cache…") { confirmClear = true }
+                    .mimichLabelHover(destructive: true)
             }
+            #if DEBUG
+            if MediaSourceTrace.enabled {
+                Button("Copy Cache Diagnostics") {
+                    let report = cache.diagnosticSummary + "\n" + MediaSourceTrace.summary
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(report, forType: .string)
+                }
+                .mimichLabelHover()
+            }
+            #endif
         } header: {
             SettingsHeading.mediaCache
         } footer: {
@@ -185,7 +190,7 @@ struct ManagedMediaSettings: View {
         }
         .alert("Rebuild Media Cache?", isPresented: $confirmRebuild) {
             Button("Cancel", role: .cancel) {}
-            Button("Rebuild") { cache.rebuild() }
+            Button("Rebuild Media Cache") { cache.rebuild() }
         } message: {
             Text("Check this account’s cached media and download missing or damaged files within the storage limit. Usable copies will stay available.")
         }
@@ -235,9 +240,6 @@ private struct MediaEstimate: View {
 private struct MediaStorageBar: View {
     let usage: MediaUsage
     let limit: Int64
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovered: Kind?
-    @FocusState private var focused: Kind?
 
     private enum Kind: Hashable { case photos, videos, remaining }
 
@@ -286,40 +288,60 @@ private struct MediaStorageBar: View {
     }
 
     var body: some View {
-        let parts = segments
+        StorageBar<Kind>(title: "Media Cached", summary: summary, parts: segments.map {
+            .init(id: $0.id, title: $0.title, color: $0.color, bytes: $0.bytes, detail: $0.detail)
+        })
+    }
+}
+
+struct StorageBar<Kind: Hashable>: View {
+    struct Part: Identifiable {
+        let id: Kind
+        let title: LocalizedStringKey
+        let color: Color
+        let bytes: Int64
+        let detail: Text
+    }
+
+    let title: LocalizedStringKey
+    let summary: Text
+    let parts: [Part]
+    var navigate: ((Kind) -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered: Kind?
+    @FocusState private var focused: Kind?
+
+    var body: some View {
         let selected = parts.first { $0.id == (hovered ?? focused) }
-        let scale = max(1, usage.bytes + usage.remaining(limit: limit))
+        let scale = max(1, parts.reduce(0) { $0 + $1.bytes })
         VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text("Media Cached")
-                Spacer()
-                summary.foregroundStyle(.secondary).monospacedDigit()
-            }
-            .accessibilityElement(children: .combine)
-            .opacity(selected == nil ? 1 : 0)
-            .overlay {
-                if let selected {
-                    HStack(spacing: 6) {
-                        Text(selected.title).fontWeight(.medium)
-                        selected.detail
+            Text(title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(selected == nil ? 1 : 0)
+                .overlay {
+                    if let selected {
+                        HStack(spacing: 6) {
+                            Text(selected.title).fontWeight(.medium)
+                            selected.detail
+                        }
+                        .font(.caption)
+                        .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(.regularMaterial, in: Capsule())
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
                     }
-                    .font(.caption)
-                    .lineLimit(1)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .background(.regularMaterial, in: Capsule())
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
                 }
-            }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: selected?.id)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: selected?.id)
             GeometryReader { proxy in
                 HStack(spacing: 0) {
                     ForEach(parts) { part in
                         part.color
                             .frame(width: proxy.size.width * CGFloat(part.bytes) / CGFloat(scale))
                             .onHover { hover(part.id, $0) }
+                            .onTapGesture { navigate?(part.id) }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -329,24 +351,37 @@ private struct MediaStorageBar: View {
             }
             .frame(height: 14)
             .accessibilityHidden(true)
-            HStack(spacing: 14) {
-                ForEach(parts) { part in
-                    HStack(spacing: 5) {
-                        Circle().fill(part.color).frame(width: 8, height: 8)
-                        Text(part.title)
+            StorageBarCaption(size: summary) {
+                HStack(spacing: navigate == nil ? 14 : 10) {
+                    ForEach(parts) { part in
+                        Group {
+                            if let navigate {
+                                Button { navigate(part.id) } label: { legend(part) }
+                                    .buttonStyle(.plain)
+                            } else {
+                                legend(part).focusable()
+                            }
+                        }
+                        .onHover { hover(part.id, $0) }
+                        .focused($focused, equals: part.id)
+                        .accessibilityLabel(Text(part.title))
+                        .accessibilityValue(part.detail)
                     }
-                    .contentShape(Rectangle())
-                    .onHover { hover(part.id, $0) }
-                    .focusable()
-                    .focused($focused, equals: part.id)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(part.title))
-                    .accessibilityValue(part.detail)
                 }
+                .font(.caption)
+                .foregroundStyle(.primary)
             }
-            .font(.caption)
         }
         .padding(.vertical, 3)
+    }
+
+    private func legend(_ part: Part) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(part.color).frame(width: 8, height: 8)
+            Text(part.title)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     private func hover(_ id: Kind, _ active: Bool) {

@@ -290,6 +290,12 @@ final class PlaceSync {
     var unmatched: Int { plan.unmatched }
     var pendingRefresh: Int { plan.refreshing }
     var checked: Int { resolved + unmatched - pendingRefresh }
+
+    func cacheBytes() async -> Int64? {
+        guard let lease else { return nil }
+        return try? await store.metadataBytes(.place, lease: lease)
+    }
+
     var retry: Date? { [options.retry, options.serverDeadline].compactMap { $0 }.max() }
 
     init(store: LibraryIndexStore, photon: PhotonPlaceLookup, offline: Bool) {

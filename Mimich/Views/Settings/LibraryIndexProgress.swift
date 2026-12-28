@@ -76,6 +76,7 @@ struct LibraryIndexButton: View {
                         settingsTab = SettingsHeading.libraryIndex.rawValue
                         openSettings()
                     }
+                    .mimichLabelHover()
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -87,9 +88,11 @@ struct LibraryIndexButton: View {
 struct LibraryIndexSettings: View {
     let session: AccountServices
     @State private var clearError: String?
+    @State private var detailBytes: Int64?
 
     var body: some View {
-        if let sync = session.libraryIndex?.background {
+        if let index = session.libraryIndex {
+            let sync = index.background
             Section {
                 LibraryIndexSummary(sync: sync)
                 LabeledContent("Last Synced") {
@@ -99,7 +102,7 @@ struct LibraryIndexSettings: View {
                         Text("Never")
                     }
                 }
-                LibraryIndexAction(sync: sync).mimichLabelHover()
+                LibraryIndexAction(sync: sync)
             } header: {
                 SettingsHeading.libraryIndex
             } footer: {
@@ -107,6 +110,21 @@ struct LibraryIndexSettings: View {
             }
 
             Section {
+                let saved = sync.coverage
+                VStack(alignment: .leading, spacing: 8) {
+                    StorageProgressHeader(title: Text("Asset Details"),
+                                          fraction: saved.assets > 0 ? min(1, Double(saved.details) / Double(saved.assets)) : nil,
+                                          active: sync.active)
+                    StorageBarCaption(size: detailBytes.map { Text($0, format: .byteCount(style: .decimal)) } ?? Text("—")) {
+                        Text("\(saved.details.formatted()) of \(saved.assets.formatted()) assets with saved details")
+                    }
+                }
+                .monospacedDigit()
+                .frame(maxWidth: .infinity)
+                .task(id: StorageSample(sync.coverage.details, updating: sync.active)) {
+                    let bytes = try? await index.store.metadataBytes(.detail, lease: index.lease)
+                    if !Task.isCancelled { detailBytes = bytes }
+                }
                 Button("Clear Cached Details and Places") {
                     Task {
                         clearError = nil
@@ -114,13 +132,38 @@ struct LibraryIndexSettings: View {
                         catch { clearError = error.localizedDescription }
                     }
                 }
+                .mimichLabelHover(destructive: true)
                 if let clearError { Text(clearError).foregroundStyle(.secondary) }
             } header: {
                 SettingsHeading.metadata
             } footer: {
-                Text("Mimich saves asset details and place names for offline viewing. Clearing them leaves cached photos and videos intact.")
+                Text("The Library Index size includes asset details and cached place names. Clearing them leaves cached photos and videos intact.")
             }
         }
+    }
+}
+
+// Sample shared database records in batches during sync and once more when it stops.
+enum StorageSample: Equatable {
+    case updating(Int), saved(Int)
+
+    init(_ count: Int, updating: Bool) {
+        self = updating ? .updating(count / 500) : .saved(count)
+    }
+}
+
+struct StorageBarCaption<Content: View>: View {
+    let size: Text
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            content
+            Spacer(minLength: 8)
+            size.monospacedDigit().fixedSize()
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
     }
 }
 
@@ -167,18 +210,19 @@ private struct LibraryIndexSummary: View {
                                   count: months.map { "\($0.completed.formatted()) / \($0.total.formatted())" },
                                   active: sync.active)
                 .id(sync.phase)
-            Group {
+            StorageBarCaption(size: Text(saved.bytes, format: .byteCount(style: .decimal))) {
                 if let total = sync.total {
                     Text("\(saved.assets.formatted()) of \(total.formatted()) assets indexed")
                 } else {
                     Text("\(saved.assets.formatted()) assets indexed")
                 }
-                if sync.skipped > 0 {
-                    LabeledContent("Skipped Months", value: sync.skipped.formatted())
-                }
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .help("Library Index database size, including asset details and cached place names.")
+            if sync.skipped > 0 {
+                LabeledContent("Skipped Months", value: sync.skipped.formatted())
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             LibraryIndexCoverageRows(saved: saved)
             if sync.albumsTotal > 0 {
                 LabeledContent("Albums", value: "\(sync.albumsIndexed.formatted()) / \(sync.albumsTotal.formatted())")
@@ -201,7 +245,6 @@ private struct LibraryIndexSummary: View {
             }
             LabeledContent("With Location", value: saved.locations.formatted())
             LabeledContent("Stacks", value: saved.stacks.formatted())
-            LabeledContent("Database", value: saved.bytes, format: .byteCount(style: .decimal))
         }
         .monospacedDigit()
         .frame(maxWidth: .infinity)
@@ -228,15 +271,17 @@ private struct LibraryIndexAction: View {
 
     var body: some View {
         switch sync.phase {
-        case .checking, .indexing: Button("Pause") { sync.pause() }
-        case .paused: Button("Resume") { sync.sync() }
-        case .incomplete, .failed: Button("Retry") { sync.sync() }
+        case .checking, .indexing: Button("Pause") { sync.pause() }.mimichLabelHover()
+        case .paused: Button("Resume") { sync.sync() }.mimichLabelHover()
+        case .incomplete, .failed: Button("Retry") { sync.sync() }.mimichLabelHover()
         case .idle: EmptyView()
         case .current:
             HStack {
                 Button("Sync Now") { sync.refresh(.manual) }
+                    .mimichLabelHover()
                     .help("Check for library changes and fill missing details.")
                 Button("Rebuild Index") { sync.sync(recheckAll: true) }
+                    .mimichLabelHover()
                     .help("Recheck every month and refresh metadata while keeping the current index and cached media available.")
             }
         }

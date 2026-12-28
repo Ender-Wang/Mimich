@@ -35,6 +35,12 @@ def fixture():
     yield section(account, "struct AccountOperationStatus", "struct AccountSwitcherView")
     general = (views / "Settings/SettingsView.swift").read_text()
     yield general[:general.index("struct StorageSettingsView:")]
+    yield (views.parent / "App/StorageFootprint.swift").read_text()
+    progress = (views / "Settings/LibraryIndexProgress.swift").read_text()
+    yield section(progress, "struct StorageBarCaption", "struct StorageProgressHeader")
+    for name, start in [("ManagedMediaSettings", "struct StorageBar<"), ("StorageOverview", "struct StorageOverviewBar:")]:
+        source = (views / f"Settings/{name}.swift").read_text()
+        yield source[source.index(start):]
     yield from paging(nav)
     yield from browsing()
     for file in sorted((ui / "Fixture").glob("*.swift")):

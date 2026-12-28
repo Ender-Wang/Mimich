@@ -18,6 +18,7 @@ hover = ['Mimich/Views/MimichControlStyle.swift', 'Mimich/Views/MimichHoverRevea
 cases = {
     'photon': [f'Mimich/API/Photon{name}.swift' for name in ('Endpoint', 'PlaceLookup', 'Response')] + ['Tests/PhotonChecks.swift'],
     'storage-sizes': ['Shared/ImmichByteCount.swift', 'Tests/ImmichByteCountChecks.swift'],
+    'storage-overview': [app('StorageFootprint'), 'Tests/StorageFootprintChecks.swift'],
     'password-banner': api + ['Tests/PasswordBannerChecks.swift'],
     'metadata-state': models + ['Mimich/API/Models+Metadata.swift', app('MetadataState'), 'scripts/verify-metadata-state.swift'],
     'admin-refresh': models + ['Mimich/API/Models+Admin.swift', 'Mimich/API/ImmichClient+Admin.swift', app('AdminModel'), 'scripts/check-admin-refresh.swift'],

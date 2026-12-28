@@ -76,7 +76,7 @@ final class InteractionTests: XCTestCase {
         XCTAssertTrue(general.waitForExistence(timeout: 3))
         let original = general.frame
         XCTAssertFalse(window.buttons["Updates"].exists)
-        for (tab, title) in [("Account", "Profile"), ("Library", "Sharing"), ("Storage", "Library Index"),
+        for (tab, title) in [("Account", "Profile"), ("Library", "Sharing"), ("Storage", "Storage Overview"),
                              ("Connections", "Servers"), ("General", "Updates")] {
             window.buttons[tab].firstMatch.click()
             let scroll = window.scrollViews.firstMatch
@@ -87,6 +87,13 @@ final class InteractionTests: XCTestCase {
             XCTAssertEqual(general.frame, original)
             XCTAssertFalse(scroll.buttons[title].exists)
             capture("settings-" + tab)
+            if tab == "Storage" {
+                let other = scroll.buttons["Other"].firstMatch
+                XCTAssertTrue(other.wait(for: \.isHittable, toEqual: true, timeout: 3))
+                other.click()
+                let details = scroll.staticTexts["App Support and Caches"].firstMatch
+                XCTAssertTrue(details.wait(for: \.isHittable, toEqual: true, timeout: 3))
+            }
         }
     }
 

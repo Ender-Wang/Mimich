@@ -60,8 +60,22 @@ func checkSettings() {
     open("finder", "connections")
     open("security", "account")
     open("storage", "storage")
+    let top = StorageSettingsView.headingY[.storageOverview]!
+    // Only the first section has the form's 20 pt top margin.
+    func atTop(_ heading: SettingsHeading) -> Bool {
+        guard let y = StorageSettingsView.headingY[heading] else { return false }
+        return (top - 20...top).contains(y)
+    }
+    // A matching ForEach ID used to stop the scroll on the bar, only 92 points down.
+    scene.click(100, top + 80)
+    waitFor("media-heading") { atTop(.mediaCache) }
     // Details can be requested while the user is already looking at Storage.
     open("libraryIndex", "storage")
+    waitFor("index-heading") { atTop(.libraryIndex) }
+    open("general", "general")
+    open("storage", "storage")
+    scene.click(70, top + 101)
+    waitFor("media-legend") { atTop(.mediaCache) }
     open("updates", "general")
     // Exercise a load that outlasts the page animation, even on fast hosts.
     service.loadDelay = .milliseconds(800)

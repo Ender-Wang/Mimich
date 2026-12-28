@@ -126,6 +126,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
 struct AccountSettingsTabs: View {
     static let selectionKey = "settingsTab"
     @Environment(AppModel.self) private var app
+    @State private var highlightedSection: SettingsHeading?
     @AppStorage(selectionKey) private var tab = SettingsPane.general.rawValue
     @AppStorage(MimichAppearance.key) private var appearance = MimichAppearance.system
 
@@ -193,7 +194,7 @@ struct AccountSettingsTabs: View {
                             .id(ObjectIdentifier(session))
                         }
                     case .storage:
-                        StorageSettingsView()
+                        StorageSettingsView(scroll: proxy)
                     case .connections:
                         AccountSwitcherView()
                         if let session = app.services {
@@ -205,6 +206,13 @@ struct AccountSettingsTabs: View {
                     }
                 }
                 .formStyle(.grouped)
+                .environment(\.settingsHighlight, $highlightedSection)
+                .task(id: highlightedSection) {
+                    guard highlightedSection != nil else { return }
+                    do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+                    highlightedSection = nil
+                }
+                .onDisappear { highlightedSection = nil }
                 .suppressHoverWhileScrolling()
                 // React both to a new shortcut within the visible pane and to delayed headings.
                 .transformPreference(SettingsHeadings.self) { [tab] headings in
@@ -213,11 +221,29 @@ struct AccountSettingsTabs: View {
                 .onPreferenceChange(SettingsHeadings.self) { headings in
                     guard SettingsPane(rawValue: tab) == nil, let target = headings.first,
                           target.rawValue == tab, target.pane == pane else { return }
-                    proxy.scrollTo(target, anchor: .top)
+                    proxy.scrollTo(target.scrollID, anchor: .top)
                     tab = target.pane.rawValue
                 }
             }
         }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var settingsHighlight: Binding<SettingsHeading?> = .constant(nil)
+}
+
+// The last few headings can share the same final scroll offset.
+private struct SettingsHeadingBackground: View {
+    let heading: SettingsHeading
+    @Environment(\.settingsHighlight) private var highlight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let selected = highlight.wrappedValue == heading
+        Capsule()
+            .fill(selected ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.08))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: selected)
     }
 }
 
@@ -233,15 +259,19 @@ enum SettingsHeading: String, View {
     case appearance = "general", playback, input, updates
     case profile = "account", security, usage, notifications
     case features = "preferences", downloads, sharing
-    case libraryIndex, metadata, placeCache, mediaCache, browsingCache, offlineAccess
+    case storageOverview, libraryIndex, metadata, placeCache, mediaCache, browsingCache, offlineAccess, otherStorage
     case servers = "accounts", maps, finder, crosslink
+
+    // The overview's ForEach views already register SettingsHeading values as scroll targets.
+    // Give only the actual section headings this identity.
+    var scrollID: String { "settings.section.\(rawValue)" }
 
     fileprivate var pane: SettingsPane {
         switch self {
         case .appearance, .playback, .input, .updates: .general
         case .profile, .security, .usage, .notifications: .account
         case .features, .downloads, .sharing: .library
-        case .libraryIndex, .metadata, .placeCache, .mediaCache, .browsingCache, .offlineAccess: .storage
+        case .storageOverview, .libraryIndex, .metadata, .placeCache, .mediaCache, .browsingCache, .offlineAccess, .otherStorage: .storage
         case .servers, .maps, .finder, .crosslink: .connections
         }
     }
@@ -251,6 +281,8 @@ enum SettingsHeading: String, View {
         case .appearance: "Appearance"
         case .playback: "Photos and Video"
         case .input: "Input"
+        case .storageOverview: "Storage Overview"
+        case .otherStorage: "Other"
         case .metadata: "Metadata"
         case .placeCache: "Place Cache"
         case .mediaCache: "Media Cache"
@@ -278,11 +310,11 @@ enum SettingsHeading: String, View {
             .foregroundStyle(.primary)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(.primary.opacity(0.08), in: Capsule())
+            .background { SettingsHeadingBackground(heading: self) }
             .accessibilityAddTraits(.isHeader)
             .traceMimichElement(.settingsSection)
             .padding(.leading, -10) // Align the capsule with the grouped form's card edge.
-            .id(self)
+            .id(scrollID)
             .preference(key: SettingsHeadings.self, value: [self])
     }
 }

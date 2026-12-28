@@ -63,13 +63,28 @@ extension View {
 }
 
 struct StorageSettingsView: View {
+    let scroll: ScrollViewProxy
+    static var headingY: [SettingsHeading: CGFloat] = [:]
+
+    private func heading(_ section: SettingsHeading) -> some View {
+        section.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+            Self.headingY[section] = $0
+        }
+    }
+
     var body: some View {
-        Section { Text("Indexed photos") } header: { SettingsHeading.libraryIndex }
+        Section {
+            let size = StorageFootprint(media: 1_000_000_000, browsing: 250_000_000, index: 99_000_000, finder: 500)
+            StorageOverviewBar(scroll: scroll, footprint: size, failed: false)
+            LabeledContent("Available on Mac", value: "40 GB")
+        } header: { heading(.storageOverview) }
+        Section { Text("Indexed photos").frame(height: 450) } header: { heading(.libraryIndex) }
         Section { Text("Cached details") } header: { SettingsHeading.metadata }
         Section { Text("Indexed Assets with GPS") } header: { SettingsHeading.placeCache }
-        Section { Text("Keep Offline") } header: { SettingsHeading.mediaCache }
+        Section { Text("Keep Offline").frame(height: 620) } header: { heading(.mediaCache) }
         Section { Text("Storage Used") } header: { SettingsHeading.browsingCache }
         Section { Text("Maps") } header: { SettingsHeading.offlineAccess }
+        Section { Text("App Support and Caches") } header: { SettingsHeading.otherStorage }
     }
 }
 struct MacNotificationPreference: View {
