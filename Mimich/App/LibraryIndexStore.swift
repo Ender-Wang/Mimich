@@ -131,6 +131,8 @@ actor LibraryIndexStore {
 
     nonisolated let mediaDirectory: URL
     nonisolated let placeChoicesURL: URL
+    nonisolated let downloadHistoryURL: URL
+    nonisolated let downloadFolderKey: String
     let mediaSpace: (@Sendable (URL) throws -> (free: Int64, available: Int64))?
     private let directory: URL
     nonisolated let pauseKey: String
@@ -142,6 +144,8 @@ actor LibraryIndexStore {
     init(authorization: UUID, account: String, owner: String, base: URL = URL.applicationSupportDirectory,
          mediaBase: URL? = nil, mediaSpace: (@Sendable (URL) throws -> (free: Int64, available: Int64))? = nil) {
         self.mediaSpace = mediaSpace
+        downloadHistoryURL = base.appending(path: "Mimich/Downloads/\(authorization.uuidString).json")
+        downloadFolderKey = "downloads.folder.\(authorization.uuidString)"
         placeChoicesURL = base.appending(path: "Mimich/PlaceChoices/\(authorization.uuidString).json")
         mediaDirectory = (mediaBase ?? base).appending(path: "Mimich/Media/\(authorization.uuidString)", directoryHint: .isDirectory)
         directory = base.appending(path: "Mimich/LibraryIndex/\(authorization.uuidString)", directoryHint: .isDirectory)
@@ -154,6 +158,10 @@ actor LibraryIndexStore {
         retired = true
         UserDefaults.standard.removeObject(forKey: pauseKey)
         UserDefaults.standard.removeObject(forKey: pauseKey + ".places")
+        UserDefaults.standard.removeObject(forKey: downloadFolderKey)
+        if FileManager.default.fileExists(atPath: downloadHistoryURL.path) {
+            try FileManager.default.removeItem(at: downloadHistoryURL)
+        }
         if FileManager.default.fileExists(atPath: placeChoicesURL.path) {
             try FileManager.default.removeItem(at: placeChoicesURL)
         }

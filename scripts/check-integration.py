@@ -26,9 +26,12 @@ cases = {
     'collection-crossfade': ['Mimich/Views/MimichCollectionCrossfade.swift', 'Tests/CollectionCrossfadeChecks.swift'],
     'paging-and-services': api + ['Mimich/Views/BrowsePosition.swift', app('LibraryIndex'), app('PlaceSync'), app('LibraryIndexStore'), app('ManagedMediaStore'), app('ManagedMediaSync'), app('LibraryIndexSync'), app('LibraryCollections'), app('CatalogBrowser'), app('OfflineMaps')] + [app(s) for s in [
         'WindowBrowsing', 'AlbumsArrangement', 'PeopleArrangement', 'PlacesArrangement', 'SharedLinksArrangement', 'GridShow',
+        'DownloadQueue', 'DownloadDelivery',
         'DuplicatesArrangement', 'ExploreClustering', 'AppModel', 'AssetGridModel', 'MemoryPlayback', 'GridArrangement', 'TimelineGrouping', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel']] + [support('MediaQuality'), support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'Mimich/Views/MimichPerformanceTrace.swift', 'scripts/check-search-paging.swift'],
-    'managed-media-sync': api + [app('LibraryIndexStore'), support('MediaQuality'), app('ManagedMediaStore'), app('ManagedMediaSync'), 'Tests/ManagedMediaSyncChecks.swift'],
+    'managed-media-sync': api + [app('LibraryIndexStore'), support('MediaQuality'), app('ManagedMediaStore'), app('ManagedMediaSync'), 'Tests/MediaFixture.swift', 'Tests/ManagedMediaSyncChecks.swift'],
     'managed-media': [app('LibraryIndexStore'), support('MediaQuality'), app('ManagedMediaStore'), 'Tests/ManagedMediaChecks.swift'],
+    'downloads': api + [app('LibraryIndexStore'), support('MediaQuality'), app('ManagedMediaStore'),
+                        app('DownloadDelivery'), app('DownloadQueue'), 'Tests/MediaFixture.swift', 'Tests/DownloadChecks.swift'],
     'library-index': [app('LibraryIndexStore'), 'Tests/LibraryIndexChecks.swift'],
     'offline-maps': [app('LibraryIndexStore'), app('OfflineMaps'), 'Tests/OfflineMapChecks.swift'],
     'navigation-scroll': ['Mimich/Views/NavigationScrollState.swift', 'Tests/NavigationScrollChecks.swift'],

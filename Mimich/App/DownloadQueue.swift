@@ -1,0 +1,255 @@
+import AppKit
+import Observation
+
+/// One worker per account. Persist file boundaries, never credentials, response URLs or partial bytes.
+@MainActor @Observable
+final class DownloadQueue {
+    struct Item: Identifiable, Codable {
+        enum State: String, Codable { case waiting, running, saved, failed, cancelled }
+        var id = UUID()
+        let request: DownloadRequest
+        var batch: UUID
+        var folder: String
+        var name: String
+        var state = State.waiting
+        var received: Int64 = 0
+        var total: Int64 = 0
+        var cached = false
+        var error: String?
+        var pending: Bool { state == .waiting || state == .running }
+    }
+    private struct History: Codable {
+        var items: [Item]
+        var bookmarks: [UUID: Data]
+    }
+
+    private(set) var items: [Item] = []
+    private(set) var paused = false
+    private(set) var stopped = false
+    private(set) var historyError = false
+    private(set) var successfulRuns = 0
+    @ObservationIgnored var onError: (Error) -> Void = { _ in }
+    @ObservationIgnored private var bookmarks: [UUID: Data] = [:]
+    @ObservationIgnored private var folders: [UUID: URL] = [:]
+    @ObservationIgnored private var completions: [UUID: ([URL], Int) -> Void] = [:]
+    @ObservationIgnored private var worker: Task<Void, Never>?
+    @ObservationIgnored private var attempt: UUID?
+    private let client: ImmichClient
+    private let store: LibraryIndexStore?
+    private let owner: String?
+    var pending: Int { items.count { $0.pending } }
+    var failed: Int { items.count { $0.state == .failed } }
+
+    init(client: ImmichClient, store: LibraryIndexStore?, owner: String?) {
+        self.client = client
+        self.store = store
+        self.owner = owner
+        guard let url = store?.downloadHistoryURL, FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            let history = try JSONDecoder().decode(History.self, from: Data(contentsOf: url))
+            bookmarks = history.bookmarks
+            items = history.items
+            for index in items.indices where items[index].pending {
+                items[index].state = .failed
+                items[index].error = String(localized: "Interrupted. Retry to start this file again.")
+            }
+        } catch { historyError = true }
+    }
+
+    private func save() {
+        guard !stopped, let url = store?.downloadHistoryURL else { return }
+        do {
+            let fm = FileManager.default
+            if items.isEmpty {
+                if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
+            } else {
+                try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let history = History(items: items, bookmarks: bookmarks)
+                try JSONEncoder().encode(history).write(to: url, options: .atomic)
+            }
+            historyError = false
+        } catch { historyError = true }
+    }
+
+    private func remember(_ folder: URL) -> UUID {
+        let batch = UUID()
+        folders[batch] = folder
+        bookmarks[batch] = try? folder.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        return batch
+    }
+
+    private func destination(_ batch: UUID) -> URL? {
+        if let folder = folders[batch] { return folder }
+        var stale = false
+        guard let data = bookmarks[batch], let folder = try? URL(resolvingBookmarkData: data,
+            options: [.withSecurityScope, .withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        folders[batch] = folder
+        return folder
+    }
+
+    func enqueue(_ requests: [DownloadRequest], folder: URL, onFinish: (([URL], Int) -> Void)? = nil) {
+        guard !stopped, !requests.isEmpty else { return }
+        let batch = remember(folder)
+        completions[batch] = onFinish
+        for request in requests {
+            items.append(Item(request: request, batch: batch, folder: folder.path,
+                              name: request.motionID != nil ? String(localized: "Live Photo") :
+                                  String(localized: "File \(items.count + 1)")))
+        }
+        save()
+        pump()
+    }
+
+    private func finishBatch(_ batch: UUID) {
+        guard completions[batch] != nil, !items.contains(where: { $0.batch == batch && $0.pending }),
+              let finish = completions.removeValue(forKey: batch), let folder = folders[batch] else { return }
+        let results = items.filter { $0.batch == batch }
+        let saved = results.filter { $0.state == .saved }.map { folder.appending(component: $0.name) }
+        finish(saved, results.count { $0.state == .failed })
+    }
+
+    func reveal(_ item: Item) {
+        guard !stopped, item.state == .saved, let folder = destination(item.batch) else { return }
+        let access = folder.startAccessingSecurityScopedResource()
+        defer { if access { folder.stopAccessingSecurityScopedResource() } }
+        NSWorkspace.shared.activateFileViewerSelecting([folder.appending(component: item.name)])
+    }
+
+    func retry(_ id: UUID? = nil, in folder: URL? = nil) {
+        guard !stopped else { return }
+        let batch = folder.map(remember)
+        for i in items.indices where (id == nil || items[i].id == id) &&
+            (items[i].state == .failed || (id != nil && items[i].state == .cancelled)) {
+            if let batch, let folder {
+                items[i].batch = batch
+                items[i].folder = folder.path
+            }
+            items[i].error = nil
+            items[i].received = 0
+            items[i].total = 0
+            items[i].state = .waiting
+        }
+        pruneFolders()
+        save()
+        pump()
+    }
+
+    func cancel(_ id: UUID? = nil) {
+        for i in items.indices where items[i].pending && (id == nil || id == items[i].id) {
+            if items[i].state == .running { worker?.cancel() }
+            completions[items[i].batch] = nil
+            items[i].state = .cancelled
+        }
+        if pending == 0 { paused = false }
+        save()
+    }
+
+    func remove(_ ids: Set<String>) {
+        func removed(_ item: Item) -> Bool { ids.contains(item.request.asset) || ids.contains(item.request.motionID ?? "") }
+        guard items.contains(where: { removed($0) }) else { return }
+        for item in items where removed(item) { completions[item.batch] = nil }
+        if items.contains(where: { $0.state == .running && removed($0) }) { worker?.cancel() }
+        items.removeAll { removed($0) }
+        if pending == 0 { paused = false }
+        pruneFolders()
+        save()
+    }
+
+    private func pruneFolders() {
+        let used = Set(items.map(\.batch))
+        folders = folders.filter { used.contains($0.key) }
+        bookmarks = bookmarks.filter { used.contains($0.key) }
+    }
+
+    func clear() {
+        guard pending == 0 else { return }
+        items.removeAll()
+        pruneFolders()
+        save()
+    }
+
+    func stop() {
+        stopped = true
+        worker?.cancel()
+        attempt = nil
+        folders.removeAll()
+        completions.removeAll()
+    }
+
+    func togglePause() {
+        paused.toggle()
+        if paused {
+            if let i = items.firstIndex(where: { $0.state == .running }) {
+                worker?.cancel()
+                items[i].state = .waiting
+                items[i].received = 0
+                items[i].total = 0
+            }
+        } else { pump() }
+    }
+
+    private func pump() {
+        guard !paused, !stopped, worker == nil, let i = items.firstIndex(where: { $0.state == .waiting }) else { return }
+        let token = UUID()
+        attempt = token
+        items[i].state = .running
+        let job = items[i]
+        worker = Task { [self] in
+            defer {
+                attempt = nil
+                worker = nil
+                finishBatch(job.batch)
+                pump()
+            }
+            do {
+                try Task.checkCancellation()
+                guard let folder = destination(job.batch) else { throw DownloadIssue.folder }
+                let access = folder.startAccessingSecurityScopedResource()
+                defer { if access { folder.stopAccessingSecurityScopedResource() } }
+                guard FileManager.default.isWritableFile(atPath: folder.path) else { throw DownloadIssue.folder }
+                let progress = AssetsDownloadProgress { [weak self] received, total in
+                    Task { @MainActor in
+                        guard let self, self.attempt == token, self.worker?.isCancelled == false,
+                              let i = self.items.firstIndex(where: { $0.id == job.id }) else { return }
+                        self.items[i].received = received
+                        self.items[i].total = total
+                    }
+                }
+                let file = try await DownloadDelivery.prepare(job.request, client: client, store: store, owner: owner,
+                                                              folder: folder, progress: progress) { name in
+                    guard !Task.isCancelled, let i = items.firstIndex(where: { $0.id == job.id }) else { return }
+                    items[i].name = name
+                }
+                try Task.checkCancellation()
+                guard let i = items.firstIndex(where: { $0.id == job.id }) else { return }
+                let output = try file.publish(in: folder)
+                items[i].name = output.lastPathComponent
+                items[i].folder = folder.path
+                items[i].cached = file.cached
+                items[i].received = file.bytes
+                items[i].total = file.bytes
+                items[i].state = .saved
+                save()
+                if pending == 0 && !items.contains(where: { $0.batch == job.batch && $0.state != .saved }) {
+                    successfulRuns += 1
+                }
+            } catch {
+                guard !Task.isCancelled, let i = items.firstIndex(where: { $0.id == job.id }) else { return }
+                items[i].state = .failed
+                switch error {
+                case let issue as DownloadIssue: items[i].error = issue.message
+                case ImmichError.http(let code, _): items[i].error = String(localized: "Download failed (HTTP \(code)).")
+                case ImmichError.unauthorized: items[i].error = String(localized: "Sign in again to retry.")
+                case let url as URLError where url.code == .cannotDecodeContentData:
+                    items[i].error = String(localized: "Immich returned an invalid or incomplete file.")
+                case let url as URLError: items[i].error = URLError(url.code).localizedDescription
+                case let disk as CocoaError where disk.code == .fileWriteOutOfSpace:
+                    items[i].error = String(localized: "The destination disk is full.")
+                default: items[i].error = String(localized: "Couldn’t save the file. Check the destination and try again.")
+                }
+                save()
+                onError(error)
+            }
+        }
+    }
+}

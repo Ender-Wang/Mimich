@@ -1,17 +1,6 @@
 import AppKit
 import Foundation
 
-/// URLSession writes the archive to a temporary file, keeping ZIP contents out of memory.
-final class AssetsDownloadProgress: NSObject, URLSessionDownloadDelegate, Sendable {
-    let update: @Sendable (Int64, Int64) -> Void
-    init(update: @escaping @Sendable (Int64, Int64) -> Void) { self.update = update }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        update(totalBytesWritten, totalBytesExpectedToWrite)
-    }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
-}
-
 @MainActor
 private final class AssetsDownloadCancellation: NSObject {
     var task: Task<Void, Never>?

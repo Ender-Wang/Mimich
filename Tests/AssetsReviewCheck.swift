@@ -1,7 +1,8 @@
 import Foundation
+import Synchronization
 
 // Compile with Models.swift, Models+Assets.swift, ImmichClient.swift, ImmichClient+Assets.swift,
-// and the unmodified AssetsDownloadProgress declaration extracted from AssetsDownloader.swift.
+// and the unmodified AssetsDownloadProgress declaration extracted from DownloadDelivery.swift.
 // Pass --demo to run a read-only ZIP download against the public demo. No Keychain access.
 @main struct AssetsReviewCheck {
     static func main() async throws {

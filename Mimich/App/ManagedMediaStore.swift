@@ -373,6 +373,28 @@ extension LibraryIndexStore {
         return result
     }
 
+    /// Pin the exact delivered variant for a checked export. The caller verifies the
+    /// digest off the catalog actor and copies the bytes into an independent file.
+    func exportSource(_ id: String, revision: String?, thumbhash: String?, quality: MediaQuality)
+        throws -> (file: MediaDownload, digest: String, validator: String)? {
+        guard let db = try mediaDB(create: false),
+              let row = try db.query("""
+                SELECT i.file,i.digest,i.validator,a.revision,json_extract(a.payload,'$.thumbhash')
+                FROM media.images i JOIN facets f ON f.asset=i.asset JOIN assets a ON a.id=f.asset
+                WHERE i.asset=? AND i.delivered=? AND i.movie=f.video AND i.video=f.video
+                  AND (i.delivered<>\(MediaQuality.original.rawValue) OR i.requested=i.delivered)
+                  AND i.version=\(Self.sourceVersion) AND i.bytes>0
+                """, [id, String(quality.rawValue)]).first, row[4] == (thumbhash ?? "") else { return nil }
+        // Timeline buckets often omit updatedAt. In that case require a server 304 for this rendition.
+        let confirmed = !row[3].isEmpty && row[3] == revision
+        guard confirmed || (row[3].isEmpty && !row[2].isEmpty) else { return nil }
+        let path = try file(row[0])
+        var url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        if !path.pathExtension.isEmpty { url.appendPathExtension(path.pathExtension) }
+        try FileManager.default.linkItem(at: path, to: url)
+        return (MediaDownload(url), row[1], confirmed ? "" : row[2])
+    }
+
     /// A hard link keeps the player's file available through eviction, without copying its bytes.
     func localMovie(_ id: String, onDiscard: @Sendable (String) -> Void = { _ in }) throws -> MediaDownload? {
         guard let db = try mediaDB(create: false), let row = try db.query("""

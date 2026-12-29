@@ -1,6 +1,6 @@
 import Foundation
 
-enum MediaQuality: Int, Sendable, CaseIterable {
+enum MediaQuality: Int, Sendable, CaseIterable, Codable {
     // Stable SQLite codes. The absence of an eligible row means no saved copy.
     case thumbnail = 1, preview = 2, full = 3, original = 4, poster = 5, playback = 6
 
