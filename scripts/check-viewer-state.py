@@ -63,6 +63,8 @@ struct KeyPress {
     var viewerID: String? = "a"
     var viewerDirection = 1
     var selection: Set<String> = ["a"]
+    var focusedID: String?
+    func endSelection() { selection = []; focusedID = nil }
     var ids = ["a", "b", "c"]
     var selectedItems: [AssetItem] { selection.compactMap { item($0) } }
     func open(_ id: String) { viewerID = id; selection = [id] }
@@ -204,6 +206,12 @@ harness += r'''
         grid.model.viewerID = nil
         grid.model.selection = []
         assert(grid.handleKey(KeyPress(key: .space)) == .ignored)
+        grid.model.focusedID = "c"
+        assert(grid.handleKey(KeyPress(key: .escape)) == .handled && grid.model.focusedID == nil)
+        grid.model.focusedID = "b"
+        assert(grid.handleKey(KeyPress(key: .return)) == .handled && grid.model.viewerID == "b")
+        grid.model.viewerID = nil
+        grid.model.focusedID = nil
         grid.model.selection = ["b"]
         for modifier in [PressModifiers.option, .command, .control, .shift] {
             assert(grid.handleKey(KeyPress(key: .space, modifiers: modifier)) == .ignored)

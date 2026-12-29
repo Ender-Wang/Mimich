@@ -2538,6 +2538,19 @@ private extension LibraryIndexStore {
             PagingProtocol.holdMonth.withLock { $0 = forward ? "2026-02-01" : "2026-03-01" }
             await model.reload()
             while model.item(start) == nil || PagingProtocol.delayed.withLock({ $0 == nil }) { await Task.yield() }
+            model.click(start, flags: [])
+            assert(model.currentAssetID == start && model.selection.isEmpty && model.downloadItems.isEmpty)
+            assert(model.backdropAssetID == start)
+            model.open(start)
+            assert(model.backdropAssetID == nil)
+            assert(model.downloadItems.map(\.id) == [start])
+            model.viewerID = nil
+            assert(model.focusedID == start && model.downloadItems.isEmpty)
+            model.toggleSelection(start)
+            assert(model.currentAssetID == start && model.backdropAssetID == nil)
+            assert(model.focusedID == nil && model.downloadItems.map(\.id) == [start])
+            model.toggleSelection(start)
+            assert(model.selection.isEmpty && model.currentAssetID == nil)
             model.selection = [start]
             let move = Task { await model.move(direction, extending: false) }
             for _ in 0..<30 { await Task.yield() }
@@ -2546,7 +2559,7 @@ private extension LibraryIndexStore {
             PagingProtocol.holdMonth.withLock { $0 = nil }
             held.finishDelayed()
             await move.value
-            assert(model.selection.isEmpty, "An arrow must not select a different month after its anchor was removed")
+            assert(model.selection.isEmpty && model.focusedID == nil, "An arrow must not move to a different month after its anchor was removed")
         }
         for reload in [false, true] {
             PagingProtocol.holdMonth.withLock { $0 = "2026-02-01" }

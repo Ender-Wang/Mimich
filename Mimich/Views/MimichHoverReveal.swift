@@ -1,6 +1,6 @@
 import SwiftUI
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     @Entry var mediaHovered = false
 }
 

@@ -9,23 +9,27 @@ struct AlbumSelectionMenu: View {
 
     var body: some View {
         Menu {
-            Button("New Album with Selection…") { session.albumActions.newAlbum(ids: ids, model: model) }
+            Button("New Album with Selection…", systemImage: "folder.badge.plus") {
+                session.albumActions.newAlbum(ids: ids, model: model)
+            }
+            .labelStyle(.titleAndIcon)
             Divider()
             ForEach(session.albums.filter { $0.canEdit(session.user?.id) }) { album in
-                Button(album.albumName) {
+                Button(album.albumName, systemImage: "rectangle.stack") {
                     session.albumActions.perform(session: session, albumID: album.id) {
                         try await session.client.changeAlbumAssets(album.id, ids: ids)
                     }
                 }
             }
+            .labelStyle(.titleAndIcon)
         } label: { Label("Add to Album", systemImage: "rectangle.stack.badge.plus") }
         .disabled(ids.isEmpty || model?.source == .trash)
         if let id = model?.source.albumID {
-            Button("Remove from Album") {
+            Button("Remove from Album", systemImage: "rectangle.stack.badge.minus") {
                 session.albumActions.perform(session: session, albumID: id) { try await model?.removeFromAlbum(ids) }
             }
             .disabled(ids.isEmpty || session.albumActions.details[id]?.canEdit(session.user?.id) != true)
-            let cover = Button("Use as Album Cover") {
+            let cover = Button("Use as Album Cover", systemImage: "photo") {
                 guard let assetID = ids.first else { return }
                 session.albumActions.perform(session: session, albumID: id, reloadTimeline: false) {
                     _ = try await session.client.updateAlbum(id, AlbumUpdate(albumThumbnailAssetId: assetID))

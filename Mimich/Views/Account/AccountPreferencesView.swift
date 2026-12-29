@@ -54,8 +54,21 @@ struct AccountPreferencesView: View {
             }
         }
 
+        if !notificationsOnly && (session.libraryIndex != nil || (loaded && draft.download != nil)) {
+            Section {
+                if let store = session.libraryIndex?.store {
+                    DownloadFolderSetting(key: store.downloadFolderKey)
+                }
+                if loaded && draft.download != nil { archiveOptions }
+            } header: {
+                SettingsHeading.downloads
+            } footer: {
+                if session.libraryIndex != nil {
+                    Text("Downloads and original exports start in this folder for this account on this Mac. You can choose a different folder for each batch.")
+                }
+            }
+        }
         if !notificationsOnly && loaded {
-            if draft.download != nil { downloads }
             Section {
                 AccountFeaturePreference(title: "Shared Links", value: $draft.sharedLinks)
                 Link("Manage Partner Sharing in Immich", destination: session.client.serverURL.appending(path: "user-settings"))
@@ -112,23 +125,19 @@ struct AccountPreferencesView: View {
         }
     }
 
-    private var downloads: some View {
-        Section {
-            TextField("Archive Size (GiB)", value: Binding(
-                get: { Double(draft.download?.archiveSize ?? 4_294_967_296) / 1_073_741_824 },
-                set: { value in
-                    // Leaving the field commits the rounded number it shows; that isn't a change.
-                    let current = Double(draft.download?.archiveSize ?? 4_294_967_296) / 1_073_741_824
-                    guard value.isFinite, abs(value - current) > 0.001 else { return }
-                    draft.download?.archiveSize = Int64(min(max(value, 0.01), 8192) * 1_073_741_824)
-                }), format: .number)
+    @ViewBuilder private var archiveOptions: some View {
+        TextField("Archive Size (GiB)", value: Binding(
+            get: { Double(draft.download?.archiveSize ?? 4_294_967_296) / 1_073_741_824 },
+            set: { value in
+                // Leaving the field commits the rounded number it shows; that isn't a change.
+                let current = Double(draft.download?.archiveSize ?? 4_294_967_296) / 1_073_741_824
+                guard value.isFinite, abs(value - current) > 0.001 else { return }
+                draft.download?.archiveSize = Int64(min(max(value, 0.01), 8192) * 1_073_741_824)
+            }), format: .number)
+            .mimichRowHover()
+        if draft.download?.includeEmbeddedVideos != nil {
+            Toggle("Include Embedded Videos", isOn: Binding(get: { draft.download?.includeEmbeddedVideos ?? false }, set: { draft.download?.includeEmbeddedVideos = $0 }))
                 .mimichRowHover()
-            if draft.download?.includeEmbeddedVideos != nil {
-                Toggle("Include Embedded Videos", isOn: Binding(get: { draft.download?.includeEmbeddedVideos ?? false }, set: { draft.download?.includeEmbeddedVideos = $0 }))
-                    .mimichRowHover()
-            }
-        } header: {
-            SettingsHeading.downloads
         }
     }
 

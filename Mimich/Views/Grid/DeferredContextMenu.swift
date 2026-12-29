@@ -10,5 +10,5 @@ extension View {
 private struct DeferredMenuItems<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
-    var body: some View { content() }
+    var body: some View { content().labelStyle(.titleAndIcon) }
 }

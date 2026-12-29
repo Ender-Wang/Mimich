@@ -90,7 +90,7 @@ struct ViewerContextMenu: View {
     let model: AssetGridModel
     let asset: AssetItem
     var body: some View {
-        Button("Show in All Photos") {
+        Button("Show in All Photos", systemImage: "photo.on.rectangle.angled") {
             if !model.selection.contains(asset.id) { model.selection = [asset.id] }
             ViewerState.showInLibrary(id: asset.id, model: model, session: session)
         }

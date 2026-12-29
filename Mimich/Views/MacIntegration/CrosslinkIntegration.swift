@@ -158,11 +158,11 @@ struct CrosslinkMenuItems: View {
     var body: some View {
         let server = session.client.serverURL.absoluteString
         if webLinks {
-            Button("Open in Immich") {
+            Button("Open in Immich", systemImage: "safari") {
                 if let url = URL(string: Crosslink.webAddress(item, server: server)) { NSWorkspace.shared.open(url) }
             }
             if includeCopy {
-                Button("Copy Immich Link") {
+                Button("Copy Immich Link", systemImage: "link") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(Crosslink.webAddress(item, server: server), forType: .string)
                 }

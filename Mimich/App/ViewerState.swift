@@ -61,7 +61,7 @@ final class ViewerState: NSObject, NSWindowDelegate {
             await model.loadIfNeeded()
             if model.viewerID == nil {
                 if model.sections.first?.assets == nil { await model.viewerLoadSection(0) }
-                model.viewerID = model.sections.flatMap { $0.assets ?? [] }.first { model.selection.contains($0.id) }?.id ?? model.sections.first?.assets?.first?.id
+                model.viewerID = model.focusedID ?? model.sections.flatMap { $0.assets ?? [] }.first { model.selection.contains($0.id) }?.id ?? model.sections.first?.assets?.first?.id
             }
             guard model.viewerID != nil else { return }
             self.slideshow = slideshow
@@ -70,7 +70,7 @@ final class ViewerState: NSObject, NSWindowDelegate {
             selectionSequence = model.selection.count > 1
                 ? model.sections.flatMap { $0.assets ?? [] }.filter { model.selection.contains($0.id) }.map(\.id) : []
             await rebuildSequence()
-            if let id = model.viewerID { model.selection = [id] }
+            if let id = model.viewerID, model.focusedID == nil { model.selection = [id] }
             guard window == nil else { return }
             model.infoAnchor = nil
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
@@ -132,8 +132,7 @@ final class ViewerState: NSObject, NSWindowDelegate {
                 let next = await neighbor(of: id, delta: delta)?.id
                 guard model.viewerID != nil else { pendingStep = 0; return }
                 guard let next else { paused = true; pendingStep = 0; return }
-                model.viewerID = next
-                model.selection = [next]
+                model.open(next)
                 playbackGeneration += 1
                 elapsed = 0
                 videoStalledElapsed = 0

@@ -16,7 +16,7 @@ struct SharingMenu: View {
     var albumID: String?
     var body: some View {
         Menu {
-            SharingMenuItems(assetIDs: assetIDs, allowPublicLinks: allowPublicLinks, albumID: albumID)
+            SharingMenuItems(assetIDs: assetIDs, allowPublicLinks: allowPublicLinks, albumID: albumID).labelStyle(.titleAndIcon)
         } label: { Label("Share", systemImage: "square.and.arrow.up") }
         // Never an empty menu: with nothing to share, the button is dimmed.
         .disabled(assetIDs.isEmpty && !(albumID != nil && allowPublicLinks && session.sharing.linksAvailable))
@@ -31,17 +31,17 @@ struct SharingMenuItems: View {
     var body: some View {
         if allowPublicLinks && session.sharing.linksAvailable {
             if let albumID {
-                Button("Create Album Public Link…") { session.sharing.presentation = .init(kind: .create, assetIDs: [], albumID: albumID) }
+                Button("Create Album Public Link…", systemImage: "link") { session.sharing.presentation = .init(kind: .create, assetIDs: [], albumID: albumID) }
             }
             if !assetIDs.isEmpty {
-                Button("Create Public Link…") { session.sharing.presentation = .init(kind: .create, assetIDs: assetIDs) }
+                Button("Create Public Link…", systemImage: "link") { session.sharing.presentation = .init(kind: .create, assetIDs: assetIDs) }
             }
             if !assetIDs.isEmpty {
-                Button("Add to Public Link…") { session.sharing.presentation = .init(kind: .add, assetIDs: assetIDs) }
+                Button("Add to Public Link…", systemImage: "plus.circle") { session.sharing.presentation = .init(kind: .add, assetIDs: assetIDs) }
             }
         }
         if !assetIDs.isEmpty {
-            Button("Share Original Files…") { session.sharing.presentation = .init(kind: .files, assetIDs: assetIDs) }
+            Button("Share Original Files…", systemImage: "square.and.arrow.up") { session.sharing.presentation = .init(kind: .files, assetIDs: assetIDs) }
         }
     }
 }

@@ -255,11 +255,16 @@ struct AppCommands: Commands {
         } // Albums
 
         CommandGroup(after: .importExport) {
+            let hasDownloadTarget = grid.map { $0.viewerID != nil || !$0.selection.isEmpty } ?? false
+            Button("Download with Options…", systemImage: "arrow.down.circle") {
+                if let grid { DownloadOptions.choose(grid.downloadItems, session: grid.session ?? session) }
+            }
+            .disabled(!hasDownloadTarget || grid?.session?.services.catalog != nil || grid?.source == .locked || grid?.source == .trash)
             Button("Export Unmodified Original…") {
-                if let grid { Exporter.exportOriginals(grid.selectedItems.map(\.id), session: grid.session ?? session) }
+                if let grid { Exporter.exportOriginals(grid.downloadItems.map(\.id), from: grid, session: grid.session ?? session) }
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(grid?.session?.services.catalog != nil || (grid?.selection.isEmpty ?? true))
+            .disabled(!hasDownloadTarget || grid?.session?.services.catalog != nil)
         }
 
         CommandGroup(after: .textEditing) {
@@ -277,7 +282,7 @@ struct AppCommands: Commands {
             Button("Select All Photos") { grid?.selectAll() }
                 .keyboardShortcut("a", modifiers: .command)
                 .disabled(grid == nil || grid?.viewerID != nil)
-            Button("Deselect All") { grid?.selection = [] }
+            Button("Deselect All") { grid?.endSelection() }
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(grid.map { $0.selection.isEmpty || $0.viewerID != nil } ?? true)
         }

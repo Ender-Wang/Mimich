@@ -199,12 +199,6 @@ struct AssetGridHost<Header: View>: View {
         return timelineControlsTop + MimichChromeMetrics.secondaryPillTopInset - MimichChromeMetrics.dateRowInset
     }
 
-    private var backdropAssetID: String? {
-        guard model.source != .locked, model.source != .trash, model.viewerID == nil,
-              model.selection.count == 1 else { return nil }
-        return model.selection.first
-    }
-
     private var stage: some View {
         // Keep the return target in place while the viewer temporarily hides the rail.
         let railSections = model.timelineRailSections
@@ -418,7 +412,7 @@ struct AssetGridHost<Header: View>: View {
 
     private var configuredStage: some View {
         stageWithWindowToolbar
-        .mimichBackdropSelection(backdropAssetID, in: backdropRoute)
+        .mimichBackdropSelection(model.backdropAssetID, in: backdropRoute)
         .preference(key: MimichViewerRoutes.self, value: Set([viewerItem == nil ? nil : backdropRoute].compactMap { $0 }))
         .modifier(MetadataHost(model: model, presentsSheets: !coveredByPreview)) // Metadata
         // An open photo has its own Back, to the photos; the page's Back returns with them.
@@ -777,11 +771,15 @@ struct AssetGridHost<Header: View>: View {
     }
 
     private func downloadButton(_ ids: [String], compact: Bool = false) -> some View {
-        Button { Exporter.exportOriginals(ids, session: session) } label: {
+        let original = model.source == .locked || model.source == .trash
+        return Button {
+            if original { Exporter.exportOriginals(ids, from: model, session: session) }
+            else { DownloadOptions.choose(ids.compactMap(model.item), session: session) }
+        } label: {
             toolbarActionLabel("Download", symbol: "arrow.down.to.line", compact: compact)
         }
         .disabled(ids.isEmpty || session.services.catalog != nil)
-        .help("Export Unmodified Original…")
+        .help(original ? "Export Unmodified Original…" : "Download with Options…")
     }
 
     /// Photos' Rotate: to the left, or to the right with Option.
@@ -1460,7 +1458,7 @@ struct AssetGridView: View {
     }
 
     private var showsGridWash: Bool {
-        !reduceTransparency && model.selection.isEmpty && model.selectedMemoryID == nil &&
+        !reduceTransparency && model.focusedID == nil && model.selection.isEmpty && model.selectedMemoryID == nil &&
             model.viewerID == nil && model.source != .locked && model.source != .trash
     }
 
@@ -1557,8 +1555,8 @@ struct AssetGridView: View {
         let ids = Array(model.selection)
         switch press.key {
         case .space, .return:
-            guard let first = model.selectedItems.first else { return .ignored }
-            model.open(first.id)
+            guard let id = model.focusedID ?? model.selectedItems.first?.id else { return .ignored }
+            model.open(id)
         case .delete, .deleteForward:
             guard !ids.isEmpty, press.modifiers.isDisjoint(with: [.shift, .option, .control]) else { return .ignored }
             delete(ids, command: press.modifiers.contains(.command))
@@ -1568,7 +1566,7 @@ struct AssetGridView: View {
             Task { await model.move(direction, extending: extending) }
         case .escape:
             if model.infoAnchor == .grid { model.infoAnchor = nil }
-            else { model.selection = [] }
+            else { model.endSelection() }
         default:
             if press.characters == "." && !ids.isEmpty {
                 Task { await model.toggleFavorite(ids) }
@@ -1770,6 +1768,21 @@ struct SectionHeader: View {
 struct AssetSelectionCanvas<Content: View>: View {
     let model: AssetGridModel
     @ViewBuilder let content: () -> Content
+    @GestureState private var dragging = false
+    @State private var marquee: Marquee?
+
+    private struct Marquee {
+        let initial: Set<String>
+        let initialFocus: String?
+        let modifiers: NSEvent.ModifierFlags
+        var rect = CGRect.zero
+
+        func selection(hitting ids: Set<String>) -> Set<String> {
+            if modifiers.contains(.command) { return initial.symmetricDifference(ids) }
+            if modifiers.contains(.shift) { return initial.union(ids) }
+            return ids
+        }
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -1777,8 +1790,50 @@ struct AssetSelectionCanvas<Content: View>: View {
             content()
         }
         .frame(maxWidth: .infinity)
-        .background {
-            Color.clear.contentShape(Rectangle()).onTapGesture { model.selection = [] }
+        // Start in the gaps so a drag on a photo still exports the original.
+        .backgroundPreferenceValue(ViewerFrameAnchors.self) { tiles in
+            GeometryReader { geometry in
+                Color.clear.contentShape(Rectangle())
+                    .onTapGesture { model.endSelection() }
+                    .gesture(DragGesture(minimumDistance: 3)
+                        .updating($dragging) { _, active, _ in active = true }
+                        .onChanged { drag in
+                            var current = marquee ?? Marquee(initial: model.selection, initialFocus: model.focusedID,
+                                                             modifiers: NSEvent.modifierFlags)
+                            let start = drag.startLocation
+                            let end = drag.location
+                            current.rect = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
+                                                  width: max(1, abs(end.x - start.x)), height: max(1, abs(end.y - start.y)))
+                            marquee = current
+                            let hits = Set(tiles.compactMap { id, anchor in
+                                current.rect.intersects(geometry[anchor]) ? id : nil
+                            })
+                            let selection = current.selection(hitting: hits)
+                            if model.selection != selection { model.selection = selection }
+                        }
+                        .onEnded { _ in
+                            model.finishMarquee()
+                            marquee = nil
+                        })
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let rect = marquee?.rect {
+                Rectangle().strokeBorder(Color.accentColor, lineWidth: 1)
+                    .background(Color.accentColor.opacity(0.08))
+                    .frame(width: rect.width, height: rect.height)
+                    .offset(x: rect.minX, y: rect.minY)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .onChange(of: dragging) { _, active in
+            // Interrupted gestures reset their GestureState without calling onEnded.
+            if !active, let marquee {
+                if let id = marquee.initialFocus { model.focus(id) }
+                else { model.selection = marquee.initial }
+                self.marquee = nil
+            }
         }
     }
 }
@@ -1795,8 +1850,12 @@ struct AssetGridTile: View {
 
     var body: some View {
         let favorite = toggleFavorite
-        ThumbnailCell(asset: asset, isSelected: asset.map { model.selection.contains($0.id) } ?? false,
+        let selected = asset.map { model.selection.contains($0.id) } ?? false
+        ThumbnailCell(asset: asset, isSelected: selected,
                       size: rendition.size, rendition: rendition, fit: fit, toggleFavorite: favorite,
+                      isFocused: asset.map { model.focusedID == $0.id } ?? false,
+                      selectionActive: !model.selection.isEmpty,
+                      toggleSelection: { if let asset { model.toggleSelection(asset.id) } },
                       interaction: GridThumbnailInteraction(forceClicked: $forceClicked, asset: asset, model: model,
                                                            client: session.client, favorite: favorite, menu: contextMenu(for:)))
             .overlay(alignment: .topLeading) {
@@ -1804,6 +1863,7 @@ struct AssetGridTile: View {
                     AssetsLargeFileBadge(asset: asset, source: model.source)
                     AssetsLocationBadge(asset: asset, source: model.source, arrangement: model.arrangement)
                 }
+                .padding(.top, 26)
                 .allowsHitTesting(false)
             }
     }
@@ -1811,14 +1871,14 @@ struct AssetGridTile: View {
     private var toggleFavorite: (() -> Void)? {
         guard let asset, model.canMutate([asset.id]) else { return nil }
         return {
-            guard !forceClicked else { return }
+            guard !forceClicked, model.selection.isEmpty else { return }
             MimichUITrace.action(.favorite, "toggle")
             Task { await model.toggleFavorite([asset.id]) }
         }
     }
 
     private func contextMenu(for asset: AssetItem) -> some View {
-        let ids = model.selection.contains(asset.id) ? Array(model.selection) : [asset.id]
+        let ids = model.selection.contains(asset.id) ? model.orderedSelection : [asset.id]
         return AssetActionsMenu(model: model, asset: asset, ids: ids, onDelete: onDelete, onTags: onTags)
     }
 }
@@ -1831,11 +1891,15 @@ extension View {
 
     func timelineSelection(_ selected: Bool, corner: CGFloat, fit: Bool = false) -> some View {
         overlay {
-            TimelineSelectionRing(corner: fit ? corner + 2 : corner)
-                .padding(fit ? -2 : 0)
-                .opacity(selected ? 1 : 0)
-                .animation(.mimichHover(selected), value: selected)
-                .allowsHitTesting(false)
+            ZStack {
+                if selected {
+                    TimelineSelectionRing(corner: fit ? corner + 2 : corner)
+                        .padding(fit ? -2 : 0)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.mimichHover(selected), value: selected)
+            .allowsHitTesting(false)
         }
     }
 }
@@ -1856,6 +1920,24 @@ private struct TimelineSelectionRing: View {
     }
 }
 
+private struct GridSelectionMark: View {
+    let checked: Bool
+
+    var body: some View {
+        ZStack {
+            Image(systemName: "circle.fill")
+                .foregroundStyle(checked ? Color.accentColor : Color.black.opacity(0.30))
+            Image(systemName: checked ? "checkmark.circle" : "circle")
+                .foregroundStyle(.white)
+                .contentTransition(.opacity)
+        }
+        .mimichIcon(.tab)
+        .shadow(color: .black.opacity(0.8), radius: 2)
+        .frame(width: 28, height: 28)
+        .contentShape(Rectangle())
+    }
+}
+
 private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
     @Environment(\.gridAssetPreview) private var preview
     @Binding var forceClicked: Bool
@@ -1869,6 +1951,9 @@ private struct GridThumbnailInteraction<MenuItems: View>: ViewModifier {
         if let asset {
             dragSource(content, for: asset)
                 .accessibilityLabel(asset.date.map(ImmichDate.long) ?? String(localized: "Asset"))
+                .accessibilityAction(named: model.selection.contains(asset.id) ? "Deselect" : "Select") {
+                    model.toggleSelection(asset.id)
+                }
                 .traceMimichElement(.thumbnail)
                 .timelineClicks {
                     guard !forceClicked, preview?.wrappedValue == nil else { return }
@@ -1928,6 +2013,9 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
     /// Natural Aspect receives a frame sized to the asset's proportions.
     var fit = false
     var toggleFavorite: (() -> Void)?
+    var isFocused = false
+    var selectionActive = false
+    var toggleSelection: (() -> Void)?
     let interaction: Interaction
 
     @AuditedBitmap(.grid) private var image: CGImage?
@@ -1952,8 +2040,18 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
             .overlay {
                 picture(corner: corner)
                     .contentShape(.rect(cornerRadius: corner))
-                    .mimichMediaTarget(enabled: asset != nil)
                     .modifier(interaction)
+                    // Keep the button outside the tile's tap, preview and file-drag gestures.
+                    .overlay(alignment: .topTrailing) {
+                        if let asset, let toggleSelection {
+                            let indicators = isVisible ? session.mediaIndicators : nil
+                            GridStatusBadge(asset: asset, indicators: indicators, checked: isSelected,
+                                            selectionActive: selectionActive, toggle: toggleSelection)
+                                .id(asset.id)
+                                .id(indicators.map(ObjectIdentifier.init))
+                        }
+                    }
+                    .mimichMediaTarget(enabled: asset != nil)
                     .anchorPreference(key: ViewerFrameAnchors.self, value: .bounds) { anchor in
                         asset.map { [$0.id: anchor] } ?? [:]
                     }
@@ -1998,7 +2096,8 @@ struct ThumbnailCell<Interaction: ViewModifier>: View {
     private func picture(corner: CGFloat) -> some View {
         ThumbnailPicture(asset: asset, isSelected: isSelected, corner: corner, toggleFavorite: toggleFavorite,
                          image: image, placeholder: placeholder, failed: failed,
-                         indicators: isVisible ? session.mediaIndicators : nil)
+                         indicators: isVisible ? session.mediaIndicators : nil, isFocused: isFocused,
+                         selectionActive: selectionActive, showsSelectionButton: toggleSelection != nil)
     }
 
     private struct TaskKey: Equatable {
@@ -2090,29 +2189,56 @@ struct TimelineLoadingView: View {
     }
 }
 
-private struct OfflineIndicator: View {
+/// One corner for offline status and selection. Keep the cache subscription alive across hover changes.
+private struct GridStatusBadge: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.mediaHovered) private var hovered
     @State private var item: MediaIndicators.Item?
-    let indicators: MediaIndicators
-    let assetID: String
-    let video: Bool
+    let asset: AssetItem
+    let indicators: MediaIndicators?
+    let checked: Bool
+    let selectionActive: Bool
+    var toggle: (() -> Void)?
 
     var body: some View {
+        let selecting = checked || (hovered && toggle != nil)
+        let offlineLabel = selectionActive ? nil : item?.quality.map { quality in
+            asset.isVideo ? Text("Available Offline · \(quality.label)") : Text("Cached · \(quality.label)")
+        }
         ZStack {
-            if let quality = item?.quality {
-                let label = video ? Text("Available Offline · \(quality.label)") : Text("Cached · \(quality.label)")
+            if selecting, let toggle {
+                let action = checked ? Text("Deselect") : Text("Select")
+                Button(action: toggle) {
+                    GridSelectionMark(checked: checked)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(action)
+                .accessibilityValue(offlineLabel ?? Text(""))
+                .help(offlineLabel ?? action)
+                .transition(.opacity)
+            } else if checked {
+                GridSelectionMark(checked: true)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+            } else if let quality = item?.quality, let label = offlineLabel {
                 badgeIcon(quality == .original ? "checkmark.circle.fill" : "checkmark.circle")
                     .accessibilityLabel(label)
                     .help(label)
                     .transition(.opacity)
             }
         }
+        .frame(width: 28, height: 28)
+        .padding(2)
+        .animation(.mimichHover(selecting), value: selecting)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: checked)
+        .animation(reduceMotion ? nil : .easeInOut(duration: selectionActive ? 0.16 : 0.19), value: selectionActive)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: item?.quality)
         .onAppear {
-            if item == nil { item = indicators.attach(assetID) }
+            if item == nil { item = indicators?.attach(asset.id) }
         }
         .onDisappear {
-            if item != nil { indicators.detach(assetID) }
+            if item != nil { indicators?.detach(asset.id) }
             item = nil
         }
     }
@@ -2129,6 +2255,9 @@ struct ThumbnailPicture: View {
     let placeholder: CGImage?
     let failed: Bool
     let indicators: MediaIndicators?
+    var isFocused = false
+    var selectionActive = false
+    var showsSelectionButton = false
 
     static func transition(_ asset: AssetItem, model: AssetGridModel, pipeline: ImagePipeline, fit: Bool,
                            fallback: CGImage? = nil) -> Self {
@@ -2136,7 +2265,8 @@ struct ThumbnailPicture: View {
         let placeholder = image == nil ? asset.thumbhash.flatMap { ThumbHash.cachedImage(base64: $0) } : nil
         return Self(asset: asset, isSelected: model.selection.contains(asset.id), corner: fit ? 6 : 0,
                     toggleFavorite: nil, image: image, placeholder: placeholder, failed: false,
-                    indicators: model.session?.mediaIndicators)
+                    indicators: model.session?.mediaIndicators, isFocused: model.focusedID == asset.id,
+                    selectionActive: !model.selection.isEmpty)
     }
 
     var body: some View {
@@ -2151,22 +2281,27 @@ struct ThumbnailPicture: View {
                 artwork
             }
         }
-        .overlay(alignment: .topLeading) { favoriteBadge }
+        .clipShape(.rect(cornerRadius: corner))
+        .scaleEffect(isSelected ? 0.93 : 1)
+        .overlay(alignment: .topLeading) {
+            favoriteBadge
+                .animation(reduceMotion ? nil : .easeInOut(duration: selectionActive ? 0.16 : 0.19), value: selectionActive)
+        }
         .overlay(alignment: .topTrailing) {
-            HStack(spacing: 4) {
-                if let asset, let indicators {
-                    OfflineIndicator(indicators: indicators, assetID: asset.id, video: asset.isVideo)
-                        .id(asset.id)
-                        .id(ObjectIdentifier(indicators))
-                }
-                stackBadge
-            }
-            .padding(8)
+            stackBadge.padding(.top, 8).padding(.trailing, 32)
         }
         .overlay(alignment: .bottomLeading) { liveBadge }
         .overlay(alignment: .bottomTrailing) { mediaBadge }
-        .clipShape(.rect(cornerRadius: corner))
-        .timelineSelection(isSelected, corner: corner, fit: corner > 0)
+        .timelineSelection(isFocused, corner: corner, fit: corner > 0)
+        .overlay(alignment: .topTrailing) {
+            if !showsSelectionButton, let asset {
+                GridStatusBadge(asset: asset, indicators: indicators, checked: isSelected, selectionActive: selectionActive)
+                    .id(asset.id)
+                    .id(indicators.map(ObjectIdentifier.init))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: isSelected)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var artwork: some View {
@@ -2182,13 +2317,13 @@ struct ThumbnailPicture: View {
                         .foregroundStyle(.tertiary)
                 }
             }
-            .mimichMediaZoom(selected: isSelected)
+            .mimichMediaZoom(selected: isSelected || isFocused)
     }
 
     @ViewBuilder
     private var favoriteBadge: some View {
         if let asset {
-            if let toggleFavorite {
+            if let toggleFavorite, !selectionActive {
                 MimichHoverReveal(alwaysVisible: asset.isFavorite) {
                     Button(action: toggleFavorite) {
                         badgeIcon(asset.isFavorite ? "heart.fill" : "heart")
@@ -2202,7 +2337,14 @@ struct ThumbnailPicture: View {
                 .frame(width: 28, height: 28)
                 .padding(2)
             } else if asset.isFavorite {
-                badgeIcon("heart.fill").padding(8).allowsHitTesting(false)
+                badgeIcon("heart.fill")
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+                    // A tap on this read-only badge must not focus the tile and clear the batch.
+                    .gesture(TapGesture())
+                    .allowsHitTesting(selectionActive)
+                    .accessibilityLabel("Favorite")
+                    .padding(2)
             }
         }
     }
@@ -2289,7 +2431,7 @@ struct AssetActionsMenu: View {
 
     @ViewBuilder private var quickActions: some View {
         Button {
-            if model.viewerID == nil { model.selection = [asset.id] }
+            if model.viewerID == nil, model.currentAssetID != asset.id { model.focus(asset.id) }
             model.infoAnchor = model.viewerID == nil ? .grid : .viewer
         } label: { Label("Info", systemImage: "info.circle") }
         if model.canMutate(ids), model.source != .trash {
@@ -2299,18 +2441,21 @@ struct AssetActionsMenu: View {
         }
         if ids.count == 1, let viewer {
             Menu {
-                if !asset.isVideo {
-                    Button("Copy Image") { viewer.copy(assetID: asset.id) }
-                    Button("Copy Original Image") { viewer.copy(assetID: asset.id, original: true) }
-                }
-                Button("Copy as File") { viewer.copy(assetID: asset.id, asFile: true) }
-                if webLinks, model.source != .locked, model.source != .trash {
-                    Button("Copy Immich Link") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(Crosslink.webAddress(link, server: session.client.serverURL.absoluteString), forType: .string)
+                Group {
+                    if !asset.isVideo {
+                        Button("Copy Image", systemImage: "photo") { viewer.copy(assetID: asset.id) }
+                        Button("Copy Original Image", systemImage: "photo.on.rectangle") { viewer.copy(assetID: asset.id, original: true) }
+                    }
+                    Button("Copy as File", systemImage: "doc") { viewer.copy(assetID: asset.id, asFile: true) }
+                    if webLinks, model.source != .locked, model.source != .trash {
+                        Button("Copy Immich Link", systemImage: "link") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(Crosslink.webAddress(link, server: session.client.serverURL.absoluteString), forType: .string)
+                        }
                     }
                 }
-            } label: { Label("Copy", systemImage: "document.on.document") }
+                .labelStyle(.titleAndIcon)
+            } label: { Label("Copy", systemImage: "doc.on.doc") }
         }
         if model.source != .locked, model.source != .trash {
             SharingMenu(assetIDs: ids, allowPublicLinks: model.canMutate(ids))
@@ -2323,8 +2468,8 @@ struct AssetActionsMenu: View {
         }
         if model.source != .locked, model.source != .trash, ids.count == 1 {
             Menu {
-                ViewerContextMenu(model: model, asset: asset)
-                CrosslinkMenuItems(item: link, includeCopy: false)
+                ViewerContextMenu(model: model, asset: asset).labelStyle(.titleAndIcon)
+                CrosslinkMenuItems(item: link, includeCopy: false).labelStyle(.titleAndIcon)
             } label: { Label("Show In", systemImage: "arrow.up.right.square") }
         }
         if model.source != .trash {
@@ -2334,13 +2479,16 @@ struct AssetActionsMenu: View {
                     ExploreTagsMenu(onTags: { onTags(ids, $0) })
                 }
                 Menu {
-                    MetadataActions(ids: ids, canEditImage: !asset.isVideo && asset.livePhotoVideoID == nil)
-                    PlaceNameAction(model: model, ids: ids)
-                    AssetsContextMenu(model: model, ids: [asset.id] + ids.filter { $0 != asset.id })
+                    Group {
+                        MetadataActions(ids: ids, canEditImage: !asset.isVideo && asset.livePhotoVideoID == nil)
+                        PlaceNameAction(model: model, ids: ids)
+                        AssetsContextMenu(model: model, ids: [asset.id] + ids.filter { $0 != asset.id })
+                    }
+                    .labelStyle(.titleAndIcon)
                 } label: { Label("Edit", systemImage: "slider.horizontal.3") }
                 .disabled(session.metadata.busy)
             }
-            AssetsExportMenu(ids: ids)
+            AssetsExportMenu(ids: ids, model: model)
         }
     }
 

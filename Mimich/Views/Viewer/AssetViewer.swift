@@ -129,25 +129,25 @@ struct AssetViewer: View {
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { canvasHeight = $0 }
         .deferredContextMenu {
             if !item.isVideo {
-                Button(originalID == item.id ? "Show Current Version" : "Load Original") {
+                Button(originalID == item.id ? "Show Current Version" : "Load Original", systemImage: "photo") {
                     originalID = originalID == item.id ? nil : item.id
                 }
                 Divider()
             }
             if isPresentation, let viewer {
                 if !item.isVideo {
-                    Button("Copy Image") { viewer.copy() }
-                    Button("Copy Original Image") { viewer.copy(original: true) }
+                    Button("Copy Image", systemImage: "photo") { viewer.copy() }
+                    Button("Copy Original Image", systemImage: "photo.on.rectangle") { viewer.copy(original: true) }
                 }
-                Button("Copy as File") { viewer.copy(asFile: true) }
+                Button("Copy as File", systemImage: "doc") { viewer.copy(asFile: true) }
                 Divider()
             }
             if isPresentation, let model = grid {
                 Button { model.infoAnchor = .fullScreen } label: { Label("Info", systemImage: "info.circle") }
-                if model.source != .locked { Button("Show in All Photos") { viewer?.showInLibrary() } }
-                AssetsExportMenu(ids: [item.id])
+                if model.source != .locked { Button("Show in All Photos", systemImage: "photo.on.rectangle.angled") { viewer?.showInLibrary() } }
+                AssetsExportMenu(ids: [item.id], model: model)
                 if model.canMutate([item.id]), model.source != .locked {
-                    Button("Move to Locked Folder") { Task { await model.moveToLockedFolder([item.id]) } }
+                    Button("Move to Locked Folder", systemImage: "lock") { Task { await model.moveToLockedFolder([item.id]) } }
                 }
             } else if let model = grid {
                 AssetActionsMenu(model: model, asset: item, ids: [item.id], onDelete: onDelete, onTags: onTags)

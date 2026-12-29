@@ -101,8 +101,8 @@ struct ExploreTagsMenu: View {
             if !session.exploreTagsEnabled {
                 Text("Enable Tags in Immich Account Settings")
             } else {
-                Button("Add Tag…") { onTags(false) }
-                Button("Remove Tag…") { onTags(true) }
+                Button("Add Tag…", systemImage: "plus.circle") { onTags(false) }.labelStyle(.titleAndIcon)
+                Button("Remove Tag…", systemImage: "minus.circle") { onTags(true) }.labelStyle(.titleAndIcon)
             }
         } label: { Label("Tags", systemImage: "tag") }
     }

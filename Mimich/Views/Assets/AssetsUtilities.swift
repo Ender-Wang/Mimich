@@ -6,7 +6,7 @@ struct AssetsContextMenu: View {
     let ids: [String]
     var body: some View {
         if ids.count > 1, model.canMutate(ids) {
-            Button("Stack Selection") {
+            Button("Stack Selection", systemImage: "square.stack.3d.up") {
                 Task {
                     do {
                         _ = try await session.client.assetsCreateStack(ids)
@@ -146,10 +146,25 @@ struct AssetsGridUtilities: ViewModifier {
 struct AssetsExportMenu: View {
     @Environment(LibrarySession.self) private var session
     let ids: [String]
+    let model: AssetGridModel
     var body: some View {
         Menu {
-            Button("Export Unmodified Original…") { Exporter.exportOriginals(ids, session: session) }
-            Button("Download as ZIP…") { AssetsDownloader.start(ids: ids, session: session) }
+            Group {
+                if model.source != .locked && model.source != .trash && session.services.catalog == nil {
+                    Button("Download with Options…", systemImage: "arrow.down.circle") {
+                        DownloadOptions.choose(ids.compactMap(model.item), session: session)
+                    }
+                }
+                Button("Export Unmodified Original…", systemImage: "doc.badge.arrow.up") {
+                    Exporter.exportOriginals(ids, from: model, session: session)
+                }
+                if ids.count > 1 {
+                    Button("Download as ZIP…", systemImage: "doc.zipper") {
+                        AssetsDownloader.start(ids: ids, session: session)
+                    }
+                }
+            }
+            .labelStyle(.titleAndIcon)
         } label: { Label("Export", systemImage: "square.and.arrow.down") }
     }
 }

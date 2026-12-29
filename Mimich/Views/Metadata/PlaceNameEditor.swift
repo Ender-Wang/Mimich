@@ -7,7 +7,7 @@ struct PlaceNameAction: View {
     var body: some View {
         if let session = model.session, let sync = session.services.placeSync, sync.available,
            model.source != .locked, model.source != .trash, !model.source.isPartner {
-            Button("Adjust Place Name…") {
+            Button("Adjust Place Name…", systemImage: "mappin.and.ellipse") {
                 let ordered = ids.count > 1 ? model.orderedSelection : ids
                 session.metadata.present(.placeName, ids: Set(ordered) == Set(ids) ? ordered : ids)
             }

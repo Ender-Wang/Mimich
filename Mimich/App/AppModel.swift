@@ -421,6 +421,7 @@ final class AppModel {
         services.versionTask?.cancel()
         services.notificationTask?.cancel()
         services.upload.cancelAll()
+        services.downloads.stop()
         services.maps?.cancel()
         for window in services.windows.allObjects { window.endSession() }
         if clearingCache { services.pipeline.removeAll() }
@@ -555,6 +556,7 @@ final class AccountServices {
     let client: ImmichClient
     let sharing: SharingModel // Sharing
     let upload: UploadQueue // Upload
+    let downloads: DownloadQueue
     let metadata = MetadataSharedState()
     let pipeline: ImagePipeline
     let mediaSync: ManagedMediaSync?
@@ -665,6 +667,8 @@ final class AccountServices {
             })
         }
         self.upload = UploadQueue(client: client)
+        downloads = DownloadQueue(client: client, store: libraryIndex?.store, owner: user?.id)
+        downloads.onError = { [weak self] in self?.handle($0) }
         self.upload.onFinished = { [weak self] in // Upload
             self?.invalidateGrids()
             Task { await self?.reloadAlbums() }
@@ -910,6 +914,7 @@ final class AccountServices {
 
     func removeFromGrids(_ ids: Set<String>) {
         hiddenAssetIDs.formUnion(ids)
+        downloads.remove(ids)
         for window in windows.allObjects { window.removeFromGrids(ids) }
         FinderAccessModel.shared.signalSoon() // Finder access
     }
@@ -1011,7 +1016,7 @@ final class LibrarySession {
     }
 
     func endSelection() {
-        for model in gridModels.values where !model.selection.isEmpty || model.selectedMemoryID != nil || model.infoAnchor != nil {
+        for model in gridModels.values where !model.selection.isEmpty || model.focusedID != nil || model.selectedMemoryID != nil || model.infoAnchor != nil {
             model.endSelection()
         }
     }

@@ -249,11 +249,14 @@ final class AssetGridModel {
 
     // A memory is a playback target. Its cover must never become the target of an asset command.
     private(set) var selectedMemoryID: String?
+    /// A browsing target for Info, keyboard navigation and opening. Only checked items enter selection.
+    private(set) var focusedID: String?
     var selection: Set<String> = [] {
         didSet {
             selectedMemoryID = nil
+            if !selection.isEmpty { focusedID = nil }
             if selection != oldValue { keyboardMoveGeneration = UUID() }
-            if selection.count != 1, infoAnchor == .grid { infoAnchor = nil }
+            if currentAssetID == nil, infoAnchor == .grid { infoAnchor = nil }
         }
     }
     var viewerID: String? {
@@ -272,7 +275,13 @@ final class AssetGridModel {
     enum InfoAnchor { case grid, viewer, fullScreen }
     var infoAnchor: InfoAnchor?
     var infoSwipeProgress: CGFloat = 0
-    var currentAssetID: String? { viewerID ?? (selection.count == 1 ? selection.first : nil) }
+    var currentAssetID: String? { viewerID ?? focusedID ?? (selection.count == 1 ? selection.first : nil) }
+
+    // Info can describe one checked asset. Only browsing focus colors the window.
+    var backdropAssetID: String? {
+        guard source != .locked, source != .trash, viewerID == nil else { return nil }
+        return focusedID
+    }
 
     struct PlaceRequest: Equatable {
         let id: String
@@ -743,17 +752,22 @@ final class AssetGridModel {
     }
 
     var selectedItems: [AssetItem] { selection.compactMap(item) }
+    var downloadItems: [AssetItem] {
+        if let viewerID { return [viewerID].compactMap(item) }
+        return selectedItems
+    }
 
     func endSelection() {
+        focusedID = nil
         selection.removeAll()
         anchorID = nil
+        cursorID = nil
         infoAnchor = nil
         keyboardMoveGeneration = UUID()
     }
 
     func restartBrowsing() {
         endSelection()
-        cursorID = nil
         viewportAnchor = nil
         timelineViewport = nil
         if let first = sections.first {
@@ -778,7 +792,6 @@ final class AssetGridModel {
             unrestrictedAnchor = atTop ? nil : viewportAnchor.map { ($0.asset, $0.section, $0.item, index.count) }
         }
         endSelection()
-        cursorID = nil
         viewportAnchor = nil
         timelineViewport = nil
     }
@@ -1899,6 +1912,7 @@ final class AssetGridModel {
             for (i, asset) in (section.assets ?? []).enumerated() { index[asset.id] = (s, i) }
         }
         self.index = index
+        if let focusedID, index[focusedID] == nil { endSelection() }
     }
 
     // MARK: Viewer navigation
@@ -1954,24 +1968,42 @@ final class AssetGridModel {
 
     func selectMemory(_ id: String) {
         endSelection()
-        cursorID = nil
         selectedMemoryID = id
     }
 
-    func click(_ id: String) {
+    func focus(_ id: String) {
         keyboardMoveGeneration = UUID()
-        let flags = NSEvent.modifierFlags
+        focusedID = id
+        selection = []
+        anchorID = id
+        cursorID = id
+    }
+
+    func toggleSelection(_ id: String) {
+        keyboardMoveGeneration = UUID()
+        if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
+        anchorID = id
+        cursorID = id
+    }
+
+    func click(_ id: String, flags: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
         if flags.contains(.command) {
-            if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
-            anchorID = id
+            // Finder-style extension includes the initial click. A badge toggles only its own tile.
+            if let focusedID, focusedID != id { selection.insert(focusedID) }
+            toggleSelection(id)
         } else if flags.contains(.shift), let anchor = anchorID ?? cursorID ?? orderedSelection.first, index[anchor] != nil {
             selection = range(from: anchor, to: id)
             anchorID = anchor
+            cursorID = id
         } else {
-            selection = [id]
-            anchorID = id
+            focus(id)
         }
-        cursorID = id
+    }
+
+    func finishMarquee() {
+        if selection.isEmpty { endSelection(); return }
+        anchorID = orderedSelection.first
+        cursorID = anchorID
     }
 
     /// Every item from one to the other, in the grid's order, both included.
@@ -2039,18 +2071,18 @@ final class AssetGridModel {
         var isBackward: Bool { [.left, .up, .pageUp, .first].contains(self) }
     }
 
-    /// Moves the cursor one item, one row, a page or to either end, and selects it; extending selects everything
-    /// from where the selection started (the anchor) to it, as Shift does in Photos and Finder.
+    /// Arrow keys move focus. Shift extends an explicit selection from the anchor.
     func move(_ direction: Move, extending: Bool) async {
         let request = UUID(), generation = loadGeneration
         keyboardMoveGeneration = request
-        let start = cursorID.flatMap { selection.contains($0) && index[$0] != nil ? $0 : nil }
+        let start = focusedID ?? cursorID.flatMap { selection.contains($0) && index[$0] != nil ? $0 : nil }
             ?? (direction.isBackward ? orderedSelection.first : orderedSelection.last)
         guard let start else {
             // Nothing selected: the first item, as Photos does, or the last one for End.
             guard let target = await edgeItem(last: direction == .last), !Task.isCancelled,
                   generation == loadGeneration, request == keyboardMoveGeneration, index[target] != nil else { return }
-            select(target)
+            focus(target)
+            keyboardScrollTarget = target
             return
         }
         guard let target = await self.target(from: start, direction), !Task.isCancelled,
@@ -2064,9 +2096,7 @@ final class AssetGridModel {
             anchorID = anchor
             selection = range(from: anchor, to: target)
         } else {
-            cursorID = target
-            selection = [target]
-            anchorID = target
+            focus(target)
         }
         keyboardScrollTarget = target
     }
@@ -2084,13 +2114,6 @@ final class AssetGridModel {
                   sections.first(where: { $0.id == sectionID })?.assets != nil else { return false }
         }
         return false
-    }
-
-    private func select(_ id: String) {
-        selection = [id]
-        anchorID = id
-        cursorID = id
-        keyboardScrollTarget = id
     }
 
     /// The range under one pinned header. A shared day row still has just one column origin.
@@ -2283,15 +2306,20 @@ final class AssetGridModel {
         guard sections.contains(where: { $0.assets == nil }) || (isPaged && nextPage != nil) else { return }
         let generation = loadGeneration
         Task { [weak self] in
-            guard let self, let all = try? await viewerAllItems(), generation == loadGeneration, selection == loaded else { return }
+            guard let self, let all = try? await viewerAllItems(), generation == loadGeneration,
+                  focusedID == nil, selection == loaded else { return }
             selection = Set(all.map(\.id))
         }
     }
 
     func open(_ id: String) {
         keyboardMoveGeneration = UUID()
-        selection = [id]
-        anchorID = id
+        if focusedID != nil {
+            focus(id)
+        } else {
+            selection = [id]
+            anchorID = id
+        }
         viewerID = id
     }
 

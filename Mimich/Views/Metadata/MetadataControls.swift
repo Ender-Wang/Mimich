@@ -10,8 +10,8 @@ struct MetadataActions: View {
 
     var body: some View {
         actionRow {
-            Button("Adjust Date and Time…") { session.metadata.present(.date, ids: ids) }
-            Button("Assign Location…") { session.metadata.present(.location, ids: ids) }
+            Button("Adjust Date and Time…", systemImage: "calendar.badge.clock") { session.metadata.present(.date, ids: ids) }
+            Button("Assign Location…", systemImage: "location") { session.metadata.present(.location, ids: ids) }
         }
         if canEditImage, ids.count == 1, let id = ids.first,
            session.metadata.imageEligibility[id] == true, !session.metadata.unavailableEdits,
@@ -20,14 +20,14 @@ struct MetadataActions: View {
             actionRow {
                 rotateButton("Rotate Left", clockwise: false)
                 rotateButton("Rotate Right", clockwise: true)
-                Button("Crop…") { session.metadata.present(.crop, ids: ids) }
+                Button("Crop…", systemImage: "crop") { session.metadata.present(.crop, ids: ids) }
             }
         }
     }
 
     @ViewBuilder private func actionRow<Content: View>(@ViewBuilder buttons: () -> Content) -> some View {
         if placement == .inspector {
-            HStack(spacing: 8) { buttons() }
+            HStack(spacing: 8) { buttons() }.labelStyle(.titleOnly)
                 .buttonStyle(.bordered)
                 .frame(maxWidth: .infinity)
         } else {
@@ -36,7 +36,7 @@ struct MetadataActions: View {
     }
 
     @ViewBuilder private func rotateButton(_ title: String, clockwise: Bool) -> some View {
-        let button = Button(title) { rotate(clockwise) }
+        let button = Button(title, systemImage: clockwise ? "rotate.right" : "rotate.left") { rotate(clockwise) }
         if placement == .menuBar {
             button.keyboardShortcut("r", modifiers: clockwise ? [.command, .option] : [.command, .shift])
         } else { button }
