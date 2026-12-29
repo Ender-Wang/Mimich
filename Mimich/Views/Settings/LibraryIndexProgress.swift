@@ -18,69 +18,26 @@ private extension LibraryIndexSync {
     }
 }
 
-struct LibraryIndexButton: View {
+struct ActivityIndexView: View {
     let sync: LibraryIndexSync
     @Binding var presented: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openSettings) private var openSettings
     @AppStorage(AccountSettingsTabs.selectionKey) private var settingsTab = "general"
 
     var body: some View {
-        Button { presented.toggle() } label: {
-            Group {
-                switch sync.indicator {
-                case .waiting: Image(systemName: "circle.dashed")
-                case .paused: Image(systemName: "pause.circle")
-                case .warning: Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-                case .complete: Image(systemName: "checkmark.circle").foregroundStyle(.green)
-                case .progress:
-                    // Keep fractional toolbar transforms away from AppKit's fixed-size progress control.
-                    if let fraction = sync.progressFraction {
-                        Circle()
-                            .stroke(.primary.opacity(0.2), lineWidth: 2)
-                            .overlay {
-                                Circle()
-                                    .trim(from: 0, to: fraction)
-                                    .stroke(.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                                    .rotationEffect(.degrees(-90))
-                                    .animation(reduceMotion ? nil : .linear(duration: 0.12), value: fraction)
-                            }
-                            .frame(width: 14, height: 14)
-                    } else {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .symbolEffect(.rotate, options: .repeating, isActive: !reduceMotion)
-                    }
+        VStack(alignment: .leading, spacing: PopoverMetrics.spacing) {
+            ScrollView { LibraryIndexSummary(sync: sync) }
+            Divider()
+            HStack {
+                LibraryIndexAction(sync: sync)
+                Spacer(minLength: PopoverMetrics.spacing)
+                Button("Details…") {
+                    presented = false
+                    settingsTab = SettingsHeading.libraryIndex.rawValue
+                    openSettings()
                 }
+                .mimichLabelHover()
             }
-            .id(sync.indicator)
-            .transition(.opacity)
-            .font(MimichIconSize.toolbar.font)
-            .frame(width: MimichChromeMetrics.primaryPillHeight, height: MimichChromeMetrics.primaryPillHeight)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: sync.indicator)
-            .contentShape(Circle())
-        }
-        .buttonStyle(MimichControlStyle(selected: presented))
-        .adaptiveGlass(in: Circle(), interactive: true)
-        .help("Library Index")
-        .accessibilityLabel("Library Index")
-        .accessibilityValue(Text(sync.statusTitle))
-        .popover(isPresented: $presented) {
-            ViewOptionsPanel(title: "Library Index") {
-                LibraryIndexSummary(sync: sync)
-                Divider()
-                HStack {
-                    LibraryIndexAction(sync: sync)
-                    Spacer(minLength: PopoverMetrics.spacing)
-                    Button("Details…") {
-                        presented = false
-                        settingsTab = SettingsHeading.libraryIndex.rawValue
-                        openSettings()
-                    }
-                    .mimichLabelHover()
-                }
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: sync.phase)
         }
     }
 }

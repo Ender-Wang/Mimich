@@ -35,9 +35,11 @@ final class UploadQueue {
 
     private(set) var items: [Item] = []
     private(set) var discovering = false
+    private(set) var paused = false
+    var sending: Bool { discovering || items.contains { [.preparing, .uploading, .adding].contains($0.state) } }
     private(set) var revision = 0
-    var showingProgress = false
-    var lastError: String? { didSet { if lastError != nil { showingProgress = true } } }
+    private(set) var successfulRuns = 0
+    var lastError: String?
     private(set) var unreadableCount = 0
     private(set) var unsupportedCount = 0
     private(set) var completed = 0
@@ -50,6 +52,7 @@ final class UploadQueue {
     @ObservationIgnored private var pending: [Int] = []
     @ObservationIgnored private var nextPending = 0
     @ObservationIgnored private var needsRefresh = false
+    @ObservationIgnored private var runInterrupted = false
     @ObservationIgnored var onError: (Error) -> Void = { _ in }
     @ObservationIgnored private let client: ImmichClient
     @ObservationIgnored private var workers: [UUID: Task<Void, Never>] = [:]
@@ -78,6 +81,7 @@ final class UploadQueue {
         items[index].state = state
         count(state, 1)
         if state == .done || state == .duplicate { needsRefresh = true }
+        if state == .failed || state == .cancelled { runInterrupted = true }
     }
 
     func chooseFiles(albumID: String? = nil) {
@@ -95,10 +99,10 @@ final class UploadQueue {
 
     func enqueue(_ urls: [URL], albumID: String? = nil) {
         guard !discovering else { lastError = String(localized: "Please wait for the current folder scan to finish, then try again."); return }
+        if !isRunning { runInterrupted = false }
         // Keep the original provider URLs alive even when no explicit scope was granted.
         access.roots.append(contentsOf: urls)
         for url in urls where url.startAccessingSecurityScopedResource() { access.urls.append(url) }
-        showingProgress = true
         discovering = true
         lastError = nil
         discovery = Task {
@@ -110,6 +114,7 @@ final class UploadQueue {
                 let files = try await withTaskCancellationHandler { try await scan.value } onCancel: { scan.cancel() }
                 try Task.checkCancellation()
                 unreadableCount += files.unreadableCount
+                if files.unreadableCount > 0 { runInterrupted = true }
                 let extensions = types.extensions
                 for file in files.urls {
                     guard extensions.contains("." + file.pathExtension.lowercased()) else { unsupportedCount += 1; continue }
@@ -118,6 +123,7 @@ final class UploadQueue {
                         if items[index].state == .cancelled && workers[items[index].id] == nil {
                             transition(index, to: .waiting)
                             items[index].sent = 0
+                            items[index].total = 0
                             items[index].error = nil
                             pending.append(index)
                         }
@@ -131,6 +137,7 @@ final class UploadQueue {
                     lastError = String(localized: "No files were found in the selected folders.")
                 }
             } catch {
+                runInterrupted = true
                 if !Task.isCancelled { lastError = error.localizedDescription; onError(error) }
             }
             discovering = false
@@ -170,20 +177,34 @@ final class UploadQueue {
         return ScanResult(urls: files.sorted { $0.path < $1.path }, unreadableCount: unreadable.count)
     }
 
+    func togglePause() {
+        paused.toggle()
+        pump()
+    }
+
+    func cancel(_ id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }), !items[index].finished else { return }
+        workers[id]?.cancel()
+        transition(index, to: .cancelled)
+        pump()
+    }
+
     func cancelAll() {
+        paused = false
         discovery?.cancel()
         workers.values.forEach { $0.cancel() }
         for index in items.indices where !items[index].finished { transition(index, to: .cancelled) }
     }
 
-    func retryFailed() {
-        guard workers.isEmpty else { return }
-        showingProgress = true
-        for index in items.indices where items[index].state == .failed || items[index].state == .cancelled {
+    func retryFailed(_ id: UUID? = nil) {
+        if !isRunning { runInterrupted = false }
+        for index in items.indices where (id == nil || items[index].id == id) && workers[items[index].id] == nil &&
+            (items[index].state == .failed || items[index].state == .cancelled) {
             transition(index, to: .waiting)
             if workers[items[index].id] == nil { pending.append(index) }
             items[index].error = nil
             items[index].sent = 0
+            items[index].total = 0
         }
         pump()
     }
@@ -201,7 +222,8 @@ final class UploadQueue {
     }
 
     private func pump() {
-        while workers.count < 2 && nextPending < pending.count {
+        if !isRunning { paused = false }
+        while !paused && workers.isEmpty && nextPending < pending.count {
             let index = pending[nextPending]
             nextPending += 1
             guard items[index].state == .waiting else { continue }
@@ -210,6 +232,7 @@ final class UploadQueue {
         }
         if !isRunning && needsRefresh {
             needsRefresh = false
+            if !runInterrupted { successfulRuns += 1 }
             revision += 1
             onFinished()
         }
@@ -234,6 +257,7 @@ final class UploadQueue {
                 } catch ImmichError.http(404, _) {
                     // Older servers can still deduplicate with the checksum header and upload response.
                 }
+                try Task.checkCancellation()
                 if let existing { items[index].response = existing }
                 else {
                     items[index].response = try await client.uploadFile(file, checksum: checksum, legacy: legacy) { [weak self] sent, total in
@@ -260,7 +284,7 @@ final class UploadQueue {
             transition(index, to: response.status == "duplicate" ? .duplicate : .done)
         } catch {
             transition(index, to: Task.isCancelled ? .cancelled : .failed)
-            if !Task.isCancelled { items[index].error = error.localizedDescription; showingProgress = true; onError(error) }
+            if !Task.isCancelled { items[index].error = error.localizedDescription; onError(error) }
         }
         workers[id] = nil
         pump()

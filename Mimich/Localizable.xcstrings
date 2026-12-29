@@ -2,7 +2,6 @@
   "sourceLanguage" : "en",
   "strings" : {
     "" : {
-      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -33,6 +32,9 @@
       }
     },
     "—" : {
+
+    },
+    "·" : {
 
     },
     "· %@" : {
@@ -1681,6 +1683,9 @@
         }
       }
     },
+    "%lld waiting" : {
+
+    },
     "%lld years ago" : {
       "localizations" : {
         "en" : {
@@ -2101,6 +2106,9 @@
           }
         }
       }
+    },
+    "Activity" : {
+
     },
     "Activity is unavailable on this server." : {
       "localizations" : {
@@ -3242,6 +3250,12 @@
         }
       }
     },
+    "Cancel Download" : {
+
+    },
+    "Cancel Upload" : {
+
+    },
     "Cancelled" : {
       "localizations" : {
         "it" : {
@@ -3344,6 +3358,9 @@
           }
         }
       }
+    },
+    "Check that the folder is available or choose another folder." : {
+
     },
     "Check this account’s cached media and download missing or damaged files within the storage limit. Usable copies will stay available." : {
       "localizations" : {
@@ -3497,6 +3514,12 @@
     "Checking…" : {
 
     },
+    "Choose a folder and quality for %lld items." : {
+
+    },
+    "Choose a folder and quality." : {
+
+    },
     "Choose a folder for %lld original files." : {
       "localizations" : {
         "en" : {
@@ -3537,6 +3560,9 @@
         }
       }
     },
+    "Choose a folder you can write to." : {
+
+    },
     "Choose a supported image up to 50 MiB." : {
       "localizations" : {
         "it" : {
@@ -3567,7 +3593,17 @@
         }
       }
     },
+    "Choose a writable folder to retry." : {
+
+    },
+    "Choose Default Download Folder" : {
+
+    },
+    "Choose files or drop photos, videos, or folders onto the window." : {
+
+    },
     "Choose files or drop photos, videos, or folders onto the window. Drop onto an album to import there." : {
+      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -3578,6 +3614,9 @@
       }
     },
     "Choose Files…" : {
+
+    },
+    "Choose Folder…" : {
 
     },
     "Choose only the permissions this key needs." : {
@@ -3620,6 +3659,9 @@
 
     },
     "Choose which photos the widget shows." : {
+
+    },
+    "Choose…" : {
 
     },
     "Chosen Photos" : {
@@ -4223,6 +4265,9 @@
         }
       }
     },
+    "Couldn’t Open Download Folder" : {
+
+    },
     "Couldn't reach an Immich server at that address. %@" : {
       "localizations" : {
         "it" : {
@@ -4239,6 +4284,9 @@
     "Couldn’t Read Place Cache" : {
 
     },
+    "Couldn’t Save Download Folder" : {
+
+    },
     "Couldn't Save Preferences" : {
       "localizations" : {
         "it" : {
@@ -4248,6 +4296,9 @@
           }
         }
       }
+    },
+    "Couldn’t save the file. Check the destination and try again." : {
+
     },
     "Couldn’t save the selection. Reopen the picker to check the current locations." : {
 
@@ -4589,6 +4640,12 @@
         }
       }
     },
+    "Default Download Folder" : {
+
+    },
+    "Default Folder" : {
+
+    },
     "Default Order" : {
       "localizations" : {
         "it" : {
@@ -4899,6 +4956,9 @@
         }
       }
     },
+    "Deselect" : {
+
+    },
     "Deselect All" : {
       "localizations" : {
         "it" : {
@@ -5082,6 +5142,12 @@
         }
       }
     },
+    "Download failed (HTTP %lld)." : {
+
+    },
+    "Download history unavailable." : {
+
+    },
     "Download Map" : {
       "localizations" : {
         "it" : {
@@ -5091,6 +5157,15 @@
           }
         }
       }
+    },
+    "Download the file again from the start." : {
+
+    },
+    "Download with Options" : {
+
+    },
+    "Download with Options…" : {
+
     },
     "Download ZIP" : {
       "localizations" : {
@@ -5111,6 +5186,9 @@
           }
         }
       }
+    },
+    "Downloading" : {
+
     },
     "Downloading %lld of %lld" : {
       "localizations" : {
@@ -5235,6 +5313,15 @@
         }
       }
     },
+    "Downloads and original exports start in this folder for this account on this Mac. You can choose a different folder for each batch." : {
+
+    },
+    "Downloads need attention" : {
+
+    },
+    "Downloads paused" : {
+
+    },
     "Drag a rectangle on the unedited preview. Existing rotation and mirror edits are preserved." : {
       "localizations" : {
         "it" : {
@@ -5318,6 +5405,9 @@
           }
         }
       }
+    },
+    "Each Live Photo is saved as one .pvt package with motion." : {
+
     },
     "Edit" : {
 
@@ -5716,6 +5806,9 @@
         }
       }
     },
+    "Existing files will be kept. Duplicate names get a number." : {
+
+    },
     "Existing time zones will be preserved." : {
       "localizations" : {
         "it" : {
@@ -6013,6 +6106,9 @@
         }
       }
     },
+    "File %lld" : {
+
+    },
     "File Name" : {
       "localizations" : {
         "it" : {
@@ -6211,6 +6307,9 @@
     "Finding places…" : {
 
     },
+    "Finishing…" : {
+
+    },
     "Fit" : {
       "localizations" : {
         "it" : {
@@ -6230,6 +6329,9 @@
           }
         }
       }
+    },
+    "Folder unavailable" : {
+
     },
     "Folders" : {
       "localizations" : {
@@ -6463,6 +6565,9 @@
         }
       }
     },
+    "History" : {
+
+    },
     "How far each notch of a mouse wheel scrolls the photo grid. Trackpads are not affected." : {
       "localizations" : {
         "it" : {
@@ -6518,6 +6623,12 @@
           }
         }
       }
+    },
+    "Immich returned %@ quality. No file was saved." : {
+
+    },
+    "Immich returned an invalid or incomplete file." : {
+
     },
     "Immich Web App" : {
       "localizations" : {
@@ -6746,6 +6857,18 @@
     "Incomplete" : {
 
     },
+    "Index" : {
+
+    },
+    "Index needs attention" : {
+
+    },
+    "Index paused" : {
+
+    },
+    "Indexing" : {
+
+    },
     "Indexing asset details…" : {
 
     },
@@ -6773,6 +6896,9 @@
       }
     },
     "Input" : {
+
+    },
+    "Interrupted. Retry to start this file again." : {
 
     },
     "Interval" : {
@@ -6884,6 +7010,9 @@
           }
         }
       }
+    },
+    "Items to Download" : {
+
     },
     "Jobs" : {
       "localizations" : {
@@ -7100,6 +7229,9 @@
     "Library Index database size, including asset details and cached place names." : {
 
     },
+    "Library Index unavailable." : {
+
+    },
     "Library scan queued. Progress is shown in Jobs." : {
       "localizations" : {
         "it" : {
@@ -7133,6 +7265,9 @@
           }
         }
       }
+    },
+    "Live Photo" : {
+
     },
     "Load More" : {
       "localizations" : {
@@ -8358,6 +8493,9 @@
     "Next Photo" : {
 
     },
+    "No active tasks" : {
+
+    },
     "No Albums" : {
       "localizations" : {
         "it" : {
@@ -8377,6 +8515,9 @@
           }
         }
       }
+    },
+    "No Downloads" : {
+
     },
     "No Eligible Partners" : {
 
@@ -8795,6 +8936,9 @@
         }
       }
     },
+    "No Uploads" : {
+
+    },
     "No Videos" : {
       "localizations" : {
         "it" : {
@@ -9104,6 +9248,9 @@
           }
         }
       }
+    },
+    "Open in Finder" : {
+
     },
     "Open in Immich" : {
       "localizations" : {
@@ -9544,6 +9691,9 @@
         }
       }
     },
+    "Pause after the current file." : {
+
+    },
     "Paused" : {
       "localizations" : {
         "it" : {
@@ -9553,6 +9703,9 @@
           }
         }
       }
+    },
+    "Pausing…" : {
+
     },
     "Pending Collections" : {
       "localizations" : {
@@ -10102,6 +10255,9 @@
         }
       }
     },
+    "Preparing…" : {
+
+    },
     "Preview" : {
 
     },
@@ -10375,6 +10531,9 @@
     "Reconnect to load this collection." : {
 
     },
+    "Reconnect to manage transfers." : {
+
+    },
     "Refresh" : {
       "localizations" : {
         "it" : {
@@ -10524,6 +10683,9 @@
           }
         }
       }
+    },
+    "Remove finished entries. Saved files stay in Finder." : {
+
     },
     "Remove from Album" : {
       "localizations" : {
@@ -10785,7 +10947,6 @@
       }
     },
     "Reset" : {
-      "extractionState" : "stale",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -10938,6 +11099,12 @@
         }
       }
     },
+    "Resume restarts the current file." : {
+
+    },
+    "Resuming starts this file again." : {
+
+    },
     "Retry" : {
       "localizations" : {
         "it" : {
@@ -10948,6 +11115,9 @@
         }
       }
     },
+    "Retry All" : {
+
+    },
     "Retry Failed" : {
       "localizations" : {
         "it" : {
@@ -10957,6 +11127,9 @@
           }
         }
       }
+    },
+    "Retry failed and cancelled uploads." : {
+
     },
     "Retry Needed" : {
 
@@ -11097,6 +11270,12 @@
           }
         }
       }
+    },
+    "Saved from Immich" : {
+
+    },
+    "Saved from Media Cache" : {
+
     },
     "Saved Maps · %lld" : {
 
@@ -11357,6 +11536,9 @@
         }
       }
     },
+    "Select" : {
+
+    },
     "Select a single photo to see its details." : {
       "localizations" : {
         "it" : {
@@ -11408,6 +11590,9 @@
       }
     },
     "Select indexed photos or videos with GPS coordinates." : {
+
+    },
+    "Select photos or videos, then choose File → Download with Options…" : {
 
     },
     "Selected Areas" : {
@@ -12139,6 +12324,9 @@
         }
       }
     },
+    "Sign in again to retry." : {
+
+    },
     "Sign in from the main library window to continue." : {
       "localizations" : {
         "it" : {
@@ -12699,6 +12887,9 @@
     "Status" : {
 
     },
+    "Still image only. Choose Original to keep Live Photo motion." : {
+
+    },
     "Stop" : {
       "localizations" : {
         "it" : {
@@ -12962,6 +13153,12 @@
         }
       }
     },
+    "The asset changed. Retry to download the latest version." : {
+
+    },
+    "The destination disk is full." : {
+
+    },
     "The dropped files could not be read. Try Import… instead." : {
       "localizations" : {
         "it" : {
@@ -13044,6 +13241,9 @@
           }
         }
       }
+    },
+    "The originals don’t form a valid Live Photo. Nothing was saved." : {
+
     },
     "The photo could not be removed from this memory." : {
       "localizations" : {
@@ -13368,6 +13568,9 @@
           }
         }
       }
+    },
+    "This file is no longer available." : {
+
     },
     "This item is in the Locked Folder. Open it from the Locked Folder in Mimich." : {
       "localizations" : {
@@ -13955,6 +14158,15 @@
         }
       }
     },
+    "Uploads" : {
+
+    },
+    "Uploads need attention" : {
+
+    },
+    "Uploads paused" : {
+
+    },
     "Usage" : {
 
     },
@@ -14050,6 +14262,9 @@
           }
         }
       }
+    },
+    "Use the Downloads folder" : {
+
     },
     "Use Touch ID" : {
       "localizations" : {
@@ -14375,6 +14590,9 @@
           }
         }
       }
+    },
+    "Your default folder is unavailable. Choose a folder for this download." : {
+
     },
     "Your server asks you to change your password." : {
       "localizations" : {

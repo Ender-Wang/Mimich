@@ -220,7 +220,7 @@ struct MimichPageToolbarHost: View, Animatable {
         let tools = controls[pageHandoff.target ?? pageHandoff.current]
         return .init(windowWidth: windowWidth, preferredTabWidth: tabStyle.tabWidth,
                      count: CGFloat(MimichTab.allCases.count), gaps: MimichTabStyle.gaps,
-                     hasIndex: session.services.libraryIndex != nil || session.services.catalog != nil,
+                     hasIndex: true,
                      needsBackAndTools: navigation.canGoBack && tools?.leading != nil)
     }
     private var pageBackInset: CGFloat {
@@ -261,13 +261,10 @@ struct MimichPageToolbarHost: View, Animatable {
                     ZStack(alignment: .trailing) {
                         slot(leading: false, width: layout.trailingWidth, trailingInset: layout.inset)
                         HStack(spacing: MimichChromeMetrics.pillClusterInset) {
-                            if let catalog = session.services.catalog {
-                                CatalogToolbarActions(launch: catalog.launch)
+                            ActivityButton(services: session.services, visible: shownProgress == 0, presented: $showingIndex)
+                            if session.services.catalog != nil {
+                                CatalogToolbarActions()
                             } else {
-                                if let sync = session.services.libraryIndex?.background {
-                                    LibraryIndexButton(sync: sync, presented: $showingIndex)
-                                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
-                                }
                                 AccountMenu(services: session.services, compact: true)
                                     .adaptiveGlass(in: Circle(), interactive: true)
                                     .traceMimichFrame("windowAccount", immediately: true, duringPush: true)
@@ -704,6 +701,7 @@ struct MimichToolbarIcon: View {
 }
 
 struct MimichNavigationBar<History: View, Promoted: View>: View {
+    @State private var showingActivity = false
     @Environment(\.mimichToolbarLayout) private var toolbarLayout
     @Environment(LibrarySession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -758,8 +756,9 @@ struct MimichNavigationBar<History: View, Promoted: View>: View {
             HStack {
                 history()
                 Spacer(minLength: 0)
-                if let catalog = session.services.catalog {
-                    CatalogToolbarActions(launch: catalog.launch)
+                ActivityButton(services: session.services, visible: !viewerPresented, presented: $showingActivity)
+                if session.services.catalog != nil {
+                    CatalogToolbarActions()
                 } else {
                     AccountMenu(services: session.services, compact: true)
                         .adaptiveGlass(in: Circle())

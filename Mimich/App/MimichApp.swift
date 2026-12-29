@@ -49,9 +49,6 @@ struct MimichApp: App {
                 }
             }
         }
-        .onChange(of: app.services?.upload.showingProgress) { _, showing in
-            if showing == true { openWindow(id: "import-progress") }
-        }
         .commands { AppCommands(app: app); AdminCommands(app: app); UploadCommands(app: app); ViewerCommands(); UpdateCommands(updater: .shared) }
 
         AdminScene(app: app) // Admin
@@ -62,7 +59,6 @@ struct MimichApp: App {
             if let services = app.services {
                 UploadProgressView(queue: services.upload, albums: services.albums.filter { $0.canEdit(services.user?.id) })
                     .id(services.cacheUserID)
-                    .onDisappear { services.upload.showingProgress = false }
             } else {
                 ContentUnavailableView("Sign In to Import", systemImage: "square.and.arrow.up")
             }

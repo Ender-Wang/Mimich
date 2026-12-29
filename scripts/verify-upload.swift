@@ -117,9 +117,17 @@ import AppKit
         var refreshes = 0
         queue.onFinished = { refreshes += 1 }
         queue.enqueue([file, file], albumID: "fixture-album")
-        try require(queue.showingProgress)
+        queue.togglePause()
+        for _ in 0..<200 where queue.discovering { try await Task.sleep(for: .milliseconds(10)) }
+        try require(queue.paused && queue.items.first?.state == .waiting)
+        let job = queue.items[0].id
+        queue.cancel(job)
+        try require(queue.cancelled == 1 && !queue.isRunning)
+        try require(queue.successfulRuns == 0)
+        queue.retryFailed(job)
         try await settle(queue)
         try require(queue.items.count == 1 && queue.duplicates == 1 && queue.completed == 1)
+        try require(queue.successfulRuns == 1)
         try require(queue.items.first?.response?.isTrashed == true && refreshes == 1)
         try require(queue.items.first?.placement == .added)
         try require(UploadFixtureProtocol.albumRequests == 1)
@@ -140,7 +148,7 @@ import AppKit
         denied.onError = { if case ImmichError.unauthorized = $0 { unauthorized += 1 } }
         denied.enqueue([file])
         try await settle(denied)
-        try require(denied.failed == 1 && unauthorized == 1 && denied.revision == 0 && denied.showingProgress)
+        try require(denied.failed == 1 && unauthorized == 1 && denied.revision == 0)
         denied.retryFailed()
         try await settle(denied)
         try require(denied.failed == 1 && denied.completed == 1 && unauthorized == 2)
@@ -155,14 +163,30 @@ import AppKit
         retry.enqueue([file], albumID: "retry-album")
         try await settle(retry)
         try require(retry.items.first?.placementFailed == true && retry.items.first?.response?.id == "own-fixture")
+        try require(retry.successfulRuns == 0)
         try require(UploadFixtureProtocol.uploadRequests == previousUploads + 1 && retryRefreshes == 1)
         retry.retryFailed()
         try await settle(retry)
         try require(retry.items.first?.placement == .alreadyPresent && retry.imported == 1)
+        try require(retry.successfulRuns == 1)
         try require(UploadFixtureProtocol.uploadRequests == previousUploads + 1 && UploadFixtureProtocol.retryRequests == 2)
         // The upload session must preserve URLProtocol while replacing the shared 30-second timeout.
         let result = try await client.uploadFile(file, checksum: UploadMultipart.checksum(file), legacy: false) { _, _ in }
         try require(result.status == "created" && UploadFixtureProtocol.uploadTimeout == 3600)
+        let second = directory.appendingPathComponent("second.png")
+        try FileManager.default.copyItem(at: file, to: second)
+        queue.enqueue([file, second])
+        queue.togglePause()
+        for _ in 0..<200 where queue.discovering { try await Task.sleep(for: .milliseconds(10)) }
+        try require(queue.items.map(\.state) == [.waiting, .waiting])
+        queue.togglePause()
+        try require(queue.items.map(\.state) == [.preparing, .waiting])
+        queue.togglePause()
+        for _ in 0..<200 where queue.sending { try await Task.sleep(for: .milliseconds(10)) }
+        try require(queue.paused && queue.items.map(\.state) == [.duplicate, .waiting])
+        queue.togglePause()
+        try await settle(queue)
+        try require(queue.completed == 2 && queue.duplicates == 2)
         print("PASS: queue counters/deduplication, trashed duplicate + album, ignored/unreadable warnings, idle refresh gate, 401 routing/retry, upload timeout")
     }
 
