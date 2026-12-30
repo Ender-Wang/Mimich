@@ -223,7 +223,7 @@ private struct DownloadFolderSetting: View {
 
 @MainActor
 enum DownloadOptions {
-    static func download(_ assets: [AssetItem], session: LibrarySession?, withOptions: Bool = false) {
+    static func download(_ assets: [AssetItem], from model: AssetGridModel, session: LibrarySession?, withOptions: Bool = false) {
         guard let session, session.services.catalog == nil, session.lockedFolder == nil,
               !assets.isEmpty, assets.allSatisfy({ !$0.isTrashed && $0.visibility != "locked" && $0.visibility != "hidden" }) else { return }
         let queue = session.services.downloads
@@ -231,8 +231,8 @@ enum DownloadOptions {
         let options = Choices(key: key)
         let folder = withOptions ? choose(assets, options: options, key: key)
             : DownloadFolder.destination(key: key, prompt: String(localized: "Download"))
-        guard let folder, !queue.stopped else { return }
-        queue.enqueue(assets.map { options.defaults.request(for: $0) }, folder: folder)
+        guard let folder, queue.enqueue(assets.map { options.defaults.request(for: $0) }, folder: folder) else { return }
+        model.didQueueDownload(assets.map(\.id))
     }
 
     private static func choose(_ assets: [AssetItem], options: Choices, key: String?) -> URL? {

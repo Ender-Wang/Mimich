@@ -233,10 +233,15 @@ private extension DownloadProtocol {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let queue = DownloadQueue(client: client, store: store, owner: "user")
         queue.togglePause()
-        queue.enqueueArchive(.selection(["a", "b"]), folder: folder) { _, _ in preconditionFailure("Cancelled ZIP revealed files") }
+        let emptyFiles = queue.enqueue([], folder: folder)
+        let emptyZip = queue.enqueueArchive(.selection([]), folder: folder)
+        precondition(!emptyFiles && !emptyZip && queue.items.isEmpty)
+        let acceptedZip = queue.enqueueArchive(.selection(["a", "b"]), folder: folder) { _, _ in
+            preconditionFailure("Cancelled ZIP revealed files")
+        }
         let first = queue.items[0].id
-        queue.enqueue([DownloadRequest(asset: "photo", quality: .original)], folder: folder)
-        precondition(queue.items.map(\.state) == [.waiting, .waiting])
+        let acceptedFile = queue.enqueue([DownloadRequest(asset: "photo", quality: .original)], folder: folder)
+        precondition(acceptedZip && acceptedFile && queue.items.map(\.state) == [.waiting, .waiting])
         queue.togglePause()
         for _ in 0..<200 where queue.items.count < 3 || queue.items[1].received == 0 {
             try await Task.sleep(for: .milliseconds(10))
@@ -278,6 +283,10 @@ private extension DownloadProtocol {
         precondition(restored.items.count == 3 && !restored.items.contains { $0.id == part.id })
         restored.clear()
         precondition((try? Data(contentsOf: revealed[0])) == DownloadProtocol.zip)
+        restored.stop()
+        let stoppedFile = restored.enqueue([DownloadRequest(asset: "photo", quality: .original)], folder: folder)
+        let stoppedZip = restored.enqueueArchive(.selection(["a", "b"]), folder: folder)
+        precondition(!stoppedFile && !stoppedZip && restored.items.isEmpty)
     }
 
     @MainActor private static func checkOriginalExport(client: ImmichClient, store: LibraryIndexStore, folder: URL) async throws {

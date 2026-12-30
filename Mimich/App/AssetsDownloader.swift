@@ -9,7 +9,8 @@ private final class AssetsDownloadCancellation: NSObject {
 
 @MainActor
 enum AssetsDownloader {
-    static func start(ids: [String]? = nil, album: String? = nil, session: LibrarySession, requireChoice: Bool = false) {
+    static func start(ids: [String]? = nil, album: String? = nil, session: LibrarySession,
+                      requireChoice: Bool = false, onQueued: () -> Void = {}) {
         guard session.services.catalog == nil, album != nil || ids?.isEmpty == false else { return }
         let key = session.services.libraryIndex?.store.downloadFolderKey
         guard let folder = DownloadFolder.destination(key: key, prompt: String(localized: "Download ZIP"),
@@ -19,9 +20,10 @@ enum AssetsDownloader {
             if let album { source = .album(album) }
             else if let ids { source = .selection(ids) }
             else { return }
-            session.services.downloads.enqueueArchive(source, folder: folder) { saved, failures in
+            let accepted = session.services.downloads.enqueueArchive(source, folder: folder) { saved, failures in
                 if failures == 0, !saved.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(saved) }
             }
+            if accepted { onQueued() }
             return
         }
         // Protected selections must use the current unlock's client and leave no account history.

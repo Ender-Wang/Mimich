@@ -98,8 +98,9 @@ final class DownloadQueue {
         return folder
     }
 
-    func enqueue(_ requests: [DownloadRequest], folder: URL, onFinish: (([URL], Int) -> Void)? = nil) {
-        guard !stopped, !requests.isEmpty else { return }
+    @discardableResult
+    func enqueue(_ requests: [DownloadRequest], folder: URL, onFinish: (([URL], Int) -> Void)? = nil) -> Bool {
+        guard !stopped, !requests.isEmpty else { return false }
         let batch = remember(folder)
         if let onFinish { completions[batch] = BatchCompletion(finish: onFinish) }
         for request in requests {
@@ -109,21 +110,24 @@ final class DownloadQueue {
         }
         save()
         pump()
+        return true
     }
 
-    func enqueueArchive(_ archive: DownloadArchive, folder: URL, onFinish: (([URL], Int) -> Void)? = nil) {
-        guard !stopped else { return }
+    @discardableResult
+    func enqueueArchive(_ archive: DownloadArchive, folder: URL, onFinish: (([URL], Int) -> Void)? = nil) -> Bool {
+        guard !stopped else { return false }
         let name: String
         switch archive {
         case .selection(let ids) where !ids.isEmpty: name = String(localized: "Selection.zip")
         case .album(let id) where !id.isEmpty: name = String(localized: "Album.zip")
-        default: return
+        default: return false
         }
         let batch = remember(folder)
         if let onFinish { completions[batch] = BatchCompletion(finish: onFinish) }
         items.append(Item(request: nil, archive: archive, batch: batch, folder: folder.path, name: name))
         save()
         pump()
+        return true
     }
 
     // Keep preparation in the serial worker. Preserve the first row's identity and the batch's place in line.

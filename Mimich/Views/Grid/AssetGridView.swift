@@ -774,7 +774,7 @@ struct AssetGridHost<Header: View>: View {
         let original = model.source == .locked || model.source == .trash
         return Button {
             if original { Exporter.exportOriginals(ids, from: model, session: session) }
-            else { DownloadOptions.download(ids.compactMap(model.item), session: session) }
+            else { DownloadOptions.download(ids.compactMap(model.item), from: model, session: session) }
         } label: {
             toolbarActionLabel("Download", symbol: "arrow.down.to.line", compact: compact)
         }

@@ -22,7 +22,9 @@ enum Exporter {
 
         if !restricted {
             let requests = ids.map { DownloadRequest(asset: $0, quality: .original, motionID: model.item($0)?.livePhotoVideoID) }
-            queue.enqueue(requests, folder: folder, onFinish: finished)
+            if queue.enqueue(requests, folder: folder, onFinish: finished) {
+                model.didQueueDownload(ids)
+            }
             return
         }
 

@@ -757,6 +757,18 @@ final class AssetGridModel {
         return selectedItems
     }
 
+    /// A viewer export targets the open asset independently of the grid behind it.
+    func didQueueDownload(_ ids: [String]) {
+        guard viewerID == nil, !selection.isDisjoint(with: ids) else { return }
+        selection.subtract(ids)
+        if selection.isEmpty {
+            endSelection()
+        } else {
+            if let anchorID, !selection.contains(anchorID) { self.anchorID = nil }
+            if let cursorID, !selection.contains(cursorID) { self.cursorID = nil }
+        }
+    }
+
     func endSelection() {
         focusedID = nil
         selection.removeAll()

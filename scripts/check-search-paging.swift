@@ -2546,11 +2546,26 @@ private extension LibraryIndexStore {
             assert(model.downloadItems.map(\.id) == [start])
             model.viewerID = nil
             assert(model.focusedID == start && model.downloadItems.isEmpty)
+            model.didQueueDownload([start])
+            assert(model.focusedID == start, "Downloading a focused item must preserve focus")
             model.toggleSelection(start)
             assert(model.currentAssetID == start && model.backdropAssetID == nil)
             assert(model.focusedID == nil && model.downloadItems.map(\.id) == [start])
             model.toggleSelection(start)
             assert(model.selection.isEmpty && model.currentAssetID == nil)
+            model.toggleSelection(start)
+            model.didQueueDownload([start])
+            assert(model.selection.isEmpty && model.currentAssetID == nil)
+            model.selection = [start, "other"]
+            model.viewerID = start
+            model.didQueueDownload([start])
+            assert(model.selection == [start, "other"], "Viewer downloads must preserve the grid batch")
+            model.viewerID = nil
+            model.didQueueDownload(["other"])
+            assert(model.selection == [start], "Only accepted items leave the selection")
+            model.toggleSelection("other")
+            model.didQueueDownload([start, "other"])
+            assert(model.selection.isEmpty && model.focusedID == nil)
             model.selection = [start]
             let move = Task { await model.move(direction, extending: false) }
             for _ in 0..<30 { await Task.yield() }
