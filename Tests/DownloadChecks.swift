@@ -286,19 +286,15 @@ private extension DownloadProtocol {
         let queue = DownloadQueue(client: client, store: store, owner: "user")
         let names = ["range-pause", "range-cancel", "range-loss", "range-changed", "range-invalid", "range-corrupt"]
         queue.enqueue(names.map { DownloadRequest(asset: $0, quality: .original) }, folder: folder)
-        precondition(queue.items.map(\.state) == [.running, .waiting, .waiting, .waiting, .waiting, .waiting])
-        for _ in 0..<300 where DownloadProtocol.ranges.withLock({ $0["range-pause"]?.count != 2 }) {
+        precondition(queue.items.map(\.state) == [.running, .running, .waiting, .waiting, .waiting, .waiting])
+        for _ in 0..<300 where DownloadProtocol.ranges.withLock({ $0["range-cancel"]?.count != 2 || $0["range-pause"]?.count != 2 }) {
             try await Task.sleep(for: .milliseconds(10))
         }
         queue.togglePause()
         precondition(queue.items.allSatisfy { $0.state == .waiting })
-        precondition(queue.items[0].canResume == true && queue.items[0].received == 524288)
-        queue.togglePause()
-        for _ in 0..<300 where DownloadProtocol.ranges.withLock({ $0["range-cancel"]?.count != 2 }) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        precondition(queue.items[1].state == .running)
+        precondition(queue.items.prefix(2).allSatisfy { $0.canResume == true && $0.received == 524288 })
         queue.cancel(queue.items[1].id)
+        queue.togglePause()
         for _ in 0..<300 where queue.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
         precondition(queue.items.map(\.state) == [.saved, .cancelled, .failed, .failed, .failed, .failed])
         precondition(queue.items[2].canResume == true && queue.items[2].received == 524288)
@@ -327,11 +323,25 @@ private extension DownloadProtocol {
         precondition(DownloadProtocol.ranges.withLock { $0["range-whole"] } == [0, 524288])
         precondition((try? Data(contentsOf: folder.appending(component: "range-whole.jpg"))) == DownloadProtocol.content)
         restored.clear()
+        var callbacks = 0
+        restored.setLimit(1)
+        restored.enqueue(Array(repeating: .init(asset: "photo", quality: .original), count: 4), folder: folder) { urls, failures in
+            precondition(Set(urls).count == 4 && failures == 0)
+            callbacks += 1
+        }
+        precondition(restored.items.count { $0.state == .running } == 1)
+        restored.setLimit(3)
+        precondition(restored.items.count { $0.state == .running } == 3)
+        restored.setLimit(1)
+        precondition(restored.items.count { $0.state == .running } == 3)
+        for _ in 0..<300 where restored.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(callbacks == 1 && restored.items.allSatisfy { $0.state == .saved })
+        restored.clear()
     }
 
     @MainActor private static func checkArchives(client: ImmichClient, store: LibraryIndexStore, folder: URL) async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let queue = DownloadQueue(client: client, store: store, owner: "user")
+        let queue = DownloadQueue(client: client, store: store, owner: "user", limit: 1)
         queue.togglePause()
         let emptyFiles = queue.enqueue([], folder: folder)
         let emptyZip = queue.enqueueArchive(.selection([]), folder: folder)
@@ -391,7 +401,7 @@ private extension DownloadProtocol {
     }
 
     @MainActor private static func checkOriginalExport(client: ImmichClient, store: LibraryIndexStore, folder: URL) async throws {
-        let queue = DownloadQueue(client: client, store: store, owner: "user")
+        let queue = DownloadQueue(client: client, store: store, owner: "user", limit: 1)
         let original = DownloadRequest(asset: "video", quality: .original)
         var revealed: [URL] = []
         queue.enqueue([.init(asset: "photo", quality: .original), original], folder: folder) { urls, failures in

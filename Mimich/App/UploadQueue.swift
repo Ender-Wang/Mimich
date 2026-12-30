@@ -30,6 +30,7 @@ final class UploadQueue {
         var error: String?
         var response: UploadResponse?
         var placement: AlbumPlacement?
+        var attempt: UUID?
         var placementFailed: Bool { albumID != nil && response != nil && placement == nil && state == .failed }
         var finished: Bool { [.done, .duplicate, .failed, .cancelled].contains(state) }
     }
@@ -62,7 +63,18 @@ final class UploadQueue {
     @ObservationIgnored private var legacy = false
     @ObservationIgnored var onFinished: () -> Void = {}
 
-    init(client: ImmichClient) { self.client = client }
+    private(set) var limit: Int
+
+    init(client: ImmichClient, limit: Int = 2) {
+        self.client = client
+        self.limit = min(4, max(1, limit))
+    }
+
+    func setLimit(_ value: Int) {
+        limit = min(4, max(1, value))
+        pump()
+    }
+
     var isRunning: Bool { discovering || !workers.isEmpty || completed < items.count }
     var summary: String {
         String(localized: "\(imported) imported, \(duplicates) duplicates, \(failed) failed")
@@ -268,7 +280,7 @@ final class UploadQueue {
 
     private func pump() {
         if !isRunning { paused = false }
-        while !paused && workers.isEmpty && nextPending < pending.count {
+        while !paused && workers.count < limit && nextPending < pending.count {
             let index = pending[nextPending]
             nextPending += 1
             guard items[index].state == .waiting else { continue }
@@ -288,6 +300,8 @@ final class UploadQueue {
         // History can shrink across an await. This key stays registered until the worker exits.
         var index: Int { indices[key]! }
         let id = items[index].id
+        let attempt = UUID()
+        items[index].attempt = attempt
         let file = items[index].url
         do {
             try Task.checkCancellation()
@@ -311,7 +325,7 @@ final class UploadQueue {
                     let response = try await client.uploadFile(file, checksum: checksum, legacy: legacy) { [weak self] sent, total in
                         Task { @MainActor in
                             guard let self, !Task.isCancelled, self.workers[id]?.isCancelled == false,
-                                  let index = self.indices[key],
+                                  let index = self.indices[key], self.items[index].attempt == attempt,
                                   self.items[index].state == .preparing || self.items[index].state == .uploading else { return }
                             self.transition(index, to: .uploading)
                             self.items[index].sent = sent
@@ -336,6 +350,7 @@ final class UploadQueue {
             transition(index, to: Task.isCancelled ? .cancelled : .failed)
             if !Task.isCancelled { items[index].error = error.localizedDescription; onError(error) }
         }
+        items[index].attempt = nil
         workers[id] = nil
         pump()
     }

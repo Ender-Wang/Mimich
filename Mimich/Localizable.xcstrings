@@ -3268,7 +3268,7 @@
     "Cancel Upload" : {
 
     },
-    "Cancel waiting files and keep the current transfer running." : {
+    "Cancel waiting files and keep active transfers running." : {
 
     },
     "Cancelled" : {
@@ -7286,6 +7286,9 @@
         }
       }
     },
+    "Limits apply to this account on this Mac. Lowering a limit lets active transfers finish. Keep Offline runs separately." : {
+
+    },
     "Live" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -9731,7 +9734,7 @@
         }
       }
     },
-    "Pause after the current upload" : {
+    "Pause after active uploads finish" : {
 
     },
     "Pause downloads. ZIP parts and files without range support start over." : {
@@ -12488,6 +12491,12 @@
         }
       }
     },
+    "Simultaneous Downloads" : {
+
+    },
+    "Simultaneous Uploads" : {
+
+    },
     "Six-digit PIN" : {
       "localizations" : {
         "it" : {
@@ -13844,6 +13853,9 @@
           }
         }
       }
+    },
+    "Transfers" : {
+
     },
     "Trash" : {
 

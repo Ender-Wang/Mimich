@@ -80,7 +80,7 @@ struct UploadProgressView: View {
                 }
             } else {
                 TransferActivity(active: active, waiting: waiting, history: history,
-                                 status: active.first.map(status) ?? "Paused", channel: .uploads,
+                                 status: status(active), channel: .uploads,
                                  paused: queue.paused, togglePause: queue.togglePause,
                                  clearQueue: queue.cancelWaiting, cancelAll: queue.cancelAll,
                                  removeHistory: queue.removeHistory) { item, active in
@@ -96,11 +96,13 @@ struct UploadProgressView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func status(_ item: UploadQueue.Item) -> LocalizedStringKey {
+    private func status(_ active: [UploadQueue.Item]) -> LocalizedStringKey {
+        guard !active.isEmpty else { return "Paused" }
         if queue.paused { return "Pausing…" }
-        if item.state == .adding { return "Adding to Album…" }
-        if item.state != .uploading { return "Preparing…" }
-        return item.total > 0 && item.sent >= item.total ? "Finishing…" : "Uploading"
+        if active.allSatisfy({ $0.state == .adding }) { return "Adding to Album…" }
+        if active.allSatisfy({ $0.state == .preparing }) { return "Preparing…" }
+        if active.allSatisfy({ $0.total > 0 && $0.sent >= $0.total }) { return "Finishing…" }
+        return "Uploading"
     }
 
     private func row(_ item: UploadQueue.Item, active: Bool) -> some View {

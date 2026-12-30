@@ -113,7 +113,7 @@ import AppKit
         defer { session.invalidateAndCancel() }
         let server = URL(string: "https://demo.immich.app")!
         let client = ImmichClient(serverURL: server, apiURL: server.appendingPathComponent("api"), credential: nil, session: session)
-        let queue = UploadQueue(client: client)
+        let queue = UploadQueue(client: client, limit: 1)
         var refreshes = 0
         queue.onFinished = { refreshes += 1 }
         queue.enqueue([file, file], albumID: "fixture-album")
@@ -210,6 +210,42 @@ import AppKit
         queue.retryFailed()
         try await settle(queue)
         try require(queue.completed == 2 && queue.duplicates == 2)
+        let parallelClient = ImmichClient(serverURL: server, apiURL: server.appendingPathComponent("api"),
+                                          credential: .apiKey("fixture-parallel"), session: session)
+        let parallel = UploadQueue(client: parallelClient)
+        let third = directory.appendingPathComponent("third.png")
+        let fourth = directory.appendingPathComponent("fourth.png")
+        try Data([3]).write(to: third)
+        try Data([4]).write(to: fourth)
+        let before = UploadFixtureProtocol.uploadRequests
+        var finishes = 0
+        parallel.onFinished = { finishes += 1 }
+        parallel.enqueue([file, second, third, fourth])
+        parallel.togglePause()
+        for _ in 0..<200 where parallel.discovering { try await Task.sleep(for: .milliseconds(10)) }
+        parallel.togglePause()
+        try require(parallel.items.map(\.state) == [.preparing, .preparing, .waiting, .waiting])
+        parallel.setLimit(3)
+        parallel.setLimit(1)
+        try require(parallel.items.map(\.state) == [.preparing, .preparing, .preparing, .waiting])
+        parallel.cancel(parallel.items[1].id)
+        parallel.togglePause()
+        for _ in 0..<300 where parallel.sending { try await Task.sleep(for: .milliseconds(10)) }
+        try require(parallel.paused && parallel.items.map(\.state) == [.done, .cancelled, .done, .waiting])
+        parallel.togglePause()
+        try await settle(parallel)
+        try require(parallel.imported == 3 && parallel.cancelled == 1 && finishes == 1)
+        try require(UploadFixtureProtocol.uploadRequests == before + 3)
+        let lostClient = ImmichClient(serverURL: server, apiURL: server.appendingPathComponent("api"),
+                                      credential: .apiKey("fixture-lost-response"), session: session)
+        let lost = UploadQueue(client: lostClient)
+        lost.enqueue([file])
+        try await settle(lost)
+        try require(lost.failed == 1)
+        lost.retryFailed()
+        try await settle(lost)
+        try require(lost.duplicates == 1 && UploadFixtureProtocol.uploadRequests == before + 4)
+        print("PASS: independent upload slots, pause while active, cancellation, one refresh and lost-response deduplication")
         print("PASS: queue counters/deduplication, trashed duplicate + album, ignored/unreadable warnings, idle refresh gate, 401 routing/retry, upload timeout")
     }
 
@@ -234,6 +270,7 @@ private final class UploadFixtureProtocol: URLProtocol, @unchecked Sendable {
     private static var albums = 0
     private static var retries = 0
     private static var uploads = 0
+    private static var accepted = false
     private static var timeout: TimeInterval = 0
     static var albumRequests: Int { lock.withLock { albums } }
     static var retryRequests: Int { lock.withLock { retries } }
@@ -251,7 +288,8 @@ private final class UploadFixtureProtocol: URLProtocol, @unchecked Sendable {
         case "/api/assets/bulk-upload-check":
             if request.value(forHTTPHeaderField: "x-api-key") == "fixture-denied" {
                 code = 401; body = #"{"message":"Fixture expired session"}"#
-            } else if request.value(forHTTPHeaderField: "x-api-key") == "fixture-placement-retry" {
+            } else if ["fixture-placement-retry", "fixture-parallel"].contains(request.value(forHTTPHeaderField: "x-api-key") ?? "") ||
+                        (request.value(forHTTPHeaderField: "x-api-key") == "fixture-lost-response" && !Self.lock.withLock { Self.accepted }) {
                 body = #"{"results":[{"id":"fixture","action":"accept"}]}"#
             } else {
                 body = #"{"results":[{"id":"fixture","action":"reject","assetId":"own-fixture","isTrashed":true}]}"#
@@ -265,6 +303,11 @@ private final class UploadFixtureProtocol: URLProtocol, @unchecked Sendable {
                 : #"[{"id":"own-fixture","success":false,"error":"duplicate"}]"#
         case "/api/assets":
             Self.lock.withLock { Self.uploads += 1; Self.timeout = request.timeoutInterval }
+            if request.value(forHTTPHeaderField: "x-api-key") == "fixture-lost-response" {
+                Self.lock.withLock { Self.accepted = true }
+                client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+                return
+            }
             body = #"{"id":"own-fixture","status":"created"}"#
         default: fatalError("Unexpected fixture request: \(path)")
         }

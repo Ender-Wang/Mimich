@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-/// One worker per account. Keep verified partial downloads separate from queue history.
+/// Bound active files independently of uploads. A cancelled worker owns its slot until it unwinds.
 @MainActor @Observable
 final class DownloadQueue {
     struct Item: Identifiable, Codable {
@@ -43,15 +43,17 @@ final class DownloadQueue {
     @ObservationIgnored private var bookmarks: [UUID: Data] = [:]
     @ObservationIgnored private var folders: [UUID: URL] = [:]
     @ObservationIgnored private var completions: [UUID: BatchCompletion] = [:]
-    @ObservationIgnored private var worker: Task<Void, Never>?
-    @ObservationIgnored private var attempt: UUID?
+    @ObservationIgnored private var workers: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var attempts: [UUID: UUID] = [:]
+    private(set) var limit: Int
     private let client: ImmichClient
     private let store: LibraryIndexStore?
     private let owner: String?
     var pending: Int { items.count { $0.pending } }
     var failed: Int { items.count { $0.state == .failed } }
 
-    init(client: ImmichClient, store: LibraryIndexStore?, owner: String?) {
+    init(client: ImmichClient, store: LibraryIndexStore?, owner: String?, limit: Int = 2) {
+        self.limit = min(4, max(1, limit))
         self.client = client
         self.store = store
         self.owner = owner
@@ -73,6 +75,11 @@ final class DownloadQueue {
         } catch { historyError = true }
     }
 
+    func setLimit(_ value: Int) {
+        limit = min(4, max(1, value))
+        pump()
+    }
+
     private func partial(_ id: UUID) -> DownloadPartial? {
         store.map { DownloadPartial(directory: $0.downloadPartials.appending(component: id.uuidString)) }
     }
@@ -85,7 +92,7 @@ final class DownloadQueue {
     }
 
     private func discard(_ id: UUID) {
-        if items.contains(where: { $0.id == id && $0.state == .running }) { worker?.cancel() }
+        workers[id]?.cancel()
         partial(id)?.discard()
     }
 
@@ -154,7 +161,7 @@ final class DownloadQueue {
         return true
     }
 
-    // Keep preparation in the serial worker. Preserve the first row's identity and the batch's place in line.
+    // Planning uses one slot. Preserve the first row's identity and the batch's place in line.
     private func plan(_ job: Item, ids: [String]?, album: String?) async throws {
         let preferences: AssetsPreferences? = try? await client.get("users/me/preferences")
         try Task.checkCancellation()
@@ -263,8 +270,7 @@ final class DownloadQueue {
 
     func stop() {
         stopped = true
-        worker?.cancel()
-        attempt = nil
+        workers.values.forEach { $0.cancel() }
         folders.removeAll()
         completions.removeAll()
     }
@@ -272,8 +278,8 @@ final class DownloadQueue {
     func togglePause() {
         paused.toggle()
         if paused {
-            if let i = items.firstIndex(where: { $0.state == .running }) {
-                worker?.cancel()
+            for i in items.indices where items[i].state == .running {
+                workers[items[i].id]?.cancel()
                 items[i].state = .waiting
                 restoreProgress(i)
             }
@@ -282,15 +288,21 @@ final class DownloadQueue {
     }
 
     private func pump() {
-        guard !paused, !stopped, worker == nil, let i = items.firstIndex(where: { $0.state == .waiting }) else { return }
+        guard !paused, !stopped else { return }
+        while workers.count < limit, let i = items.firstIndex(where: { $0.state == .waiting && workers[$0.id] == nil }) {
+            start(i)
+        }
+    }
+
+    private func start(_ i: Int) {
         let token = UUID()
-        attempt = token
         items[i].state = .running
         let job = items[i]
-        worker = Task { [self] in
+        attempts[job.id] = token
+        workers[job.id] = Task { [self] in
             defer {
-                attempt = nil
-                worker = nil
+                attempts[job.id] = nil
+                workers[job.id] = nil
                 if !stopped, Task.isCancelled {
                     if let index = items.firstIndex(where: { $0.id == job.id && $0.state == .waiting }) {
                         restoreProgress(index)
@@ -307,7 +319,7 @@ final class DownloadQueue {
                 guard FileManager.default.isWritableFile(atPath: folder.path) else { throw DownloadIssue.folder }
                 let progress = AssetsDownloadProgress { [weak self] received, total in
                     Task { @MainActor in
-                        guard let self, self.attempt == token, self.worker?.isCancelled == false,
+                        guard let self, self.attempts[job.id] == token, self.workers[job.id]?.isCancelled == false,
                               let i = self.items.firstIndex(where: { $0.id == job.id }) else { return }
                         self.items[i].received = received
                         self.items[i].total = total

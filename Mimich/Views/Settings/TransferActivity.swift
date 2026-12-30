@@ -45,7 +45,7 @@ struct TransferActivity<Item: Identifiable, Row: View, HistoryActions: View>: Vi
             if !waiting.isEmpty && (!paused || !active.isEmpty) {
                 header("Up Next", count: waiting.count, separated: !active.isEmpty, hasMenu: !active.isEmpty) {
                     Button("Clear Queue", action: clearQueue).buttonStyle(.borderless)
-                        .help("Cancel waiting files and keep the current transfer running.")
+                        .help("Cancel waiting files and keep active transfers running.")
                     if !active.isEmpty {
                         Menu {
                             Button("Cancel All", role: .destructive, action: cancelAll)
@@ -94,7 +94,7 @@ struct TransferActivity<Item: Identifiable, Row: View, HistoryActions: View>: Vi
     }
 
     private var pauseHelp: LocalizedStringKey {
-        if channel == .uploads { return paused ? "Resume uploads" : "Pause after the current upload" }
+        if channel == .uploads { return paused ? "Resume uploads" : "Pause after active uploads finish" }
         return paused ? "Resume downloads. Files without saved progress start over."
             : "Pause downloads. ZIP parts and files without range support start over."
     }

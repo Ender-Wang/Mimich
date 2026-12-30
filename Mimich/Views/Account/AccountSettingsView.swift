@@ -308,7 +308,7 @@ enum SettingsHeading: String, View {
     case appearance = "general", playback, input, updates
     case profile = "account", security, usage, notifications
     case features = "preferences", sharing
-    case downloads, archives
+    case transfers, downloads, archives
     case storageOverview, libraryIndex, metadata, placeCache, mediaCache, browsingCache, offlineAccess, otherStorage
     case servers = "accounts", maps, finder, crosslink
 
@@ -321,7 +321,7 @@ enum SettingsHeading: String, View {
         case .appearance, .playback, .input, .updates: .general
         case .profile, .security, .usage, .notifications: .account
         case .features, .sharing: .library
-        case .downloads, .archives: .storage
+        case .transfers, .downloads, .archives: .storage
         case .storageOverview, .libraryIndex, .metadata, .placeCache, .mediaCache, .browsingCache, .offlineAccess, .otherStorage: .storage
         case .servers, .maps, .finder, .crosslink: .connections
         }
@@ -346,6 +346,7 @@ enum SettingsHeading: String, View {
         case .libraryIndex: "Library Index"
         case .features: "Features"
         case .downloads: "Downloads"
+        case .transfers: "Transfers"
         case .archives: "Immich Archives"
         case .sharing: "Sharing"
         case .servers: "Servers"

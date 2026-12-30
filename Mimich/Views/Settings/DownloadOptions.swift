@@ -101,6 +101,42 @@ struct DownloadFolder {
     }
 }
 
+struct TransferSettings: View {
+    @Environment(AppModel.self) private var app
+    let store: LibraryIndexStore
+    @State private var uploads: Int
+    @State private var downloads: Int
+
+    init(store: LibraryIndexStore) {
+        self.store = store
+        _uploads = State(initialValue: store.transferLimit(.uploads))
+        _downloads = State(initialValue: store.transferLimit(.downloads))
+    }
+
+    var body: some View {
+        Section {
+            Picker("Simultaneous Uploads", selection: $uploads) {
+                ForEach(1...4, id: \.self) { Text($0, format: .number) }
+            }.mimichRowHover()
+            Picker("Simultaneous Downloads", selection: $downloads) {
+                ForEach(1...4, id: \.self) { Text($0, format: .number) }
+            }.mimichRowHover()
+        } header: {
+            SettingsHeading.transfers
+        } footer: {
+            Text("Limits apply to this account on this Mac. Lowering a limit lets active transfers finish. Keep Offline runs separately.")
+        }
+        .onChange(of: uploads) {
+            store.saveTransferLimit(uploads, for: .uploads)
+            app.services?.upload.setLimit(uploads)
+        }
+        .onChange(of: downloads) {
+            store.saveTransferLimit(downloads, for: .downloads)
+            app.services?.downloads.setLimit(downloads)
+        }
+    }
+}
+
 struct DownloadSettings: View {
     let key: String
     @State private var defaults: DownloadDefaults

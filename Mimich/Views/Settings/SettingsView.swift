@@ -97,6 +97,7 @@ struct StorageSettingsView: View {
             StorageOverview(footprint: $footprint, cacheSize: $cacheSize)
         }
         if let store = app.services?.libraryIndex?.store ?? app.catalogLaunch?.store {
+            TransferSettings(store: store).id(store.downloadFolderKey + ".transfers")
             DownloadSettings(key: store.downloadFolderKey).id(store.downloadFolderKey)
         }
         if let session = app.services {

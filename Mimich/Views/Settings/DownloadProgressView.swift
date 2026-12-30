@@ -21,7 +21,7 @@ struct DownloadProgressView: View {
                     .frame(minHeight: 116)
             } else {
                 TransferActivity(active: active, waiting: waiting,
-                                 history: history, status: status(active.first), channel: .downloads,
+                                 history: history, status: status(active), channel: .downloads,
                                  paused: queue.paused, togglePause: queue.togglePause,
                                  clearQueue: { queue.cancel(waitingOnly: true) },
                                  cancelAll: { queue.cancel() }, removeHistory: queue.removeHistory) { item, active in
@@ -38,11 +38,11 @@ struct DownloadProgressView: View {
         }
     }
 
-    private func status(_ item: DownloadQueue.Item?) -> LocalizedStringKey {
+    private func status(_ active: [DownloadQueue.Item]) -> LocalizedStringKey {
         if services.downloads.paused { return "Paused" }
-        guard let item else { return "Preparing…" }
-        if item.total > 0 && item.received >= item.total { return "Finishing…" }
-        return item.received == 0 ? "Preparing…" : "Downloading"
+        if active.allSatisfy({ $0.received == 0 }) { return "Preparing…" }
+        if active.allSatisfy({ $0.total > 0 && $0.received >= $0.total }) { return "Finishing…" }
+        return "Downloading"
     }
 }
 

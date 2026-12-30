@@ -134,6 +134,16 @@ actor LibraryIndexStore {
     nonisolated let downloadHistoryURL: URL
     nonisolated var downloadPartials: URL { downloadHistoryURL.deletingPathExtension() }
     nonisolated let downloadFolderKey: String
+    enum TransferDirection: String { case uploads, downloads }
+
+    nonisolated func transferLimit(_ direction: TransferDirection) -> Int {
+        let value = UserDefaults.standard.integer(forKey: downloadFolderKey + "." + direction.rawValue)
+        return (1...4).contains(value) ? value : 2
+    }
+
+    nonisolated func saveTransferLimit(_ value: Int, for direction: TransferDirection) {
+        UserDefaults.standard.set(value, forKey: downloadFolderKey + "." + direction.rawValue)
+    }
     let mediaSpace: (@Sendable (URL) throws -> (free: Int64, available: Int64))?
     private let directory: URL
     nonisolated let pauseKey: String
@@ -161,6 +171,9 @@ actor LibraryIndexStore {
         UserDefaults.standard.removeObject(forKey: pauseKey + ".places")
         UserDefaults.standard.removeObject(forKey: downloadFolderKey)
         UserDefaults.standard.removeObject(forKey: downloadFolderKey + ".options")
+        for direction in ["uploads", "downloads"] {
+            UserDefaults.standard.removeObject(forKey: downloadFolderKey + "." + direction)
+        }
         if FileManager.default.fileExists(atPath: downloadPartials.path) {
             try FileManager.default.removeItem(at: downloadPartials)
         }
