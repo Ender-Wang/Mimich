@@ -8,6 +8,16 @@ private enum TransferLayout {
     static let trailingInset = gap + iconWidth
 }
 
+// LazyVStack reuses a row across sibling ForEach blocks if their IDs match.
+private enum TransferRowID<ID: Hashable>: Hashable {
+    case active(ID), waiting(ID)
+}
+
+private extension Identifiable {
+    var activeTransferID: TransferRowID<ID> { .active(id) }
+    var waitingTransferID: TransferRowID<ID> { .waiting(id) }
+}
+
 /// A single stack lets Activity and Import Progress each own one scroll view.
 struct TransferActivity<Item: Identifiable, Row: View, HistoryActions: View>: View {
     let active: [Item]
@@ -40,7 +50,7 @@ struct TransferActivity<Item: Identifiable, Row: View, HistoryActions: View>: Vi
                     .accessibilityLabel(pauseHelp)
                     .help(pauseHelp)
                 }
-                ForEach(active) { row($0, true) }
+                ForEach(active, id: \.activeTransferID) { row($0, true) }
             }
             if !waiting.isEmpty && (!paused || !active.isEmpty) {
                 header("Up Next", count: waiting.count, separated: !active.isEmpty, hasMenu: !active.isEmpty) {
@@ -56,7 +66,7 @@ struct TransferActivity<Item: Identifiable, Row: View, HistoryActions: View>: Vi
                     }
                 }
             }
-            ForEach(waiting) { row($0, false) }
+            ForEach(waiting, id: \.waitingTransferID) { row($0, false) }
             if !history.isEmpty {
                 header("History", count: history.count, separated: !active.isEmpty || !waiting.isEmpty,
                        actions: historyActions)
@@ -123,28 +133,9 @@ struct TransferProgress {
     let total: Int64
     var quality: String?
     var destination: String?
+    var downloadRate: TransferRate?
+    var paused = false
     var fraction: Double? { total > 0 ? min(1, max(0, Double(bytes) / Double(total))) : nil }
-}
-
-// Start at the first byte so waiting for the server doesn't inflate the ETA.
-struct TransferRate {
-    private(set) var time: ContinuousClock.Instant?
-    private var bytes: Int64 = 0
-    private(set) var perSecond: Double?
-
-    mutating func record(_ count: Int64, at now: ContinuousClock.Instant = .now) {
-        guard count > 0 else { self = Self(); return }
-        if let time, count > bytes {
-            let elapsed = (now - time) / .seconds(1)
-            guard elapsed >= 1 else { return }
-            let current = Double(count - bytes) / elapsed
-            perSecond = perSecond.map { $0 * 0.6 + current * 0.4 } ?? current
-        } else {
-            perSecond = nil
-        }
-        bytes = count
-        time = now
-    }
 }
 
 struct TransferRow<Detail: View, Actions: View>: View {
@@ -240,6 +231,8 @@ struct TransferRow<Detail: View, Actions: View>: View {
                     }
                 }
                 .accessibilityRepresentation { ProgressView(value: fraction) }
+            } else if value.paused {
+                Capsule().fill(.quaternary)
             } else {
                 ProgressView().progressViewStyle(.linear).tint(tint)
             }
@@ -258,10 +251,14 @@ struct TransferRow<Detail: View, Actions: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .lineLimit(1).font(.caption).monospacedDigit().foregroundStyle(.secondary)
-        .onChange(of: value.bytes, initial: true) { rate.record(value.bytes) }
-        .task(id: rate.time) {
-            guard rate.time != nil else { return }
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        .onChange(of: value.bytes, initial: true) {
+            if let downloadRate = value.downloadRate { rate = downloadRate }
+            else { rate.record(value.bytes) }
+        }
+        .onChange(of: value.paused) { rate = value.downloadRate ?? TransferRate() }
+        .task(id: value.paused ? nil : rate.time) {
+            guard !value.paused, let time = rate.time else { return }
+            do { try await ContinuousClock().sleep(until: time + .seconds(5)) } catch { return }
             rate = TransferRate()
         }
     }
@@ -273,7 +270,7 @@ struct TransferRow<Detail: View, Actions: View>: View {
                 Text("\(value.bytes, format: .byteCount(style: .decimal)) of \(value.total, format: .byteCount(style: .decimal))")
             } else if value.bytes > 0 {
                 Text(value.bytes, format: .byteCount(style: .decimal))
-            } else { Text("Preparing…") }
+            } else { Text(value.paused ? "Paused" : "Preparing…") }
         }
     }
 

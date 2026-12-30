@@ -6,8 +6,8 @@ struct DownloadProgressView: View {
 
     var body: some View {
         let queue = services.downloads
-        let active = queue.items.filter { $0.state == .running }
-        let waiting = queue.items.filter { $0.state == .waiting }
+        let active = queue.items.filter { $0.state == .running || queue.pausedProgress[$0.id] != nil }
+        let waiting = queue.items.filter { $0.state == .waiting && queue.pausedProgress[$0.id] == nil }
         let history = queue.items.reversed().filter { !$0.pending }.sorted {
             ($0.finishedAt ?? .distantPast) > ($1.finishedAt ?? .distantPast)
         }
@@ -57,8 +57,13 @@ private struct DownloadRow: View {
         item.archive?.detail ?? item.request?.quality.name.capitalized ?? ""
     }
     private var progress: TransferProgress? {
-        guard active && !queue.paused else { return nil }
-        return TransferProgress(channel: .downloads, bytes: item.received, total: item.total, quality: quality)
+        guard active else { return nil }
+        if let frozen = queue.pausedProgress[item.id] {
+            return TransferProgress(channel: .downloads, bytes: frozen.received, total: frozen.total,
+                                    quality: quality, downloadRate: frozen.rate, paused: true)
+        }
+        return TransferProgress(channel: .downloads, bytes: item.received, total: item.total,
+                                quality: quality, downloadRate: queue.rates[item.id] ?? TransferRate())
     }
 
     var body: some View {
@@ -109,7 +114,7 @@ private struct DownloadRow: View {
         }
         .help(item.folder)
         .task(id: item.state) {
-            guard item.state == .waiting, let request = item.request else { indexedName = nil; return }
+            guard !active, item.state == .waiting, let request = item.request else { indexedName = nil; return }
             indexedName = await services.libraryIndex?.read(IndexedDetail.self, .detail, key: request.asset)?.name
         }
     }

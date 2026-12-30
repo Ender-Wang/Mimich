@@ -281,6 +281,15 @@ private extension DownloadProtocol {
     }
 
     @MainActor private static func checkRecovery(client: ImmichClient, store: LibraryIndexStore, folder: URL) async throws {
+        var rate = TransferRate()
+        let start = ContinuousClock.now
+        rate.record(100, at: start)
+        rate.record(300, at: start + .seconds(1))
+        rate.record(300, at: start + .seconds(1))
+        precondition(rate.perSecond == 200)
+        rate.record(400, at: start + .seconds(7))
+        precondition(rate.perSecond == nil)
+
         let fm = FileManager.default
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let queue = DownloadQueue(client: client, store: store, owner: "user")
@@ -293,8 +302,19 @@ private extension DownloadProtocol {
         queue.togglePause()
         precondition(queue.items.allSatisfy { $0.state == .waiting })
         precondition(queue.items.prefix(2).allSatisfy { $0.canResume == true && $0.received == 524288 })
+        precondition(queue.pausedProgress.count == 2)
+        for item in queue.items.prefix(2) {
+            let frozen = queue.pausedProgress[item.id]
+            precondition(frozen?.received == 524288 && frozen?.total == Int64(DownloadProtocol.content.count))
+        }
+        let reopened = DownloadQueue(client: client, store: store, owner: "user")
+        precondition(reopened.pausedProgress.isEmpty && reopened.items[0].state == .failed)
+        precondition(reopened.items[0].received == 524288 && reopened.items[0].canResume == true)
+        reopened.stop()
         queue.cancel(queue.items[1].id)
+        precondition(queue.pausedProgress.count == 1 && queue.pausedProgress[queue.items[1].id] == nil)
         queue.togglePause()
+        precondition(queue.pausedProgress.isEmpty)
         for _ in 0..<300 where queue.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
         precondition(queue.items.map(\.state) == [.saved, .cancelled, .failed, .failed, .failed, .failed])
         precondition(queue.items[2].canResume == true && queue.items[2].received == 524288)
@@ -307,6 +327,7 @@ private extension DownloadProtocol {
         let restored = DownloadQueue(client: client, store: store, owner: "user")
         precondition(restored.items[2].canResume == true && restored.items[2].received == 524288)
         restored.retry(restored.items[2].id)
+        precondition(restored.items[2].state == .running && restored.items[2].error == nil && restored.items[2].finishedAt == nil)
         restored.retry(restored.items[5].id)
         for _ in 0..<300 where restored.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
         precondition(restored.items[5].restartRequired == true && restored.items[5].canResume == false)
@@ -364,7 +385,15 @@ private extension DownloadProtocol {
         let interrupted = DownloadQueue(client: client, store: store, owner: "user")
         precondition(interrupted.items.map(\.state) == [.saved, .failed, .failed])
         precondition(interrupted.items[1].restartRequired == true)
+        queue.togglePause()
+        precondition(queue.pausedProgress[part.id]?.received == 40 && queue.pausedProgress[part.id]?.total == part.total)
+        precondition(queue.items[1].received == 0 && queue.items[1].canResume == false)
+        precondition(queue.pausedProgress[queue.items[2].id] == nil)
+        queue.cancel(waitingOnly: true)
+        precondition(queue.pausedProgress[part.id] != nil && queue.items[2].state == .cancelled)
+        queue.retry(queue.items[2].id)
         queue.cancel(part.id)
+        queue.togglePause()
         DownloadProtocol.finishPart.signal()
         for _ in 0..<200 where queue.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
         precondition(queue.items.map(\.state) == [.saved, .cancelled, .saved])

@@ -1,6 +1,28 @@
 import AppKit
 import Observation
 
+// Start at the first byte so waiting for the server doesn't inflate the ETA.
+struct TransferRate {
+    private(set) var time: ContinuousClock.Instant?
+    private var bytes: Int64 = 0
+    private(set) var perSecond: Double?
+
+    mutating func record(_ count: Int64, at now: ContinuousClock.Instant = .now) {
+        guard count > 0 else { self = Self(); return }
+        guard count != bytes else { return }
+        if let time, now - time < .seconds(5), count > bytes {
+            let elapsed = (now - time) / .seconds(1)
+            guard elapsed >= 1 else { return }
+            let current = Double(count - bytes) / elapsed
+            perSecond = perSecond.map { $0 * 0.6 + current * 0.4 } ?? current
+        } else {
+            perSecond = nil
+        }
+        bytes = count
+        time = now
+    }
+}
+
 /// Bound active files independently of uploads. A cancelled worker owns its slot until it unwinds.
 @MainActor @Observable
 final class DownloadQueue {
@@ -24,6 +46,13 @@ final class DownloadQueue {
         var restartRequired: Bool?
         var pending: Bool { state == .waiting || state == .running }
     }
+    // Display only. The verified checkpoint on Item is the sole source for resuming a file.
+    struct PausedProgress {
+        let received: Int64
+        let total: Int64
+        let rate: TransferRate
+    }
+
     private struct History: Codable {
         var items: [Item]
         var bookmarks: [UUID: Data]
@@ -36,6 +65,8 @@ final class DownloadQueue {
 
     private(set) var items: [Item] = []
     private(set) var paused = false
+    private(set) var pausedProgress: [UUID: PausedProgress] = [:]
+    @ObservationIgnored private(set) var rates: [UUID: TransferRate] = [:]
     private(set) var stopped = false
     private(set) var historyError = false
     private(set) var successfulRuns = 0
@@ -92,6 +123,7 @@ final class DownloadQueue {
     }
 
     private func discard(_ id: UUID) {
+        pausedProgress[id] = nil
         workers[id]?.cancel()
         partial(id)?.discard()
     }
@@ -216,7 +248,7 @@ final class DownloadQueue {
 
     func cancel(_ id: UUID? = nil, waitingOnly: Bool = false) {
         for i in items.indices where items[i].pending && (id == nil || id == items[i].id) {
-            if waitingOnly && items[i].state != .waiting { continue }
+            if waitingOnly && (items[i].state != .waiting || pausedProgress[items[i].id] != nil) { continue }
             discard(items[i].id)
             items[i].canResume = false
             items[i].received = 0
@@ -270,6 +302,7 @@ final class DownloadQueue {
 
     func stop() {
         stopped = true
+        pausedProgress.removeAll()
         workers.values.forEach { $0.cancel() }
         folders.removeAll()
         completions.removeAll()
@@ -279,12 +312,20 @@ final class DownloadQueue {
         paused.toggle()
         if paused {
             for i in items.indices where items[i].state == .running {
-                workers[items[i].id]?.cancel()
+                let item = items[i]
+                let rate = rates[item.id] ?? TransferRate()
+                let fresh = rate.time.map { ContinuousClock.now - $0 < .seconds(5) } ?? false
+                pausedProgress[item.id] = PausedProgress(received: item.received, total: item.total,
+                                                        rate: fresh ? rate : TransferRate())
+                workers[item.id]?.cancel()
                 items[i].state = .waiting
                 restoreProgress(i)
             }
             save()
-        } else { pump() }
+        } else {
+            pausedProgress.removeAll()
+            pump()
+        }
     }
 
     private func pump() {
@@ -301,6 +342,7 @@ final class DownloadQueue {
         attempts[job.id] = token
         workers[job.id] = Task { [self] in
             defer {
+                rates[job.id] = nil
                 attempts[job.id] = nil
                 workers[job.id] = nil
                 if !stopped, Task.isCancelled {
@@ -321,6 +363,7 @@ final class DownloadQueue {
                     Task { @MainActor in
                         guard let self, self.attempts[job.id] == token, self.workers[job.id]?.isCancelled == false,
                               let i = self.items.firstIndex(where: { $0.id == job.id }) else { return }
+                        self.rates[job.id, default: TransferRate()].record(received)
                         self.items[i].received = received
                         self.items[i].total = total
                     }
