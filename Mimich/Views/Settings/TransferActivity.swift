@@ -210,6 +210,10 @@ struct TransferRow<Detail: View, Actions: View>: View {
                 RemoteThumbnail(pipeline: pipeline, assetID: assetID, placeholderSystemImage: symbol)
             } else if let localFile {
                 UploadThumbnail(url: localFile, symbol: symbol)
+            } else if ext.lowercased() == "zip" {
+                Rectangle().fill(.quaternary).overlay {
+                    Image(systemName: "doc.zipper").font(.title2).foregroundStyle(.secondary)
+                }
             }
         }
         .frame(width: 56, height: progress == nil ? 44 : 56)

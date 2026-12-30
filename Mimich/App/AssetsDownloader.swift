@@ -10,10 +10,21 @@ private final class AssetsDownloadCancellation: NSObject {
 @MainActor
 enum AssetsDownloader {
     static func start(ids: [String]? = nil, album: String? = nil, session: LibrarySession, requireChoice: Bool = false) {
-        guard album != nil || ids?.isEmpty == false else { return }
+        guard session.services.catalog == nil, album != nil || ids?.isEmpty == false else { return }
         let key = session.services.libraryIndex?.store.downloadFolderKey
         guard let folder = DownloadFolder.destination(key: key, prompt: String(localized: "Download ZIP"),
                                                       requireChoice: requireChoice || session.lockedFolder != nil) else { return }
+        if !requireChoice, session.lockedFolder == nil {
+            let source: DownloadArchive
+            if let album { source = .album(album) }
+            else if let ids { source = .selection(ids) }
+            else { return }
+            session.services.downloads.enqueueArchive(source, folder: folder) { saved, failures in
+                if failures == 0, !saved.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(saved) }
+            }
+            return
+        }
+        // Protected selections must use the current unlock's client and leave no account history.
         let scoped = folder.startAccessingSecurityScopedResource()
         let progress = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 150),
                                styleMask: [.titled], backing: .buffered, defer: false)
@@ -53,31 +64,14 @@ enum AssetsDownloader {
                             label.stringValue = String(localized: "\(part) · \(ImmichByteCount.format(previousBytes + written)) of \(ImmichByteCount.format(info.totalSize))")
                         }
                     }
-                    let (temp, response) = try await session.client.download(for: session.client.assetsArchiveRequest(archive.assetIds, archiveName: "\(baseName)-\(timestamp)-\(index + 1)"), delegate: delegate)
-                    defer { try? FileManager.default.removeItem(at: temp) }
-                    try Task.checkCancellation()
-                    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                        throw ImmichError.http((response as? HTTPURLResponse)?.statusCode ?? 500, String(localized: "The archive could not be downloaded."))
-                    }
-                    let suggested = response.suggestedFilename.map { URL(fileURLWithPath: $0).lastPathComponent }
-                    let name = suggested.flatMap { $0.lowercased().hasSuffix(".zip") ? $0 : nil } ?? "\(baseName)-\(timestamp)-\(index + 1).zip"
-                    var destination = folder.appendingPathComponent(name)
-                    var suffix = 2
-                    while FileManager.default.fileExists(atPath: destination.path) {
-                        destination = folder.appendingPathComponent("\(String(name.dropLast(4))) (\(suffix)).zip")
-                        suffix += 1
-                    }
-                    try FileManager.default.moveItem(at: temp, to: destination)
-                    saved.append(destination)
+                    let file = try await DownloadDelivery.prepareArchive(ids: archive.assetIds,
+                        name: "\(baseName)-\(timestamp)-\(index + 1).zip", client: session.client, folder: folder, progress: delegate)
+                    saved.append(try file.publish(in: folder))
                     completedBytes += archive.size
                 }
                 NSWorkspace.shared.activateFileViewerSelecting(saved)
             } catch {
-                if Task.isCancelled || error.isCancellation {
-                    // URLSession removes its unfinished temporary file; completed parts are also removed on cancel.
-                    for file in saved { try? FileManager.default.removeItem(at: file) }
-                    return
-                }
+                if Task.isCancelled || error.isCancellation { return }
                 session.handle(error)
                 let alert = NSAlert()
                 alert.messageText = String(localized: "Download Failed")

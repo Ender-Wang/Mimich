@@ -36,6 +36,24 @@ struct DownloadRequest: Codable, Sendable {
     var motionID: String?
 }
 
+enum DownloadArchive: Codable, Sendable {
+    case selection([String])
+    case album(String)
+    case part(ids: [String], number: Int, count: Int)
+
+    var detail: String {
+        guard case let .part(_, number, count) = self, count > 1 else { return "ZIP" }
+        return String(localized: "ZIP · Part \(number) of \(count)")
+    }
+
+    func contains(any ids: Set<String>) -> Bool {
+        switch self {
+        case .selection(let assets), .part(let assets, _, _): assets.contains(where: ids.contains)
+        case .album: false
+        }
+    }
+}
+
 enum DownloadIssue: Error {
     case unavailable, changed, quality(MediaQuality), folder, invalidLivePhoto
 
@@ -71,6 +89,44 @@ struct DownloadDelivery: Sendable {
             if !original.pathExtension.isEmpty { candidate.appendPathExtension(original.pathExtension) }
             number += 1
         }
+    }
+
+    @concurrent static func prepareArchive(ids: [String], name: String, client: ImmichClient, folder: URL,
+                                           progress: AssetsDownloadProgress) async throws -> Self {
+        let fm = FileManager.default
+        let request = try client.assetsArchiveRequest(ids, archiveName: String(name.dropLast(4)))
+        let (file, response) = try await client.download(for: request, delegate: progress)
+        defer { try? fm.removeItem(at: file) }
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else {
+            throw ImmichError.http(http.statusCode, String(localized: "The archive could not be downloaded."))
+        }
+        // Immich can stream ZIPs without Content-Length. Check both ends without loading the archive into memory.
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        let size = try handle.seekToEnd()
+        try handle.seek(toOffset: 0)
+        guard size >= 22, response.expectedContentLength < 0 || response.expectedContentLength == Int64(size),
+              try handle.read(upToCount: 4) == Data([0x50, 0x4b, 3, 4]) else { throw URLError(.cannotDecodeContentData) }
+        let length = min(Int(size), 22 + Int(UInt16.max))
+        try handle.seek(toOffset: size - UInt64(length))
+        guard let tail = try handle.read(upToCount: length),
+              let end = tail.range(of: Data([0x50, 0x4b, 5, 6]), options: .backwards)?.lowerBound,
+              end + 22 <= tail.count,
+              end + 22 + Int(tail[end + 20]) + 256 * Int(tail[end + 21]) == tail.count else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        // Without a disposition Foundation infers "archive.zip" from the endpoint for every part.
+        var filename = name
+        if http.value(forHTTPHeaderField: "Content-Disposition")?.localizedCaseInsensitiveContains("filename") == true,
+           let suggested = response.suggestedFilename, suggested == (suggested as NSString).lastPathComponent,
+           suggested.lowercased().hasSuffix(".zip"), !suggested.hasPrefix(".") {
+            filename = suggested
+        }
+        let temp = MediaDownload(try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true))
+        try fm.moveItem(at: file, to: temp.url.appending(component: filename))
+        return Self(directory: temp, name: filename, bytes: Int64(size), cached: false)
     }
 
     @concurrent static func prepare(_ job: DownloadRequest, client: ImmichClient, store: LibraryIndexStore?,

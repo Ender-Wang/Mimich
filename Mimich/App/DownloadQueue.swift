@@ -7,7 +7,8 @@ final class DownloadQueue {
     struct Item: Identifiable, Codable {
         enum State: String, Codable { case waiting, running, saved, failed, cancelled }
         var id = UUID()
-        let request: DownloadRequest
+        let request: DownloadRequest?
+        let archive: DownloadArchive?
         var batch: UUID
         var folder: String
         var name: String
@@ -102,12 +103,46 @@ final class DownloadQueue {
         let batch = remember(folder)
         if let onFinish { completions[batch] = BatchCompletion(finish: onFinish) }
         for request in requests {
-            items.append(Item(request: request, batch: batch, folder: folder.path,
+            items.append(Item(request: request, archive: nil, batch: batch, folder: folder.path,
                               name: request.motionID != nil ? String(localized: "Live Photo") :
                                   String(localized: "File \(items.count + 1)")))
         }
         save()
         pump()
+    }
+
+    func enqueueArchive(_ archive: DownloadArchive, folder: URL, onFinish: (([URL], Int) -> Void)? = nil) {
+        guard !stopped else { return }
+        let name: String
+        switch archive {
+        case .selection(let ids) where !ids.isEmpty: name = String(localized: "Selection.zip")
+        case .album(let id) where !id.isEmpty: name = String(localized: "Album.zip")
+        default: return
+        }
+        let batch = remember(folder)
+        if let onFinish { completions[batch] = BatchCompletion(finish: onFinish) }
+        items.append(Item(request: nil, archive: archive, batch: batch, folder: folder.path, name: name))
+        save()
+        pump()
+    }
+
+    // Keep preparation in the serial worker. Preserve the first row's identity and the batch's place in line.
+    private func plan(_ job: Item, ids: [String]?, album: String?) async throws {
+        let preferences: AssetsPreferences? = try? await client.get("users/me/preferences")
+        try Task.checkCancellation()
+        let info = try await client.assetsDownloadInfo(ids: ids, album: album, archiveSize: preferences?.download.archiveSize)
+        try Task.checkCancellation()
+        guard !info.archives.isEmpty, info.archives.allSatisfy({ !$0.assetIds.isEmpty }) else { throw DownloadIssue.unavailable }
+        guard let index = items.firstIndex(where: { $0.id == job.id }) else { return }
+        let timestamp = Date.now.formatted(.iso8601).replacingOccurrences(of: ":", with: "-")
+        let base = album == nil ? "Mimich-Selection" : "Mimich-Album"
+        let parts = info.archives.enumerated().map { offset, archive in
+            Item(id: offset == 0 ? job.id : UUID(), request: nil,
+                 archive: .part(ids: archive.assetIds, number: offset + 1, count: info.archives.count),
+                 batch: job.batch, folder: job.folder, name: "\(base)-\(timestamp)-\(offset + 1).zip")
+        }
+        items.replaceSubrange(index...index, with: parts)
+        save()
     }
 
     private func finishBatch(_ batch: UUID) {
@@ -156,7 +191,10 @@ final class DownloadQueue {
     }
 
     func remove(_ ids: Set<String>) {
-        func removed(_ item: Item) -> Bool { ids.contains(item.request.asset) || ids.contains(item.request.motionID ?? "") }
+        func removed(_ item: Item) -> Bool {
+            if let request = item.request { return ids.contains(request.asset) || ids.contains(request.motionID ?? "") }
+            return item.archive?.contains(any: ids) == true
+        }
         completions = completions.filter { !$0.value.dismissed.contains(where: removed) }
         guard items.contains(where: { removed($0) }) else { return }
         for item in items where removed(item) { completions[item.batch] = nil }
@@ -235,10 +273,24 @@ final class DownloadQueue {
                         self.items[i].total = total
                     }
                 }
-                let file = try await DownloadDelivery.prepare(job.request, client: client, store: store, owner: owner,
+                let file: DownloadDelivery
+                switch job.archive {
+                case .selection(let ids):
+                    try await plan(job, ids: ids, album: nil)
+                    return
+                case .album(let id):
+                    try await plan(job, ids: nil, album: id)
+                    return
+                case .part(let ids, _, _):
+                    file = try await DownloadDelivery.prepareArchive(ids: ids, name: job.name, client: client,
+                                                                     folder: folder, progress: progress)
+                case nil:
+                    guard let request = job.request else { throw DownloadIssue.unavailable }
+                    file = try await DownloadDelivery.prepare(request, client: client, store: store, owner: owner,
                                                               folder: folder, progress: progress) { name in
-                    guard !Task.isCancelled, let i = items.firstIndex(where: { $0.id == job.id }) else { return }
-                    items[i].name = name
+                        guard !Task.isCancelled, let i = items.firstIndex(where: { $0.id == job.id }) else { return }
+                        items[i].name = name
+                    }
                 }
                 try Task.checkCancellation()
                 guard let i = items.firstIndex(where: { $0.id == job.id }) else { return }

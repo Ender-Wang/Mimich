@@ -53,7 +53,9 @@ private struct DownloadRow: View {
     @State private var indexedName: String?
 
     private var queue: DownloadQueue { services.downloads }
-    private var quality: String { item.request.quality.name.capitalized }
+    private var quality: String {
+        item.archive?.detail ?? item.request?.quality.name.capitalized ?? ""
+    }
     private var progress: TransferProgress? {
         guard active && !queue.paused else { return nil }
         return TransferProgress(channel: .downloads, bytes: item.received, total: item.total, quality: quality)
@@ -61,7 +63,7 @@ private struct DownloadRow: View {
 
     var body: some View {
         TransferRow(name: indexedName ?? item.name, progress: progress, finishedAt: item.finishedAt, error: item.error,
-                    pipeline: services.pipeline, assetID: item.request.asset,
+                    pipeline: services.pipeline, assetID: item.request?.asset,
                     retry: item.state == .failed || item.state == .cancelled ? { queue.retry(item.id) } : nil) {
             HStack(spacing: 4) {
                 switch item.state {
@@ -102,8 +104,8 @@ private struct DownloadRow: View {
         }
         .help(item.folder)
         .task(id: item.state) {
-            guard item.state == .waiting else { indexedName = nil; return }
-            indexedName = await services.libraryIndex?.read(IndexedDetail.self, .detail, key: item.request.asset)?.name
+            guard item.state == .waiting, let request = item.request else { indexedName = nil; return }
+            indexedName = await services.libraryIndex?.read(IndexedDetail.self, .detail, key: request.asset)?.name
         }
     }
 }

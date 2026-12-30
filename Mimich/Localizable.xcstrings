@@ -2517,6 +2517,9 @@
         }
       }
     },
+    "Album.zip" : {
+
+    },
     "Albums" : {
       "localizations" : {
         "it" : {
@@ -11712,6 +11715,9 @@
         }
       }
     },
+    "Selection.zip" : {
+
+    },
     "Sensitivity" : {
       "localizations" : {
         "it" : {
@@ -14650,6 +14656,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La sessione è scaduta o le credenziali non sono corrette."
+          }
+        }
+      }
+    },
+    "ZIP · Part %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "ZIP · Part %1$lld of %2$lld"
           }
         }
       }

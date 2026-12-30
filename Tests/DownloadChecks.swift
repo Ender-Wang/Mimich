@@ -35,6 +35,8 @@ private final class DownloadProtocol: URLProtocol, @unchecked Sendable {
     static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
     static let paths = Mutex<[String]>([])
     static let finishMovie = DispatchSemaphore(value: 0)
+    static let finishPart = DispatchSemaphore(value: 0)
+    static let zip = Data(base64Encoded: "UEsDBBQAAAAAAASmnl0y0U14BAAAAAQAAAAFAAAAYS50eHRUZXN0UEsBAhQDFAAAAAAABKaeXTLRTXgEAAAABAAAAAUAAAAAAAAAAAAAAIABAAAAAGEudHh0UEsFBgAAAAABAAEAMwAAACcAAAAAAA==")!
     static let live = Mutex<LivePair?>(nil)
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -45,6 +47,10 @@ private final class DownloadProtocol: URLProtocol, @unchecked Sendable {
         let reads = Self.paths.withLock { paths in
             paths.append(url.path)
             return paths.count { $0 == url.path }
+        }
+        if url.path.hasPrefix("/download/") || url.path == "/users/me/preferences" {
+            serveArchive(url, reads: reads)
+            return
         }
         let media = url.lastPathComponent != id
         let movie = id == "video" || id == "invalid-video" || id == "motion"
@@ -80,6 +86,41 @@ private final class DownloadProtocol: URLProtocol, @unchecked Sendable {
             _ = Self.finishMovie.wait(timeout: .now() + 3)
             client!.urlProtocol(self, didLoad: bytes.suffix(bytes.count - middle))
         } else if !same { client!.urlProtocol(self, didLoad: bytes) }
+        client!.urlProtocolDidFinishLoading(self)
+    }
+}
+
+private extension DownloadProtocol {
+    func serveArchive(_ url: URL, reads: Int) {
+        var headers = ["Content-Type": "application/json"]
+        let bytes: Data
+        switch url.lastPathComponent {
+        case "preferences":
+            bytes = Data(#"{"download":{"archiveSize":4096}}"#.utf8)
+        case "info":
+            precondition(request.httpMethod == "POST")
+            bytes = reads == 1
+                ? Data(#"{"archives":[{"assetIds":["a"],"size":4},{"assetIds":["b"],"size":4}],"totalSize":8}"#.utf8)
+                : Data(#"{"archives":[{"assetIds":["c"],"size":4}],"totalSize":4}"#.utf8)
+        default:
+            precondition(request.httpMethod == "POST")
+            let payload = try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+            let expected = reads == 1 ? "a" : reads == 5 ? "c" : "b"
+            precondition(payload["assetIds"] as? [String] == [expected])
+            precondition((payload["archiveName"] as? String)?.hasPrefix(reads == 5 ? "Mimich-Album-" : "Mimich-Selection-") == true)
+            headers = ["Content-Type": "application/zip"]
+            // Cancel part two, then simulate a truncated response on its first retry.
+            bytes = reads == 3 ? Self.zip.dropLast(10) : Self.zip
+            if reads == 2 { headers["Content-Length"] = String(bytes.count) }
+            if reads == 5 { headers["Content-Disposition"] = "attachment; filename=Album.zip" }
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers)!
+        client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if url.lastPathComponent == "archive", reads == 2 {
+            client!.urlProtocol(self, didLoad: bytes.prefix(40))
+            _ = Self.finishPart.wait(timeout: .now() + 3)
+            client!.urlProtocol(self, didLoad: bytes.dropFirst(40))
+        } else { client!.urlProtocol(self, didLoad: bytes) }
         client!.urlProtocolDidFinishLoading(self)
     }
 }
@@ -126,7 +167,7 @@ private final class DownloadProtocol: URLProtocol, @unchecked Sendable {
         precondition(queue.pending == 0 && queue.failed == 3)
         precondition(queue.successfulRuns == 0)
         precondition(queue.items[6].state == .failed)
-        precondition(queue.items.filter(\.cached).map(\.request.asset) == ["local", "conditional"])
+        precondition(queue.items.filter(\.cached).compactMap(\.request?.asset) == ["local", "conditional"])
         precondition(queue.items[4].state == .failed && queue.items[5].state == .failed)
         precondition(queue.items.last?.name == "Clip.mov")
         let paths = DownloadProtocol.paths.withLock { $0 }
@@ -180,11 +221,63 @@ private final class DownloadProtocol: URLProtocol, @unchecked Sendable {
         precondition(restored.items.suffix(3).allSatisfy { $0.state == .saved && $0.name.hasSuffix(".png") })
         precondition(DownloadProtocol.paths.withLock { !$0.dropFirst(count).contains(where: { $0.hasPrefix("/assets/motion") }) })
         restored.remove(["motion"])
-        precondition(restored.items.allSatisfy { $0.request.motionID != "motion" })
+        precondition(restored.items.allSatisfy { $0.request?.motionID != "motion" })
         restored.clear()
         precondition(!fm.fileExists(atPath: store.downloadHistoryURL.path))
         precondition(fm.fileExists(atPath: existing.path))
+        try await checkArchives(client: client, store: store, folder: root.appending(path: "Archives"))
         print("Download checks passed")
+    }
+
+    @MainActor private static func checkArchives(client: ImmichClient, store: LibraryIndexStore, folder: URL) async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let queue = DownloadQueue(client: client, store: store, owner: "user")
+        queue.togglePause()
+        queue.enqueueArchive(.selection(["a", "b"]), folder: folder) { _, _ in preconditionFailure("Cancelled ZIP revealed files") }
+        let first = queue.items[0].id
+        queue.enqueue([DownloadRequest(asset: "photo", quality: .original)], folder: folder)
+        precondition(queue.items.map(\.state) == [.waiting, .waiting])
+        queue.togglePause()
+        for _ in 0..<200 where queue.items.count < 3 || queue.items[1].received == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(queue.items.map(\.state) == [.saved, .running, .waiting])
+        precondition(queue.items[0].id == first && queue.items[0].name.hasPrefix("Mimich-Selection-"))
+        precondition(queue.items[1].received == 40 && queue.items[1].total == Int64(DownloadProtocol.zip.count))
+        let part = queue.items[1]
+        guard case .part(["b"], 2, 2) = part.archive else { preconditionFailure("Wrong archive part") }
+        let interrupted = DownloadQueue(client: client, store: store, owner: "user")
+        precondition(interrupted.items.map(\.state) == [.saved, .failed, .failed])
+        queue.cancel(part.id)
+        DownloadProtocol.finishPart.signal()
+        for _ in 0..<200 where queue.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(queue.items.map(\.state) == [.saved, .cancelled, .saved])
+        queue.retry(part.id)
+        for _ in 0..<200 where queue.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(queue.items[1].state == .failed && !FileManager.default.fileExists(atPath: folder.appending(path: part.name).path))
+        let restored = DownloadQueue(client: client, store: store, owner: "user")
+        restored.retry(part.id)
+        for _ in 0..<200 where restored.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(restored.items.allSatisfy { $0.state == .saved })
+        precondition(DownloadProtocol.paths.withLock { $0.count { $0 == "/download/info" } == 1 })
+        precondition(DownloadProtocol.paths.withLock { $0.count { $0 == "/download/archive" } == 4 })
+        for item in restored.items.prefix(2) {
+            precondition(!item.cached && (try? Data(contentsOf: folder.appending(path: item.name))) == DownloadProtocol.zip)
+        }
+        let existing = folder.appending(path: "Album.zip")
+        try Data([42]).write(to: existing)
+        var revealed: [URL] = []
+        restored.enqueueArchive(.album("album"), folder: folder) { urls, failures in
+            precondition(failures == 0)
+            revealed = urls
+        }
+        for _ in 0..<200 where restored.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(revealed == [folder.appending(path: "Album (1).zip")])
+        precondition((try? Data(contentsOf: existing)) == Data([42]))
+        restored.remove(["b"])
+        precondition(restored.items.count == 3 && !restored.items.contains { $0.id == part.id })
+        restored.clear()
+        precondition((try? Data(contentsOf: revealed[0])) == DownloadProtocol.zip)
     }
 
     @MainActor private static func checkOriginalExport(client: ImmichClient, store: LibraryIndexStore, folder: URL) async throws {
