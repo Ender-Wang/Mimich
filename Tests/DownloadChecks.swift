@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import Foundation
+import CryptoKit
 import ImageIO
 import Synchronization
 
@@ -34,6 +35,8 @@ private struct LivePair {
 private final class DownloadProtocol: URLProtocol, @unchecked Sendable {
     static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
     static let paths = Mutex<[String]>([])
+    static let ranges = Mutex<[String: [Int]]>([:])
+    static let content = Data(repeating: 42, count: 512 * 1024) + Data(repeating: 17, count: 123456)
     static let finishMovie = DispatchSemaphore(value: 0)
     static let finishPart = DispatchSemaphore(value: 0)
     static let zip = Data(base64Encoded: "UEsDBBQAAAAAAASmnl0y0U14BAAAAAQAAAAFAAAAYS50eHRUZXN0UEsBAhQDFAAAAAAABKaeXTLRTXgEAAAABAAAAAUAAAAAAAAAAAAAAIABAAAAAGEudHh0UEsFBgAAAAABAAEAMwAAACcAAAAAAA==")!
@@ -53,6 +56,10 @@ private final class DownloadProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         let media = url.lastPathComponent != id
+        if media && id.hasPrefix("range-") {
+            serveRange(url, id: id)
+            return
+        }
         let movie = id == "video" || id == "invalid-video" || id == "motion"
         let same = request.value(forHTTPHeaderField: "If-None-Match") == "\"current\""
         var body: [String: Any] = [
@@ -62,6 +69,10 @@ private final class DownloadProtocol: URLProtocol, @unchecked Sendable {
             "isFavorite": false, "isTrashed": id == "revoked" && reads > 1, "visibility": "timeline"
         ]
         let pair = Self.live.withLock { $0 }
+        if id.hasPrefix("range-") {
+            body["originalFileName"] = id + ".jpg"
+            body["checksum"] = Data(Insecure.SHA1.hash(data: Self.content)).base64EncodedString()
+        }
         if id == "motion" { body["visibility"] = "hidden" }
         if ["live", "invalid-live", "changed-live"].contains(id) {
             body["livePhotoVideoId"] = "motion"
@@ -91,6 +102,45 @@ private final class DownloadProtocol: URLProtocol, @unchecked Sendable {
 }
 
 private extension DownloadProtocol {
+    func serveRange(_ url: URL, id: String) {
+        let range = request.value(forHTTPHeaderField: "Range")!
+        let start = Int(range.dropFirst(6).split(separator: "-")[0])!
+        let reads = Self.ranges.withLock { seen in
+            seen[id, default: []].append(start)
+            return seen[id]!.count
+        }
+        let date = "Mon, 07 Dec 2026 15:16:33 GMT"
+        let condition = request.value(forHTTPHeaderField: "If-Range")
+        precondition(condition == (start == 0 ? nil : date))
+        if reads == 2 {
+            if id == "range-whole" {
+                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: [
+                    "Content-Type": "image/jpeg", "Content-Length": String(Self.content.count)
+                ])!
+                client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client!.urlProtocol(self, didLoad: Self.content)
+                client!.urlProtocolDidFinishLoading(self)
+                return
+            }
+            if id == "range-pause" || id == "range-cancel" { return }
+            if id == "range-loss" || id == "range-corrupt" {
+                client!.urlProtocol(self, didFailWithError: NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost))
+                return
+            }
+        }
+        let end = min(Int(range.split(separator: "-").last!)!, Self.content.count - 1)
+        let bytes = Self.content[start...end]
+        let advertised = id == "range-invalid" && start > 0 ? 0 : start
+        let tag = id == "range-changed" && start > 0 ? "new" : "old"
+        let headers = ["ETag": "W/\"\(tag)\"", "Last-Modified": date,
+                       "Content-Range": "bytes \(advertised)-\(end)/\(Self.content.count)",
+                       "Content-Type": "image/jpeg", "Content-Length": String(bytes.count)]
+        let response = HTTPURLResponse(url: url, statusCode: 206, httpVersion: nil, headerFields: headers)!
+        client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client!.urlProtocol(self, didLoad: Data(bytes))
+        client!.urlProtocolDidFinishLoading(self)
+    }
+
     func serveArchive(_ url: URL, reads: Int) {
         var headers = ["Content-Type": "application/json"]
         let bytes: Data
@@ -226,7 +276,57 @@ private extension DownloadProtocol {
         precondition(!fm.fileExists(atPath: store.downloadHistoryURL.path))
         precondition(fm.fileExists(atPath: existing.path))
         try await checkArchives(client: client, store: store, folder: root.appending(path: "Archives"))
+        try await checkRecovery(client: client, store: store, folder: root.appending(path: "Ranges"))
         print("Download checks passed")
+    }
+
+    @MainActor private static func checkRecovery(client: ImmichClient, store: LibraryIndexStore, folder: URL) async throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let queue = DownloadQueue(client: client, store: store, owner: "user")
+        let names = ["range-pause", "range-cancel", "range-loss", "range-changed", "range-invalid", "range-corrupt"]
+        queue.enqueue(names.map { DownloadRequest(asset: $0, quality: .original) }, folder: folder)
+        precondition(queue.items.map(\.state) == [.running, .waiting, .waiting, .waiting, .waiting, .waiting])
+        for _ in 0..<300 where DownloadProtocol.ranges.withLock({ $0["range-pause"]?.count != 2 }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        queue.togglePause()
+        precondition(queue.items.allSatisfy { $0.state == .waiting })
+        precondition(queue.items[0].canResume == true && queue.items[0].received == 524288)
+        queue.togglePause()
+        for _ in 0..<300 where DownloadProtocol.ranges.withLock({ $0["range-cancel"]?.count != 2 }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        precondition(queue.items[1].state == .running)
+        queue.cancel(queue.items[1].id)
+        for _ in 0..<300 where queue.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(queue.items.map(\.state) == [.saved, .cancelled, .failed, .failed, .failed, .failed])
+        precondition(queue.items[2].canResume == true && queue.items[2].received == 524288)
+        precondition(queue.items[2].error == String(localized: "Connection lost. Try again when you’re back online."))
+        precondition(queue.items[3...4].allSatisfy { $0.restartRequired == true && $0.canResume == false })
+        precondition((try? fm.contentsOfDirectory(atPath: folder.path)) == ["range-pause.jpg"])
+        let corrupt = store.downloadPartials.appending(component: queue.items[5].id.uuidString).appending(component: "data")
+        try Data(repeating: 0, count: 524288).write(to: corrupt)
+        queue.stop()
+        let restored = DownloadQueue(client: client, store: store, owner: "user")
+        precondition(restored.items[2].canResume == true && restored.items[2].received == 524288)
+        restored.retry(restored.items[2].id)
+        restored.retry(restored.items[5].id)
+        for _ in 0..<300 where restored.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(restored.items[5].restartRequired == true && restored.items[5].canResume == false)
+        precondition(DownloadProtocol.ranges.withLock { $0["range-corrupt"] } == [0, 524288])
+        for id in ["range-loss", "range-pause"] {
+            precondition(DownloadProtocol.ranges.withLock { $0[id] } == [0, 524288, 524288])
+            precondition((try? Data(contentsOf: folder.appending(component: id + ".jpg"))) == DownloadProtocol.content)
+        }
+        precondition((try? fm.contentsOfDirectory(atPath: store.downloadPartials.path)) == [])
+        restored.clear()
+        restored.enqueue([.init(asset: "range-whole", quality: .original)], folder: folder)
+        for _ in 0..<300 where restored.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(restored.items.first?.state == .saved)
+        precondition(DownloadProtocol.ranges.withLock { $0["range-whole"] } == [0, 524288])
+        precondition((try? Data(contentsOf: folder.appending(component: "range-whole.jpg"))) == DownloadProtocol.content)
+        restored.clear()
     }
 
     @MainActor private static func checkArchives(client: ImmichClient, store: LibraryIndexStore, folder: URL) async throws {
@@ -253,6 +353,7 @@ private extension DownloadProtocol {
         guard case .part(["b"], 2, 2) = part.archive else { preconditionFailure("Wrong archive part") }
         let interrupted = DownloadQueue(client: client, store: store, owner: "user")
         precondition(interrupted.items.map(\.state) == [.saved, .failed, .failed])
+        precondition(interrupted.items[1].restartRequired == true)
         queue.cancel(part.id)
         DownloadProtocol.finishPart.signal()
         for _ in 0..<200 where queue.pending > 0 { try await Task.sleep(for: .milliseconds(10)) }
@@ -305,6 +406,8 @@ private extension DownloadProtocol {
         precondition(queue.items.first?.received == Int64(MediaFixture.movie.count / 2))
         precondition(queue.items.first?.total == Int64(MediaFixture.movie.count))
         precondition(queue.items.first?.state == .running && revealed.isEmpty)
+        let interrupted = DownloadQueue(client: client, store: store, owner: "user")
+        precondition(interrupted.items.first?.name == "Clip.mov" && interrupted.items.first?.state == .failed)
         queue.removeHistory(queue.items[0].id)
         precondition(queue.pending == 1)
         queue.enqueue([original], folder: folder)

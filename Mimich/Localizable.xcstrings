@@ -3965,6 +3965,9 @@
     "Connecting…" : {
 
     },
+    "Connection lost. Try again when you’re back online." : {
+
+    },
     "Connections" : {
 
     },
@@ -4340,6 +4343,9 @@
       }
     },
     "Couldn’t update the index" : {
+
+    },
+    "Couldn’t verify the saved bytes. Restart this download." : {
 
     },
     "Countries" : {
@@ -6920,7 +6926,10 @@
     "Input" : {
 
     },
-    "Interrupted. Retry to start this file again." : {
+    "Interrupted. Progress saved." : {
+
+    },
+    "Interrupted. Restart this file from the beginning." : {
 
     },
     "Interval" : {
@@ -9725,7 +9734,7 @@
     "Pause after the current upload" : {
 
     },
-    "Pause download. Restarting begins this file again." : {
+    "Pause downloads. ZIP parts and files without range support start over." : {
 
     },
     "Paused" : {
@@ -11066,7 +11075,7 @@
     "Resolved" : {
 
     },
-    "Restart download from the beginning" : {
+    "Restart" : {
 
     },
     "Restore" : {
@@ -11138,6 +11147,9 @@
           }
         }
       }
+    },
+    "Resume downloads. Files without saved progress start over." : {
+
     },
     "Resume uploads" : {
 

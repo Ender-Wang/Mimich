@@ -64,6 +64,7 @@ private struct DownloadRow: View {
     var body: some View {
         TransferRow(name: indexedName ?? item.name, progress: progress, finishedAt: item.finishedAt, error: item.error,
                     pipeline: services.pipeline, assetID: item.request?.asset,
+                    retryTitle: item.canResume == true ? "Resume" : item.restartRequired == true ? "Restart" : "Retry",
                     retry: item.state == .failed || item.state == .cancelled ? { queue.retry(item.id) } : nil) {
             HStack(spacing: 4) {
                 switch item.state {
@@ -78,6 +79,10 @@ private struct DownloadRow: View {
                 if item.state == .saved {
                     Text("·")
                     Text(item.total, format: .byteCount(style: .decimal))
+                } else if item.canResume == true {
+                    Text("·")
+                    Text("\(item.received, format: .byteCount(style: .decimal)) of \(item.total, format: .byteCount(style: .decimal))")
+                        .monospacedDigit()
                 } else if item.pending {
                     Text("·")
                     Text((item.folder as NSString).lastPathComponent).truncationMode(.middle).layoutPriority(-1)

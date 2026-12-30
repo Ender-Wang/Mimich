@@ -196,6 +196,7 @@ struct AssetResponse: Decodable, Sendable, Identifiable {
     var exifInfo: Exif?
     var people: [AssetPerson]?
     var isEdited: Bool? // People: face coordinates include server edits.
+    var checksum: String?
     var stack: AssetsStackSummary?
 }
 

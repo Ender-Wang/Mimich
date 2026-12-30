@@ -132,6 +132,7 @@ actor LibraryIndexStore {
     nonisolated let mediaDirectory: URL
     nonisolated let placeChoicesURL: URL
     nonisolated let downloadHistoryURL: URL
+    nonisolated var downloadPartials: URL { downloadHistoryURL.deletingPathExtension() }
     nonisolated let downloadFolderKey: String
     let mediaSpace: (@Sendable (URL) throws -> (free: Int64, available: Int64))?
     private let directory: URL
@@ -160,6 +161,9 @@ actor LibraryIndexStore {
         UserDefaults.standard.removeObject(forKey: pauseKey + ".places")
         UserDefaults.standard.removeObject(forKey: downloadFolderKey)
         UserDefaults.standard.removeObject(forKey: downloadFolderKey + ".options")
+        if FileManager.default.fileExists(atPath: downloadPartials.path) {
+            try FileManager.default.removeItem(at: downloadPartials)
+        }
         if FileManager.default.fileExists(atPath: downloadHistoryURL.path) {
             try FileManager.default.removeItem(at: downloadHistoryURL)
         }

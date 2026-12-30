@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-/// One worker per account. Persist file boundaries, never credentials, response URLs or partial bytes.
+/// One worker per account. Keep verified partial downloads separate from queue history.
 @MainActor @Observable
 final class DownloadQueue {
     struct Item: Identifiable, Codable {
@@ -20,6 +20,8 @@ final class DownloadQueue {
         var total: Int64 = 0
         var cached = false
         var error: String?
+        var canResume: Bool?
+        var restartRequired: Bool?
         var pending: Bool { state == .waiting || state == .running }
     }
     private struct History: Codable {
@@ -58,11 +60,33 @@ final class DownloadQueue {
             let history = try JSONDecoder().decode(History.self, from: Data(contentsOf: url))
             bookmarks = history.bookmarks
             items = history.items
-            for index in items.indices where items[index].pending {
-                items[index].state = .failed
-                items[index].error = String(localized: "Interrupted. Retry to start this file again.")
+            for index in items.indices where items[index].pending || items[index].state == .failed {
+                let interrupted = items[index].pending
+                restoreProgress(index)
+                if interrupted {
+                    items[index].state = .failed
+                    items[index].error = items[index].canResume == true ? String(localized: "Interrupted. Progress saved.")
+                        : String(localized: "Interrupted. Restart this file from the beginning.")
+                    items[index].restartRequired = items[index].canResume != true
+                }
             }
         } catch { historyError = true }
+    }
+
+    private func partial(_ id: UUID) -> DownloadPartial? {
+        store.map { DownloadPartial(directory: $0.downloadPartials.appending(component: id.uuidString)) }
+    }
+
+    private func restoreProgress(_ index: Int) {
+        let saved = partial(items[index].id)?.checkpoint
+        items[index].received = saved?.offset ?? 0
+        items[index].total = saved?.total ?? 0
+        items[index].canResume = saved != nil
+    }
+
+    private func discard(_ id: UUID) {
+        if items.contains(where: { $0.id == id && $0.state == .running }) { worker?.cancel() }
+        partial(id)?.discard()
     }
 
     private func save() {
@@ -174,8 +198,8 @@ final class DownloadQueue {
                 items[i].folder = folder.path
             }
             items[i].error = nil
-            items[i].received = 0
-            items[i].total = 0
+            items[i].restartRequired = nil
+            restoreProgress(i)
             items[i].state = .waiting
         }
         pruneFolders()
@@ -186,7 +210,10 @@ final class DownloadQueue {
     func cancel(_ id: UUID? = nil, waitingOnly: Bool = false) {
         for i in items.indices where items[i].pending && (id == nil || id == items[i].id) {
             if waitingOnly && items[i].state != .waiting { continue }
-            if items[i].state == .running { worker?.cancel() }
+            discard(items[i].id)
+            items[i].canResume = false
+            items[i].received = 0
+            items[i].total = 0
             completions[items[i].batch] = nil
             items[i].state = .cancelled
         }
@@ -201,8 +228,10 @@ final class DownloadQueue {
         }
         completions = completions.filter { !$0.value.dismissed.contains(where: removed) }
         guard items.contains(where: { removed($0) }) else { return }
-        for item in items where removed(item) { completions[item.batch] = nil }
-        if items.contains(where: { $0.state == .running && removed($0) }) { worker?.cancel() }
+        for item in items where removed(item) {
+            completions[item.batch] = nil
+            discard(item.id)
+        }
         items.removeAll { removed($0) }
         if pending == 0 { paused = false }
         pruneFolders()
@@ -218,6 +247,7 @@ final class DownloadQueue {
     func removeHistory(_ id: UUID) {
         guard !stopped, let index = items.firstIndex(where: { $0.id == id && !$0.pending }) else { return }
         let item = items.remove(at: index)
+        discard(item.id)
         completions[item.batch]?.dismissed.append(item)
         pruneFolders()
         save()
@@ -225,6 +255,7 @@ final class DownloadQueue {
 
     func clear() {
         guard pending == 0 else { return }
+        for item in items where item.state == .failed { discard(item.id) }
         items.removeAll()
         pruneFolders()
         save()
@@ -244,9 +275,9 @@ final class DownloadQueue {
             if let i = items.firstIndex(where: { $0.state == .running }) {
                 worker?.cancel()
                 items[i].state = .waiting
-                items[i].received = 0
-                items[i].total = 0
+                restoreProgress(i)
             }
+            save()
         } else { pump() }
     }
 
@@ -260,6 +291,11 @@ final class DownloadQueue {
             defer {
                 attempt = nil
                 worker = nil
+                if !stopped, Task.isCancelled {
+                    if let index = items.firstIndex(where: { $0.id == job.id && $0.state == .waiting }) {
+                        restoreProgress(index)
+                    } else { partial(job.id)?.discard() }
+                }
                 finishBatch(job.batch)
                 pump()
             }
@@ -291,14 +327,19 @@ final class DownloadQueue {
                 case nil:
                     guard let request = job.request else { throw DownloadIssue.unavailable }
                     file = try await DownloadDelivery.prepare(request, client: client, store: store, owner: owner,
-                                                              folder: folder, progress: progress) { name in
+                                                              folder: folder, progress: progress, partial: partial(job.id)) { name in
                         guard !Task.isCancelled, let i = items.firstIndex(where: { $0.id == job.id }) else { return }
-                        items[i].name = name
+                        if items[i].name != name {
+                            items[i].name = name
+                            save()
+                        }
                     }
                 }
                 try Task.checkCancellation()
                 guard let i = items.firstIndex(where: { $0.id == job.id }) else { return }
                 let output = try file.publish(in: folder)
+                partial(job.id)?.discard()
+                items[i].canResume = false
                 items[i].name = output.lastPathComponent
                 items[i].folder = folder.path
                 items[i].cached = file.cached
@@ -313,13 +354,36 @@ final class DownloadQueue {
             } catch {
                 guard !Task.isCancelled, let i = items.firstIndex(where: { $0.id == job.id }) else { return }
                 items[i].state = .failed
+                let hadProgress = items[i].received > 0
+                // URLSession can deliver NSURLErrorDomain failures that don't bridge to Swift URLError.
+                // Keep the code for classification, without persisting request URLs from userInfo.
+                let nsError = error as NSError
+                let networkCode = nsError.domain == NSURLErrorDomain ? nsError.code : nil
                 switch error {
+                case DownloadIssue.changed, DownloadIssue.unavailable, DownloadIssue.restart, DownloadIssue.quality,
+                     DownloadIssue.invalidLivePhoto, ImmichError.unauthorized, ImmichError.http(403, _), ImmichError.http(404, _):
+                    partial(job.id)?.discard()
+                case _ where networkCode == NSURLErrorCannotDecodeContentData:
+                    partial(job.id)?.discard()
+                default: break
+                }
+                restoreProgress(i)
+                items[i].restartRequired = items[i].canResume != true && hadProgress
+                switch error {
+                case DownloadIssue.restart:
+                    items[i].restartRequired = true
+                    items[i].error = DownloadIssue.restart.message
                 case let issue as DownloadIssue: items[i].error = issue.message
                 case ImmichError.http(let code, _): items[i].error = String(localized: "Download failed (HTTP \(code)).")
                 case ImmichError.unauthorized: items[i].error = String(localized: "Sign in again to retry.")
-                case let url as URLError where url.code == .cannotDecodeContentData:
+                case ImmichError.proxyConnection, ImmichError.proxyAuthentication, ImmichError.proxyTLS:
+                    items[i].error = error.localizedDescription
+                case _ where networkCode == NSURLErrorCannotDecodeContentData:
                     items[i].error = String(localized: "Immich returned an invalid or incomplete file.")
-                case let url as URLError: items[i].error = URLError(url.code).localizedDescription
+                case _ where networkCode == NSURLErrorNetworkConnectionLost || networkCode == NSURLErrorNotConnectedToInternet:
+                    items[i].error = String(localized: "Connection lost. Try again when you’re back online.")
+                case _ where networkCode != nil:
+                    items[i].error = URLError(URLError.Code(rawValue: nsError.code)).localizedDescription
                 case let disk as CocoaError where disk.code == .fileWriteOutOfSpace:
                     items[i].error = String(localized: "The destination disk is full.")
                 default: items[i].error = String(localized: "Couldn’t save the file. Check the destination and try again.")

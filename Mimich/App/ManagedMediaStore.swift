@@ -88,17 +88,20 @@ enum MediaBudget {
 
 /// URLSession owns a temporary download until we move it. Unpublished or cancelled
 /// transfers release the temporary file, including results never consumed by the sync.
+/// A borrowed range file stays with the queue until publication or explicit removal.
 final class MediaDownload: Sendable {
     let url: URL
     let quality: MediaQuality?
     let byteCount: Int?
+    private let removeOnDeinit: Bool
 
-    init(_ url: URL, quality: MediaQuality? = nil, byteCount: Int? = nil) {
+    init(_ url: URL, quality: MediaQuality? = nil, byteCount: Int? = nil, removeOnDeinit: Bool = true) {
         self.url = url
         self.quality = quality
         self.byteCount = byteCount
+        self.removeOnDeinit = removeOnDeinit
     }
-    deinit { try? FileManager.default.removeItem(at: url) }
+    deinit { if removeOnDeinit { try? FileManager.default.removeItem(at: url) } }
 }
 
 struct MediaImage: Sendable {

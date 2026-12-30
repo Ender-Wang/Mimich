@@ -14,7 +14,16 @@ final class AssetsDownloadProgress: NSObject, URLSessionTaskDelegate, Sendable {
     init(update: @escaping @Sendable (Int64, Int64) -> Void) { self.update = update }
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
         let token = task.observe(\.countOfBytesReceived, options: [.new]) { [weak self] task, _ in
-            self?.report(task.countOfBytesReceived, total: task.countOfBytesExpectedToReceive)
+            let received = task.countOfBytesReceived
+            if let http = task.response as? HTTPURLResponse, http.statusCode == 206,
+               let range = http.value(forHTTPHeaderField: "Content-Range"), range.hasPrefix("bytes "),
+               let start = Int64(range.dropFirst(6).prefix { $0 != "-" }),
+               let total = range.split(separator: "/").last.flatMap({ Int64($0) }),
+               start >= 0, start < total, received >= 0, received <= total - start {
+                self?.report(start + received, total: total)
+            } else {
+                self?.report(received, total: task.countOfBytesExpectedToReceive)
+            }
         }
         observation.withLock { $0 = token }
     }
@@ -55,12 +64,13 @@ enum DownloadArchive: Codable, Sendable {
 }
 
 enum DownloadIssue: Error {
-    case unavailable, changed, quality(MediaQuality), folder, invalidLivePhoto
+    case unavailable, changed, quality(MediaQuality), folder, invalidLivePhoto, restart
 
     var message: String {
         switch self {
         case .unavailable: String(localized: "This file is no longer available.")
         case .changed: String(localized: "The asset changed. Retry to download the latest version.")
+        case .restart: String(localized: "Couldn’t verify the saved bytes. Restart this download.")
         case .quality(let actual): String(localized: "Immich returned \(actual.name) quality. No file was saved.")
         case .folder: String(localized: "Choose a writable folder to retry.")
         case .invalidLivePhoto: String(localized: "The originals don’t form a valid Live Photo. Nothing was saved.")
@@ -130,7 +140,7 @@ struct DownloadDelivery: Sendable {
     }
 
     @concurrent static func prepare(_ job: DownloadRequest, client: ImmichClient, store: LibraryIndexStore?,
-                                    owner: String?, folder: URL, progress: AssetsDownloadProgress,
+                                    owner: String?, folder: URL, progress: AssetsDownloadProgress, partial: DownloadPartial? = nil,
                                     identify: @MainActor @Sendable (String) -> Void) async throws -> Self {
         func details(_ id: String, pairedWith photo: AssetResponse? = nil) async throws -> AssetResponse {
             try Task.checkCancellation()
@@ -162,7 +172,7 @@ struct DownloadDelivery: Sendable {
         guard let motionID else {
             await identify(asset.originalFileName)
             let file = try await stage(asset, quality: job.quality, client: client, store: store, owner: owner,
-                                       folder: temp.url, progress: progress)
+                                       folder: temp.url, progress: progress, partial: partial)
             try await checkRevision(details(job.asset), against: asset)
             return Self(directory: temp, name: file.url.lastPathComponent, bytes: file.bytes, cached: file.cached)
         }
@@ -180,7 +190,7 @@ struct DownloadDelivery: Sendable {
             progress.update(still.bytes + bytes, total > 0 ? still.bytes + total : -1)
         }
         let motion = try await stage(movie, quality: .original, client: client, store: store, owner: owner,
-                                     folder: package, progress: motionProgress, pairedStem: stem)
+                                     folder: package, progress: motionProgress, pairedStem: stem, partial: partial)
         try await validateLivePhoto(still: still.url, motion: motion.url)
         let metadata = try PropertyListSerialization.data(fromPropertyList: ["PFVideoComplementMetadataVersionKey": "1"],
                                                           format: .xml, options: 0)
@@ -217,7 +227,8 @@ struct DownloadDelivery: Sendable {
 
     private static func stage(_ asset: AssetResponse, quality: MediaQuality, client: ImmichClient,
                               store: LibraryIndexStore?, owner: String?, folder: URL,
-                              progress: AssetsDownloadProgress, pairedStem: String? = nil) async throws -> (url: URL, bytes: Int64, cached: Bool) {
+                              progress: AssetsDownloadProgress, pairedStem: String? = nil,
+                              partial: DownloadPartial? = nil) async throws -> (url: URL, bytes: Int64, cached: Bool) {
         try Task.checkCancellation()
         let source: MediaDownload
         let cached: Bool
@@ -246,14 +257,16 @@ struct DownloadDelivery: Sendable {
             request.cachePolicy = .reloadIgnoringLocalCacheData
             request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
             if let candidate { request.setValue(candidate.validator, forHTTPHeaderField: "If-None-Match") }
-            let (url, response) = try await client.download(for: request, delegate: progress)
-            let received = MediaDownload(url)
-            guard let http = response as? HTTPURLResponse, let final = http.url else { throw URLError(.badServerResponse) }
+            let received: MediaDownload
+            let http: HTTPURLResponse
+            if let partial, candidate == nil, quality == .original || quality == .playback || quality == .full {
+                (received, http) = try await partial.fetch(request, asset: asset, quality: quality, client: client, progress: progress)
+            } else {
+                (received, http) = try await DownloadPartial.whole(request, client: client, progress: progress)
+            }
+            guard let final = http.url else { throw URLError(.badServerResponse) }
             if http.statusCode == 401 { throw ImmichError.unauthorized(nil) }
-            if quality == .original,
-               URLComponents(url: final, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: {
-                   $0.name == "edited" && $0.value == "true"
-               }) == true { throw URLError(.badServerResponse) }
+            if DownloadPartial.editedOriginal(quality, final) { throw URLError(.badServerResponse) }
             if http.statusCode == 304, let candidate {
                 source = candidate.file
                 cached = true
@@ -261,11 +274,11 @@ struct DownloadDelivery: Sendable {
             } else {
                 source = received
                 cached = false
-                guard http.statusCode == 200 else { throw ImmichError.http(http.statusCode, nil) }
+                guard http.statusCode == 200 || http.statusCode == 206 else { throw ImmichError.http(http.statusCode, nil) }
                 let delivered = try MediaQuality.deliveredQuality(quality, finalURL: final)
                 guard delivered == quality else { throw DownloadIssue.quality(delivered) }
-                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size > 0, http.expectedContentLength < 0 || http.expectedContentLength == Int64(size),
+                let size = try received.url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size > 0, http.statusCode == 206 || http.expectedContentLength < 0 || http.expectedContentLength == Int64(size),
                       let mime = http.mimeType, mime.hasPrefix(asset.type == .video ? "video/" : "image/")
                         || mime == "application/octet-stream" || (quality == .original && mime == asset.originalMimeType)
                 else { throw URLError(.cannotDecodeContentData) }
@@ -305,6 +318,8 @@ struct DownloadDelivery: Sendable {
         if quality == .original, let expected = asset.exifInfo?.fileSizeInByte, expected > 0, Int64(bytes) != expected {
             throw URLError(.cannotDecodeContentData)
         }
+        if quality == .original, let checksum = asset.checksum, Data(base64Encoded: checksum)?.count == 20,
+           try UploadMultipart.checksum(stage) != checksum { throw DownloadIssue.restart }
         return (stage, Int64(bytes), cached)
     }
 }

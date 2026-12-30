@@ -95,7 +95,8 @@ struct TransferActivity<Item: Identifiable, Row: View, HistoryActions: View>: Vi
 
     private var pauseHelp: LocalizedStringKey {
         if channel == .uploads { return paused ? "Resume uploads" : "Pause after the current upload" }
-        return paused ? "Restart download from the beginning" : "Pause download. Restarting begins this file again."
+        return paused ? "Resume downloads. Files without saved progress start over."
+            : "Pause downloads. ZIP parts and files without range support start over."
     }
 
     private func header<Actions: View>(_ title: LocalizedStringKey, count: Int, separated: Bool, hasMenu: Bool = false,
@@ -154,6 +155,7 @@ struct TransferRow<Detail: View, Actions: View>: View {
     var localFile: URL?
     var pipeline: ImagePipeline?
     var assetID: String?
+    var retryTitle: LocalizedStringKey = "Retry"
     var retry: (() -> Void)?
     @ViewBuilder let detail: () -> Detail
     @ViewBuilder let actions: () -> Actions
@@ -192,7 +194,7 @@ struct TransferRow<Detail: View, Actions: View>: View {
                         .font(.caption).monospacedDigit().foregroundStyle(.secondary)
                         .help(finishedAt.formatted()).fixedSize()
                 }
-                if let retry { Button("Retry", action: retry).buttonStyle(.borderless) }
+                if let retry { Button(retryTitle, action: retry).buttonStyle(.borderless) }
                 actions().frame(width: TransferLayout.iconWidth)
             }
             .controlSize(.small)
