@@ -199,6 +199,9 @@
         }
       }
     },
+    "%@ left" : {
+
+    },
     "%@ of %@" : {
       "localizations" : {
         "it" : {
@@ -325,6 +328,9 @@
 
     },
     "%@, year collapsed" : {
+
+    },
+    "%@/s" : {
 
     },
     "%@×" : {
@@ -1682,9 +1688,6 @@
           }
         }
       }
-    },
-    "%lld waiting" : {
-
     },
     "%lld years ago" : {
       "localizations" : {
@@ -3262,6 +3265,9 @@
     "Cancel Upload" : {
 
     },
+    "Cancel waiting files and keep the current transfer running." : {
+
+    },
     "Cancelled" : {
       "localizations" : {
         "it" : {
@@ -3741,6 +3747,9 @@
 
     },
     "Clear Media Cache…" : {
+
+    },
+    "Clear Queue" : {
 
     },
     "Clear Queue…" : {
@@ -5161,9 +5170,6 @@
           }
         }
       }
-    },
-    "Download the file again from the start." : {
-
     },
     "Download uses these settings for this account on this Mac. Download with Options lets you change them for one batch. Export Unmodified Original always saves originals." : {
 
@@ -8154,6 +8160,9 @@
     "More Actions" : {
 
     },
+    "More transfer actions" : {
+
+    },
     "Most Items" : {
       "localizations" : {
         "it" : {
@@ -9252,6 +9261,9 @@
         }
       }
     },
+    "Open Folder" : {
+
+    },
     "Open Full-Screen Viewer" : {
       "localizations" : {
         "it" : {
@@ -9323,6 +9335,9 @@
           }
         }
       }
+    },
+    "Open the default download folder in Finder" : {
+
     },
     "Open Trash" : {
 
@@ -9704,7 +9719,10 @@
         }
       }
     },
-    "Pause after the current file." : {
+    "Pause after the current upload" : {
+
+    },
+    "Pause download. Restarting begins this file again." : {
 
     },
     "Paused" : {
@@ -10733,6 +10751,9 @@
         }
       }
     },
+    "Remove from History" : {
+
+    },
     "Remove from Locked Folder" : {
       "localizations" : {
         "it" : {
@@ -11042,6 +11063,9 @@
     "Resolved" : {
 
     },
+    "Restart download from the beginning" : {
+
+    },
     "Restore" : {
       "localizations" : {
         "it" : {
@@ -11112,10 +11136,7 @@
         }
       }
     },
-    "Resume restarts the current file." : {
-
-    },
-    "Resuming starts this file again." : {
+    "Resume uploads" : {
 
     },
     "Retry" : {
@@ -14046,6 +14067,9 @@
       }
     },
     "Untitled Workflow" : {
+
+    },
+    "Up Next" : {
 
     },
     "Up to date" : {

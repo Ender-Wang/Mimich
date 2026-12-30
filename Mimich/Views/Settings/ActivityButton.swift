@@ -37,6 +37,7 @@ struct ActivityButton: View {
     let visible: Bool
     @Binding var presented: Bool
     @State private var tab = ActivityTab.index
+    @State private var openFailed = false
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -120,37 +121,84 @@ struct ActivityButton: View {
         .help(Text(summary))
         .accessibilityLabel("Activity")
         .accessibilityValue(Text(summary))
-        .popover(isPresented: $presented) {
-            ViewOptionsPanel(title: "Activity") {
-                MimichTabStrip(options: ActivityTab.allCases, selection: tab, spacing: 3) { destination in
-                    Button { tab = destination } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: destination.symbol).foregroundStyle(destination.color(in: scheme))
-                            Text(destination.title)
-                        }
-                        .font(.callout)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: MimichChromeMetrics.primaryControlHeight)
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(MimichControlStyle(selected: tab == destination))
-                    .accessibilityAddTraits(tab == destination ? .isSelected : [])
+        .popover(isPresented: $presented, arrowEdge: .top) {
+            ActivityPopoverLayout { panel }
+                .alert("Couldn’t Open Download Folder", isPresented: $openFailed) {
+                    Button("OK") {}
+                } message: {
+                    Text("Check that the folder is available or choose another folder.")
                 }
-                .mimichTabCapsule(height: MimichChromeMetrics.primaryPillHeight)
-                Group {
-                    if reduceMotion {
-                        ZStack { page(tab).id(tab).transition(.opacity) }
-                            .animation(.easeInOut(duration: 0.14), value: tab)
-                    } else {
-                        page(tab).mimichSecondaryPage(index: tab.rawValue)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .clipped()
-            }
-            .frame(width: 410, height: 470)
         }
     }
+
+    private var panel: some View {
+        ActivityPages(selection: tab) { page($0) }
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .frame(width: 410)
+            .clipped()
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: PopoverMetrics.spacing) {
+            Text("Activity").font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 22)
+                .overlay(alignment: .trailing) { headerAction }
+            MimichTabStrip(options: ActivityTab.allCases, selection: tab, spacing: 3) { destination in
+                Button { tab = destination } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: destination.symbol).foregroundStyle(destination.color(in: scheme))
+                        Text(destination.title)
+                    }
+                    .font(.callout)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: MimichChromeMetrics.primaryControlHeight)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(MimichControlStyle(selected: tab == destination))
+                .accessibilityAddTraits(tab == destination ? .isSelected : [])
+            }
+            .mimichTabCapsule(height: MimichChromeMetrics.primaryPillHeight)
+        }
+        .padding([.horizontal, .top], PopoverMetrics.inset)
+        .padding(.bottom, 16)
+        .background {
+            Rectangle().fill(.regularMaterial)
+                .mask {
+                    VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 12)
+                    }
+                }
+        }
+    }
+
+    private var headerAction: some View {
+        ZStack(alignment: .trailing) {
+            Group {
+                if !offline && tab == .downloads {
+                    Button("Open Folder", systemImage: "folder") {
+                        let key = services.libraryIndex?.store.downloadFolderKey
+                        openFailed = !DownloadFolder.open(DownloadFolder.preferred(key))
+                    }
+                    .help("Open the default download folder in Finder")
+                } else if !offline && tab == .uploads {
+                    Button("Choose Files…", systemImage: "plus") {
+                        MimichUITrace.action(.importAction, "chooseFiles")
+                        up.chooseFiles(destinations: writableAlbums.map { ($0.id, $0.albumName) })
+                    }
+                    .disabled(up.discovering).traceMimichElement(.importAction)
+                }
+            }
+            .transition(.opacity)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .buttonStyle(.borderless).controlSize(.small)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: tab)
+    }
+
+    private var writableAlbums: [Album] { services.albums.filter { $0.canEdit(services.user?.id) } }
 
     @ViewBuilder private func page(_ selection: ActivityTab) -> some View {
         if let catalog = services.catalog {
@@ -171,14 +219,109 @@ struct ActivityButton: View {
         } else {
             switch selection {
             case .uploads:
-                UploadProgressView(queue: up, albums: services.albums.filter { $0.canEdit(services.user?.id) }, embedded: true)
+                UploadProgressView(queue: up, albums: writableAlbums, embedded: true)
             case .downloads:
-                DownloadProgressView(queue: down)
+                DownloadProgressView(services: services)
             case .index:
                 if let sync { ActivityIndexView(sync: sync, presented: $presented) }
                 else { Text("Library Index unavailable.").foregroundStyle(.secondary) }
             }
         }
+    }
+}
+
+// AppKit proposes the old popover height for one layout pass and centers the new
+// content inside it. Report the page's ideal size, but place it at the top of that
+// proposal so the header and tabs never inherit the transient vertical offset.
+private struct ActivityPopoverLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(.unspecified)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let offered = proposal.height ?? bounds.height
+        let top = offered > 0 && offered.isFinite ? bounds.midY - offered / 2 : bounds.minY
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: top), anchor: .topLeading,
+                          proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+private let activityPageLimit: CGFloat = 474 + PopoverMetrics.inset
+
+/// Keep visited scroll views alive for the lifetime of this popover. The top safe
+/// area reserves the header. The bottom inset scrolls with the last row.
+private struct ActivityPages<Page: View>: View {
+    let selection: ActivityTab
+    @ViewBuilder let page: (ActivityTab) -> Page
+    @State private var heights: [ActivityTab: CGFloat] = [:]
+    @State private var lastHeight: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // While a new page measures, keep the previous height instead of collapsing to the empty state.
+        let height = heights[selection] ?? lastHeight ?? (116 + PopoverMetrics.inset)
+        let motion: Animation? = reduceMotion ? nil : .easeOut(duration: 0.24)
+        ZStack(alignment: .topLeading) {
+            ForEach(ActivityTab.allCases, id: \.self) { tab in
+                if selection == tab || heights[tab] != nil {
+                    let visible = selection == tab
+                    ScrollView {
+                        page(tab).frame(maxWidth: .infinity, alignment: .topLeading)
+                            .padding([.horizontal, .bottom], PopoverMetrics.inset)
+                    }
+                    .modifier(ActivityScrollEnd(visible: visible))
+                    .onScrollGeometryChange(for: CGFloat.self) {
+                        min(activityPageLimit, max(44 + PopoverMetrics.inset, ceil($0.contentSize.height)))
+                    } action: { _, measured in
+                        heights[tab] = measured
+                    }
+                    .frame(height: heights[tab] ?? height)
+                    .opacity(visible ? 1 : 0)
+                    .offset(x: visible || reduceMotion ? 0 : (tab.rawValue > selection.rawValue ? 7 : -7))
+                    .allowsHitTesting(visible)
+                    .accessibilityHidden(!visible)
+                    .disabled(!visible)
+                    .transition(.opacity)
+                }
+            }
+        }
+        .modifier(ActivityViewport(animatableData: height))
+        .animation(motion, value: selection)
+        .animation(lastHeight == nil ? nil : motion, value: height)
+        .onChange(of: heights[selection]) {
+            if let measured = heights[selection] { lastHeight = measured }
+        }
+    }
+}
+
+// AppKit changes the scroll view's bottom inset while the popover resizes.
+// Preserve the end position through that change, leaving other offsets alone.
+private struct ActivityScrollEnd: ViewModifier {
+    let visible: Bool
+    @State private var atEnd = false
+    @State private var position = ScrollPosition()
+
+    func body(content: Content) -> some View {
+        content.scrollPosition($position)
+            .onScrollGeometryChange(for: Bool?.self) { geometry in
+                guard visible, geometry.contentInsets.bottom > 0 else { return nil }
+                return geometry.contentSize.height > activityPageLimit &&
+                    geometry.visibleRect.maxY >= geometry.contentSize.height + geometry.contentInsets.bottom - 0.5
+            } action: { previous, current in
+                guard let current else { return }
+                if previous == nil && atEnd && !current { position.scrollTo(edge: .bottom) }
+                else { atEnd = current }
+            }
+    }
+}
+
+// Interpolate the intrinsic height itself so the native popover follows the page transition.
+private struct ActivityViewport: ViewModifier, Animatable {
+    nonisolated var animatableData: CGFloat
+
+    func body(content: Content) -> some View {
+        // Clip the whole panel above the safe-area inset so rows can pass under the material.
+        content.frame(height: animatableData.rounded(), alignment: .topLeading)
     }
 }
 

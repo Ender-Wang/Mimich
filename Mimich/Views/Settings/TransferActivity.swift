@@ -1,84 +1,305 @@
+import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Keep the current file in view while the waiting list and history scroll.
-struct TransferActivity<FileRow: View>: View {
-    let channel: ActivityTab
+private enum TransferLayout {
+    static let gap: CGFloat = 12
+    static let iconWidth: CGFloat = 16
+    static let trailingInset = gap + iconWidth
+}
+
+/// A single stack lets Activity and Import Progress each own one scroll view.
+struct TransferActivity<Item: Identifiable, Row: View, HistoryActions: View>: View {
+    let active: [Item]
+    let waiting: [Item]
+    let history: [Item]
     let status: LocalizedStringKey
+    let channel: ActivityTab
     let paused: Bool
-    let waiting: Int
-    let bytes: Int64
-    let total: Int64
     let togglePause: () -> Void
+    let clearQueue: () -> Void
     let cancelAll: () -> Void
-    @ViewBuilder let file: () -> FileRow
-    @Environment(\.colorScheme) private var scheme
+    let removeHistory: (Item.ID) -> Void
+    @ViewBuilder let row: (Item, Bool) -> Row
+    @ViewBuilder let historyActions: () -> HistoryActions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hoveredID: Item.ID?
 
     var body: some View {
-        let color = channel.color(in: scheme)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(status).font(.headline)
-                Spacer()
-                Button(paused ? "Resume" : "Pause", action: togglePause)
-                    .help(channel == .uploads ? "Pause after the current file." : "Resume restarts the current file.")
-                if waiting > 0 { Button("Cancel All", action: cancelAll) }
+        LazyVStack(alignment: .leading, spacing: 8) {
+            if !active.isEmpty || paused {
+                header(status, count: active.isEmpty ? waiting.count : active.count, separated: false) {
+                    if active.isEmpty {
+                        Button("Clear Queue", action: clearQueue).buttonStyle(.borderless)
+                    }
+                    Button(action: togglePause) {
+                        Image(systemName: paused ? "play.fill" : "pause.fill")
+                            .frame(width: TransferLayout.iconWidth, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(pauseHelp)
+                    .help(pauseHelp)
+                }
+                ForEach(active) { row($0, true) }
             }
-            .controlSize(.small)
-            file()
-            if paused && channel == .downloads {
-                Text("Resuming starts this file again.").font(.caption).foregroundStyle(.secondary)
-            } else if total > 0 {
-                let fraction = min(1, Double(bytes) / Double(total))
-                GeometryReader { bounds in
-                    Capsule().fill(.quaternary)
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(color)
-                                .frame(width: bounds.size.width * fraction)
-                                .animation(reduceMotion ? nil : .linear(duration: 0.1), value: fraction)
+            if !waiting.isEmpty && (!paused || !active.isEmpty) {
+                header("Up Next", count: waiting.count, separated: !active.isEmpty, hasMenu: !active.isEmpty) {
+                    Button("Clear Queue", action: clearQueue).buttonStyle(.borderless)
+                        .help("Cancel waiting files and keep the current transfer running.")
+                    if !active.isEmpty {
+                        Menu {
+                            Button("Cancel All", role: .destructive, action: cancelAll)
+                        } label: { Image(systemName: "ellipsis.circle") }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .frame(width: TransferLayout.iconWidth)
+                            .accessibilityLabel("More transfer actions")
+                    }
+                }
+            }
+            ForEach(waiting) { row($0, false) }
+            if !history.isEmpty {
+                header("History", count: history.count, separated: !active.isEmpty || !waiting.isEmpty,
+                       actions: historyActions)
+                ForEach(history) { item in
+                    row(item, false)
+                        .contentShape(Rectangle())
+                        .overlay(alignment: .topLeading) {
+                            if hoveredID == item.id {
+                                Button { removeHistory(item.id) } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.75))
+                                        .font(.system(size: 16)).frame(width: 22, height: 22)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove from History")
+                                .help("Remove from History")
+                                .transition(.opacity)
+                            }
                         }
+                        .onHover { inside in
+                            if inside { hoveredID = item.id }
+                            else if hoveredID == item.id { hoveredID = nil }
+                        }
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.12), value: hoveredID == item.id)
+                        .contextMenu {
+                            Button("Remove from History", systemImage: "xmark.circle") { removeHistory(item.id) }
+                        }
+                        .accessibilityAction(named: "Remove from History") { removeHistory(item.id) }
                 }
-                .frame(height: 7)
-                .accessibilityRepresentation { ProgressView(value: fraction) }
-                HStack {
-                    Text("\(bytes, format: .byteCount(style: .decimal)) of \(total, format: .byteCount(style: .decimal))")
-                    Spacer()
-                    Text(fraction, format: .percent.precision(.fractionLength(0)))
-                }
-                .font(.callout).monospacedDigit()
-            } else if !paused {
-                ProgressView().progressViewStyle(.linear).tint(color)
-                if bytes > 0 { Text(bytes, format: .byteCount(style: .decimal)).monospacedDigit() }
-            }
-            if waiting > 0 {
-                Text("\(waiting) waiting").font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(12)
-        .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: active.first?.id)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: history.count)
+    }
+
+    private var pauseHelp: LocalizedStringKey {
+        if channel == .uploads { return paused ? "Resume uploads" : "Pause after the current upload" }
+        return paused ? "Restart download from the beginning" : "Pause download. Restarting begins this file again."
+    }
+
+    private func header<Actions: View>(_ title: LocalizedStringKey, count: Int, separated: Bool, hasMenu: Bool = false,
+                                       @ViewBuilder actions: () -> Actions) -> some View {
+        VStack(spacing: 0) {
+            if separated { Divider().frame(height: 12, alignment: .top).padding(.top, 8) }
+            HStack(spacing: 6) {
+                Text(title).font(.headline)
+                Text(count, format: .number).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                HStack(spacing: TransferLayout.gap) { actions() }
+                    .buttonStyle(.borderless)
+                    .padding(.trailing, hasMenu ? 0 : TransferLayout.trailingInset)
+            }
+            .controlSize(.small)
+            .frame(minHeight: 22)
+        }
     }
 }
 
-struct TransferFileIcon: View {
-    let name: String
-    let failed: Bool
-    let cancelled: Bool
+struct TransferProgress {
+    let channel: ActivityTab
+    let bytes: Int64
+    let total: Int64
+    var quality: String?
+    var destination: String?
+    var fraction: Double? { total > 0 ? min(1, max(0, Double(bytes) / Double(total))) : nil }
+}
 
-    private var symbol: String {
-        if failed { return "exclamationmark.triangle" }
-        if cancelled { return "xmark.circle" }
-        let ext = (name as NSString).pathExtension
-        if ext.lowercased() == "pvt" { return "livephoto" }
-        guard let type = UTType(filenameExtension: ext) else { return "doc" }
-        if type.conforms(to: .movie) { return "film" }
-        return type.conforms(to: .image) ? "photo" : "doc"
+// Start at the first byte so waiting for the server doesn't inflate the ETA.
+struct TransferRate {
+    private(set) var time: ContinuousClock.Instant?
+    private var bytes: Int64 = 0
+    private(set) var perSecond: Double?
+
+    mutating func record(_ count: Int64, at now: ContinuousClock.Instant = .now) {
+        guard count > 0 else { self = Self(); return }
+        if let time, count > bytes {
+            let elapsed = (now - time) / .seconds(1)
+            guard elapsed >= 1 else { return }
+            let current = Double(count - bytes) / elapsed
+            perSecond = perSecond.map { $0 * 0.6 + current * 0.4 } ?? current
+        } else {
+            perSecond = nil
+        }
+        bytes = count
+        time = now
     }
+}
+
+struct TransferRow<Detail: View, Actions: View>: View {
+    let name: String
+    let progress: TransferProgress?
+    let finishedAt: Date?
+    let error: String?
+    var localFile: URL?
+    var pipeline: ImagePipeline?
+    var assetID: String?
+    var retry: (() -> Void)?
+    @ViewBuilder let detail: () -> Detail
+    @ViewBuilder let actions: () -> Actions
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var rate = TransferRate()
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.title3).frame(width: 24)
-            .foregroundStyle(failed ? Color.red : .secondary)
-            .accessibilityHidden(true)
+        HStack(alignment: .center, spacing: TransferLayout.gap) {
+            artwork
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle).help(name)
+                    if let destination = progress?.destination {
+                        Text(destination).font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle).layoutPriority(-1).help(destination)
+                    }
+                    if let fraction = progress?.fraction {
+                        Spacer(minLength: 0)
+                        Text(fraction, format: .percent.precision(.fractionLength(0)))
+                            .font(.callout.weight(.semibold)).monospacedDigit().fixedSize()
+                    }
+                }
+                if let progress { meter(progress) }
+                else { detail().font(.caption).foregroundStyle(.secondary) }
+                if let error {
+                    Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .center, spacing: TransferLayout.gap) {
+                if let finishedAt {
+                    Text(finishedAt, format: Calendar.current.isDateInToday(finishedAt)
+                         ? .dateTime.hour().minute() : .dateTime.month().day())
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        .help(finishedAt.formatted()).fixedSize()
+                }
+                if let retry { Button("Retry", action: retry).buttonStyle(.borderless) }
+                actions().frame(width: TransferLayout.iconWidth)
+            }
+            .controlSize(.small)
+            .fixedSize()
+        }
+        .frame(minHeight: progress == nil ? 44 : 64)
+    }
+
+    private var artwork: some View {
+        let ext = (name as NSString).pathExtension
+        let movie = UTType(filenameExtension: ext)?.conforms(to: .movie) == true
+        let symbol = movie ? "film" : (ext.lowercased() == "pvt" ? "livephoto" : "photo")
+        return Group {
+            if let pipeline, let assetID {
+                RemoteThumbnail(pipeline: pipeline, assetID: assetID, placeholderSystemImage: symbol)
+            } else if let localFile {
+                UploadThumbnail(url: localFile, symbol: symbol)
+            }
+        }
+        .frame(width: 56, height: progress == nil ? 44 : 56)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: .bottomTrailing) {
+            if movie {
+                Image(systemName: "play.fill").font(.system(size: 9)).foregroundStyle(.white)
+                    .shadow(radius: 2).padding(4)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func meter(_ value: TransferProgress) -> some View {
+        let tint = value.channel.color(in: scheme)
+        Group {
+            if let fraction = value.fraction {
+                GeometryReader { bounds in
+                    Capsule().fill(.quaternary).overlay(alignment: .leading) {
+                        Capsule().fill(tint).frame(width: bounds.size.width * fraction)
+                            .animation(reduceMotion ? nil : .linear(duration: 0.1), value: fraction)
+                    }
+                }
+                .accessibilityRepresentation { ProgressView(value: fraction) }
+            } else {
+                ProgressView().progressViewStyle(.linear).tint(tint)
+            }
+        }
+        .frame(height: 5).padding(.vertical, 4)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                byteCount(value)
+                Spacer(minLength: 0)
+                speed(value)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                byteCount(value)
+                speed(value)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .lineLimit(1).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        .onChange(of: value.bytes, initial: true) { rate.record(value.bytes) }
+        .task(id: rate.time) {
+            guard rate.time != nil else { return }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            rate = TransferRate()
+        }
+    }
+
+    private func byteCount(_ value: TransferProgress) -> some View {
+        HStack(spacing: 4) {
+            if let quality = value.quality { Text(quality); Text("·") }
+            if value.total > 0 {
+                Text("\(value.bytes, format: .byteCount(style: .decimal)) of \(value.total, format: .byteCount(style: .decimal))")
+            } else if value.bytes > 0 {
+                Text(value.bytes, format: .byteCount(style: .decimal))
+            } else { Text("Preparing…") }
+        }
+    }
+
+    @ViewBuilder private func speed(_ value: TransferProgress) -> some View {
+        if let speed = rate.perSecond, value.total <= 0 || value.bytes < value.total {
+            HStack(spacing: 4) {
+                Text("\(Int64(max(1, speed.rounded())), format: .byteCount(style: .decimal))/s")
+                if value.total > 0 {
+                    let remaining = Duration.seconds(max(1, (Double(value.total - value.bytes) / speed).rounded()))
+                    Text("·")
+                    Text("\(remaining, format: .units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)) left")
+                }
+            }
+        }
+    }
+}
+
+private struct UploadThumbnail: View {
+    let url: URL
+    let symbol: String
+    @State private var image: CGImage?
+
+    var body: some View {
+        TimelineTilePlaceholder().overlay {
+            if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+            else { Image(systemName: symbol).foregroundStyle(.secondary) }
+        }
+        .task(id: url) {
+            let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 112, height: 112),
+                                                       scale: 1, representationTypes: .thumbnail)
+            let result = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request)
+            if !Task.isCancelled { image = result?.cgImage }
+        }
     }
 }

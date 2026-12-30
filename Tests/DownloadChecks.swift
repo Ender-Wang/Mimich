@@ -191,23 +191,42 @@ private final class DownloadProtocol: URLProtocol, @unchecked Sendable {
         let queue = DownloadQueue(client: client, store: store, owner: "user")
         let original = DownloadRequest(asset: "video", quality: .original)
         var revealed: [URL] = []
-        queue.enqueue([original], folder: folder) { urls, failures in
+        queue.enqueue([.init(asset: "photo", quality: .original), original], folder: folder) { urls, failures in
             precondition(failures == 0 && revealed.isEmpty)
             revealed = urls
         }
+        for _ in 0..<200 where queue.items.first?.state != .saved { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(queue.items.first?.state == .saved)
+        queue.removeHistory(queue.items[0].id)
         precondition(queue.pending == 1 && queue.items.first?.state == .running)
         for _ in 0..<100 where queue.items.first?.received == 0 { try await Task.sleep(for: .milliseconds(20)) }
         precondition(queue.items.first?.received == Int64(MediaFixture.movie.count / 2))
         precondition(queue.items.first?.total == Int64(MediaFixture.movie.count))
         precondition(queue.items.first?.state == .running && revealed.isEmpty)
+        queue.removeHistory(queue.items[0].id)
+        precondition(queue.pending == 1)
+        queue.enqueue([original], folder: folder)
+        queue.cancel(waitingOnly: true)
+        precondition(queue.items.map(\.state) == [.running, .cancelled])
+        precondition(queue.items.first?.finishedAt == nil && queue.items.last?.finishedAt != nil)
         DownloadProtocol.finishMovie.signal()
         for _ in 0..<200 where queue.pending > 0 { try await Task.sleep(for: .milliseconds(20)) }
         let output = folder.appending(path: "Clip.mov")
-        precondition(revealed == [output] && queue.successfulRuns == 1)
+        precondition(revealed == [folder.appending(path: "Photo.png"), output] && queue.successfulRuns == 1)
         precondition((try? Data(contentsOf: output)) == MediaFixture.movie)
         let restored = DownloadQueue(client: client, store: store, owner: "user")
         precondition(restored.items.first?.state == .saved && restored.items.first?.name == "Clip.mov")
         precondition(restored.items.first?.received == Int64(MediaFixture.movie.count))
+        precondition(restored.items.first?.finishedAt != nil)
+        precondition(restored.items.first?.finishedAt == queue.items.first?.finishedAt)
+        precondition(restored.items.last?.state == .cancelled)
+        restored.removeHistory(restored.items[0].id)
+        let reopened = DownloadQueue(client: client, store: store, owner: "user")
+        precondition(reopened.items.count == 1 && reopened.items.first?.state == .cancelled)
+        precondition((try? Data(contentsOf: output)) == MediaFixture.movie)
+        restored.retry(restored.items.last!.id)
+        precondition(restored.items.last?.finishedAt == nil)
+        restored.cancel()
         queue.enqueue([original], folder: folder) { _, _ in preconditionFailure("Cancelled export revealed files") }
         queue.cancel()
         precondition(queue.items.last?.state == .cancelled)

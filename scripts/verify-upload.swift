@@ -123,8 +123,10 @@ import AppKit
         let job = queue.items[0].id
         queue.cancel(job)
         try require(queue.cancelled == 1 && !queue.isRunning)
+        try require(queue.items[0].finishedAt != nil)
         try require(queue.successfulRuns == 0)
         queue.retryFailed(job)
+        try require(queue.items[0].finishedAt == nil)
         try await settle(queue)
         try require(queue.items.count == 1 && queue.duplicates == 1 && queue.completed == 1)
         try require(queue.successfulRuns == 1)
@@ -184,7 +186,28 @@ import AppKit
         queue.togglePause()
         for _ in 0..<200 where queue.sending { try await Task.sleep(for: .milliseconds(10)) }
         try require(queue.paused && queue.items.map(\.state) == [.duplicate, .waiting])
+        let previousID = queue.items[0].id
+        let nextID = queue.items[1].id
+        queue.removeHistory(nextID)
+        try require(queue.items.count == 2)
         queue.togglePause()
+        // The second worker already exists when its predecessor disappears.
+        queue.removeHistory(previousID)
+        try require(queue.items.count == 1 && queue.items.first?.id == nextID && queue.completed == 0)
+        try await settle(queue)
+        try require(queue.completed == 1 && queue.duplicates == 1)
+        try require(FileManager.default.fileExists(atPath: file.path))
+        queue.enqueue([file])
+        try await settle(queue)
+        try require(queue.completed == 2 && queue.duplicates == 2)
+        queue.clear()
+        queue.enqueue([file, second])
+        queue.togglePause()
+        for _ in 0..<200 where queue.discovering { try await Task.sleep(for: .milliseconds(10)) }
+        queue.cancelWaiting()
+        try require(queue.items.map(\.state) == [.cancelled, .cancelled] && !queue.paused)
+        try require(queue.items.allSatisfy { $0.finishedAt != nil })
+        queue.retryFailed()
         try await settle(queue)
         try require(queue.completed == 2 && queue.duplicates == 2)
         print("PASS: queue counters/deduplication, trashed duplicate + album, ignored/unreadable warnings, idle refresh gate, 401 routing/retry, upload timeout")

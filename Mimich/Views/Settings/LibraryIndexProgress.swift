@@ -26,7 +26,7 @@ struct ActivityIndexView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PopoverMetrics.spacing) {
-            ScrollView { LibraryIndexSummary(sync: sync) }
+            LibraryIndexSummary(sync: sync)
             Divider()
             HStack {
                 LibraryIndexAction(sync: sync)

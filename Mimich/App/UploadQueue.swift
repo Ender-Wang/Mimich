@@ -24,6 +24,7 @@ final class UploadQueue {
         let url: URL
         let albumID: String?
         var state: State = .waiting
+        var finishedAt: Date?
         var sent: Int64 = 0
         var total: Int64 = 0
         var error: String?
@@ -67,33 +68,51 @@ final class UploadQueue {
         String(localized: "\(imported) imported, \(duplicates) duplicates, \(failed) failed")
     }
 
-    private func transition(_ index: Int, to state: Item.State) {
-        func count(_ state: Item.State, _ delta: Int) {
-            switch state {
-            case .done: imported += delta; completed += delta
-            case .duplicate: duplicates += delta; completed += delta
-            case .failed: failed += delta; completed += delta
-            case .cancelled: cancelled += delta; completed += delta
-            default: break
-            }
+    private func count(_ state: Item.State, _ delta: Int) {
+        switch state {
+        case .done: imported += delta; completed += delta
+        case .duplicate: duplicates += delta; completed += delta
+        case .failed: failed += delta; completed += delta
+        case .cancelled: cancelled += delta; completed += delta
+        default: break
         }
+    }
+
+    private func transition(_ index: Int, to state: Item.State) {
         count(items[index].state, -1)
         items[index].state = state
+        items[index].finishedAt = items[index].finished ? Date() : nil
         count(state, 1)
         if state == .done || state == .duplicate { needsRefresh = true }
         if state == .failed || state == .cancelled { runInterrupted = true }
     }
 
-    func chooseFiles(albumID: String? = nil) {
+    func chooseFiles(albumID: String? = nil, destinations: [(id: String, name: String)] = []) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "Import")
+        let picker = NSPopUpButton()
+        if !destinations.isEmpty {
+            picker.addItem(withTitle: String(localized: "Photos"))
+            for album in destinations {
+                let item = NSMenuItem(title: album.name, action: nil, keyEquivalent: "")
+                item.representedObject = album.id
+                picker.menu?.addItem(item)
+            }
+            picker.widthAnchor.constraint(equalToConstant: 230).isActive = true
+            let accessory = NSStackView(views: [NSTextField(labelWithString: String(localized: "Destination")), picker])
+            accessory.orientation = .horizontal
+            accessory.frame.size = accessory.fittingSize
+            panel.accessoryView = accessory
+            panel.isAccessoryViewDisclosed = true
+        }
         panel.message = String(localized: "Choose photos, videos, or folders to import. Folders include their subfolders.")
         panel.begin { [weak self] result in
             guard result == .OK else { return }
-            Task { @MainActor in self?.enqueue(panel.urls, albumID: albumID) }
+            let target = picker.selectedItem?.representedObject as? String ?? albumID
+            Task { @MainActor in self?.enqueue(panel.urls, albumID: target) }
         }
     }
 
@@ -189,6 +208,11 @@ final class UploadQueue {
         pump()
     }
 
+    func cancelWaiting() {
+        for index in items.indices where items[index].state == .waiting { transition(index, to: .cancelled) }
+        pump()
+    }
+
     func cancelAll() {
         paused = false
         discovery?.cancel()
@@ -207,6 +231,27 @@ final class UploadQueue {
             items[index].total = 0
         }
         pump()
+    }
+
+    func removeHistory(_ id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id && $0.finished }) else { return }
+        // A cancelled file can reach History just before its worker unwinds.
+        if let worker = workers[id] {
+            Task { await worker.value; removeHistory(id) }
+            return
+        }
+        let removed = items.remove(at: index)
+        count(removed.state, -1)
+        indices[Key(url: removed.url, albumID: removed.albumID)] = nil
+        for i in index..<items.count {
+            indices[Key(url: items[i].url, albumID: items[i].albumID)] = i
+        }
+        pending = pending.dropFirst(nextPending).compactMap { i in
+            if i == index { return nil }
+            return i > index ? i - 1 : i
+        }
+        nextPending = 0
+        if items.isEmpty && !discovering { access.release() }
     }
 
     func clear() {
@@ -228,7 +273,8 @@ final class UploadQueue {
             nextPending += 1
             guard items[index].state == .waiting else { continue }
             transition(index, to: .preparing)
-            workers[items[index].id] = Task { await process(index) }
+            let key = Key(url: items[index].url, albumID: items[index].albumID)
+            workers[items[index].id] = Task { await process(key) }
         }
         if !isRunning && needsRefresh {
             needsRefresh = false
@@ -238,7 +284,9 @@ final class UploadQueue {
         }
     }
 
-    private func process(_ index: Int) async {
+    private func process(_ key: Key) async {
+        // History can shrink across an await. This key stays registered until the worker exits.
+        var index: Int { indices[key]! }
         let id = items[index].id
         let file = items[index].url
         do {
@@ -260,16 +308,18 @@ final class UploadQueue {
                 try Task.checkCancellation()
                 if let existing { items[index].response = existing }
                 else {
-                    items[index].response = try await client.uploadFile(file, checksum: checksum, legacy: legacy) { [weak self] sent, total in
+                    let response = try await client.uploadFile(file, checksum: checksum, legacy: legacy) { [weak self] sent, total in
                         Task { @MainActor in
                             guard let self, !Task.isCancelled, self.workers[id]?.isCancelled == false,
+                                  let index = self.indices[key],
                                   self.items[index].state == .preparing || self.items[index].state == .uploading else { return }
                             self.transition(index, to: .uploading)
                             self.items[index].sent = sent
                             self.items[index].total = total
                         }
                     }
-                    if items[index].response?.status == "created" { needsRefresh = true }
+                    items[index].response = response
+                    if response.status == "created" { needsRefresh = true }
                 }
             }
             try Task.checkCancellation()

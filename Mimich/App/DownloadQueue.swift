@@ -11,7 +11,10 @@ final class DownloadQueue {
         var batch: UUID
         var folder: String
         var name: String
-        var state = State.waiting
+        var state = State.waiting {
+            didSet { finishedAt = pending ? nil : Date() }
+        }
+        var finishedAt: Date?
         var received: Int64 = 0
         var total: Int64 = 0
         var cached = false
@@ -22,6 +25,11 @@ final class DownloadQueue {
         var items: [Item]
         var bookmarks: [UUID: Data]
     }
+    private struct BatchCompletion {
+        let finish: ([URL], Int) -> Void
+        // Retain only until the last file finishes. Dismissing history must not change the export result.
+        var dismissed: [Item] = []
+    }
 
     private(set) var items: [Item] = []
     private(set) var paused = false
@@ -31,7 +39,7 @@ final class DownloadQueue {
     @ObservationIgnored var onError: (Error) -> Void = { _ in }
     @ObservationIgnored private var bookmarks: [UUID: Data] = [:]
     @ObservationIgnored private var folders: [UUID: URL] = [:]
-    @ObservationIgnored private var completions: [UUID: ([URL], Int) -> Void] = [:]
+    @ObservationIgnored private var completions: [UUID: BatchCompletion] = [:]
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var attempt: UUID?
     private let client: ImmichClient
@@ -92,7 +100,7 @@ final class DownloadQueue {
     func enqueue(_ requests: [DownloadRequest], folder: URL, onFinish: (([URL], Int) -> Void)? = nil) {
         guard !stopped, !requests.isEmpty else { return }
         let batch = remember(folder)
-        completions[batch] = onFinish
+        if let onFinish { completions[batch] = BatchCompletion(finish: onFinish) }
         for request in requests {
             items.append(Item(request: request, batch: batch, folder: folder.path,
                               name: request.motionID != nil ? String(localized: "Live Photo") :
@@ -104,10 +112,10 @@ final class DownloadQueue {
 
     private func finishBatch(_ batch: UUID) {
         guard completions[batch] != nil, !items.contains(where: { $0.batch == batch && $0.pending }),
-              let finish = completions.removeValue(forKey: batch), let folder = folders[batch] else { return }
-        let results = items.filter { $0.batch == batch }
+              let completion = completions.removeValue(forKey: batch), let folder = folders[batch] else { return }
+        let results = completion.dismissed + items.filter { $0.batch == batch }
         let saved = results.filter { $0.state == .saved }.map { folder.appending(component: $0.name) }
-        finish(saved, results.count { $0.state == .failed })
+        completion.finish(saved, results.count { $0.state == .failed })
     }
 
     func reveal(_ item: Item) {
@@ -136,8 +144,9 @@ final class DownloadQueue {
         pump()
     }
 
-    func cancel(_ id: UUID? = nil) {
+    func cancel(_ id: UUID? = nil, waitingOnly: Bool = false) {
         for i in items.indices where items[i].pending && (id == nil || id == items[i].id) {
+            if waitingOnly && items[i].state != .waiting { continue }
             if items[i].state == .running { worker?.cancel() }
             completions[items[i].batch] = nil
             items[i].state = .cancelled
@@ -148,6 +157,7 @@ final class DownloadQueue {
 
     func remove(_ ids: Set<String>) {
         func removed(_ item: Item) -> Bool { ids.contains(item.request.asset) || ids.contains(item.request.motionID ?? "") }
+        completions = completions.filter { !$0.value.dismissed.contains(where: removed) }
         guard items.contains(where: { removed($0) }) else { return }
         for item in items where removed(item) { completions[item.batch] = nil }
         if items.contains(where: { $0.state == .running && removed($0) }) { worker?.cancel() }
@@ -161,6 +171,14 @@ final class DownloadQueue {
         let used = Set(items.map(\.batch))
         folders = folders.filter { used.contains($0.key) }
         bookmarks = bookmarks.filter { used.contains($0.key) }
+    }
+
+    func removeHistory(_ id: UUID) {
+        guard !stopped, let index = items.firstIndex(where: { $0.id == id && !$0.pending }) else { return }
+        let item = items.remove(at: index)
+        completions[item.batch]?.dismissed.append(item)
+        pruneFolders()
+        save()
     }
 
     func clear() {
@@ -232,7 +250,8 @@ final class DownloadQueue {
                 items[i].total = file.bytes
                 items[i].state = .saved
                 save()
-                if pending == 0 && !items.contains(where: { $0.batch == job.batch && $0.state != .saved }) {
+                if pending == 0 && !items.contains(where: { $0.batch == job.batch && $0.state != .saved }) &&
+                    completions[job.batch]?.dismissed.contains(where: { $0.state != .saved }) != true {
                     successfulRuns += 1
                 }
             } catch {

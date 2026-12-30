@@ -2,12 +2,15 @@ import AppKit
 import SwiftUI
 
 struct DownloadProgressView: View {
-    let queue: DownloadQueue
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let services: AccountServices
 
     var body: some View {
-        let pending = queue.items.filter(\.pending)
-        let history = queue.items.reversed().filter { !$0.pending }
+        let queue = services.downloads
+        let active = queue.items.filter { $0.state == .running }
+        let waiting = queue.items.filter { $0.state == .waiting }
+        let history = queue.items.reversed().filter { !$0.pending }.sorted {
+            ($0.finishedAt ?? .distantPast) > ($1.finishedAt ?? .distantPast)
+        }
         VStack(alignment: .leading, spacing: 10) {
             if queue.historyError {
                 Text("Download history unavailable.").foregroundStyle(.orange)
@@ -15,77 +18,71 @@ struct DownloadProgressView: View {
             if queue.items.isEmpty {
                 ContentUnavailableView("No Downloads", systemImage: "arrow.down.circle",
                                        description: Text("Select photos or videos, then choose File → Download with Options…"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minHeight: 116)
             } else {
-                if let current = pending.first {
-                    TransferActivity(channel: .downloads, status: status(current), paused: queue.paused,
-                                     waiting: pending.count - 1, bytes: current.received, total: current.total,
-                                     togglePause: queue.togglePause, cancelAll: { queue.cancel() }) {
-                        row(current, active: true)
+                TransferActivity(active: active, waiting: waiting,
+                                 history: history, status: status(active.first), channel: .downloads,
+                                 paused: queue.paused, togglePause: queue.togglePause,
+                                 clearQueue: { queue.cancel(waitingOnly: true) },
+                                 cancelAll: { queue.cancel() }, removeHistory: queue.removeHistory) { item, active in
+                    DownloadRow(services: services, item: item, active: active)
+                } historyActions: {
+                    if queue.failed > 0 {
+                        Button("Retry Failed") { queue.retry() }
                     }
-                    .id(current.id).transition(.opacity)
-                }
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(pending.dropFirst()) { row($0) }
-                        if !history.isEmpty {
-                            HStack {
-                                Text("History").font(.headline)
-                                Spacer()
-                                if queue.failed > 0 {
-                                    Button("Retry Failed") { queue.retry() }
-                                }
-                                Button("Clear History") { queue.clear() }
-                                    .disabled(!pending.isEmpty)
-                                    .help("Remove finished entries. Saved files stay in Finder.")
-                            }
-                            .controlSize(.small)
-                            .padding(.vertical, 6)
-                            ForEach(history) { row($0) }
-                        }
-                    }
+                    Button("Clear History") { queue.clear() }
+                        .buttonStyle(.borderless).disabled(queue.pending > 0)
+                        .help("Remove finished entries. Saved files stay in Finder.")
                 }
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: pending.first?.id)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: history.isEmpty)
     }
 
-    private func status(_ item: DownloadQueue.Item) -> LocalizedStringKey {
-        if queue.paused { return "Paused" }
+    private func status(_ item: DownloadQueue.Item?) -> LocalizedStringKey {
+        if services.downloads.paused { return "Paused" }
+        guard let item else { return "Preparing…" }
         if item.total > 0 && item.received >= item.total { return "Finishing…" }
         return item.received == 0 ? "Preparing…" : "Downloading"
     }
+}
 
-    private func row(_ item: DownloadQueue.Item, active: Bool = false) -> some View {
-        HStack(spacing: 10) {
-            TransferFileIcon(name: item.name, failed: item.state == .failed, cancelled: item.state == .cancelled)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(item.name)
-                HStack(spacing: 5) {
-                    switch item.state {
-                    case .saved:
-                        Text("Saved").help(item.cached ? "Saved from Media Cache" : "Saved from Immich")
-                        Text("·")
-                        Text(item.total, format: .byteCount(style: .decimal))
-                        Text("·")
-                    case .failed: Text("Failed").foregroundStyle(.red); Text("·")
-                    case .cancelled: Text("Cancelled"); Text("·")
-                    case .waiting, .running:
-                        if !active { Text("Waiting"); Text("·") }
-                    }
-                    Text(item.request.quality.name.capitalized)
+private struct DownloadRow: View {
+    let services: AccountServices
+    let item: DownloadQueue.Item
+    let active: Bool
+    @State private var indexedName: String?
+
+    private var queue: DownloadQueue { services.downloads }
+    private var quality: String { item.request.quality.name.capitalized }
+    private var progress: TransferProgress? {
+        guard active && !queue.paused else { return nil }
+        return TransferProgress(channel: .downloads, bytes: item.received, total: item.total, quality: quality)
+    }
+
+    var body: some View {
+        TransferRow(name: indexedName ?? item.name, progress: progress, finishedAt: item.finishedAt, error: item.error,
+                    pipeline: services.pipeline, assetID: item.request.asset,
+                    retry: item.state == .failed || item.state == .cancelled ? { queue.retry(item.id) } : nil) {
+            HStack(spacing: 4) {
+                switch item.state {
+                case .saved:
+                    Text("Saved").help(item.cached ? "Saved from Media Cache" : "Saved from Immich")
                     Text("·")
-                    Text((item.folder as NSString).lastPathComponent)
-                        .truncationMode(.middle).help(item.folder).layoutPriority(-1)
+                case .failed: Text("Failed").foregroundStyle(.red); Text("·")
+                case .cancelled: Text("Cancelled"); Text("·")
+                case .waiting, .running: EmptyView()
                 }
-                .lineLimit(1).font(.caption).foregroundStyle(.secondary)
-                if let error = item.error {
-                    Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                Text(quality)
+                if item.state == .saved {
+                    Text("·")
+                    Text(item.total, format: .byteCount(style: .decimal))
+                } else if item.pending {
+                    Text("·")
+                    Text((item.folder as NSString).lastPathComponent).truncationMode(.middle).layoutPriority(-1)
                 }
             }
-            Spacer(minLength: 0)
+            .lineLimit(1)
+        } actions: {
             if item.pending {
                 Button("Cancel", systemImage: "xmark.circle") { queue.cancel(item.id) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).help("Cancel Download")
@@ -93,8 +90,6 @@ struct DownloadProgressView: View {
                 Button("Show in Finder", systemImage: "magnifyingglass") { queue.reveal(item) }
                     .labelStyle(.iconOnly).buttonStyle(.borderless).help("Show in Finder")
             } else {
-                Button("Retry") { queue.retry(item.id) }
-                    .controlSize(.small).help("Download the file again from the start.")
                 Button("Choose Folder…", systemImage: "folder") {
                     let panel = NSOpenPanel()
                     panel.prompt = String(localized: "Retry")
@@ -105,6 +100,10 @@ struct DownloadProgressView: View {
                 .labelStyle(.iconOnly).buttonStyle(.borderless).help("Choose Folder…")
             }
         }
-        .padding(.vertical, active ? 0 : 7)
+        .help(item.folder)
+        .task(id: item.state) {
+            guard item.state == .waiting else { indexedName = nil; return }
+            indexedName = await services.libraryIndex?.read(IndexedDetail.self, .detail, key: item.request.asset)?.name
+        }
     }
 }
