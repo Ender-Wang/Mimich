@@ -774,12 +774,12 @@ struct AssetGridHost<Header: View>: View {
         let original = model.source == .locked || model.source == .trash
         return Button {
             if original { Exporter.exportOriginals(ids, from: model, session: session) }
-            else { DownloadOptions.choose(ids.compactMap(model.item), session: session) }
+            else { DownloadOptions.download(ids.compactMap(model.item), session: session) }
         } label: {
             toolbarActionLabel("Download", symbol: "arrow.down.to.line", compact: compact)
         }
         .disabled(ids.isEmpty || session.services.catalog != nil)
-        .help(original ? "Export Unmodified Original…" : "Download with Options…")
+        .help(original ? "Export Unmodified Original…" : "Download using the settings in Storage")
     }
 
     /// Photos' Rotate: to the left, or to the right with Option.

@@ -159,6 +159,7 @@ actor LibraryIndexStore {
         UserDefaults.standard.removeObject(forKey: pauseKey)
         UserDefaults.standard.removeObject(forKey: pauseKey + ".places")
         UserDefaults.standard.removeObject(forKey: downloadFolderKey)
+        UserDefaults.standard.removeObject(forKey: downloadFolderKey + ".options")
         if FileManager.default.fileExists(atPath: downloadHistoryURL.path) {
             try FileManager.default.removeItem(at: downloadHistoryURL)
         }

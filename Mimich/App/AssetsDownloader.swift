@@ -9,14 +9,11 @@ private final class AssetsDownloadCancellation: NSObject {
 
 @MainActor
 enum AssetsDownloader {
-    static func start(ids: [String]? = nil, album: String? = nil, session: LibrarySession) {
+    static func start(ids: [String]? = nil, album: String? = nil, session: LibrarySession, requireChoice: Bool = false) {
         guard album != nil || ids?.isEmpty == false else { return }
-        let picker = NSOpenPanel()
-        picker.canChooseFiles = false
-        picker.canChooseDirectories = true
-        picker.canCreateDirectories = true
-        picker.prompt = String(localized: "Download ZIP")
-        guard picker.runModal() == .OK, let folder = picker.url else { return }
+        let key = session.services.libraryIndex?.store.downloadFolderKey
+        guard let folder = DownloadFolder.destination(key: key, prompt: String(localized: "Download ZIP"),
+                                                      requireChoice: requireChoice || session.lockedFolder != nil) else { return }
         let scoped = folder.startAccessingSecurityScopedResource()
         let progress = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 150),
                                styleMask: [.titled], backing: .buffered, defer: false)

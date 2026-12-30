@@ -74,6 +74,8 @@ final class DownloadQueue {
     private func remember(_ folder: URL) -> UUID {
         let batch = UUID()
         folders[batch] = folder
+        let access = folder.startAccessingSecurityScopedResource()
+        defer { if access { folder.stopAccessingSecurityScopedResource() } }
         bookmarks[batch] = try? folder.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
         return batch
     }

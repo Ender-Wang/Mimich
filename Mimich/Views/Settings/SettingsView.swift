@@ -96,7 +96,13 @@ struct StorageSettingsView: View {
         if app.services != nil || app.catalogLaunch != nil {
             StorageOverview(footprint: $footprint, cacheSize: $cacheSize)
         }
+        if let store = app.services?.libraryIndex?.store ?? app.catalogLaunch?.store {
+            DownloadSettings(key: store.downloadFolderKey).id(store.downloadFolderKey)
+        }
         if let session = app.services {
+            if session.catalog == nil, session.preferences == nil || session.preferences?.download != nil {
+                AccountPreferencesView(session: session, section: .archives).id(ObjectIdentifier(session))
+            }
             LibraryIndexSettings(session: session).id(ObjectIdentifier(session))
             if session.libraryIndex == nil { savedSize(.libraryIndex, footprint?.index) }
             if let places = session.placeSync {

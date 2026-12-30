@@ -151,8 +151,11 @@ struct AssetsExportMenu: View {
         Menu {
             Group {
                 if model.source != .locked && model.source != .trash && session.services.catalog == nil {
+                    Button("Download", systemImage: "arrow.down.to.line") {
+                        DownloadOptions.download(ids.compactMap(model.item), session: session)
+                    }
                     Button("Download with Options…", systemImage: "arrow.down.circle") {
-                        DownloadOptions.choose(ids.compactMap(model.item), session: session)
+                        DownloadOptions.download(ids.compactMap(model.item), session: session, withOptions: true)
                     }
                 }
                 Button("Export Unmodified Original…", systemImage: "doc.badge.arrow.up") {
@@ -160,7 +163,8 @@ struct AssetsExportMenu: View {
                 }
                 if ids.count > 1 {
                     Button("Download as ZIP…", systemImage: "doc.zipper") {
-                        AssetsDownloader.start(ids: ids, session: session)
+                        let ask = Exporter.isRestricted(ids, from: model, session: session) || ids.contains { model.item($0) == nil }
+                        AssetsDownloader.start(ids: ids, session: session, requireChoice: ask)
                     }
                 }
             }

@@ -1,21 +1,24 @@
 import AppKit
 
-/// "Export Unmodified Original" — downloads originals into a folder the user picks.
+/// Original quality is independent of the account's normal download quality.
 @MainActor
 enum Exporter {
-    static func exportOriginals(_ ids: [String], from model: AssetGridModel, session: LibrarySession?) {
-        guard let session, session.services.catalog == nil, !ids.isEmpty else { return }
-        let queue = session.services.downloads
-        let restricted = model.source == .locked || model.source == .trash || model.isTrashPreview ||
+    static func isRestricted(_ ids: [String], from model: AssetGridModel, session: LibrarySession) -> Bool {
+        model.source == .locked || model.source == .trash || model.isTrashPreview ||
             session.lockedFolder != nil || ids.contains { id in
                 guard let item = model.item(id) else { return false }
                 return item.isTrashed || item.visibility == "hidden" || item.visibility == "locked"
             }
-        let panel = NSOpenPanel()
-        panel.prompt = String(localized: "Export Originals")
-        panel.message = String(localized: "Choose a folder for \(ids.count) original files.")
+    }
+
+    static func exportOriginals(_ ids: [String], from model: AssetGridModel, session: LibrarySession?) {
+        guard let session, session.services.catalog == nil, !ids.isEmpty else { return }
+        let queue = session.services.downloads
+        let restricted = isRestricted(ids, from: model, session: session)
         let key = session.services.libraryIndex?.store.downloadFolderKey
-        guard let folder = DownloadFolder.choose(in: panel, preferredKey: key), !queue.stopped else { return }
+        guard let folder = DownloadFolder.destination(key: key, prompt: String(localized: "Export Originals"),
+                                                      requireChoice: restricted || ids.contains { model.item($0) == nil }),
+              !queue.stopped else { return }
 
         if !restricted {
             let requests = ids.map { DownloadRequest(asset: $0, quality: .original, motionID: model.item($0)?.livePhotoVideoID) }

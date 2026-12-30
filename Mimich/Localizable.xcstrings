@@ -2955,6 +2955,9 @@
         }
       }
     },
+    "Archive settings unavailable." : {
+
+    },
     "Archive Size (GiB)" : {
       "localizations" : {
         "it" : {
@@ -3005,6 +3008,9 @@
           }
         }
       }
+    },
+    "Ask Where to Save" : {
+
     },
     "Asset" : {
 
@@ -3316,6 +3322,9 @@
         }
       }
     },
+    "Change…" : {
+
+    },
     "Changes are saved on your Immich server as you make them. Web sidebar options affect the web client." : {
       "localizations" : {
         "it" : {
@@ -3514,13 +3523,8 @@
     "Checking…" : {
 
     },
-    "Choose a folder and quality for %lld items." : {
-
-    },
-    "Choose a folder and quality." : {
-
-    },
     "Choose a folder for %lld original files." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -5161,6 +5165,12 @@
     "Download the file again from the start." : {
 
     },
+    "Download uses these settings for this account on this Mac. Download with Options lets you change them for one batch. Export Unmodified Original always saves originals." : {
+
+    },
+    "Download using the settings in Storage" : {
+
+    },
     "Download with Options" : {
 
     },
@@ -5312,9 +5322,6 @@
           }
         }
       }
-    },
-    "Downloads and original exports start in this folder for this account on this Mac. You can choose a different folder for each batch." : {
-
     },
     "Downloads need attention" : {
 
@@ -6614,6 +6621,9 @@
         }
       }
     },
+    "Immich Archives" : {
+
+    },
     "Immich Crosslink" : {
       "localizations" : {
         "it" : {
@@ -6628,6 +6638,9 @@
 
     },
     "Immich returned an invalid or incomplete file." : {
+
+    },
+    "Immich saves these ZIP archive settings on the server. They don’t change individual downloads." : {
 
     },
     "Immich Web App" : {
@@ -11256,6 +11269,9 @@
           }
         }
       }
+    },
+    "Save to" : {
+
     },
     "Saved" : {
 

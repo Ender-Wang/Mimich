@@ -252,8 +252,12 @@ struct AppCommands: Commands {
 
         CommandGroup(after: .importExport) {
             let hasDownloadTarget = grid.map { $0.viewerID != nil || !$0.selection.isEmpty } ?? false
+            Button("Download", systemImage: "arrow.down.to.line") {
+                if let grid { DownloadOptions.download(grid.downloadItems, session: grid.session ?? session) }
+            }
+            .disabled(!hasDownloadTarget || grid?.session?.services.catalog != nil || grid?.source == .locked || grid?.source == .trash)
             Button("Download with Options…", systemImage: "arrow.down.circle") {
-                if let grid { DownloadOptions.choose(grid.downloadItems, session: grid.session ?? session) }
+                if let grid { DownloadOptions.download(grid.downloadItems, session: grid.session ?? session, withOptions: true) }
             }
             .disabled(!hasDownloadTarget || grid?.session?.services.catalog != nil || grid?.source == .locked || grid?.source == .trash)
             Button("Export Unmodified Original…") {

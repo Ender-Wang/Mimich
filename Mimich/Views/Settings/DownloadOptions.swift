@@ -1,9 +1,60 @@
 import AppKit
 import SwiftUI
 
+/// Per-account choices on this Mac. Queued requests keep the values captured at enqueue time.
+struct DownloadDefaults: Codable, Equatable {
+    var photo = MediaQuality.original
+    var video = MediaQuality.original
+    var ask = false
+
+    static func load(_ key: String?) -> Self {
+        guard let key, let data = UserDefaults.standard.data(forKey: key + ".options"),
+              let value = try? JSONDecoder().decode(Self.self, from: data),
+              MediaQuality.photos.contains(value.photo), [.playback, .original].contains(value.video)
+        else { return Self() }
+        return value
+    }
+
+    func save(_ key: String) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: key + ".options")
+    }
+
+    func request(for item: AssetItem) -> DownloadRequest {
+        DownloadRequest(asset: item.id, quality: item.isVideo ? video : photo,
+                        motionID: !item.isVideo && photo == .original ? item.livePhotoVideoID : nil)
+    }
+}
+
 /// The preferred folder is independent of the bookmarks retained by queued batches.
 struct DownloadFolder {
     let key: String
+    static var systemFolder: URL { URL.downloadsDirectory.resolvingSymlinksInPath() }
+
+    static func isDefault(_ url: URL) -> Bool {
+        url.resolvingSymlinksInPath().standardizedFileURL.path == systemFolder.standardizedFileURL.path
+    }
+
+    static func preferred(_ key: String?) -> URL? {
+        guard let key else { return writableSystemFolder }
+        return DownloadFolder(key: key).resolve()
+    }
+
+    private static var writableSystemFolder: URL? {
+        let url = systemFolder
+        return writableDirectory(url) ? url : nil
+    }
+
+    private static func writableDirectory(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true &&
+            FileManager.default.isWritableFile(atPath: url.path)
+    }
+
+    @MainActor static func open(_ folder: URL?) -> Bool {
+        guard let folder else { return false }
+        let scoped = folder.startAccessingSecurityScopedResource()
+        defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+        return NSWorkspace.shared.open(folder.resolvingSymlinksInPath())
+    }
 
     func save(_ url: URL) throws {
         let data = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -11,21 +62,29 @@ struct DownloadFolder {
     }
 
     func resolve() -> URL? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return .downloadsDirectory }
+        guard let data = UserDefaults.standard.data(forKey: key) else { return Self.writableSystemFolder }
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI, .withoutMounting],
                                  relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
-              FileManager.default.isWritableFile(atPath: url.path) else { return nil }
+        guard Self.writableDirectory(url) else { return nil }
         if stale { try? save(url) }
         return url
     }
 
-    @MainActor static func choose(in panel: NSOpenPanel, preferredKey: String?) -> URL? {
-        let start = preferredKey.flatMap { DownloadFolder(key: $0).resolve() }
-        if preferredKey != nil && start == nil {
+    @MainActor static func destination(key: String?, prompt: String, requireChoice: Bool = false,
+                                      options: NSView? = nil) -> URL? {
+        let start = preferred(key)
+        if !requireChoice, !DownloadDefaults.load(key).ask, let start { return start }
+        let panel = NSOpenPanel()
+        panel.prompt = prompt
+        if let options {
+            panel.title = String(localized: "Download with Options")
+            panel.accessoryView = options
+            panel.isAccessoryViewDisclosed = true
+        }
+        if start == nil {
             panel.message = String(localized: "Your default folder is unavailable. Choose a folder for this download.")
         }
         return choose(in: panel, startingAt: start)
@@ -37,14 +96,74 @@ struct DownloadFolder {
         panel.canCreateDirectories = true
         let scoped = folder?.startAccessingSecurityScopedResource() == true
         defer { if scoped { folder?.stopAccessingSecurityScopedResource() } }
-        panel.directoryURL = folder ?? .downloadsDirectory
+        panel.directoryURL = folder ?? systemFolder
         return panel.runModal() == .OK ? panel.url : nil
     }
 }
 
-struct DownloadFolderSetting: View {
+struct DownloadSettings: View {
     let key: String
-    @State private var folder: URL? = .downloadsDirectory
+    @State private var defaults: DownloadDefaults
+
+    init(key: String) {
+        self.key = key
+        _defaults = State(initialValue: DownloadDefaults.load(key))
+    }
+
+    var body: some View {
+        Section {
+            DownloadFolderSetting(key: key)
+            Toggle("Ask Where to Save", isOn: $defaults.ask).mimichRowHover()
+            DownloadQualityPickers(defaults: $defaults, photos: true, videos: true, livePhotos: true)
+        } header: {
+            SettingsHeading.downloads
+        } footer: {
+            Text("Download uses these settings for this account on this Mac. Download with Options lets you change them for one batch. Export Unmodified Original always saves originals.")
+        }
+        .onChange(of: defaults) { defaults.save(key) }
+    }
+}
+
+private struct DownloadQualityPickers: View {
+    @Binding var defaults: DownloadDefaults
+    let photos: Bool
+    let videos: Bool
+    let livePhotos: Bool
+
+    var body: some View {
+        if photos {
+            Picker("Photo Quality", selection: $defaults.photo) {
+                Text("Thumbnail").tag(MediaQuality.thumbnail)
+                Text("Preview").tag(MediaQuality.preview)
+                Text("Full").tag(MediaQuality.full)
+                Text("Original").tag(MediaQuality.original)
+            }
+            .mimichPickerHover()
+            if livePhotos {
+                Group {
+                    if defaults.photo == .original {
+                        Text("Each Live Photo is saved as one .pvt package with motion.")
+                    } else {
+                        Text("Still image only. Choose Original to keep Live Photo motion.")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if videos {
+            Picker("Video Quality", selection: $defaults.video) {
+                Text("Playback").tag(MediaQuality.playback)
+                Text("Original").tag(MediaQuality.original)
+            }
+            .mimichPickerHover()
+        }
+    }
+}
+
+private struct DownloadFolderSetting: View {
+    let key: String
+    @State private var folder: URL? = DownloadFolder.systemFolder
     @State private var failed = false
     @State private var openFailed = false
 
@@ -54,7 +173,7 @@ struct DownloadFolderSetting: View {
             Spacer()
             if let folder {
                 let path = folder.resolvingSymlinksInPath().path
-                Text(path).foregroundStyle(.secondary)
+                Text(DownloadFolder.isDefault(folder) ? "~/Downloads" : path).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle).help(path)
             } else {
                 Text("Folder unavailable").foregroundStyle(.secondary)
@@ -63,10 +182,10 @@ struct DownloadFolderSetting: View {
                 .fixedSize().mimichLabelHover().disabled(folder == nil)
             Button("Choose…", action: choose).fixedSize().mimichLabelHover()
                 .accessibilityLabel("Choose Default Download Folder")
-            if folder?.standardizedFileURL != URL.downloadsDirectory.standardizedFileURL {
+            if folder.map(DownloadFolder.isDefault) != true {
                 Button("Reset") {
                     UserDefaults.standard.removeObject(forKey: key)
-                    folder = .downloadsDirectory
+                    folder = DownloadFolder.preferred(key)
                 }
                 .fixedSize().mimichLabelHover()
                 .help("Use the Downloads folder")
@@ -87,10 +206,7 @@ struct DownloadFolderSetting: View {
 
     private func openFolder() {
         folder = DownloadFolder(key: key).resolve()
-        guard let folder else { openFailed = true; return }
-        let scoped = folder.startAccessingSecurityScopedResource()
-        defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
-        if !NSWorkspace.shared.open(folder.resolvingSymlinksInPath()) { openFailed = true }
+        openFailed = !DownloadFolder.open(folder)
     }
 
     private func choose() {
@@ -105,39 +221,44 @@ struct DownloadFolderSetting: View {
     }
 }
 
-/// Keep the folder authorization and the requested variants in one native panel.
 @MainActor
 enum DownloadOptions {
-    static func choose(_ assets: [AssetItem], session: LibrarySession?) {
+    static func download(_ assets: [AssetItem], session: LibrarySession?, withOptions: Bool = false) {
         guard let session, session.services.catalog == nil, session.lockedFolder == nil,
               !assets.isEmpty, assets.allSatisfy({ !$0.isTrashed && $0.visibility != "locked" && $0.visibility != "hidden" }) else { return }
         let queue = session.services.downloads
-        let options = Choices()
+        let key = session.services.libraryIndex?.store.downloadFolderKey
+        let options = Choices(key: key)
+        let folder = withOptions ? choose(assets, options: options, key: key)
+            : DownloadFolder.destination(key: key, prompt: String(localized: "Download"))
+        guard let folder, !queue.stopped else { return }
+        queue.enqueue(assets.map { options.defaults.request(for: $0) }, folder: folder)
+    }
+
+    private static func choose(_ assets: [AssetItem], options: Choices, key: String?) -> URL? {
+        if !options.defaults.ask { options.folder = DownloadFolder.preferred(key) }
         let videos = assets.filter(\.isVideo).count
         let hasLivePhotos = assets.contains { !$0.isVideo && $0.livePhotoVideoID != nil }
-        let panel = NSOpenPanel()
-        panel.title = String(localized: "Download with Options")
-        panel.prompt = String(localized: "Download")
-        panel.message = assets.count == 1
-            ? String(localized: "Choose a folder and quality.")
-            : String(localized: "Choose a folder and quality for \(assets.count) items.")
         let accessory = NSHostingView(rootView: OptionsView(options: options, photos: assets.count - videos,
                                                            videos: videos, hasLivePhotos: hasLivePhotos))
         accessory.frame.size = accessory.fittingSize
-        panel.accessoryView = accessory
-        panel.isAccessoryViewDisclosed = true
-        let key = session.services.libraryIndex?.store.downloadFolderKey
-        guard let folder = DownloadFolder.choose(in: panel, preferredKey: key), !queue.stopped else { return }
-        let requests = assets.map { item in
-            DownloadRequest(asset: item.id, quality: item.isVideo ? options.video : options.photo,
-                            motionID: !item.isVideo && options.photo == .original ? item.livePhotoVideoID : nil)
+        let prompt = String(localized: "Download")
+        // Ask once. The same quality controls fit inside the folder picker when a choice is required.
+        guard options.folder != nil else {
+            return DownloadFolder.destination(key: key, prompt: prompt, requireChoice: true, options: accessory)
         }
-        queue.enqueue(requests, folder: folder)
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Download with Options")
+        alert.accessoryView = accessory
+        alert.addButton(withTitle: prompt)
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        return alert.runModal() == .alertFirstButtonReturn ? options.folder : nil
     }
 
     @Observable fileprivate final class Choices {
-        var photo = MediaQuality.original
-        var video = MediaQuality.original
+        var defaults: DownloadDefaults
+        var folder: URL?
+        init(key: String?) { defaults = DownloadDefaults.load(key) }
     }
 
     private struct OptionsView: View {
@@ -148,31 +269,21 @@ enum DownloadOptions {
 
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
-                if photos > 0 {
-                    Picker("Photo Quality", selection: $options.photo) {
-                        Text("Thumbnail").tag(MediaQuality.thumbnail)
-                        Text("Preview").tag(MediaQuality.preview)
-                        Text("Full").tag(MediaQuality.full)
-                        Text("Original").tag(MediaQuality.original)
-                    }
-                    if hasLivePhotos {
-                        Group {
-                            if options.photo == .original {
-                                Text("Each Live Photo is saved as one .pvt package with motion.")
-                            } else {
-                                Text("Still image only. Choose Original to keep Live Photo motion.")
+                if let folder = options.folder {
+                    HStack {
+                        Text("Save to")
+                        Text(DownloadFolder.isDefault(folder) ? "~/Downloads" : folder.path)
+                            .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(folder.path)
+                        Spacer()
+                        Button("Change…") {
+                            if let chosen = DownloadFolder.choose(in: NSOpenPanel(), startingAt: folder) {
+                                options.folder = chosen
                             }
                         }
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if videos > 0 {
-                    Picker("Video Quality", selection: $options.video) {
-                        Text("Playback").tag(MediaQuality.playback)
-                        Text("Original").tag(MediaQuality.original)
-                    }
-                }
+                DownloadQualityPickers(defaults: $options.defaults, photos: photos > 0,
+                                       videos: videos > 0, livePhotos: hasLivePhotos)
                 LabeledContent("Items to Download", value: (photos + videos).formatted())
                 Text("Existing files will be kept. Duplicate names get a number.")
                     .font(.caption).foregroundStyle(.secondary)

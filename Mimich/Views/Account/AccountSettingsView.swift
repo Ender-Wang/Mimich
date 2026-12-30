@@ -189,7 +189,7 @@ struct AccountSettingsTabs: View {
                                     AccountSecurityView(session: session)
                                     AccountUsageView(session: session)
                                 }
-                                AccountPreferencesView(session: session, notificationsOnly: pane == .account)
+                                AccountPreferencesView(session: session, section: pane == .account ? .notifications : .features)
                             }
                             .id(ObjectIdentifier(session))
                         }
@@ -307,7 +307,8 @@ private struct SettingsHeadings: PreferenceKey {
 enum SettingsHeading: String, View {
     case appearance = "general", playback, input, updates
     case profile = "account", security, usage, notifications
-    case features = "preferences", downloads, sharing
+    case features = "preferences", sharing
+    case downloads, archives
     case storageOverview, libraryIndex, metadata, placeCache, mediaCache, browsingCache, offlineAccess, otherStorage
     case servers = "accounts", maps, finder, crosslink
 
@@ -319,7 +320,8 @@ enum SettingsHeading: String, View {
         switch self {
         case .appearance, .playback, .input, .updates: .general
         case .profile, .security, .usage, .notifications: .account
-        case .features, .downloads, .sharing: .library
+        case .features, .sharing: .library
+        case .downloads, .archives: .storage
         case .storageOverview, .libraryIndex, .metadata, .placeCache, .mediaCache, .browsingCache, .offlineAccess, .otherStorage: .storage
         case .servers, .maps, .finder, .crosslink: .connections
         }
@@ -344,6 +346,7 @@ enum SettingsHeading: String, View {
         case .libraryIndex: "Library Index"
         case .features: "Features"
         case .downloads: "Downloads"
+        case .archives: "Immich Archives"
         case .sharing: "Sharing"
         case .servers: "Servers"
         case .maps: "Maps & Places"

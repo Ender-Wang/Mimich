@@ -2,7 +2,8 @@ import SwiftUI
 
 struct AccountPreferencesView: View {
     let session: AccountServices
-    let notificationsOnly: Bool
+    enum SectionKind { case notifications, features, archives }
+    let section: SectionKind
     @State private var draft = AccountPreferences()
     @State private var operation = AccountOperation()
     @State private var loaded = false
@@ -13,15 +14,25 @@ struct AccountPreferencesView: View {
     var body: some View {
         Section {
             if loaded && !operation.unavailable {
-                if notificationsOnly { notifications }
-                else { features }
+                switch section {
+                case .notifications: notifications
+                case .features: features
+                case .archives:
+                    if draft.download != nil { archiveOptions }
+                    else { Text("Archive settings unavailable.").foregroundStyle(.secondary) }
+                }
             }
             AccountOperationStatus(operation: operation)
         } header: {
-            if notificationsOnly { SettingsHeading.notifications }
-            else { SettingsHeading.features }
+            switch section {
+            case .notifications: SettingsHeading.notifications
+            case .features: SettingsHeading.features
+            case .archives: SettingsHeading.archives
+            }
         } footer: {
-            if loaded {
+            if section == .archives {
+                Text("Immich saves these ZIP archive settings on the server. They don’t change individual downloads.")
+            } else if loaded {
                 Text("Changes are saved on your Immich server as you make them. Web sidebar options affect the web client.")
             }
         }
@@ -54,21 +65,7 @@ struct AccountPreferencesView: View {
             }
         }
 
-        if !notificationsOnly && (session.libraryIndex != nil || (loaded && draft.download != nil)) {
-            Section {
-                if let store = session.libraryIndex?.store {
-                    DownloadFolderSetting(key: store.downloadFolderKey)
-                }
-                if loaded && draft.download != nil { archiveOptions }
-            } header: {
-                SettingsHeading.downloads
-            } footer: {
-                if session.libraryIndex != nil {
-                    Text("Downloads and original exports start in this folder for this account on this Mac. You can choose a different folder for each batch.")
-                }
-            }
-        }
-        if !notificationsOnly && loaded {
+        if section == .features && loaded {
             Section {
                 AccountFeaturePreference(title: "Shared Links", value: $draft.sharedLinks)
                 Link("Manage Partner Sharing in Immich", destination: session.client.serverURL.appending(path: "user-settings"))
