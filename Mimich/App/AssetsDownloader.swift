@@ -20,10 +20,7 @@ enum AssetsDownloader {
             if let album { source = .album(album) }
             else if let ids { source = .selection(ids) }
             else { return }
-            let accepted = session.services.downloads.enqueueArchive(source, folder: folder) { saved, failures in
-                if failures == 0, !saved.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(saved) }
-            }
-            if accepted { onQueued() }
+            if session.services.downloads.enqueueArchive(source, folder: folder) { onQueued() }
             return
         }
         // Protected selections must use the current unlock's client and leave no account history.
@@ -47,7 +44,7 @@ enum AssetsDownloader {
         progress.makeKeyAndOrderFront(nil)
         cancellation.task = Task {
             defer { cancellation.task = nil; progress.close(); if scoped { folder.stopAccessingSecurityScopedResource() } }
-            var saved: [URL] = []
+            var hasSavedParts = false
             do {
                 let preferences: AssetsPreferences? = try? await session.client.get("users/me/preferences")
                 let info = try await session.client.assetsDownloadInfo(ids: ids, album: album, archiveSize: preferences?.download.archiveSize)
@@ -68,16 +65,16 @@ enum AssetsDownloader {
                     }
                     let file = try await DownloadDelivery.prepareArchive(ids: archive.assetIds,
                         name: "\(baseName)-\(timestamp)-\(index + 1).zip", client: session.client, folder: folder, progress: delegate)
-                    saved.append(try file.publish(in: folder))
+                    _ = try file.publish(in: folder)
+                    hasSavedParts = true
                     completedBytes += archive.size
                 }
-                NSWorkspace.shared.activateFileViewerSelecting(saved)
             } catch {
                 if Task.isCancelled || error.isCancellation { return }
                 session.handle(error)
                 let alert = NSAlert()
                 alert.messageText = String(localized: "Download Failed")
-                alert.informativeText = error.localizedDescription + (saved.isEmpty ? "" : String(localized: " Already completed ZIP parts remain in the chosen folder."))
+                alert.informativeText = error.localizedDescription + (hasSavedParts ? String(localized: " Already completed ZIP parts remain in the chosen folder.") : "")
                 alert.runModal()
             }
         }

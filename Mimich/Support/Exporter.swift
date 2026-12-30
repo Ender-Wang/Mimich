@@ -62,7 +62,6 @@ enum Exporter {
     }
 
     private static func finished(_ saved: [URL], _ failures: Int) {
-        if !saved.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(saved) }
         Task {
             await SystemNotifier.completed(title: String(localized: "Export Finished"), body: String(localized: "\(saved.count) files exported; \(failures) failed."))
         }
