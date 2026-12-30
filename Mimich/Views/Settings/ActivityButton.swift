@@ -102,22 +102,23 @@ struct ActivityButton: View {
                            uploadCompletions: up.successfulRuns, downloadCompletions: down.successfulRuns,
                            motion: !reduceMotion && visible && phase == .active)
                 .frame(width: MimichChromeMetrics.primaryPillHeight, height: MimichChromeMetrics.primaryPillHeight)
-                .overlay(alignment: .bottomTrailing) {
-                    if let badge {
-                        Image(systemName: badge)
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(!offline && failure != nil ? Color.orange : .primary)
-                            .frame(width: 14, height: 14)
-                            .background(.regularMaterial, in: Circle())
-                            .id(badge).transition(.opacity)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: badge)
                 .contentShape(Circle())
         }
         .buttonStyle(MimichControlStyle(selected: presented))
         .adaptiveGlass(in: Circle(), interactive: true)
+        .overlay(alignment: .bottomTrailing) {
+            if let badge {
+                Image(systemName: badge)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(!offline && failure != nil ? Color.orange : .primary)
+                    .frame(width: 14, height: 14)
+                    .background(.regularMaterial, in: Circle())
+                    .id(badge).transition(.opacity)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: badge)
         .help(Text(summary))
         .accessibilityLabel("Activity")
         .accessibilityValue(Text(summary))
