@@ -1,5 +1,5 @@
 // Offline by default; pass --live for the public demo.
-// Run with the API sources: swiftc Mimich/API/*.swift Mimich/App/UploadQueue.swift scripts/verify-upload.swift -o /tmp/verify-upload && /tmp/verify-upload
+// Run with the API sources: swiftc Mimich/API/*.swift Mimich/Support/TransferLimit.swift Mimich/App/UploadQueue.swift scripts/verify-upload.swift -o /tmp/verify-upload && /tmp/verify-upload
 // Uses the public demo. Creates and removes only its own generated image and album.
 import Foundation
 import AppKit
@@ -245,6 +245,22 @@ import AppKit
         lost.retryFailed()
         try await settle(lost)
         try require(lost.duplicates == 1 && UploadFixtureProtocol.uploadRequests == before + 4)
+        let wide = UploadQueue(client: parallelClient, limit: 100)
+        try require(wide.limit == 50 && parallel.limit == 1)
+        let files = try (0..<51).map { index in
+            let url = directory.appendingPathComponent("slot-\(index).png")
+            try Data([UInt8(index)]).write(to: url)
+            return url
+        }
+        wide.enqueue(files)
+        wide.togglePause()
+        for _ in 0..<300 where wide.discovering { try await Task.sleep(for: .milliseconds(10)) }
+        wide.togglePause()
+        try require(wide.items.count { $0.state == .preparing } == 50 && wide.items.last?.state == .waiting)
+        wide.cancelAll()
+        try await settle(wide)
+        wide.setLimit(0)
+        try require(wide.limit == 1 && wide.cancelled == 51)
         print("PASS: independent upload slots, pause while active, cancellation, one refresh and lost-response deduplication")
         print("PASS: queue counters/deduplication, trashed duplicate + album, ignored/unreadable warnings, idle refresh gate, 401 routing/retry, upload timeout")
     }

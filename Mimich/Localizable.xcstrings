@@ -7286,9 +7286,6 @@
         }
       }
     },
-    "Limits apply to this account on this Mac. Lowering a limit lets active transfers finish. Keep Offline runs separately." : {
-
-    },
     "Live" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -11805,6 +11802,9 @@
           }
         }
       }
+    },
+    "Set 1–50 simultaneous transfers per queue for this account on this Mac. Lowering a limit lets active transfers finish. Keep Offline runs separately." : {
+
     },
     "Set PIN and Unlock" : {
       "localizations" : {

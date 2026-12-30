@@ -191,6 +191,22 @@ private extension DownloadProtocol {
         try Data([42]).write(to: existing)
         let store = LibraryIndexStore(authorization: UUID(), account: "a", owner: "user", base: root,
                                       mediaSpace: { _ in (40 * MediaBudget.gb, 20 * MediaBudget.gb) })
+        defer {
+            for direction in ["uploads", "downloads"] {
+                UserDefaults.standard.removeObject(forKey: store.downloadFolderKey + "." + direction)
+            }
+        }
+        precondition(store.transferLimit(.uploads) == 2 && store.transferLimit(.downloads) == 2)
+        store.saveTransferLimit(50, for: .downloads)
+        store.saveTransferLimit(17, for: .uploads)
+        precondition(store.transferLimit(.downloads) == 50 && store.transferLimit(.uploads) == 17)
+        let wide = DownloadQueue(client: client, store: nil, owner: nil, limit: 0)
+        precondition(wide.limit == 1)
+        wide.setLimit(100)
+        wide.enqueue(Array(repeating: .init(asset: "photo", quality: .original), count: 51), folder: folder)
+        precondition(wide.items.count { $0.state == .running } == 50 && wide.items.last?.state == .waiting)
+        wide.cancel()
+        precondition(wide.pending == 0)
         let lease = IndexLease()
         let rows = ["local", "conditional", "stale"].map {
             IndexedAsset(id: $0, owner: "user", video: false, favorite: false, ratio: 1, projection: "unknown",

@@ -115,16 +115,12 @@ struct TransferSettings: View {
 
     var body: some View {
         Section {
-            Picker("Simultaneous Uploads", selection: $uploads) {
-                ForEach(1...4, id: \.self) { Text($0, format: .number) }
-            }.mimichRowHover()
-            Picker("Simultaneous Downloads", selection: $downloads) {
-                ForEach(1...4, id: \.self) { Text($0, format: .number) }
-            }.mimichRowHover()
+            TransferLimitRow(title: "Simultaneous Uploads", value: $uploads)
+            TransferLimitRow(title: "Simultaneous Downloads", value: $downloads)
         } header: {
             SettingsHeading.transfers
         } footer: {
-            Text("Limits apply to this account on this Mac. Lowering a limit lets active transfers finish. Keep Offline runs separately.")
+            Text("Set 1–50 simultaneous transfers per queue for this account on this Mac. Lowering a limit lets active transfers finish. Keep Offline runs separately.")
         }
         .onChange(of: uploads) {
             store.saveTransferLimit(uploads, for: .uploads)
@@ -134,6 +130,49 @@ struct TransferSettings: View {
             store.saveTransferLimit(downloads, for: .downloads)
             app.services?.downloads.setLimit(downloads)
         }
+    }
+}
+
+private struct TransferLimitRow: View {
+    let title: LocalizedStringKey
+    @Binding var value: Int
+    @State private var draft: String?
+    @FocusState private var editing: Bool
+
+    private var enteredLimit: Int {
+        guard let draft, let number = Int(draft.trimmingCharacters(in: .whitespacesAndNewlines)) else { return value }
+        return TransferLimit.clamped(number)
+    }
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 6) {
+                TextField(title, text: Binding(get: { draft ?? String(value) }, set: { draft = $0 }))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 48)
+                    .focused($editing)
+                    .onSubmit { commit() }
+                    .onChange(of: editing) { if !editing { commit() } }
+                    .onExitCommand {
+                        draft = nil
+                        editing = false
+                    }
+                Stepper(title, value: Binding(get: { enteredLimit }, set: { value = $0; draft = nil }),
+                        in: TransferLimit.range)
+                    .labelsHidden()
+                    .accessibilityValue(Text(enteredLimit, format: .number))
+            }
+        }
+        .mimichRowHover()
+    }
+
+    // Apply a typed limit once, so entering two digits never starts jobs at an intermediate limit.
+    private func commit() {
+        value = enteredLimit
+        draft = nil
     }
 }
 

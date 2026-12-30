@@ -83,8 +83,8 @@ final class DownloadQueue {
     var pending: Int { items.count { $0.pending } }
     var failed: Int { items.count { $0.state == .failed } }
 
-    init(client: ImmichClient, store: LibraryIndexStore?, owner: String?, limit: Int = 2) {
-        self.limit = min(4, max(1, limit))
+    init(client: ImmichClient, store: LibraryIndexStore?, owner: String?, limit: Int = TransferLimit.defaultValue) {
+        self.limit = TransferLimit.clamped(limit)
         self.client = client
         self.store = store
         self.owner = owner
@@ -107,7 +107,7 @@ final class DownloadQueue {
     }
 
     func setLimit(_ value: Int) {
-        limit = min(4, max(1, value))
+        limit = TransferLimit.clamped(value)
         pump()
     }
 

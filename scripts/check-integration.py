@@ -14,6 +14,7 @@ api = sorted(str(p.relative_to(repo)) for p in (repo / 'Mimich/API').glob('*.swi
 models = [f'Mimich/API/{s}.swift' for s in ['Models', 'Models+Albums', 'Models+Assets', 'Models+People']]
 app = lambda s: f'Mimich/App/{s}.swift'
 support = lambda s: f'Mimich/Support/{s}.swift'
+index_store = [app('LibraryIndexStore'), support('TransferLimit')]
 hover = ['Mimich/Views/MimichControlStyle.swift', 'Mimich/Views/MimichHoverReveal.swift']
 cases = {
     'photon': [f'Mimich/API/Photon{name}.swift' for name in ('Endpoint', 'PlaceLookup', 'Response')] + ['Tests/PhotonChecks.swift'],
@@ -24,23 +25,23 @@ cases = {
     'admin-refresh': models + ['Mimich/API/Models+Admin.swift', 'Mimich/API/ImmichClient+Admin.swift', app('AdminModel'), 'scripts/check-admin-refresh.swift'],
     'browse-position': hover + ['Mimich/Views/BrowsePosition.swift', 'Mimich/Views/BrowseList.swift', 'Tests/BrowsePositionChecks.swift'],
     'collection-crossfade': ['Mimich/Views/MimichCollectionCrossfade.swift', 'Tests/CollectionCrossfadeChecks.swift'],
-    'paging-and-services': api + ['Mimich/Views/BrowsePosition.swift', app('LibraryIndex'), app('PlaceSync'), app('LibraryIndexStore'), app('ManagedMediaStore'), app('ManagedMediaSync'), app('LibraryIndexSync'), app('LibraryCollections'), app('CatalogBrowser'), app('OfflineMaps')] + [app(s) for s in [
+    'paging-and-services': api + ['Mimich/Views/BrowsePosition.swift', app('LibraryIndex'), app('PlaceSync'), *index_store, app('ManagedMediaStore'), app('ManagedMediaSync'), app('LibraryIndexSync'), app('LibraryCollections'), app('CatalogBrowser'), app('OfflineMaps')] + [app(s) for s in [
         'WindowBrowsing', 'AlbumsArrangement', 'PeopleArrangement', 'PlacesArrangement', 'SharedLinksArrangement', 'GridShow',
         'DownloadQueue', 'DownloadDelivery', 'DownloadPartial',
         'DuplicatesArrangement', 'ExploreClustering', 'AppModel', 'AssetGridModel', 'MemoryPlayback', 'GridArrangement', 'TimelineGrouping', 'AlbumsActions', 'LockedFolderMedia', 'LockedFolderTouchID', 'MetadataState', 'SharingModel', 'UploadQueue', 'FinderAccessModel']] + [support('MediaQuality'), support('ImagePipeline'), support('Formatters'), 'FileProviderShared/FinderAccessShared.swift', 'Mimich/Views/MimichPerformanceTrace.swift', 'scripts/check-search-paging.swift'],
-    'managed-media-sync': api + [app('LibraryIndexStore'), support('MediaQuality'), app('ManagedMediaStore'), app('ManagedMediaSync'), 'Tests/MediaFixture.swift', 'Tests/ManagedMediaSyncChecks.swift'],
-    'managed-media': [app('LibraryIndexStore'), support('MediaQuality'), app('ManagedMediaStore'), 'Tests/ManagedMediaChecks.swift'],
-    'downloads': api + [app('LibraryIndexStore'), support('MediaQuality'), app('ManagedMediaStore'),
+    'managed-media-sync': api + [*index_store, support('MediaQuality'), app('ManagedMediaStore'), app('ManagedMediaSync'), 'Tests/MediaFixture.swift', 'Tests/ManagedMediaSyncChecks.swift'],
+    'managed-media': [*index_store, support('MediaQuality'), app('ManagedMediaStore'), 'Tests/ManagedMediaChecks.swift'],
+    'downloads': api + [*index_store, support('MediaQuality'), app('ManagedMediaStore'),
                         app('DownloadDelivery'), app('DownloadPartial'), app('DownloadQueue'), 'Tests/MediaFixture.swift', 'Tests/DownloadChecks.swift'],
-    'library-index': [app('LibraryIndexStore'), 'Tests/LibraryIndexChecks.swift'],
-    'offline-maps': [app('LibraryIndexStore'), app('OfflineMaps'), 'Tests/OfflineMapChecks.swift'],
+    'library-index': [*index_store, 'Tests/LibraryIndexChecks.swift'],
+    'offline-maps': [*index_store, app('OfflineMaps'), 'Tests/OfflineMapChecks.swift'],
     'navigation-scroll': ['Mimich/Views/NavigationScrollState.swift', 'Tests/NavigationScrollChecks.swift'],
     'timeline-rail': [support('Formatters'), app('TimelineGrouping'), 'Mimich/Views/Grid/GridCell.swift',
                       'Mimich/Views/Grid/TimelineRailStops.swift', 'Tests/TimelineRailChecks.swift'],
     'ui-trace': ['Mimich/Views/MimichUITrace.swift', 'Mimich/Views/MimichUITraceElements.swift',
                  'Mimich/Views/MimichUIAccessibility.swift', 'Tests/UITraceChecks.swift'],
     'sharing': api + [app('SharingModel'), 'scripts/checks/SharingModelCheck.swift'],
-    'upload': api + [app('UploadQueue'), 'scripts/verify-upload.swift'],
+    'upload': api + [support('TransferLimit'), app('UploadQueue'), 'scripts/verify-upload.swift'],
     'map-annotation': api + hover + [support('MediaQuality'), support('ImagePipeline'), app('ExploreClustering'), 'Mimich/Views/MimichPerformanceTrace.swift', 'Mimich/Views/Albums/RemoteThumbnail.swift', 'Mimich/Views/Explore/ExploreMapAnnotation.swift', 'Tests/MapAnnotationChecks.swift'],
     'explore': api + [support('MediaQuality'), support('ImagePipeline'), app('ExploreClustering'), app('ExploreFolders'), 'Tests/ExploreChecks.swift'],
     'people-cache': api + [support('MediaQuality'), support('ImagePipeline'), 'scripts/checks/people-network.swift'],

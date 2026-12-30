@@ -667,9 +667,9 @@ final class AccountServices {
             })
         }
         let store = libraryIndex?.store ?? catalog?.launch.store
-        self.upload = UploadQueue(client: client, limit: store?.transferLimit(.uploads) ?? 2)
+        self.upload = UploadQueue(client: client, limit: store?.transferLimit(.uploads) ?? TransferLimit.defaultValue)
         downloads = DownloadQueue(client: client, store: libraryIndex?.store, owner: user?.id,
-                                  limit: store?.transferLimit(.downloads) ?? 2)
+                                  limit: store?.transferLimit(.downloads) ?? TransferLimit.defaultValue)
         downloads.onError = { [weak self] in self?.handle($0) }
         self.upload.onFinished = { [weak self] in // Upload
             self?.invalidateGrids()

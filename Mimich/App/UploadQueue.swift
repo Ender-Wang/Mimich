@@ -65,13 +65,13 @@ final class UploadQueue {
 
     private(set) var limit: Int
 
-    init(client: ImmichClient, limit: Int = 2) {
+    init(client: ImmichClient, limit: Int = TransferLimit.defaultValue) {
         self.client = client
-        self.limit = min(4, max(1, limit))
+        self.limit = TransferLimit.clamped(limit)
     }
 
     func setLimit(_ value: Int) {
-        limit = min(4, max(1, value))
+        limit = TransferLimit.clamped(value)
         pump()
     }
 

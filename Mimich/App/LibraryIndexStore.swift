@@ -138,11 +138,11 @@ actor LibraryIndexStore {
 
     nonisolated func transferLimit(_ direction: TransferDirection) -> Int {
         let value = UserDefaults.standard.integer(forKey: downloadFolderKey + "." + direction.rawValue)
-        return (1...4).contains(value) ? value : 2
+        return TransferLimit.range.contains(value) ? value : TransferLimit.defaultValue
     }
 
     nonisolated func saveTransferLimit(_ value: Int, for direction: TransferDirection) {
-        UserDefaults.standard.set(value, forKey: downloadFolderKey + "." + direction.rawValue)
+        UserDefaults.standard.set(TransferLimit.clamped(value), forKey: downloadFolderKey + "." + direction.rawValue)
     }
     let mediaSpace: (@Sendable (URL) throws -> (free: Int64, available: Int64))?
     private let directory: URL
